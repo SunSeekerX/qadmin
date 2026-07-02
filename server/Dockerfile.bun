@@ -2,7 +2,7 @@
 # Stage 1: install deps + build
 # ============================================================
 # 固定版本保证构建可复现（浮动 tag 1-alpine 在 pull 时才解析，受打包机缓存影响）
-FROM oven/bun:1.3.14-alpine AS builder
+FROM oven/bun:1.4.0-alpine AS builder
 
 RUN apk add --no-cache python3 make g++ nodejs npm
 
@@ -36,7 +36,7 @@ RUN find node_modules \( \
 # ============================================================
 # Stage 2: production runtime
 # ============================================================
-FROM oven/bun:1.3.14-alpine
+FROM oven/bun:1.4.0-alpine
 
 RUN apk add --no-cache tini curl
 

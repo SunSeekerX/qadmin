@@ -67,16 +67,17 @@ import resetPwd from './resetPwd.vue'
 
 const state = reactive({
   user: {},
-  roleGroup: {},
-  postGroup: {},
+  roleGroup: '',
+  postGroup: '',
 })
 
 const getUser = async () => {
   const response = await getUserProfile()
   if (!response) return
-  state.user = response.data.user
-  state.roleGroup = response.data.roleGroup
-  state.postGroup = response.data.postGroup
+  // 边界防御：切换到 profile 返回体缺 user 字段的后端时兜底空对象，避免模板读 nickName 白屏
+  state.user = response.data.user || {}
+  state.roleGroup = response.data.roleGroup || ''
+  state.postGroup = response.data.postGroup || ''
 }
 
 getUser()

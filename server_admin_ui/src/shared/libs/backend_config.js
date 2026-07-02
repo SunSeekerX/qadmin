@@ -1,4 +1,4 @@
-// 后端注册表 — 运行时切换 NestJS / Go / Rust / PHP 后端(多后端同库共存，API 前缀不同)
+// 后端注册表 — 运行时切换 NestJS / Go / Rust / PHP / Python / Java / Kotlin / C# 后端(多后端同库共存，API 前缀不同)
 // 开发环境走 vite 代理路径(见 vite.config.js server.proxy)，生产走 nginx 反代前缀
 import { ref } from 'vue'
 
@@ -6,7 +6,7 @@ import { storage, SysKeys } from '@/shared/libs/storage/index.js'
 import { env } from '@/shared/libs/env.js'
 
 // nest(默认后端)路径走 env(VITE_APP_BASE_API)，与原有行为完全一致：dev=/dev-api、test=/test-api、prod=/api
-// go/rust/php 为开发期多后端对照：dev 走 vite 代理(见 vite.config.js)，prod 需 nginx 反代同名前缀
+// 其余后端(go/rust/php/py/java/kotlin/cs)为开发期多后端对照：dev 走 vite 代理(见 vite.config.js)，prod 需 nginx 反代同名前缀
 // wsPath: dev 环境 vite 代理用的 WS 路径，prod 需 nginx 对应配置
 // swaggerUrl: 统一走同源相对路径代理(Kotlin/C# swagger 在 vite 有去前缀代理条目)
 export const BACKEND_OPTIONS = [

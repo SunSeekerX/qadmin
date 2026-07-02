@@ -1,7 +1,7 @@
 # 开发镜像：容器内热重载（swc watch），本机零工具链。
 # 源码由 compose bind-mount 进 /app；node_modules 用匿名卷防被挂载覆盖。
 # 改本文件或依赖后重打镜像：make dev-rebuild B=server
-FROM oven/bun:1.3.14-alpine
+FROM oven/bun:1.4.0-alpine
 
 # native 模块（mysql2/systeminformation 等）编译需 python/make/g++；dev 运行需 node/npm；procps/curl 便于诊断与健康检查
 RUN apk add --no-cache nodejs npm python3 make g++ tini curl procps

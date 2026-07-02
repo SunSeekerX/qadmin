@@ -2,7 +2,7 @@
 # Stage 1: install deps + build
 # ============================================================
 # bun 装依赖（与 Dockerfile.bun 一致）；构建用 tsc + tsc-alias，运行时为 node + PM2
-FROM oven/bun:1.4.0-alpine AS builder
+FROM oven/bun:1.3.14-alpine AS builder
 
 RUN apk add --no-cache python3 make g++ nodejs npm
 

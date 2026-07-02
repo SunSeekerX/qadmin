@@ -1,0 +1,23 @@
+[package]
+name = "qadmin_middleware"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+qadmin_core = { workspace = true }
+qadmin_infra = { workspace = true }
+
+sea-orm = { workspace = true }
+axum = { workspace = true }
+tower = { workspace = true }
+tower-http = { workspace = true }
+jsonwebtoken = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+tracing = { workspace = true }
+fred = { workspace = true }
+tokio = { workspace = true }
+http-body-util = { workspace = true }
+flate2 = { workspace = true }
+zstd = { workspace = true }

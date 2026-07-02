@@ -1,0 +1,242 @@
+/* theme/theme.css - 主题公共样式 */
+
+/* 玻璃卡片 */
+.glass-card {
+  background-color: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-radius: var(--t-radius-lg);
+  padding: 24px;
+  border: var(--t-border-width) var(--t-border-style) var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  transition: all var(--t-transition);
+  overflow: hidden;
+}
+/* 低 specificity 的 position: relative，让 fixed/absolute 等工具类能覆盖 */
+:where(.glass-card) { position: relative; }
+/* 弹窗中的 glass-card 用高不透明度背景（页面卡片底下是实色渐变没问题，
+   弹窗底下是 bg-black/50 遮罩，双层半透明导致内容穿透） */
+.fixed > .glass-card { background-color: var(--glass-bg-dialog); }
+
+/* 文字颜色 */
+.t-text { color: var(--text-primary); }
+.t-text-secondary { color: var(--text-secondary); }
+.t-text-muted { color: var(--text-muted); }
+.hover\:t-text:hover { color: var(--text-primary); }
+.hover\:t-text-secondary:hover { color: var(--text-secondary); }
+.group:hover .group-hover\:t-text { color: var(--text-primary); }
+.group:hover .group-hover\:t-text-secondary { color: var(--text-secondary); }
+.t-text::placeholder {
+  color: var(--text-muted) !important;
+  opacity: 1;
+}
+
+/* 输入框 */
+.t-input {
+  background: var(--input-bg);
+  color: var(--text-primary);
+  border: var(--t-border-width) var(--t-border-style) var(--glass-border);
+  box-shadow: var(--t-shadow-sm);
+  transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+.t-input::placeholder { color: var(--text-muted); }
+.t-input:focus {
+  outline: none;
+  background: var(--input-bg-focus);
+  border-color: var(--input-border-focus);
+  box-shadow: var(--t-shadow-sm), 0 0 0 3px var(--input-ring);
+}
+
+/* 按钮 */
+.t-btn {
+  background: var(--btn-bg);
+  color: var(--text-primary);
+  border: none;
+  transition: background 0.2s;
+  font-weight: var(--t-font-weight);
+}
+.t-btn:hover { background: var(--btn-bg-hover); }
+.t-btn-hover { background: var(--btn-bg-hover); }
+.hover\:t-btn-hover:hover { background: var(--btn-bg-hover); }
+.t-btn-active {
+  background: var(--btn-bg-active);
+  color: var(--btn-active-color);
+  box-shadow: var(--btn-active-shadow);
+  border: none;
+}
+.t-btn-active .t-text { color: var(--btn-active-color); }
+:where(.t-btn-active) { position: relative; }
+.t-btn-primary {
+  background: var(--accent);
+  color: var(--btn-primary-color, white);
+  box-shadow: var(--t-shadow-sm);
+}
+.t-btn-primary:hover {
+  filter: brightness(1.1);
+  box-shadow: var(--t-shadow);
+}
+.t-btn-primary:active,
+.t-btn-primary:active span {
+  color: var(--btn-primary-color, white) !important;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 进度条/背景 */
+.t-progress-bg { background: var(--progress-bg); }
+.t-item-bg { background: var(--card-item-bg); }
+
+/* 代码块 */
+.t-code {
+  background: var(--code-bg);
+  transition: background var(--t-transition);
+  border-radius: var(--t-radius-sm);
+}
+.t-code:hover, .t-code:focus { background: var(--code-bg-hover); }
+
+/* 统计数字颜色 */
+.t-stat-total { color: var(--stat-total); }
+.t-stat-purple { color: var(--stat-purple); }
+.t-stat-orange { color: var(--stat-orange); }
+.t-stat-pink { color: var(--stat-pink); }
+.t-stat-cyan { color: var(--stat-cyan); }
+.t-stat-teal { color: var(--stat-teal); }
+.t-stat-blue { color: var(--stat-blue); }
+.hover\:t-stat-blue:hover { color: var(--stat-blue); }
+.t-stat-yellow { color: var(--stat-yellow); }
+.t-stat-green { color: var(--stat-green); }
+.t-stat-red { color: var(--stat-red); }
+
+/* 状态标签 */
+.t-status-green { background: var(--status-green-bg); color: var(--stat-green); }
+.t-status-red { background: var(--status-red-bg); color: var(--stat-red); }
+.t-status-amber { background: var(--status-amber-bg); color: var(--stat-yellow); }
+.t-status-blue { background: var(--status-blue-bg); color: var(--stat-blue); }
+.t-status-gray { background: var(--status-gray-bg); color: var(--stat-gray); }
+
+/* 内部卡片 */
+.t-card {
+  background-color: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: var(--t-border-width) var(--t-border-style) var(--glass-border);
+  border-radius: var(--t-radius);
+  transition: all var(--t-transition);
+}
+
+/* 复选框 — 边框不跟 morphology，固定 1px solid，无边框主题也有清晰轮廓 */
+.t-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  background: var(--input-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--t-radius-sm, 4px);
+  transition: all var(--t-transition, 0.2s) ease;
+  position: relative;
+  flex-shrink: 0;
+}
+.t-checkbox:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.t-checkbox:checked::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--btn-primary-color, white);
+  mask: url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M3.5 8.5L6.5 11.5L12.5 4.5' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/70% no-repeat;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M3.5 8.5L6.5 11.5L12.5 4.5' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/70% no-repeat;
+}
+.t-checkbox:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.t-checkbox:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--input-ring);
+}
+
+/* 开关 — 与 t-checkbox 同系，off 用 input-bg + glass-border，on 用 accent */
+.t-switch {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--input-bg);
+  border: 1px solid var(--glass-border);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+.t-switch.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.t-switch:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.t-switch:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--input-ring);
+}
+.t-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+  transition: transform 0.2s, background 0.2s;
+}
+.t-switch.is-on .t-switch-knob {
+  background: var(--btn-primary-color, white);
+}
+.t-switch.t-switch-sm {
+  width: 28px;
+  height: 16px;
+  border-radius: 8px;
+}
+.t-switch.t-switch-sm .t-switch-knob {
+  width: 10px;
+  height: 10px;
+  top: 2px;
+  left: 2px;
+}
+
+/* 入场动画 */
+@keyframes fade-in-up {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-in-up {
+  animation: fade-in-up 0.5s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+/* 修复全局 a:hover { color: inherit } 覆盖主题色（:where 保持低优先级，显式 text 颜色类可覆盖） */
+a:where(.t-btn):hover { color: var(--text-primary); }
+a:where(.t-text):hover { color: var(--text-primary); }
+a:where(.t-text-secondary):hover { color: var(--text-secondary); }
+a:where(.t-text-muted):hover { color: var(--text-muted); }
+
+/* 滚动条美化: relay_client 页面 + Teleport 出去的弹窗统一; html[data-client-theme] 限定作用域, 不影响 admin 后台 */
+html[data-client-theme] ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+html[data-client-theme] ::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+  border-radius: 5px;
+}
+html[data-client-theme] ::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 5px;
+}
+html[data-client-theme] ::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+html[data-client-theme] ::-webkit-scrollbar-corner {
+  background: transparent;
+}

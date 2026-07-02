@@ -1,0 +1,53 @@
+# server_py 开发容器（本机零工具链，容器内热重载）。
+# 前置：先起 dev 栈 —— 仓库根 `npm run up`（或 `npm run setup` 含灌种子/建 CH 表）。
+name: qadmin_dev_py
+
+services:
+  server_py:
+    build: { context: ., dockerfile: Dockerfile.dev }
+    image: qadmin-dev-py
+    working_dir: /app
+    volumes:
+      - .:/app
+      - ../../server_data/shared:/server_data/shared
+    environment:
+      APP_ENV: development
+      TZ: UTC
+      SERVER_PORT: "9511"
+      API_GLOBAL_PREFIX: /api-py
+      IS_OPEN_DOC: "true"
+      IS_DEMO_ENV: "false"
+      TENANT_ENABLE: "true"
+      API_ACCESS_LOG_ENABLE: "true"
+      API_ACCESS_LOG_RETENTION_DAYS: "7"
+      API_ERROR_LOG_RETENTION_DAYS: "30"
+      MON_DIAG_PUBLIC_ENABLED: "false"
+      I18N_ENABLED: "true"
+      I18N_DEFAULT_LANG: zh-CN
+      TOKEN_PERIOD: "2592000"
+      JWT_SECRET: qadmin-dev-shared-jwt-secret
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_DATABASE: qadmin_dev_py
+      DB_USER: root
+      DB_PASSWORD: ""
+      DB_POOL_SIZE: "10"
+      DB_MAX_OVERFLOW: "20"
+      DB_ECHO: "false"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_DB: "1"
+      REDIS_PASSWORD: ""
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: root
+      CLICKHOUSE_DATABASE: qadmin_dev
+      UPLOAD_PATH: /server_data/shared/uploads
+    ports: ["127.0.0.1:9511:9511"]
+    networks: [dev]
+    restart: unless-stopped
+
+networks:
+  dev:
+    name: qadmin_dev_default
+    external: true

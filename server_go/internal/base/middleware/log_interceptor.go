@@ -1,0 +1,163 @@
+package middleware
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"server_go/pkg/logger"
+)
+
+var logInterceptorLog = logger.Named("LogInterceptor")
+
+const respBodyCap = 4096
+const reqBodyLogLimit = 10240
+
+type responseBodyWriter struct {
+	gin.ResponseWriter
+	body *bytes.Buffer
+}
+
+func (w *responseBodyWriter) Write(b []byte) (int, error) {
+	if w.body.Len() < respBodyCap {
+		remain := respBodyCap - w.body.Len()
+		if len(b) <= remain {
+			w.body.Write(b)
+		} else {
+			w.body.Write(b[:remain])
+		}
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *responseBodyWriter) WriteString(s string) (int, error) {
+	if w.body.Len() < respBodyCap {
+		remain := respBodyCap - w.body.Len()
+		if len(s) <= remain {
+			w.body.WriteString(s)
+		} else {
+			w.body.WriteString(s[:remain])
+		}
+	}
+	return w.ResponseWriter.WriteString(s)
+}
+
+func isTextualContentType(ct string) bool {
+	if ct == "" {
+		return true
+	}
+	ct = strings.ToLower(ct)
+	if strings.Contains(ct, "octet-stream") || strings.Contains(ct, "event-stream") ||
+		strings.HasPrefix(ct, "image/") || strings.HasPrefix(ct, "audio/") ||
+		strings.HasPrefix(ct, "video/") || strings.Contains(ct, "zip") ||
+		strings.Contains(ct, "protobuf") || strings.Contains(ct, "grpc") {
+		return false
+	}
+	return true
+}
+
+func isJSONLikeRequest(ct string) bool {
+	return ct == "" || strings.Contains(ct, "json") || strings.Contains(ct, "text/plain") || strings.Contains(ct, "form-urlencoded")
+}
+
+// LogInterceptor 请求日志中间件（对标 NestJS LogInterceptor）
+func LogInterceptor() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		start := time.Now()
+		isDebug := logger.IsDebugEnabled()
+
+		// 只对 JSON 类请求读 body 做日志，跳过 multipart/文件上传
+		var reqBody string
+		if isDebug && c.Request.Body != nil {
+			ct := c.Request.Header.Get("Content-Type")
+			if isJSONLikeRequest(ct) {
+				peek, _ := io.ReadAll(io.LimitReader(c.Request.Body, reqBodyLogLimit+1))
+				c.Request.Body = io.NopCloser(io.MultiReader(bytes.NewReader(peek), c.Request.Body))
+				if len(peek) > reqBodyLogLimit {
+					reqBody = string(peek[:reqBodyLogLimit])
+				} else if len(peek) > 0 {
+					reqBody = string(peek)
+				}
+			}
+		}
+
+		var respWriter *responseBodyWriter
+		if isDebug {
+			respWriter = &responseBodyWriter{body: bytes.NewBuffer(make([]byte, 0, 512)), ResponseWriter: c.Writer}
+			c.Writer = respWriter
+		}
+
+		defer func() {
+			duration := time.Since(start).Milliseconds()
+			status := c.Writer.Status()
+			method := c.Request.Method
+			path := c.Request.URL.RequestURI()
+			ip := c.ClientIP()
+
+			msg := fmt.Sprintf("%d | %s %s | %dms | %s", status, method, path, duration, ip)
+			if status >= 500 {
+				logInterceptorLog.Error(msg)
+			} else if status >= 400 {
+				logInterceptorLog.Warn(msg)
+			} else {
+				logInterceptorLog.Info(msg)
+			}
+
+			if isDebug {
+				paramsStr := buildParamsStr(c, reqBody)
+				logInterceptorLog.Debugf("=> %s", truncate(paramsStr, 2000))
+
+				if respWriter != nil && respWriter.body.Len() > 0 {
+					respCT := c.Writer.Header().Get("Content-Type")
+					if isTextualContentType(respCT) {
+						logInterceptorLog.Debugf("<= %s", truncate(respWriter.body.String(), 2000))
+					}
+				}
+			}
+		}()
+
+		c.Next()
+	}
+}
+
+func buildParamsStr(c *gin.Context, body string) string {
+	params := make(map[string]string)
+	for _, p := range c.Params {
+		params[p.Key] = p.Value
+	}
+	query := make(map[string]interface{})
+	for k, v := range c.Request.URL.Query() {
+		if len(v) == 1 {
+			query[k] = v[0]
+		} else {
+			query[k] = v
+		}
+	}
+
+	result := map[string]interface{}{
+		"params": params,
+		"query":  query,
+	}
+	if body != "" {
+		var bodyObj interface{}
+		if json.Unmarshal([]byte(body), &bodyObj) == nil {
+			result["body"] = bodyObj
+		} else {
+			result["body"] = body
+		}
+	}
+	b, _ := json.Marshal(result)
+	return string(b)
+}
+
+func truncate(s string, maxLen int) string {
+	if len(s) <= maxLen {
+		return s
+	}
+	return s[:maxLen] + "..."
+}

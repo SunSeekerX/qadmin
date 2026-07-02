@@ -1,0 +1,38 @@
+[package]
+name = "qadmin_app"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+qadmin_core = { workspace = true }
+qadmin_infra = { workspace = true }
+qadmin_middleware = { workspace = true }
+qadmin_mod_system = { workspace = true }
+qadmin_mod_monitor = { workspace = true }
+qadmin_mod_biz_nav = { workspace = true }
+qadmin_mod_biz_proxy_pool = { workspace = true }
+qadmin_mod_biz_tenant = { workspace = true }
+qadmin_mod_biz_gen = { workspace = true }
+qadmin_mod_biz_sensitive_word = { workspace = true }
+qadmin_mod_biz_mail = { workspace = true }
+qadmin_mod_biz_api_log = { workspace = true }
+qadmin_mod_biz_notify = { workspace = true }
+qadmin_mod_biz_social = { workspace = true }
+qadmin_mod_biz_sms = { workspace = true }
+qadmin_mod_biz_file = { workspace = true }
+qadmin_mod_biz_websocket = { workspace = true }
+qadmin_mod_biz_isay = { workspace = true }
+fred = { workspace = true }
+sea-orm = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+axum = { workspace = true }
+tower = { workspace = true }
+tower-http = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+dotenvy = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+enable-ansi-support = "0.2"

@@ -1,0 +1,268 @@
+pipeline {
+    agent any
+
+    // .env.production 不进仓库（.gitignore 忽略）、不经 Jenkins 传输：首次部署手动放到目标机
+    // /data/docker/qadmin/nest/.env.production，常驻不动。deploy.sh 启动前校验其存在，缺失即报错退出。
+
+    // 整条流水线共享同一 workspace 的固定文件名(server/web、src_bundle.tar.gz、*.tar.zst)，
+    // 并发构建会互相覆盖/删除制品与前端产物，必须串行
+    options {
+        disableConcurrentBuilds()
+    }
+
+    parameters {
+        choice(name: 'ENV', choices: ['production'], description: '部署环境')
+        choice(name: 'MODE', choices: ['source', 'image'], description: '部署模式(默认 source): source=目标机构建 / image=Jenkins构建发镜像')
+        choice(name: 'RUNTIME', choices: ['bun', 'node'], description: '运行时(默认 bun): bun=Bun单实例 / node=PM2 cluster')
+        booleanParam(name: 'BUNDLE_UI', defaultValue: true, description: '合并前端: true=打进镜像(后端托管,单容器) / false=纯API镜像(前端走nginx)')
+    }
+
+    // 前端构建需 node + pnpm；agent(Jenkins 容器内)用 NodeJS 工具提供 node/npm
+    // 'v24' 必须与 Jenkins「Manage Jenkins → Tools → NodeJS installations」里的 Name 完全一致
+    tools {
+        nodejs 'v24'
+    }
+
+    environment {
+        IMAGE_NAME = 'qadmin_nest'
+        IMAGE_NAME_BUN = 'qadmin_nest_bun'
+        DEPLOY_DIR = '/data/docker/qadmin/nest'
+        SSH_TARGET = 'us_1'
+    }
+
+    stages {
+        // ==================== 前端目录准备（始终执行，保证确定性） ====================
+        // server/web 是管理面板专用目录，与运行时 public/upload 解耦。每次构建先清空再重建，
+        // 避免持久化工作区里上次构建的前端残留被打进新镜像（BUNDLE_UI=false 必须产出纯 API 镜像）
+        stage('[prep] 清理前端目录') {
+            steps {
+                sh 'rm -rf server/web && mkdir -p server/web && touch server/web/.gitkeep'
+            }
+        }
+
+        // ==================== 合并前端（可选，所有 MODE/RUNTIME 共用） ====================
+        // 前端构建始终独立(server_admin_ui/dist)，这里只是把产物拷进 server/web 让后端托管；
+        // 关闭则 web 只剩占位、产出纯 API 镜像，前端走独立发布
+        stage('[bundle-ui] 构建前端并合并进 web') {
+            when { expression { params.BUNDLE_UI } }
+            steps {
+                dir('server_admin_ui') {
+                    sh 'command -v pnpm >/dev/null 2>&1 || npm install -g pnpm'
+                    sh 'pnpm install --frozen-lockfile'
+                    sh 'pnpm run build:prod'
+                }
+                sh 'cp -r server_admin_ui/dist/* server/web/'
+            }
+        }
+
+        // ==================== node source mode ====================
+        stage('[node/source] 打包源码') {
+            when { expression { params.MODE == 'source' && params.RUNTIME == 'node' } }
+            steps {
+                dir('server') {
+                    sh """
+                        tar -czf /tmp/src_bundle_${BUILD_NUMBER}.tar.gz \
+                            --exclude=node_modules --exclude=dist --exclude=logs \
+                            --exclude=data --exclude=coverage --exclude=scripts --exclude=test --exclude=public \
+                            --exclude='.env' --exclude='.env.*' --exclude='.git' --exclude='*.log' \
+                            --exclude='*.md' .
+                        mv /tmp/src_bundle_${BUILD_NUMBER}.tar.gz src_bundle.tar.gz
+                        echo "=== source bundle: \$(du -h src_bundle.tar.gz | cut -f1) ==="
+                    """
+                }
+            }
+        }
+
+        stage('[node/source] 传输 + 远程构建 + 部署') {
+            when { expression { params.MODE == 'source' && params.RUNTIME == 'node' } }
+            steps {
+                script {
+                    def start = System.currentTimeMillis()
+                    sshPublisher(
+                        publishers: [
+                            sshPublisherDesc(
+                                configName: SSH_TARGET,
+                                verbose: true,
+                                transfers: [
+                                    sshTransfer(
+                                        sourceFiles: "server/src_bundle.tar.gz, server/deploy.sh",
+                                        removePrefix: 'server/',
+                                        remoteDirectory: "${DEPLOY_DIR}",
+                                        execCommand: "cd ${DEPLOY_DIR} && chmod +x deploy.sh && bash deploy.sh ${IMAGE_NAME} ${BUILD_NUMBER} ${params.ENV} source",
+                                        execTimeout: 600000
+                                    )
+                                ]
+                            )
+                        ]
+                    )
+                    def elapsed = (System.currentTimeMillis() - start) / 1000
+                    echo "=== transfer + remote build + deploy: ${elapsed}s ==="
+                }
+            }
+        }
+
+        // ==================== node image mode ====================
+        stage('[node/image] 构建镜像') {
+            when { expression { params.MODE == 'image' && params.RUNTIME == 'node' } }
+            steps {
+                dir('server') {
+                    sh """
+                        docker build -t ${IMAGE_NAME}:${BUILD_NUMBER} .
+                        echo "=== image size: \$(docker images ${IMAGE_NAME}:${BUILD_NUMBER} --format '{{.Size}}') ==="
+                    """
+                }
+            }
+        }
+
+        stage('[node/image] 导出镜像') {
+            when { expression { params.MODE == 'image' && params.RUNTIME == 'node' } }
+            steps {
+                dir('server') {
+                    sh """
+                        command -v zstd || (apt-get update -qq && apt-get install -y -qq zstd) || apk add --no-cache zstd
+                        docker save ${IMAGE_NAME}:${BUILD_NUMBER} | zstd -3 -T0 > ${IMAGE_NAME}.tar.zst
+                        echo "=== compressed image: \$(du -h ${IMAGE_NAME}.tar.zst | cut -f1) ==="
+                    """
+                }
+            }
+        }
+
+        stage('[node/image] 传输 + 部署') {
+            when { expression { params.MODE == 'image' && params.RUNTIME == 'node' } }
+            steps {
+                script {
+                    def start = System.currentTimeMillis()
+                    sshPublisher(
+                        publishers: [
+                            sshPublisherDesc(
+                                configName: SSH_TARGET,
+                                verbose: true,
+                                transfers: [
+                                    sshTransfer(
+                                        sourceFiles: "server/${IMAGE_NAME}.tar.zst, server/deploy.sh",
+                                        removePrefix: 'server/',
+                                        remoteDirectory: "${DEPLOY_DIR}",
+                                        execCommand: "cd ${DEPLOY_DIR} && chmod +x deploy.sh && bash deploy.sh ${IMAGE_NAME} ${BUILD_NUMBER} ${params.ENV} image",
+                                        execTimeout: 300000
+                                    )
+                                ]
+                            )
+                        ]
+                    )
+                    def elapsed = (System.currentTimeMillis() - start) / 1000
+                    echo "=== transfer + deploy: ${elapsed}s ==="
+                }
+            }
+        }
+
+        // ==================== bun source mode ====================
+        stage('[bun/source] 打包源码') {
+            when { expression { params.MODE == 'source' && params.RUNTIME == 'bun' } }
+            steps {
+                dir('server') {
+                    sh """
+                        tar -czf /tmp/src_bundle_${BUILD_NUMBER}.tar.gz \
+                            --exclude=node_modules --exclude=dist --exclude=logs \
+                            --exclude=data --exclude=coverage --exclude=scripts --exclude=test --exclude=public \
+                            --exclude='.env' --exclude='.env.*' --exclude='.git' --exclude='*.log' \
+                            --exclude='*.md' .
+                        mv /tmp/src_bundle_${BUILD_NUMBER}.tar.gz src_bundle.tar.gz
+                        echo "=== source bundle: \$(du -h src_bundle.tar.gz | cut -f1) ==="
+                    """
+                }
+            }
+        }
+
+        stage('[bun/source] 传输 + 远程构建 + 部署') {
+            when { expression { params.MODE == 'source' && params.RUNTIME == 'bun' } }
+            steps {
+                script {
+                    def start = System.currentTimeMillis()
+                    sshPublisher(
+                        publishers: [
+                            sshPublisherDesc(
+                                configName: SSH_TARGET,
+                                verbose: true,
+                                transfers: [
+                                    sshTransfer(
+                                        sourceFiles: "server/src_bundle.tar.gz, server/deploy_bun.sh",
+                                        removePrefix: 'server/',
+                                        remoteDirectory: "${DEPLOY_DIR}",
+                                        execCommand: "cd ${DEPLOY_DIR} && chmod +x deploy_bun.sh && bash deploy_bun.sh ${IMAGE_NAME_BUN} ${BUILD_NUMBER} ${params.ENV} source",
+                                        execTimeout: 600000
+                                    )
+                                ]
+                            )
+                        ]
+                    )
+                    def elapsed = (System.currentTimeMillis() - start) / 1000
+                    echo "=== transfer + remote build + deploy: ${elapsed}s ==="
+                }
+            }
+        }
+
+        // ==================== bun image mode ====================
+        stage('[bun/image] 构建镜像') {
+            when { expression { params.MODE == 'image' && params.RUNTIME == 'bun' } }
+            steps {
+                dir('server') {
+                    sh """
+                        docker build -f Dockerfile.bun -t ${IMAGE_NAME_BUN}:${BUILD_NUMBER} .
+                        echo "=== image size: \$(docker images ${IMAGE_NAME_BUN}:${BUILD_NUMBER} --format '{{.Size}}') ==="
+                    """
+                }
+            }
+        }
+
+        stage('[bun/image] 导出镜像') {
+            when { expression { params.MODE == 'image' && params.RUNTIME == 'bun' } }
+            steps {
+                dir('server') {
+                    sh """
+                        command -v zstd || (apt-get update -qq && apt-get install -y -qq zstd) || apk add --no-cache zstd
+                        docker save ${IMAGE_NAME_BUN}:${BUILD_NUMBER} | zstd -3 -T0 > ${IMAGE_NAME_BUN}.tar.zst
+                        echo "=== compressed image: \$(du -h ${IMAGE_NAME_BUN}.tar.zst | cut -f1) ==="
+                    """
+                }
+            }
+        }
+
+        stage('[bun/image] 传输 + 部署') {
+            when { expression { params.MODE == 'image' && params.RUNTIME == 'bun' } }
+            steps {
+                script {
+                    def start = System.currentTimeMillis()
+                    sshPublisher(
+                        publishers: [
+                            sshPublisherDesc(
+                                configName: SSH_TARGET,
+                                verbose: true,
+                                transfers: [
+                                    sshTransfer(
+                                        sourceFiles: "server/${IMAGE_NAME_BUN}.tar.zst, server/deploy_bun.sh",
+                                        removePrefix: 'server/',
+                                        remoteDirectory: "${DEPLOY_DIR}",
+                                        execCommand: "cd ${DEPLOY_DIR} && chmod +x deploy_bun.sh && bash deploy_bun.sh ${IMAGE_NAME_BUN} ${BUILD_NUMBER} ${params.ENV} image",
+                                        execTimeout: 300000
+                                    )
+                                ]
+                            )
+                        ]
+                    )
+                    def elapsed = (System.currentTimeMillis() - start) / 1000
+                    echo "=== transfer + deploy: ${elapsed}s ==="
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            sh "rm -rf server/src_bundle.tar.gz server/${IMAGE_NAME}.tar.zst server/${IMAGE_NAME_BUN}.tar.zst"
+            sh "docker rmi ${IMAGE_NAME}:${BUILD_NUMBER} 2>/dev/null || true"
+            sh "docker rmi ${IMAGE_NAME_BUN}:${BUILD_NUMBER} 2>/dev/null || true"
+        }
+        success { echo '部署成功' }
+        failure { echo '部署失败' }
+    }
+}

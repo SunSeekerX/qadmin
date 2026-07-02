@@ -1,0 +1,25 @@
+# server_ruby 开发容器（本机零 Ruby 环境，容器内热重载）。
+# 前置：先起 dev 栈 —— 仓库根 `npm run up`（或 `npm run setup` 含灌种子/建 CH 表）。
+# 源码由 compose bind-mount 进 /app；gem 装进镜像。增删 gem 后 make dev-rebuild。
+FROM ruby:3.3-slim
+
+ENV TZ=UTC APP_ENV=development \
+    BUNDLE_PATH=/usr/local/bundle
+
+WORKDIR /app
+
+# mysql2 需要编译工具 + libmariadb 头文件；curl 做健康检查，tini 收子进程
+RUN apt-get update -qq \
+    && apt-get install -y -qq --no-install-recommends \
+       build-essential default-libmysqlclient-dev pkg-config curl tini \
+    && rm -rf /var/lib/apt/lists/*
+
+# 先装依赖（利用层缓存）；源码由 compose bind-mount 覆盖
+COPY Gemfile ./
+RUN bundle install
+
+EXPOSE 10011
+
+# rerun 监听文件变化重启 puma（dev 热重载）；无则 fallback 直接起 puma
+ENTRYPOINT ["tini", "--"]
+CMD ["bundle", "exec", "puma", "-C", "config/puma.rb"]

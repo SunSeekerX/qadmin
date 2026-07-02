@@ -1,0 +1,50 @@
+import { ExceptionFilter, Catch, ArgumentsHost, HttpException, HttpStatus, Logger } from '@nestjs/common'
+
+import { env } from './env'
+import { AjaxResult } from './types'
+import { ApiException } from './types'
+import { ClickHouseUnavailableException } from './types'
+
+@Catch()
+export class AllExceptionsFilter implements ExceptionFilter {
+  private static readonly logger = new Logger('ExceptionFilter')
+
+  catch(exception: unknown, host: ArgumentsHost) {
+    const ctx = host.switchToHttp()
+    const response = ctx.getResponse()
+    const { status, result } = this.errorResult(exception)
+    if (status >= 500) {
+      console.error(exception)
+      AllExceptionsFilter.logger.error(`${status} ${result.msg}`)
+    }
+    response.header('Content-Type', 'application/json; charset=utf-8')
+    response.status(status).json(result)
+  }
+
+  errorResult(exception: unknown) {
+    if (exception instanceof ClickHouseUnavailableException) {
+      return { status: 503, result: AjaxResult.error(exception.message, 503) }
+    }
+
+    const status = exception instanceof HttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR
+
+    const code = exception instanceof ApiException ? (exception as ApiException).getErrCode() : status
+    const errCode = exception instanceof ApiException ? (exception as ApiException).getBizCode() : undefined
+
+    let message: string
+    if (exception instanceof HttpException) {
+      const response = exception.getResponse()
+      message = (response as any).message ?? response
+    } else {
+      message = `${exception}`
+    }
+    // prod 500+ 不泄露内部信息
+    if (!env.isDev && status >= 500) {
+      message = '服务器内部错误'
+    }
+    return {
+      status,
+      result: AjaxResult.error(message, code, errCode),
+    }
+  }
+}

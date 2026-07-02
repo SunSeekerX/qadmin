@@ -1,0 +1,33 @@
+# 开发环境：对齐 server/.env.development（同库 qadmin_dev、同 Redis db 0，与 NestJS 共享会话）
+server:
+  port: 9411
+
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:43306}/${DB_DATABASE:qadmin_dev}?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true&zeroDateTimeBehavior=convertToNull
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      pool-name: qadmin-java-pool
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:46379}
+      # 必须与 NestJS 同一 db 才能共享会话/worker；NestJS 默认 0
+      database: ${REDIS_DB:0}
+      password: ${REDIS_PASSWORD:}
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+
+# ClickHouse 开发配置：对齐 server/.env.development（HTTP 8123 映射 28123、库 qadmin_dev）
+qadmin:
+  clickhouse-url: ${CLICKHOUSE_URL:http://127.0.0.1:28123}
+  clickhouse-user: ${CLICKHOUSE_USER:default}
+  clickhouse-password: ${CLICKHOUSE_PASSWORD:root}
+  clickhouse-database: ${CLICKHOUSE_DATABASE:qadmin_dev}

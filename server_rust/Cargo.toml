@@ -1,0 +1,124 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/infra",
+    "crates/middleware",
+    "crates/mod_system",
+    "crates/mod_monitor",
+    "crates/mod_biz_nav",
+    "crates/mod_biz_proxy_pool",
+    "crates/mod_biz_tenant",
+    "crates/mod_biz_gen",
+    "crates/mod_biz_sensitive_word",
+    "crates/mod_biz_mail",
+    "crates/mod_biz_api_log",
+    "crates/mod_biz_notify",
+    "crates/mod_biz_social",
+    "crates/mod_biz_sms",
+    "crates/mod_biz_file",
+    "crates/mod_biz_websocket",
+    "crates/mod_biz_isay",
+    "crates/app",
+]
+
+[workspace.dependencies]
+# web
+axum = { version = "0.8", features = ["macros", "multipart", "ws"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "trace", "limit", "timeout"] }
+tokio = { version = "1", features = ["full"] }
+tokio-stream = "0.1"
+futures-util = "0.3"
+
+# orm
+sea-orm = { version = "1", features = ["sqlx-mysql", "runtime-tokio-rustls", "macros"] }
+
+# redis
+fred = { version = "10", features = ["subscriber-client", "i-scripts", "i-memory", "i-sets"] }
+
+# clickhouse（仅分析用，弱依赖）
+clickhouse = { version = "0.13", features = ["inserter"] }
+
+# serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_qs = "0.13"
+
+# compression (middleware content_decode)
+flate2 = "1"
+zstd = "0.13"
+http-body-util = "0.1"
+
+# regex（上游错误清洗）
+regex = "1"
+
+# 邮件发送（mod_biz_mail，rustls 避免 openssl 系统依赖）
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1-rustls-tls", "builder"] }
+
+# auth
+jsonwebtoken = "9"
+md-5 = "0.10"
+bcrypt = "0.17"
+
+# logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "registry"] }
+
+# http client (mod_monitor reqwest)
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "socks"] }
+
+# concurrent containers
+dashmap = "6"
+
+# utils
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+cron = "0.12"
+uuid = { version = "1", features = ["v4", "serde"] }
+thiserror = "2"
+dotenvy = "0.15"
+rand = "0.9"
+rust_decimal = "1"
+sha2 = "0.10"
+aes-gcm = "0.10"
+hmac = "0.12"
+base64 = "0.22"
+hex = "0.4"
+urlencoding = "2"
+url = "2"
+bytes = "1"
+const_format = "0.2"
+
+# validation
+validator = { version = "0.20", features = ["derive"] }
+
+# system info
+sysinfo = "0.33"
+libc = "0.2"
+
+# workspace crates
+qadmin_core = { path = "crates/core" }
+qadmin_infra = { path = "crates/infra" }
+qadmin_middleware = { path = "crates/middleware" }
+qadmin_mod_system = { path = "crates/mod_system" }
+qadmin_mod_monitor = { path = "crates/mod_monitor" }
+qadmin_mod_biz_nav = { path = "crates/mod_biz_nav" }
+qadmin_mod_biz_proxy_pool = { path = "crates/mod_biz_proxy_pool" }
+qadmin_mod_biz_tenant = { path = "crates/mod_biz_tenant" }
+qadmin_mod_biz_gen = { path = "crates/mod_biz_gen" }
+qadmin_mod_biz_sensitive_word = { path = "crates/mod_biz_sensitive_word" }
+qadmin_mod_biz_mail = { path = "crates/mod_biz_mail" }
+qadmin_mod_biz_api_log = { path = "crates/mod_biz_api_log" }
+qadmin_mod_biz_notify = { path = "crates/mod_biz_notify" }
+qadmin_mod_biz_social = { path = "crates/mod_biz_social" }
+qadmin_mod_biz_sms = { path = "crates/mod_biz_sms" }
+qadmin_mod_biz_file = { path = "crates/mod_biz_file" }
+qadmin_mod_biz_websocket = { path = "crates/mod_biz_websocket" }
+qadmin_mod_biz_isay = { path = "crates/mod_biz_isay" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
+strip = true

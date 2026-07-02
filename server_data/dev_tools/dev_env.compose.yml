@@ -1,0 +1,50 @@
+name: qadmin_dev
+
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ''
+      MYSQL_DATABASE: qadmin_dev
+      MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --performance-schema=OFF
+      - --innodb-buffer-pool-size=256M
+    ports:
+      - '127.0.0.1:43306:3306'
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+  redis:
+    image: redis:8
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:46379:6379'
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:latest
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: root
+      CLICKHOUSE_DB: qadmin_dev
+    mem_limit: 2g
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    # [人工决策-2026-06-21 05:10:02] CH 宿主端口由 18123/19000 改为 28123/29000，与 llysc(占 18123/19000) 错开，
+    # 二者可同机共存（MySQL/Redis 早已错开）；容器内仍是 8123/9000，dev_tools 经网络用容器名直连不受影响
+    ports:
+      - '127.0.0.1:28123:8123'
+      - '127.0.0.1:29000:9000'
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./clickhouse/config.d/zz_dev_local.xml:/etc/clickhouse-server/config.d/zz_dev_local.xml:ro
+
+volumes:
+  mysql_data:
+  clickhouse_data:

@@ -1,0 +1,56 @@
+# 复制此文件为 config.development.yaml / config.production.yaml 使用
+# 启动方式:
+#   开发: go run cmd/server/main.go              (默认读 config.development.yaml)
+#   生产: APP_ENV=production ./server             (读 config.production.yaml)
+#   HK:  APP_ENV=production_hk ./server           (读 config.production_hk.yaml)
+#   或:  ./server -env production
+
+app:
+  env: development
+  port: 9711
+  api_prefix: /api-go
+  is_demo_env: false
+  is_open_doc: true
+  mon_diag_public_enabled: false
+  # 必填：非空随机密钥。留空会启动失败（禁止回退到任何默认值）。生成示例: openssl rand -base64 32
+  jwt_secret: "CHANGE_ME_TO_RANDOM_SECRET"
+  token_period: 2592000
+  disable_cron: true
+  upload_path: ""
+  # 业务时区：日志时间戳、cron 触发、时间转换均使用此值，DB 始终存 UTC（默认 Asia/Shanghai）
+  biz_timezone: "Asia/Shanghai"
+
+db:
+  host: localhost
+  port: 3306
+  database: qadmin_dev
+  user: CHANGE_ME
+  password: CHANGE_ME
+  max_idle_conns: 10
+  max_open_conns: 100
+  # 其他后端（NestJS/Rust）在同一 MySQL 上的连接池预留总额，生产按实际部署填写；0 表示不参与跨端预算告警
+  peer_reserved_conns: 0
+  log_mode: false
+
+redis:
+  host: localhost
+  port: 6379
+  db: 5
+  password: CHANGE_ME
+
+# [人工决策-2026-06-20 17:26:57] 引入 ClickHouse（仅分析用，弱依赖），推翻 CLAUDE.md「本项目无 ClickHouse」
+# 留空则代理池统计降级为关闭；dev 用 clickhouse://default:root@localhost:29000/qadmin_dev，prod 用 .../qadmin
+clickhouse:
+  dsn: ""
+
+log:
+  level: debug
+  http_log_style: bordered
+
+public:
+  domain: "http://localhost:9711"
+  domain_acc: ""
+  public_api_prefix: /api-go
+
+monitor:
+  cron: "0 0 * * * *"

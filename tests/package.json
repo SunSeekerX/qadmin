@@ -1,0 +1,39 @@
+{
+  "name": "qadmin-api-tests",
+  "private": true,
+  "type": "module",
+  "description": "跨后端 API 测试：验证各语言后端(NestJS/Go/Rust)基座接口可用性、数据结构正确性，并做三端一致性对比",
+  "scripts": {
+    "test": "cross-env TEST_ENV_FILE=.env.nestjs vitest run",
+    "test:watch": "cross-env TEST_ENV_FILE=.env.nestjs vitest",
+    "test:nestjs": "cross-env TEST_ENV_FILE=.env.nestjs vitest run",
+    "test:go": "cross-env TEST_ENV_FILE=.env.go vitest run",
+    "test:rust": "cross-env TEST_ENV_FILE=.env.rust vitest run",
+    "test:py": "cross-env TEST_ENV_FILE=.env.py vitest run",
+    "test:php": "cross-env TEST_ENV_FILE=.env.php vitest run",
+    "test:java": "cross-env TEST_ENV_FILE=.env.java vitest run",
+    "test:kotlin": "cross-env TEST_ENV_FILE=.env.kotlin vitest run",
+    "test:cs": "cross-env TEST_ENV_FILE=.env.cs vitest run",
+    "test:ruby": "cross-env TEST_ENV_FILE=.env.ruby vitest run",
+    "test:swift": "cross-env TEST_ENV_FILE=.env.swift vitest run",
+    "test:c": "cross-env TEST_ENV_FILE=.env.c vitest run",
+    "test:cpp": "cross-env TEST_ENV_FILE=.env.cpp vitest run",
+    "seed:isolated": "node -e \"require('child_process').execSync('docker compose -f server_data/dev_tools/dev_tools.compose.yml run --rm --entrypoint \\\"bash /app/seed_isolated.sh\\\" mysqlc',{cwd:'..',stdio:'inherit'})\"",
+    "seed:compare": "node -e \"require('child_process').execSync('docker compose -f server_data/dev_tools/dev_tools.compose.yml run --rm -e SEED_INCLUDE_MAIN=1 --entrypoint \\\"bash /app/seed_isolated.sh\\\" mysqlc',{cwd:'..',stdio:'inherit'})\"",
+    "flush:redis": "node -e \"require('child_process').execSync('docker compose -f server_data/dev_tools/dev_tools.compose.yml run --rm redisc',{cwd:'..',stdio:'inherit'})\"",
+    "test:compare": "bun run seed:compare && bun run flush:redis && TEST_ENV_FILE=.env.compare bun compare/run_compare.ts",
+    "test:compare:noseed": "TEST_ENV_FILE=.env.compare bun compare/run_compare.ts",
+    "test:coverage-audit": "node --experimental-strip-types compare/api_coverage_audit.ts"
+  },
+  "devDependencies": {
+    "cross-env": "^10.1.0",
+    "dotenv": "^17.4.2",
+    "ioredis": "^5.11.1",
+    "mysql2": "^3.22.5",
+    "tsx": "^4.22.4",
+    "typescript": "^6.0.3",
+    "undici": "^8.5.0",
+    "vitest": "^4.1.9",
+    "zod": "^4.4.3"
+  }
+}

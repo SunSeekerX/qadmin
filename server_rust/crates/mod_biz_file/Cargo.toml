@@ -1,0 +1,22 @@
+[package]
+name = "qadmin_mod_biz_file"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+qadmin_core = { workspace = true }
+qadmin_infra = { workspace = true }
+qadmin_middleware = { workspace = true }
+axum = { workspace = true }
+sea-orm = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+chrono = { workspace = true }
+tokio = { workspace = true }
+uuid = { workspace = true }
+urlencoding = { workspace = true }
+opendal = { version = "0.57", default-features = false, features = ["services-s3"] }
+suppaftp = "8"
+russh = "0.52"
+russh-sftp = "2"

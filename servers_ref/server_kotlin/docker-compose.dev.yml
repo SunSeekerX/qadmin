@@ -1,0 +1,42 @@
+# server_kotlin 开发容器（本机零工具链，Spring Boot Kotlin Gradle）。
+# 前置：先起 dev 栈 —— 仓库根 `npm run up`（或 `npm run setup` 含灌种子/建 CH 表）。
+name: qadmin_dev_kotlin
+
+services:
+  server_kotlin:
+    build: { context: ., dockerfile: Dockerfile.dev }
+    image: qadmin-dev-kotlin
+    working_dir: /app
+    volumes:
+      - .:/app
+      - qadmin_dev_gradle:/root/.gradle
+      - ../../server_data/shared:/server_data/shared
+    environment:
+      APP_ENV: development
+      TZ: UTC
+      SERVER_PORT: "9311"
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/qadmin_dev_kotlin?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true"
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ""
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      SPRING_DATA_REDIS_DATABASE: "4"
+      APP_JWTSECRET: qadmin-dev-shared-jwt-secret
+      JWT_SECRET: qadmin-dev-shared-jwt-secret
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: root
+      CLICKHOUSE_DATABASE: qadmin_dev
+      UPLOAD_PATH: /server_data/shared/uploads
+    ports: ["127.0.0.1:9311:9311"]
+    networks: [dev]
+    restart: unless-stopped
+
+networks:
+  dev:
+    name: qadmin_dev_default
+    external: true
+
+volumes:
+  qadmin_dev_gradle:
+    name: qadmin_dev_gradle

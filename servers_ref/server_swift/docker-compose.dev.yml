@@ -1,0 +1,52 @@
+# server_swift 开发容器（本机零工具链，Swift 官方镜像内编译运行）。
+# 前置：先起 dev 栈 —— 仓库根 `npm run up`（或 `npm run setup` 含灌种子/建 CH 表）。
+name: qadmin_dev_swift
+
+services:
+  server_swift:
+    build: { context: ., dockerfile: Dockerfile.dev }
+    image: qadmin-dev-swift
+    working_dir: /app
+    volumes:
+      - .:/app
+      # .build 与 SPM 缓存用具名卷，避免与宿主机 NTFS 混访 + 加速增量编译
+      - qadmin_dev_swift_build:/app/.build
+      - qadmin_dev_swift_spm:/root/.swiftpm
+      - ../../server_data/shared:/server_data/shared
+    environment:
+      APP_ENV: development
+      TZ: UTC
+      SERVER_PORT: "10111"
+      API_GLOBAL_PREFIX: /api-swift
+      BIZ_TIMEZONE: Asia/Shanghai
+      TENANT_ENABLE: "true"
+      IS_DEMO_ENV: "false"
+      I18N_ENABLED: "true"
+      I18N_DEFAULT_LANG: zh-CN
+      TOKEN_PERIOD: "2592000"
+      JWT_SECRET: qadmin-dev-shared-jwt-secret
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_DATABASE: qadmin_dev_swift
+      DB_USER: swift
+      DB_PASSWORD: ""
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_DB: "7"
+      REDIS_PASSWORD: ""
+      UPLOAD_PATH: /server_data/shared/uploads
+      CORS_ORIGINS: ""
+    ports: ["127.0.0.1:10111:10111"]
+    networks: [dev]
+    restart: unless-stopped
+
+networks:
+  dev:
+    name: qadmin_dev_default
+    external: true
+
+volumes:
+  qadmin_dev_swift_build:
+    name: qadmin_dev_swift_build
+  qadmin_dev_swift_spm:
+    name: qadmin_dev_swift_spm

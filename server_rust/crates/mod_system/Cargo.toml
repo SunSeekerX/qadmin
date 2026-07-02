@@ -1,0 +1,24 @@
+[package]
+name = "qadmin_mod_system"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+qadmin_core = { workspace = true }
+qadmin_infra = { workspace = true }
+qadmin_middleware = { workspace = true }
+qadmin_mod_biz_tenant = { workspace = true }
+axum = { workspace = true }
+sea-orm = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+tracing = { workspace = true }
+fred = { workspace = true }
+jsonwebtoken = { workspace = true }
+validator = { workspace = true }
+uuid = { workspace = true }
+rand = { workspace = true }
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+woothee = "0.13.0"

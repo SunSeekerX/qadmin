@@ -1,0 +1,13 @@
+# 开发镜像：./gradlew bootRun，本机零 JDK/Gradle（用仓库自带 gradlew wrapper，自动下载 Gradle 到缓存卷）。
+# 源码由 compose bind-mount 进 /app；~/.gradle 用具名卷缓存依赖（首次启动会下载，较慢）。
+# 无 devtools，改代码后 make dev-restart B=kotlin 重启生效。改本文件后重打镜像：make dev-rebuild B=kotlin
+FROM eclipse-temurin:21-jdk
+
+ENV TZ=UTC APP_ENV=development GRADLE_USER_HOME=/root/.gradle
+
+WORKDIR /app
+
+# dev 端口；连接串由 compose 的 SPRING_* 环境变量覆盖 application-development.yml（其硬编码 localhost）
+EXPOSE 9311
+
+CMD ["./gradlew", "bootRun", "--no-daemon"]

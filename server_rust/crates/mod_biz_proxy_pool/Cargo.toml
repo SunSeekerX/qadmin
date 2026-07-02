@@ -1,0 +1,25 @@
+[package]
+name = "qadmin_mod_biz_proxy_pool"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+qadmin_core = { workspace = true }
+qadmin_infra = { workspace = true }
+qadmin_middleware = { workspace = true }
+axum = { workspace = true }
+sea-orm = { workspace = true }
+fred = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+tracing = { workspace = true }
+validator = { workspace = true }
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+reqwest = { workspace = true }
+rand = { workspace = true }
+url = { workspace = true }
+clickhouse = { workspace = true }
+uuid = { workspace = true }
+const_format = { workspace = true }

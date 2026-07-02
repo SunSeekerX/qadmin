@@ -1,0 +1,43 @@
+# qadmin 开发工具集：把"等就绪/重建库/灌种子/清 Redis/建 CH 表"全放进容器里跑
+# 宿主机只需 Docker，三平台(win/mac/linux)行为完全一致，不依赖本机装 mysql-client/redis-cli/bash
+#
+# 直接复用官方镜像当客户端(dev 栈已拉过，无需自建镜像/build)：
+#   mysqlc -> mysql:8.0 客户端(真·mysql 8 客户端，caching_sha2 认证无坑)
+#   redisc -> redis:8 客户端
+#   chc    -> clickhouse-server 镜像自带 clickhouse-client
+# 三个服务都接入 dev 栈(server_data/dev_tools/dev_env.compose.yml, 项目名 qadmin_dev)的默认网络，
+# 用容器名 mysql/redis/clickhouse 直连，故运行前 dev 栈对应容器需已起(npm 脚本里已 up -d)。
+#
+# 用法(经仓库根 package.json)：npm run setup|reset|up|down（setup/reset 内部调用下面的服务）
+# 直接调单个工具：docker compose -f server_data/dev_tools/dev_tools.compose.yml run --rm <mysqlc|redisc|chc>（chc 加 reset 清空 CH）
+name: qadmin_dev_tools
+
+services:
+  mysqlc:
+    image: mysql:8.0
+    entrypoint: ["bash", "/app/seed.sh"]
+    volumes:
+      - ./:/app                  # 脚本目录，改 .sh 即时生效
+      - ../../:/repo:ro          # 仓库根(读 init.sql / migrate_pending)，只读
+    networks: [dev]
+
+  redisc:
+    image: redis:8
+    entrypoint: ["bash", "/app/flush.sh"]
+    volumes:
+      - ./:/app
+      - ../../:/repo:ro
+    networks: [dev]
+
+  chc:
+    image: clickhouse/clickhouse-server:latest
+    entrypoint: ["bash", "/app/ch.sh"]
+    volumes:
+      - ./:/app
+      - ../../:/repo:ro
+    networks: [dev]
+
+networks:
+  dev:
+    name: qadmin_dev_default     # dev 栈(项目名 qadmin_dev)的默认网络，需先 up 起 dev 栈
+    external: true

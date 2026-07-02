@@ -1,0 +1,5 @@
+# 连接信息含密钥，常驻目标机 /data/docker/qadmin/_reset/，不进仓库
+.env.reset
+# 部署时临时拷入的数据文件(由 Jenkins 从 shared/ 传，不在此长期保留)
+init.sql
+clickhouse_ddl.sql

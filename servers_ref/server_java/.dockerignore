@@ -1,0 +1,11 @@
+target/
+.git
+.gitignore
+Dockerfile*
+.dockerignore
+*.iml
+.idea/
+README.md
+deploy.sh
+.env
+.env.*

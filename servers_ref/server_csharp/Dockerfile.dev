@@ -1,0 +1,18 @@
+# 开发镜像：dotnet watch 热重载，本机零 .NET。
+# 源码由 compose bind-mount 进 /app；NuGet 缓存用具名卷。
+# 改本文件后重打镜像：make dev-rebuild B=csharp
+FROM mcr.microsoft.com/dotnet/sdk:10.0
+
+# WSL/bind-mount 下文件监听用轮询更可靠；Invariant 全球化免 ICU
+ENV TZ=UTC APP_ENV=Development \
+    DOTNET_USE_POLLING_FILE_WATCHER=true \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
+    NUGET_PACKAGES=/root/.nuget/packages
+
+WORKDIR /app
+
+# dev 端口；连接串由 compose 的 Db__/Redis__ 层级环境变量覆盖 appsettings.Development.json
+EXPOSE 9611
+
+CMD ["dotnet", "watch", "run", "--non-interactive"]

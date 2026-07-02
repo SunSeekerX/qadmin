@@ -1,0 +1,155 @@
+// macOS Sonoma 主题 - Apple 设计语言，大圆角 + 毛玻璃 + 柔和阴影
+
+[data-admin-theme][data-theme="macos"] {
+  // ========== 形态 token ==========
+
+  // 圆角 - Sonoma 大圆角
+  --t-radius-sm: 6px;
+  --t-radius: 10px;
+  --t-radius-md: 14px;
+  --t-radius-lg: 18px;
+
+  // 过渡
+  --t-transition-fast: 180ms;
+  --t-transition: 250ms;
+  --t-transition-slow: 350ms;
+
+  // 字体 - 不覆盖，继承默认 Inter
+  --t-font-weight-normal: 500;
+  --t-font-weight-medium: 500;
+  --t-font-weight-bold: 600;
+  --t-letter-spacing: -0.01em;
+
+  // 布局尺寸
+  --t-navbar-height: 52px;
+  --t-tagsview-height: 36px;
+
+  // 标签页形态 - 胶囊
+  --t-tag-height: 24px;
+  --t-tag-radius: 9999px;
+  --t-tag-font-size: 14px;
+
+  // 卡片 - 宽松
+  --t-card-header-padding: 16px 20px 10px;
+  --t-card-body-padding: 20px 24px 24px;
+
+  // 表格
+  --t-table-header-height: 40px;
+  --t-table-header-font-size: 14px;
+
+  // 密度 - 更多呼吸空间
+  --t-density-padding: 20px;
+  --t-density-gap: 12px;
+
+  // ========== 品牌色（Apple 系统色）==========
+
+  --t-color-primary: #007AFF;
+  --t-color-primary-hover: #0066D6;
+  --t-color-primary-light: rgba(0, 122, 255, 0.1);
+  --t-color-primary-ring: rgba(0, 122, 255, 0.25);
+  --t-color-success: #34C759;
+  --t-color-warning: #FF9500;
+  --t-color-danger: #FF3B30;
+  --t-color-info: #8E8E93;
+
+  // 背景
+  --t-bg-page: #F5F5F7;
+  --t-bg-surface: #FFFFFF;
+  --t-bg-surface-alt: #F5F5F7;
+  --t-bg-overlay: rgba(0, 0, 0, 0.4);
+  --t-bg-hover: rgba(0, 0, 0, 0.04);
+  --t-bg-active: rgba(0, 0, 0, 0.06);
+
+  // 文字
+  --t-text-primary: #1D1D1F;
+  --t-text-secondary: #86868B;
+  --t-text-muted: #AEAEB2;
+  --t-text-disabled: #D1D1D6;
+
+  // 边框 - 更淡，依靠阴影分层
+  --t-border: rgba(0, 0, 0, 0.06);
+  --t-border-light: rgba(0, 0, 0, 0.03);
+
+  // 阴影 - Sonoma 柔化扩散
+  --t-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 1px rgba(0, 0, 0, 0.02);
+  --t-shadow: 0 2px 8px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --t-shadow-md: 0 4px 16px rgba(0, 0, 0, 0.08), 0 2px 4px rgba(0, 0, 0, 0.03);
+  --t-shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.12), 0 4px 12px rgba(0, 0, 0, 0.06);
+
+  // 表格 - 轻量表头
+  --t-table-header-bg: rgba(0, 0, 0, 0.02);
+  --t-table-header-text: #86868B;
+
+  // 认证页
+  --t-auth-gradient: linear-gradient(135deg, #F5F5F7, #E8E8ED, #D2D2D7);
+
+  // 滚动条 - 隐约
+  --t-scrollbar-track: transparent;
+  --t-scrollbar-thumb: rgba(0, 0, 0, 0.12);
+  --t-scrollbar-thumb-hover: rgba(0, 0, 0, 0.2);
+
+  // 侧边栏 - 更通透毛玻璃
+  --t-sidebar-bg: rgba(246, 246, 246, 0.6);
+  --t-sidebar-bg-sub: rgba(236, 236, 236, 0.6);
+  --t-sidebar-bg-hover: rgba(0, 0, 0, 0.04);
+  --t-sidebar-bg-active: rgba(0, 122, 255, 0.1);
+  --t-sidebar-text: #3C3C43;
+  --t-sidebar-text-active: #007AFF;
+  --t-sidebar-logo-bg: rgba(246, 246, 246, 0.6);
+  --t-sidebar-logo-text: #1D1D1F;
+  --t-sidebar-border: rgba(0, 0, 0, 0.06);
+  --t-sidebar-shadow: none;
+}
+
+[data-admin-theme][data-theme="macos"].dark {
+  --t-color-primary: #0A84FF;
+  --t-color-primary-hover: #409CFF;
+  --t-color-primary-light: rgba(10, 132, 255, 0.15);
+  --t-color-primary-ring: rgba(10, 132, 255, 0.3);
+  --t-color-success: #30D158;
+  --t-color-warning: #FF9F0A;
+  --t-color-danger: #FF453A;
+  --t-color-info: #98989D;
+
+  --t-bg-page: #161616;
+  --t-bg-surface: #1C1C1E;
+  --t-bg-surface-alt: #2C2C2E;
+  --t-bg-overlay: rgba(0, 0, 0, 0.6);
+  --t-bg-hover: rgba(255, 255, 255, 0.06);
+  --t-bg-active: rgba(255, 255, 255, 0.1);
+
+  --t-text-primary: #F5F5F7;
+  --t-text-secondary: #98989D;
+  --t-text-muted: #636366;
+  --t-text-disabled: #48484A;
+
+  --t-border: rgba(255, 255, 255, 0.08);
+  --t-border-light: rgba(255, 255, 255, 0.04);
+
+  // 阴影 - 暗色更深邃
+  --t-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.2), 0 1px 1px rgba(0, 0, 0, 0.15);
+  --t-shadow: 0 2px 8px rgba(0, 0, 0, 0.25), 0 1px 2px rgba(0, 0, 0, 0.2);
+  --t-shadow-md: 0 4px 16px rgba(0, 0, 0, 0.3), 0 2px 4px rgba(0, 0, 0, 0.2);
+  --t-shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.25);
+
+  --t-table-header-bg: rgba(255, 255, 255, 0.04);
+  --t-table-header-text: #F5F5F7;
+
+  --t-auth-gradient: linear-gradient(135deg, #161616, #1C1C1E, #161616);
+
+  --t-scrollbar-track: transparent;
+  --t-scrollbar-thumb: rgba(255, 255, 255, 0.15);
+  --t-scrollbar-thumb-hover: rgba(255, 255, 255, 0.25);
+
+  // 侧边栏 - 深色毛玻璃更通透
+  --t-sidebar-bg: rgba(28, 28, 30, 0.6);
+  --t-sidebar-bg-sub: rgba(22, 22, 22, 0.6);
+  --t-sidebar-bg-hover: rgba(255, 255, 255, 0.06);
+  --t-sidebar-bg-active: rgba(10, 132, 255, 0.15);
+  --t-sidebar-text: #98989D;
+  --t-sidebar-text-active: #0A84FF;
+  --t-sidebar-logo-bg: rgba(28, 28, 30, 0.6);
+  --t-sidebar-logo-text: #F5F5F7;
+  --t-sidebar-border: rgba(255, 255, 255, 0.06);
+  --t-sidebar-shadow: none;
+}

@@ -1,0 +1,226 @@
+pipeline {
+    agent any
+
+    // ============================================================
+    // 开源演示发布流水线(统一接管全部 8 个后端)
+    //
+    // 架构(跨域行为归上层 + 下层领域闭环):
+    //   - 数据重建是跨后端的全局一次性动作(所有后端共享同一 MySQL/Redis/CH)，由本流水线
+    //     的独立前置 stage 跑一次(reset_data.sh)，与具体后端解耦。
+    //   - 各后端构建/部署是各自的闭环，复用其原版 deploy.sh(蓝绿切换 + 回滚 + 健康检查、不碰数据)。
+    //     全部 deploy.sh 已统一为 Docker 契约: bash deploy.sh <IMAGE> <TAG> <ENV> image
+    //
+    // 参数 BACKEND 选发哪个后端(与前端切换器 8 后端对齐)；RESET_DATA 控制是否清空重建。
+    // 连接信息 .env.reset 含密钥，常驻目标机 /data/docker/qadmin/_reset/(git 忽略、不传输)。
+    // ============================================================
+
+    options {
+        disableConcurrentBuilds()
+    }
+
+    parameters {
+        choice(name: 'BACKEND', choices: ['nestjs', 'go', 'rust', 'py', 'php', 'java', 'kotlin', 'csharp'], description: '部署哪个后端')
+        booleanParam(name: 'RESET_DATA', defaultValue: true, description: '清空 MySQL+Redis+ClickHouse 从种子重建(部署即全新)')
+        choice(name: 'RUNTIME', choices: ['node', 'bun'], description: '[仅 nestjs] 运行时: node=PM2 cluster / bun=Bun 单实例')
+        booleanParam(name: 'BUNDLE_UI', defaultValue: true, description: '[仅 nestjs] 合并前端进镜像(后端托管,单容器)')
+    }
+
+    tools {
+        nodejs 'v24'
+    }
+
+    environment {
+        DEPLOY_ENV = 'production'
+        SSH_TARGET = 'us_1'
+        BASE_DIR = '/data/docker/qadmin'
+        RESET_DIR = '/data/docker/qadmin/_reset'
+    }
+
+    stages {
+        // ==================== 数据重建(跨后端，一次) ====================
+        // .env.reset 含连接信息(密钥)常驻目标机、不传输；init.sql/clickhouse_ddl.sql 不含密钥，随脚本一起传
+        stage('[reset] 清空 MySQL+Redis+CH 重建') {
+            when { expression { params.RESET_DATA } }
+            steps {
+                script {
+                    def start = System.currentTimeMillis()
+                    sshPublisher(
+                        publishers: [
+                            sshPublisherDesc(
+                                configName: SSH_TARGET,
+                                verbose: true,
+                                transfers: [
+                                    sshTransfer(
+                                        sourceFiles: 'server_data/demo_deploy/reset_data.sh, server_data/shared/mysql/init.sql, server_data/shared/clickhouse/clickhouse_ddl.sql',
+                                        // 三个源文件分属不同子目录，全部拍平到 RESET_DIR(reset_data.sh 用同目录相对路径找 init.sql/ddl)
+                                        removePrefix: 'server_data',
+                                        remoteDirectory: "${RESET_DIR}",
+                                        // sshPublisher 保留 removePrefix 之后的子路径，故先把拍平的文件归位再执行
+                                        execCommand: """
+                                            set -e
+                                            cd ${RESET_DIR}
+                                            mv -f demo_deploy/reset_data.sh reset_data.sh
+                                            mv -f shared/mysql/init.sql init.sql
+                                            mv -f shared/clickhouse/clickhouse_ddl.sql clickhouse_ddl.sql
+                                            rm -rf demo_deploy shared
+                                            chmod +x reset_data.sh
+                                            bash reset_data.sh
+                                        """.stripIndent().trim(),
+                                        execTimeout: 600000
+                                    )
+                                ]
+                            )
+                        ]
+                    )
+                    def elapsed = (System.currentTimeMillis() - start) / 1000
+                    echo "=== reset data: ${elapsed}s ==="
+                }
+            }
+        }
+
+        // ==================== NestJS: 前端目录准备 ====================
+        stage('[nestjs] 清理前端目录') {
+            when { expression { params.BACKEND == 'nestjs' } }
+            steps {
+                sh 'rm -rf server/web && mkdir -p server/web && touch server/web/.gitkeep'
+            }
+        }
+
+        // ==================== NestJS: 合并前端(可选) ====================
+        stage('[nestjs] 构建前端并合并进 web') {
+            when { expression { params.BACKEND == 'nestjs' && params.BUNDLE_UI } }
+            steps {
+                dir('server_admin_ui') {
+                    sh 'command -v pnpm >/dev/null 2>&1 || npm install -g pnpm'
+                    sh 'pnpm install --frozen-lockfile'
+                    sh 'pnpm run build:prod'
+                }
+                sh 'cp -r server_admin_ui/dist/* server/web/'
+            }
+        }
+
+        // ==================== NestJS: 构建镜像 + 导出 ====================
+        stage('[nestjs] 构建镜像 + 导出') {
+            when { expression { params.BACKEND == 'nestjs' } }
+            steps {
+                dir('server') {
+                    script {
+                        def img = params.RUNTIME == 'bun' ? 'qadmin_nest_bun' : 'qadmin_nest'
+                        def dockerfile = params.RUNTIME == 'bun' ? '-f Dockerfile.bun' : ''
+                        sh """
+                            docker build ${dockerfile} -t ${img}:${BUILD_NUMBER} .
+                            echo "=== image size: \$(docker images ${img}:${BUILD_NUMBER} --format '{{.Size}}') ==="
+                            command -v zstd || (apt-get update -qq && apt-get install -y -qq zstd) || apk add --no-cache zstd
+                            docker save ${img}:${BUILD_NUMBER} | zstd -3 -T0 > ${img}.tar.zst
+                            echo "=== compressed image: \$(du -h ${img}.tar.zst | cut -f1) ==="
+                        """
+                    }
+                }
+            }
+        }
+
+        // ==================== NestJS: 传输 + 部署 ====================
+        stage('[nestjs] 传输 + 部署') {
+            when { expression { params.BACKEND == 'nestjs' } }
+            steps {
+                script {
+                    def img = params.RUNTIME == 'bun' ? 'qadmin_nest_bun' : 'qadmin_nest'
+                    def deployScript = params.RUNTIME == 'bun' ? 'deploy_bun.sh' : 'deploy.sh'
+                    sshPublisher(
+                        publishers: [
+                            sshPublisherDesc(
+                                configName: SSH_TARGET,
+                                verbose: true,
+                                transfers: [
+                                    sshTransfer(
+                                        sourceFiles: "server/${img}.tar.zst, server/deploy.sh, server/deploy_bun.sh",
+                                        removePrefix: 'server/',
+                                        remoteDirectory: "${BASE_DIR}/nest",
+                                        execCommand: "cd ${BASE_DIR}/nest && chmod +x ${deployScript} && bash ${deployScript} ${img} ${BUILD_NUMBER} ${DEPLOY_ENV} image",
+                                        execTimeout: 600000
+                                    )
+                                ]
+                            )
+                        ]
+                    )
+                }
+            }
+        }
+
+        // ==================== 其余 7 个后端: 构建镜像 + 导出(数据驱动，统一逻辑) ====================
+        // go/rust/py/php/java/kotlin/csharp 的镜像构建差异(build-arg / BUILDKIT)收敛进 backendConf
+        stage('[backend] 构建镜像 + 导出') {
+            when { expression { params.BACKEND != 'nestjs' } }
+            steps {
+                script {
+                    def conf = backendConf(params.BACKEND)
+                    dir(conf.dir) {
+                        sh """
+                            ${conf.buildEnv} docker build ${conf.buildArgs} -t ${conf.image}:${BUILD_NUMBER} .
+                            echo "=== image size: \$(docker images ${conf.image}:${BUILD_NUMBER} --format '{{.Size}}') ==="
+                            command -v zstd || (apt-get update -qq && apt-get install -y -qq zstd) || apk add --no-cache zstd
+                            docker save ${conf.image}:${BUILD_NUMBER} | zstd -3 -T0 > ${conf.image}.tar.zst
+                            echo "=== compressed image: \$(du -h ${conf.image}.tar.zst | cut -f1) ==="
+                        """
+                    }
+                }
+            }
+        }
+
+        // ==================== 其余 7 个后端: 传输 + 部署 ====================
+        stage('[backend] 传输 + 部署') {
+            when { expression { params.BACKEND != 'nestjs' } }
+            steps {
+                script {
+                    def conf = backendConf(params.BACKEND)
+                    sshPublisher(
+                        publishers: [
+                            sshPublisherDesc(
+                                configName: SSH_TARGET,
+                                verbose: true,
+                                transfers: [
+                                    sshTransfer(
+                                        sourceFiles: "${conf.dir}/${conf.image}.tar.zst, ${conf.dir}/deploy.sh",
+                                        removePrefix: "${conf.dir}/",
+                                        remoteDirectory: "${BASE_DIR}/${conf.deployDir}",
+                                        execCommand: "cd ${BASE_DIR}/${conf.deployDir} && chmod +x deploy.sh && bash deploy.sh ${conf.image} ${BUILD_NUMBER} ${DEPLOY_ENV} image",
+                                        execTimeout: 900000
+                                    )
+                                ]
+                            )
+                        ]
+                    )
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            sh '''
+                rm -f server/qadmin_nest.tar.zst server/qadmin_nest_bun.tar.zst
+                rm -f server_go/qadmin_go.tar.zst server_rust/qadmin_rust.tar.zst
+                rm -f servers_ref/server_py/qadmin_py.tar.zst servers_ref/server_php/qadmin_php.tar.zst
+                rm -f servers_ref/server_java/qadmin_java.tar.zst servers_ref/server_kotlin/qadmin_kotlin.tar.zst
+                rm -f servers_ref/server_csharp/qadmin_csharp.tar.zst
+            '''
+            sh "docker rmi qadmin_nest:${BUILD_NUMBER} qadmin_nest_bun:${BUILD_NUMBER} qadmin_go:${BUILD_NUMBER} qadmin_rust:${BUILD_NUMBER} qadmin_py:${BUILD_NUMBER} qadmin_php:${BUILD_NUMBER} qadmin_java:${BUILD_NUMBER} qadmin_kotlin:${BUILD_NUMBER} qadmin_csharp:${BUILD_NUMBER} 2>/dev/null || true"
+        }
+        success { echo '部署成功' }
+        failure { echo '部署失败' }
+    }
+}
+
+// 非 nestjs 后端的构建/部署配置表(dir=源码目录, deployDir=目标机子目录, image=镜像名, buildArgs/buildEnv=构建差异)
+def backendConf(backend) {
+    def table = [
+        go:     [dir: 'server_go',                  deployDir: 'go',     image: 'qadmin_go',     buildArgs: "--build-arg BUILD_TAG=${BUILD_NUMBER}", buildEnv: ''],
+        rust:   [dir: 'server_rust',                deployDir: 'rust',   image: 'qadmin_rust',   buildArgs: '',                                       buildEnv: 'DOCKER_BUILDKIT=1'],
+        py:     [dir: 'servers_ref/server_py',      deployDir: 'py',     image: 'qadmin_py',     buildArgs: '',                                       buildEnv: ''],
+        php:    [dir: 'servers_ref/server_php',     deployDir: 'php',    image: 'qadmin_php',    buildArgs: '',                                       buildEnv: ''],
+        java:   [dir: 'servers_ref/server_java',    deployDir: 'java',   image: 'qadmin_java',   buildArgs: '',                                       buildEnv: ''],
+        kotlin: [dir: 'servers_ref/server_kotlin',  deployDir: 'kotlin', image: 'qadmin_kotlin', buildArgs: '',                                       buildEnv: ''],
+        csharp: [dir: 'servers_ref/server_csharp',  deployDir: 'csharp', image: 'qadmin_csharp', buildArgs: '',                                       buildEnv: ''],
+    ]
+    return table[backend]
+}

@@ -1,0 +1,13 @@
+# server_data —— NestJS / Go / Rust 三套后端共用的运行时 + 种子数据目录
+# 运行时产物(上传/日志)不提交，仅保留目录结构(.keep 占位)；种子数据(shared/mysql)提交
+# 模式：先递归忽略目录下一切，再放行目录自身和 .keep，使运行时文件(任意层级)都被忽略
+
+# 运行时上传(各端按日期分目录写入 shared/uploads/YYYY-MM-DD/)
+/shared/uploads/**
+!/shared/uploads/**/
+!/shared/uploads/**/.keep
+
+# dev 文件日志(Go/Rust 用 DEV_LOG=1、NestJS 用 dev:log 才落盘，各端写 shared/logs/<backend>/)
+/shared/logs/**
+!/shared/logs/**/
+!/shared/logs/**/.keep

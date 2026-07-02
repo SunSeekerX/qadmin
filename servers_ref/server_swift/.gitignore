@@ -1,0 +1,7 @@
+.build/
+.swiftpm/
+*.resolved
+.DS_Store
+.env
+.env.local
+/Package.resolved

@@ -1,0 +1,388 @@
+<template>
+  <div class="navbar">
+    <hamburger
+      id="hamburger-container"
+      :is-active="appStore.sidebar.opened"
+      class="hamburger-container"
+      @toggleClick="toggleSideBar"
+    />
+    <breadcrumb id="breadcrumb-container" class="breadcrumb-container" v-if="!settingsStore.topNav" />
+    <top-nav id="topmenu-container" class="topmenu-container" v-if="settingsStore.topNav" />
+
+    <div class="right-menu">
+      <template v-if="appStore.device !== 'mobile'">
+        <header-search id="header-search" class="right-menu-item" />
+
+        <screenfull id="screenfull" class="right-menu-item hover-effect" />
+
+        <el-tooltip content="布局大小" effect="dark" placement="bottom">
+          <size-select id="size-select" class="right-menu-item hover-effect" />
+        </el-tooltip>
+      </template>
+
+      <!-- 后端切换：移动端也常驻 -->
+      <backend-switcher class="right-menu-item hover-effect" />
+
+      <!-- 暗色切换：桌面端图标，移动端收进头像菜单 -->
+      <div class="right-menu-item hover-effect" v-if="appStore.device !== 'mobile'" @click="toggleDark()">
+        <i v-if="isDark" class="i-lucide-sun w-[18px] h-[18px]" />
+        <i v-else class="i-lucide-moon w-[18px] h-[18px]" />
+      </div>
+
+      <el-popover v-if="appStore.device !== 'mobile'" placement="bottom" :width="320" trigger="click" @show="loadRecent">
+        <template #reference>
+          <div class="right-menu-item hover-effect flex items-center leading-none" style="cursor: pointer">
+            <el-badge :value="unreadCount" :hidden="unreadCount === 0" :max="99">
+              <el-icon :size="18"><Bell /></el-icon>
+            </el-badge>
+          </div>
+        </template>
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-sm font-medium">站内信</span>
+          <el-button v-if="unreadCount > 0" link type="primary" size="small" @click="handleReadAll">全部已读</el-button>
+        </div>
+        <el-empty v-if="!recentList.length" description="暂无消息" :image-size="50" />
+        <div v-else class="max-h-72 overflow-auto">
+          <div
+            v-for="m in recentList"
+            :key="m.id"
+            class="py-2 border-b text-sm leading-5"
+            :class="m.readStatus === '0' ? 'text-gray-800' : 'text-gray-400'"
+          >
+            {{ m.templateContent }}
+          </div>
+        </div>
+        <div class="mt-2 text-center">
+          <el-button link type="primary" size="small" @click="goNotify">查看全部</el-button>
+        </div>
+      </el-popover>
+      <!-- 桌面端：租户下拉选择 -->
+      <div class="flex items-center mx-2" v-if="tenantEnable && isSuperAdmin && appStore.device !== 'mobile'">
+        <el-select v-model="currentTenantId" size="small" class="w-[130px]" placeholder="切换租户" @change="handleTenantSwitch">
+          <el-option v-for="item in tenantOptions" :key="item.tenantId" :label="item.name" :value="item.tenantId" />
+        </el-select>
+      </div>
+      <!-- 移动端：租户改窄图标触发，省空间 -->
+      <el-dropdown
+        v-if="tenantEnable && isSuperAdmin && appStore.device === 'mobile'"
+        trigger="click"
+        class="right-menu-item hover-effect"
+        @command="handleTenantSwitch"
+      >
+        <div class="flex items-center h-full" style="cursor: pointer">
+          <Icon icon="lucide:building-2" />
+        </div>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item
+              v-for="item in tenantOptions"
+              :key="item.tenantId"
+              :command="item.tenantId"
+              :disabled="Number(item.tenantId) === Number(currentTenantId)"
+            >
+              {{ item.name }}
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
+      <div class="avatar-container">
+        <el-dropdown @command="handleCommand" class="right-menu-item hover-effect" trigger="click">
+          <div class="avatar-wrapper flex items-center">
+            <img :src="userStore.avatar || logoImg" class="user-avatar" />
+            <span
+              v-if="appStore.device !== 'mobile'"
+              class="ml-2 text-sm whitespace-nowrap text-[var(--el-text-color-primary)]"
+              >{{ userStore.name }}</span
+            >
+            <el-icon><caret-bottom /></el-icon>
+          </div>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <router-link to="/admin/user/profile">
+                <el-dropdown-item>个人中心</el-dropdown-item>
+              </router-link>
+
+              <!-- 移动端：顶栏放不下的一键工具收纳到这里 -->
+              <template v-if="appStore.device === 'mobile'">
+                <el-dropdown-item divided command="toggleDark">{{ isDark ? '切换亮色' : '切换暗色' }}</el-dropdown-item>
+                <el-dropdown-item command="fullscreen">{{ isFullscreen ? '退出全屏' : '全屏' }}</el-dropdown-item>
+                <el-dropdown-item command="notify">
+                  站内信
+                  <el-badge v-if="unreadCount > 0" :value="unreadCount" :max="99" class="ml-2" />
+                </el-dropdown-item>
+                <el-dropdown-item command="size:large" :disabled="appStore.size === 'large'">布局：较大</el-dropdown-item>
+                <el-dropdown-item command="size:default" :disabled="appStore.size === 'default'">布局：默认</el-dropdown-item>
+                <el-dropdown-item command="size:small" :disabled="appStore.size === 'small'">布局：稍小</el-dropdown-item>
+              </template>
+
+              <el-dropdown-item divided command="setLayout" v-if="settingsStore.showSettings">
+                <span>布局设置</span>
+              </el-dropdown-item>
+              <el-dropdown-item divided command="logout">
+                <span>退出登录</span>
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ElMessageBox } from 'element-plus'
+import { useFullscreen } from '@vueuse/core'
+
+import Breadcrumb from '@/admin/components/Breadcrumb/index.vue'
+import TopNav from '@/admin/components/TopNav/index.vue'
+import Hamburger from '@/admin/components/Hamburger/index.vue'
+import Screenfull from '@/admin/components/Screenfull/index.vue'
+import SizeSelect from '@/admin/components/SizeSelect/index.vue'
+import HeaderSearch from '@/admin/components/HeaderSearch/index.vue'
+import BackendSwitcher from '@/admin/components/BackendSwitcher/index.vue'
+import logoImg from '@/admin/assets/logo/logo.webp'
+import useAppStore from '@/admin/store/modules/app.js'
+import useUserStore from '@/admin/store/modules/user.js'
+import useSettingsStore from '@/admin/store/modules/settings.js'
+import { isDark, toggleDark } from '@/admin/libs/dark_mode.js'
+import { getTenantSimpleList } from '@/admin/libs/http_api.js'
+import { myNotifyList, notifyUnreadCount, readAllNotify } from '@/admin/libs/http_api.js'
+import { connectWebsocket, onWsEvent } from '@/admin/libs/websocket.js'
+import { storage, SysKeys } from '@/shared/libs/storage/index.js'
+import { env } from '@/shared/libs/env.js'
+
+const appStore = useAppStore()
+const userStore = useUserStore()
+const settingsStore = useSettingsStore()
+const router = useRouter()
+
+// 站内信未读提醒：未读数轮询 + 下拉看最近 5 条
+const unreadCount = ref(0)
+const recentList = ref([])
+let notifyTimer = null
+
+function loadUnread() {
+  notifyUnreadCount().then((res) => {
+    unreadCount.value = res.data || 0
+  })
+}
+
+function loadRecent() {
+  myNotifyList({ pageNum: 1, pageSize: 5 }).then((res) => {
+    recentList.value = res.data.rows || []
+  })
+}
+
+function handleReadAll() {
+  readAllNotify().then(() => {
+    loadUnread()
+    loadRecent()
+  })
+}
+
+function goNotify() {
+  router.push('/admin/system/notify-message')
+}
+
+let offWsNotify = null
+
+onMounted(() => {
+  loadUnread()
+  notifyTimer = setInterval(loadUnread, 60000)
+  // WebSocket 实时推送：收到 notify 即刷新未读（后端未启用 WS 时退回轮询）
+  connectWebsocket()
+  offWsNotify = onWsEvent('notify', () => {
+    loadUnread()
+    loadRecent()
+  })
+})
+
+onBeforeUnmount(() => {
+  if (notifyTimer) clearInterval(notifyTimer)
+  if (offWsNotify) offWsNotify()
+})
+
+// 超管租户切换（仅 admin 且多租户开启时显示）：切到目标租户后整页重载，使后续请求都带该 tenant-id
+const tenantEnable = env.tenantEnable
+const isSuperAdmin = computed(() => Array.isArray(userStore.roles) && userStore.roles.includes('admin'))
+const tenantOptions = ref([])
+const currentTenantId = ref(storage.get(SysKeys.tenantId, 0))
+
+function loadTenantOptions() {
+  getTenantSimpleList().then((res) => {
+    tenantOptions.value = res.data || []
+  })
+}
+
+function handleTenantSwitch(tenantId) {
+  storage.set(SysKeys.tenantId, tenantId)
+  location.reload()
+}
+
+watch(isSuperAdmin, (val) => {
+  if (tenantEnable && val) loadTenantOptions()
+}, { immediate: true })
+
+function toggleSideBar() {
+  appStore.toggleSideBar()
+}
+
+// 移动端顶栏放不下的工具收纳进头像下拉菜单
+const { isFullscreen, toggle: toggleFullscreen } = useFullscreen()
+
+function setSize(size) {
+  appStore.setSize(size)
+  location.reload()
+}
+
+function handleCommand(command) {
+  // 个人中心等未传 command 的项点击会回传 undefined，先挡掉非字符串，避免 startsWith 抛错
+  if (typeof command !== 'string') return
+  if (command.startsWith('size:')) return setSize(command.slice(5))
+  switch (command) {
+    case 'setLayout':
+      setLayout()
+      break
+    case 'logout':
+      logout()
+      break
+    case 'toggleDark':
+      toggleDark()
+      break
+    case 'fullscreen':
+      toggleFullscreen()
+      break
+    case 'notify':
+      goNotify()
+      break
+    default:
+      break
+  }
+}
+
+function logout() {
+  ElMessageBox.confirm('确定注销并退出系统吗？', '提示', {
+    confirmButtonText: '确定',
+    cancelButtonText: '取消',
+    type: 'warning',
+  })
+    .then(() => {
+      userStore.logOut().then(() => {
+        location.href = '/admin/dashboard'
+      })
+    })
+    .catch(() => {})
+}
+
+const emits = defineEmits(['setLayout'])
+function setLayout() {
+  emits('setLayout')
+}
+</script>
+
+<style lang="scss" scoped>
+.navbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--t-navbar-height);
+  overflow: hidden;
+  background: var(--t-bg-surface);
+  border-bottom: 1px solid var(--t-border);
+  box-shadow: none;
+
+  .hamburger-container {
+    height: 100%;
+    transition: background var(--t-transition-fast) ease;
+    line-height: 46px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+
+    &:hover {
+      background: var(--t-bg-hover);
+    }
+  }
+
+  .breadcrumb-container {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    white-space: nowrap;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  .topmenu-container {
+    position: absolute;
+    left: 50px;
+  }
+
+  .errLog-container {
+    display: inline-block;
+    vertical-align: top;
+  }
+
+  .right-menu {
+    flex-shrink: 0;
+    display: flex;
+    height: 100%;
+    margin-left: auto;
+    line-height: 50px;
+
+    &:focus {
+      outline: none;
+    }
+
+    .right-menu-item {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      padding: 0 8px;
+      color: var(--t-text-secondary);
+      font-size: 18px;
+      vertical-align: text-bottom;
+
+      &.hover-effect {
+        transition: background var(--t-transition-fast) ease;
+        cursor: pointer;
+        border-radius: var(--t-radius);
+
+        &:hover {
+          background: var(--t-bg-hover);
+        }
+      }
+    }
+
+    .avatar-container {
+      margin-right: 16px;
+
+      @media (max-width: 991px) {
+        margin-right: 12px;
+      }
+
+      .avatar-wrapper {
+        position: relative;
+        margin-top: 5px;
+
+        .user-avatar {
+          width: 40px;
+          height: 40px;
+          border-radius: var(--t-radius);
+          cursor: pointer;
+        }
+
+        i {
+          margin-left: 4px;
+          font-size: 14px;
+          cursor: pointer;
+        }
+      }
+    }
+  }
+}
+</style>

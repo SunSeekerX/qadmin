@@ -1,0 +1,28 @@
+[project]
+name = "qadmin-py"
+version = "0.1.0"
+description = "qadmin 管理后台 Python 基座（与 NestJS/Go/Rust 同构，共库共 Redis 作为 worker 共存）"
+requires-python = ">=3.11"
+
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.34",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncmy>=0.2.10",
+    "redis>=5.2",
+    "pydantic>=2.10",
+    "pydantic-settings>=2.7",
+    "pyjwt>=2.10",
+    "bcrypt>=4.2",
+    "python-multipart>=0.0.18",
+    "croniter>=3.0",
+    "httpx>=0.28",
+    "openpyxl>=3.1",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.uvicorn]
+# 仅文档参考，实际启动见 README

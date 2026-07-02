@@ -1,0 +1,28 @@
+# 开发镜像：Webman 前台运行（无内置热重载）。改代码后 make dev-reload B=php（Workerman 优雅 reload，不重启容器）。
+# 源码由 compose bind-mount 进 /app；vendor 用匿名卷防被挂载覆盖。
+# 改本文件或依赖后重打镜像：make dev-rebuild B=php
+FROM php:8.3-cli-bookworm
+
+# Workerman 必备 pcntl/posix/sockets；连库 pdo_mysql；mbstring 需 oniguruma；opcache 提速；gd/zip 供 phpspreadsheet；composer 装依赖
+RUN apt-get update -qq \
+    && apt-get install -y -qq --no-install-recommends libonig-dev libpng-dev libjpeg-dev libfreetype-dev libzip-dev curl tini unzip git \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install -j"$(nproc)" pdo_mysql pcntl posix sockets mbstring opcache gd zip \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+WORKDIR /app
+
+# 先装依赖进镜像；运行时匿名卷 /app/vendor 由本层初始化，bind-mount /app 不覆盖 vendor
+COPY composer.json composer.lock ./
+RUN composer install --no-interaction --no-scripts --prefer-dist
+
+ENV APP_ENV=development TZ=UTC
+
+# dev 端口；连接串/.env.development 由 compose 注入与覆盖
+EXPOSE 9911
+
+# 容器内前台运行（不加 -d），Workerman master 作为前台进程
+ENTRYPOINT ["tini", "--"]
+CMD ["php", "start.php", "start"]

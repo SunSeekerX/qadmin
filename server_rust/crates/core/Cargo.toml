@@ -1,0 +1,26 @@
+[package]
+name = "qadmin_core"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_qs = { workspace = true }
+chrono = { workspace = true }
+chrono-tz = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+bcrypt = { workspace = true }
+sha2 = { workspace = true }
+aes-gcm = { workspace = true }
+base64 = { workspace = true }
+rand = { workspace = true }
+axum = { workspace = true }
+sea-orm = { workspace = true }
+validator = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+regex = { workspace = true }
+tokio = { workspace = true }
+const_format = { workspace = true }

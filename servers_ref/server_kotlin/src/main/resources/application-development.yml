@@ -1,0 +1,27 @@
+# 开发环境（可提交，含 dev 凭据）。
+# 值对齐仓库根 dev 栈（npm run setup/up 起的 MySQL+Redis）：MySQL 43306 / Redis 46379 / db 0，root 空密码，
+# 与 NestJS/Go/Rust 同库同 Redis 共存，一起出现在 monitor 的 worker 列表。
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:43306/qadmin_dev?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+    username: root
+    password:
+  data:
+    redis:
+      host: localhost
+      port: 46379
+      database: 0
+      password:
+
+server:
+  port: 9311
+
+app:
+  api-prefix: /api-kotlin
+  is-demo-env: false
+  is-open-doc: true
+  upload-path: ../../server_data/shared/uploads
+  jwt-secret: qadmin-dev-shared-jwt-secret
+  token-period: 2592000
+  disable-cron: false
+  public-domain: http://localhost:9311

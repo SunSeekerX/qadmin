@@ -1,0 +1,11 @@
+bin/
+obj/
+out/
+.git
+.gitignore
+Dockerfile*
+.dockerignore
+*.user
+README.md
+appsettings.Development.json
+appsettings.Production.json

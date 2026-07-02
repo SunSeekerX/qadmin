@@ -1,0 +1,264 @@
+import { fileURLToPath, URL } from 'node:url'
+import path from 'node:path'
+import fs from 'node:fs'
+
+import { defineConfig, loadEnv } from 'vite'
+
+import vue from '@vitejs/plugin-vue'
+import AutoImport from 'unplugin-auto-import/vite'
+import UnoCSS from 'unocss/vite'
+import { createSvgIconsPlugin } from 'vite-plugin-svg-icons'
+import setupExtend from 'unplugin-vue-setup-extend-plus/vite'
+import compression from 'vite-plugin-compression'
+import { nodePolyfills } from 'vite-plugin-node-polyfills'
+
+// https://vitejs.dev/config/
+export default defineConfig(({ mode, command }) => {
+  const env = loadEnv(mode, process.cwd())
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf-8'))
+  const isBuild = command.includes('build')
+  const isProduction = mode === 'production'
+  const { VITE_APP_ENV, VITE_BUILD_COMPRESS } = env
+
+  // dashboard 拉取的构建信息文件内容：构建时间按 VITE_BIZ_TIMEZONE 显示，hash 由 scripts/build.js 注入到 process.env
+  const buildInfoText = () => {
+    const bizTz = env.VITE_BIZ_TIMEZONE || 'Asia/Shanghai'
+    const buildTime = new Date().toLocaleString('sv-SE', { timeZone: bizTz }).slice(0, 19)
+    const buildHash = process.env.VITE_BUILD_HASH || 'N/A'
+    return `Version: ${pkg.version}\nBuild Time: ${buildTime}\nBuild Hash: ${buildHash}`
+  }
+
+  const plugins = [
+    nodePolyfills({
+      globals: {
+        global: true,
+        process: true,
+        Buffer: true,
+      },
+    }),
+    UnoCSS(),
+    vue(),
+    AutoImport({
+      include: [/\.[tj]sx?$/, /\.vue$/, /\.vue\?vue/, /\.md$/],
+      imports: ['vue', 'vue-router', 'pinia'],
+      defaultExportByFilename: false,
+      dirs: [],
+      dts: './src/auto-imports.d.ts',
+      eslintrc: {
+        enabled: true,
+        filepath: './.eslintrc-auto-import.json',
+        globalsPropValue: true,
+      },
+    }),
+    setupExtend({}),
+    createSvgIconsPlugin({
+      iconDirs: [path.resolve(process.cwd(), 'src/admin/components/SvgIcon/svg')],
+      symbolId: 'icon-[dir]-[name]',
+      svgoOptions: command === 'build',
+    }),
+    // 生成 /build-info.txt 供 dashboard 显示构建时间/hash
+    // 缺这个文件时请求会被 SPA history 兜底成 index.html，dashboard 就会把 <!doctype html> 当成构建信息显示
+    {
+      name: 'build-info-dev',
+      apply: 'serve',
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+          if (req.url.split('?')[0] === '/build-info.txt') {
+            res.setHeader('Content-Type', 'text/plain')
+            res.end(buildInfoText())
+          } else {
+            next()
+          }
+        })
+      },
+    },
+    {
+      name: 'build-info-emit',
+      apply: 'build',
+      closeBundle() {
+        fs.writeFileSync(path.resolve(process.cwd(), 'dist', 'build-info.txt'), buildInfoText(), 'utf-8')
+      },
+    },
+    {
+      // dev 多入口 history fallback: /admin* → admin.html, 其余 → index.html
+      name: 'mpa-dev-fallback',
+      apply: 'serve',
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+          const u = (req.url || '').split('?')[0]
+          // 只对页面导航(Accept: text/html)做 history fallback; API 代理(/dev-api 等)、静态、源码、vite 内部请求一律放行
+          if (!req.headers.accept || !req.headers.accept.includes('text/html')) return next()
+          if (u.startsWith('/@') || u.startsWith('/src/') || u.startsWith('/node_modules/') || u.includes('.')) return next()
+          req.url = /^\/admin(\/|$)/.test(u) ? '/admin.html' : '/index.html'
+          next()
+        })
+      },
+    },
+  ]
+  if (isBuild && VITE_BUILD_COMPRESS) {
+    const compressList = VITE_BUILD_COMPRESS.split(',')
+    if (compressList.includes('gzip')) {
+      plugins.push(
+        compression({
+          ext: '.gz',
+          deleteOriginFile: false,
+        }),
+      )
+    }
+    if (compressList.includes('brotli')) {
+      plugins.push(
+        compression({
+          ext: '.br',
+          algorithm: 'brotliCompress',
+          deleteOriginFile: false,
+        }),
+      )
+    }
+  }
+  /** @type {import('vite').UserConfig} */
+  const config = {
+    build: {
+      target: 'es2020',
+      chunkSizeWarningLimit: 5000, // 单位是 kB
+      // 用 esbuild 压缩 CSS：rolldown-vite 默认的 lightningcss 会对 RuoYi 的 :export 变量导出块报警告
+      cssMinify: 'esbuild',
+      sourcemap: !isProduction,
+      rollupOptions: {
+        // 多入口: admin.html(管理后台) + index.html(对外业务)
+        input: {
+          admin: fileURLToPath(new URL('./admin.html', import.meta.url)),
+          client: fileURLToPath(new URL('./index.html', import.meta.url)),
+        },
+        onwarn(warning, warn) {
+          // 第三方依赖的良性告警(polyfill 直接 eval / 误置的 #__PURE__ 注释)，非本项目代码，忽略
+          const loc = warning.id || warning.message || ''
+          if ((warning.code === 'EVAL' || warning.code === 'INVALID_ANNOTATION') && loc.includes('node_modules')) {
+            return
+          }
+          warn(warning)
+        },
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/echarts')) return 'echarts'
+          },
+        },
+      },
+      commonjsOptions: {
+        transformMixedEsModules: true,
+      },
+    },
+    optimizeDeps: {
+      rolldownOptions: {
+        transform: {
+          define: {
+            global: 'globalThis',
+          },
+        },
+      },
+    },
+    // 部署生产环境和开发环境下的URL。
+    // 默认情况下，vite 会假设你的应用是被部署在一个域名的根路径上
+    base: VITE_APP_ENV === 'production' ? '/' : '/',
+    // 注入到客户端：version_check.js 据此对比远端 build-info.txt 提示更新
+    // VITE_BUILD_HASH 由 scripts/build.js 注入 process.env，dev 下为空(只显示版本号不检测)
+    define: {
+      'import.meta.env.VITE_BUILD_HASH': JSON.stringify(process.env.VITE_BUILD_HASH || ''),
+      'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version || ''),
+    },
+    plugins,
+    resolve: {
+      // https://cn.vitejs.dev/config/#resolve-alias
+      alias: {
+        '~': fileURLToPath(new URL('./', import.meta.url)),
+        '@': fileURLToPath(new URL('./src', import.meta.url)),
+        'vue-i18n': 'vue-i18n/dist/vue-i18n.cjs.js',
+        process: 'process/browser',
+        crypto: 'crypto-browserify',
+        stream: 'stream-browserify',
+        zlib: 'browserify-zlib',
+        util: 'rollup-plugin-node-polyfills/polyfills/util',
+        sys: 'util',
+        events: 'rollup-plugin-node-polyfills/polyfills/events',
+        path: 'rollup-plugin-node-polyfills/polyfills/path',
+        querystring: 'rollup-plugin-node-polyfills/polyfills/qs',
+        url: 'rollup-plugin-node-polyfills/polyfills/url',
+        http: 'rollup-plugin-node-polyfills/polyfills/http',
+        https: 'rollup-plugin-node-polyfills/polyfills/http',
+        os: 'rollup-plugin-node-polyfills/polyfills/os',
+        assert: 'rollup-plugin-node-polyfills/polyfills/assert',
+        constants: 'rollup-plugin-node-polyfills/polyfills/constants',
+        _stream_duplex: 'rollup-plugin-node-polyfills/polyfills/readable-stream/duplex',
+        _stream_passthrough: 'rollup-plugin-node-polyfills/polyfills/readable-stream/passthrough',
+        _stream_readable: 'rollup-plugin-node-polyfills/polyfills/readable-stream/readable',
+        _stream_writable: 'rollup-plugin-node-polyfills/polyfills/readable-stream/writable',
+        _stream_transform: 'rollup-plugin-node-polyfills/polyfills/readable-stream/transform',
+        timers: 'rollup-plugin-node-polyfills/polyfills/timers',
+        console: 'rollup-plugin-node-polyfills/polyfills/console',
+        vm: 'rollup-plugin-node-polyfills/polyfills/vm',
+        tty: 'rollup-plugin-node-polyfills/polyfills/tty',
+        domain: 'rollup-plugin-node-polyfills/polyfills/domain',
+      },
+      // https://cn.vitejs.dev/config/#resolve-extensions
+      extensions: ['.mjs', '.js', '.ts', '.jsx', '.tsx', '.json', '.vue'],
+    },
+    // vite 相关配置
+    server: {
+      port: 80,
+      host: true,
+      open: false,
+      proxy: {
+        // https://cn.vitejs.dev/config/#server-proxy
+        '/dev-api': {
+          target: 'http://localhost:3000/api',
+          changeOrigin: true,
+          rewrite: (p) => p.replace(/^\/dev-api/, ''),
+        },
+        // 多后端切换(BackendSwitcher)开发代理：各后端在各自前缀下提供服务，不做 rewrite
+        // 端口/前缀如与本地实际不符请按需调整(Kotlin 9311 / Java 9411 / Py 9511 / C# 9611 / Go 9711 / Rust 9811 / PHP 9911)
+        '/api-go': { target: 'http://localhost:9711', changeOrigin: true },
+        '/api-rust': { target: 'http://localhost:9811', changeOrigin: true },
+        '/api-php': { target: 'http://localhost:9911', changeOrigin: true },
+        '/api-py': { target: 'http://localhost:9511', changeOrigin: true },
+        '/api-java': { target: 'http://localhost:9411', changeOrigin: true },
+        '/api-kotlin': { target: 'http://localhost:9311', changeOrigin: true },
+        '/api-cs': { target: 'http://localhost:9611', changeOrigin: true },
+        '/upload': {
+          target: 'http://localhost:3000',
+          changeOrigin: true,
+        },
+        // NestJS Swagger UI 代理（挂在服务根 /swagger-ui，非 API 前缀下）
+        // PHP swagger 走 /api-php 代理；Kotlin/C# swagger 走上面的去前缀代理条目
+        '/swagger-ui': {
+          target: 'http://localhost:3000',
+          changeOrigin: true,
+        },
+        // 原生 WebSocket 代理（各后端 ws 挂在服务根 /ws，前端用 /ws-<id> 路由到对应后端）
+        '/ws-go': { target: 'ws://localhost:9711', ws: true, changeOrigin: true, rewrite: (p) => p.replace(/^\/ws-go/, '/ws') },
+        '/ws-rust': { target: 'ws://localhost:9811', ws: true, changeOrigin: true, rewrite: (p) => p.replace(/^\/ws-rust/, '/ws') },
+        '/ws-kotlin': { target: 'ws://localhost:9311', ws: true, changeOrigin: true, rewrite: (p) => p.replace(/^\/ws-kotlin/, '/ws') },
+        '/ws-cs': { target: 'ws://localhost:9611', ws: true, changeOrigin: true, rewrite: (p) => p.replace(/^\/ws-cs/, '/ws') },
+        '/ws': {
+          target: 'ws://localhost:3000',
+          ws: true,
+          changeOrigin: true,
+        },
+      },
+    },
+    //fix:error:stdin>:7356:1: warning: "@charset" must be the first rule in the file
+    css: {
+      preprocessorOptions: {
+        scss: {
+          api: 'modern-compiler', // or 'modern'
+        },
+      },
+    },
+  }
+
+  if (isProduction) {
+    config.esbuild = {
+      drop: ['console', 'debugger'],
+    }
+  }
+
+  return config
+})

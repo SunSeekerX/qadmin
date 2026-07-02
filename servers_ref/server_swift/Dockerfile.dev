@@ -1,0 +1,21 @@
+# 开发镜像：Swift 官方镜像内重编热重载，本机零 Swift 工具链。
+# 源码由 compose bind-mount 进 /app；.build 与 SPM 缓存用具名卷加速增量编译。
+# Windows 本机装 Swift 困难，故 dev 走容器。改依赖（Package.swift）后 make dev-rebuild B=swift。
+FROM swift:5.10-jammy
+
+# WSL/bind-mount 下文件监听用轮询；进程 TZ UTC
+ENV TZ=UTC APP_ENV=development
+
+# 健康检查 / 常用工具
+RUN apt-get update -qq \
+    && apt-get install -y -qq --no-install-recommends curl libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# dev 端口
+EXPOSE 10111
+
+# 容器启动即（增量）编译并运行。每次改源码后 `make dev-restart` 触发重编。
+# 自动热重载需 watcher（如 watchman），骨架阶段用「改完重启」最简可靠。
+CMD ["swift", "run", "App"]

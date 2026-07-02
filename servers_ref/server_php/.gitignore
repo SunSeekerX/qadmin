@@ -1,0 +1,7 @@
+/vendor/
+/runtime/
+.env
+.env.local
+.env.production
+.env.production.*
+*.log

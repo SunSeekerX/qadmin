@@ -1,0 +1,14 @@
+# 构建产物
+target/
+*.log
+
+# env 含密钥，走宿主机挂载，绝不进镜像
+.env
+.env.*
+
+# 开发杂项
+.git
+.idea
+.vscode
+codegen-output/
+*.md

@@ -1,0 +1,17 @@
+tmp/
+logs_dev/
+server
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+vendor/
+.idea/
+.vscode/
+
+# 运行配置（生产凭证不提交，开发/示例提交）
+config/config.production.yaml
+config/config.production_*.yaml

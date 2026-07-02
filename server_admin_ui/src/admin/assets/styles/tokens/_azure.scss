@@ -1,0 +1,103 @@
+// Azure 主题 - 清爽蓝，参考客户端 azure 风格
+
+[data-admin-theme][data-theme="azure"] {
+  --t-color-primary: #2563eb;
+  --t-color-primary-hover: #1d4ed8;
+  --t-color-primary-light: rgba(37, 99, 235, 0.1);
+  --t-color-primary-ring: rgba(37, 99, 235, 0.35);
+  --t-color-success: #16a34a;
+  --t-color-warning: #d97706;
+  --t-color-danger: #dc2626;
+  --t-color-info: #64748b;
+
+  --t-bg-page: #f0f9ff;
+  --t-bg-surface: #ffffff;
+  --t-bg-surface-alt: #f0f9ff;
+  --t-bg-overlay: rgba(0, 0, 0, 0.5);
+  --t-bg-hover: rgba(37, 99, 235, 0.04);
+  --t-bg-active: rgba(37, 99, 235, 0.08);
+
+  --t-text-primary: #1e3a5f;
+  --t-text-secondary: #64748b;
+  --t-text-muted: #94a3b8;
+  --t-text-disabled: #cbd5e1;
+
+  --t-border: rgba(37, 99, 235, 0.15);
+  --t-border-light: rgba(37, 99, 235, 0.08);
+
+  --t-shadow-sm: 0 1px 2px rgba(37, 99, 235, 0.04);
+  --t-shadow: 0 1px 3px rgba(37, 99, 235, 0.06), 0 4px 16px rgba(37, 99, 235, 0.04);
+  --t-shadow-md: 0 4px 8px rgba(37, 99, 235, 0.08);
+  --t-shadow-lg: 0 10px 24px rgba(37, 99, 235, 0.1);
+
+  --t-table-header-bg: #f0f9ff;
+  --t-table-header-text: #1e3a5f;
+
+  --t-auth-gradient: linear-gradient(135deg, #f0f9ff, #e0f2fe, #f8fafc);
+
+  --t-scrollbar-track: transparent;
+  --t-scrollbar-thumb: #cbd5e1;
+  --t-scrollbar-thumb-hover: #94a3b8;
+
+  --t-sidebar-bg: #1e3a5f;
+  --t-sidebar-bg-sub: #172e4d;
+  --t-sidebar-bg-hover: rgba(255, 255, 255, 0.08);
+  --t-sidebar-bg-active: rgba(37, 99, 235, 0.2);
+  --t-sidebar-text: #bfdbfe;
+  --t-sidebar-text-active: #ffffff;
+  --t-sidebar-logo-bg: #1e3a5f;
+  --t-sidebar-logo-text: #ffffff;
+  --t-sidebar-border: transparent;
+  --t-sidebar-shadow: 2px 0 6px rgba(37, 99, 235, 0.08);
+}
+
+[data-admin-theme][data-theme="azure"].dark {
+  --t-color-primary: #3b82f6;
+  --t-color-primary-hover: #60a5fa;
+  --t-color-primary-light: rgba(59, 130, 246, 0.15);
+  --t-color-primary-ring: rgba(59, 130, 246, 0.35);
+  --t-color-success: #4ade80;
+  --t-color-warning: #fbbf24;
+  --t-color-danger: #f87171;
+  --t-color-info: #94a3b8;
+
+  --t-bg-page: #0c1929;
+  --t-bg-surface: #142136;
+  --t-bg-surface-alt: #1c2d44;
+  --t-bg-overlay: rgba(0, 0, 0, 0.6);
+  --t-bg-hover: rgba(59, 130, 246, 0.06);
+  --t-bg-active: rgba(59, 130, 246, 0.1);
+
+  --t-text-primary: #e0f2fe;
+  --t-text-secondary: #7dd3fc;
+  --t-text-muted: #38bdf8;
+  --t-text-disabled: #1e3a5f;
+
+  --t-border: rgba(59, 130, 246, 0.2);
+  --t-border-light: rgba(59, 130, 246, 0.1);
+
+  --t-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --t-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.15);
+  --t-shadow-md: 0 4px 8px rgba(0, 0, 0, 0.35);
+  --t-shadow-lg: 0 10px 24px rgba(0, 0, 0, 0.4);
+
+  --t-table-header-bg: #1c2d44;
+  --t-table-header-text: #e0f2fe;
+
+  --t-auth-gradient: linear-gradient(135deg, #0c1929, #142136, #0c1929);
+
+  --t-scrollbar-track: #142136;
+  --t-scrollbar-thumb: #1e3a5f;
+  --t-scrollbar-thumb-hover: #2563eb;
+
+  --t-sidebar-bg: #0a1628;
+  --t-sidebar-bg-sub: #060e1a;
+  --t-sidebar-bg-hover: rgba(255, 255, 255, 0.06);
+  --t-sidebar-bg-active: rgba(59, 130, 246, 0.2);
+  --t-sidebar-text: #bfdbfe;
+  --t-sidebar-text-active: #ffffff;
+  --t-sidebar-logo-bg: #0a1628;
+  --t-sidebar-logo-text: #e0f2fe;
+  --t-sidebar-border: transparent;
+  --t-sidebar-shadow: 2px 0 6px rgba(0, 0, 0, 0.3);
+}

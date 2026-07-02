@@ -1,0 +1,27 @@
+# 开发镜像：uvicorn --reload 热重载，本机零 Python 环境。
+# 源码由 compose bind-mount 进 /app；依赖装进镜像 site-packages（与 pyproject.toml 对齐）。
+# 增删依赖请同步改下方 pip 列表，再 make dev-rebuild B=py
+FROM python:3.11-slim
+
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 TZ=UTC APP_ENV=development
+
+WORKDIR /app
+
+# asyncmy/bcrypt 多为预编译 wheel，无需编译工具链；curl 做健康检查，tini 收子进程
+RUN apt-get update -qq \
+    && apt-get install -y -qq --no-install-recommends curl tini \
+    && rm -rf /var/lib/apt/lists/*
+
+# 依赖清单与 pyproject.toml [project].dependencies 对齐
+RUN pip install \
+    "fastapi>=0.115" "uvicorn[standard]>=0.34" "sqlalchemy[asyncio]>=2.0.36" \
+    "asyncmy>=0.2.10" "redis>=5.2" "pydantic>=2.10" "pydantic-settings>=2.7" \
+    "pyjwt>=2.10" "bcrypt>=4.2" "python-multipart>=0.0.18" "croniter>=3.0" \
+    "httpx>=0.28" "openpyxl>=3.1"
+
+# dev 端口；py 无 .env.development，全部配置由 compose 环境变量提供
+EXPOSE 9511
+
+ENTRYPOINT ["tini", "--"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "9511", "--reload"]

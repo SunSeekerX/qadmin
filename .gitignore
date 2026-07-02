@@ -1,0 +1,25 @@
+# 环境文件（生产凭证不提交，开发/示例提交）
+.env
+.env.local
+.env.production
+.env.production.*
+.env.production_*
+!.env.production.example
+!*.example
+
+# 日志
+*.log
+server_data/shared/logs/
+
+# 构建产物 / 编译缓存
+*.tsbuildinfo
+dist/
+
+# 上传文件
+server_data/shared/uploads/
+
+# 操作系统杂物
+.DS_Store
+Thumbs.db
+node_modules
+.pnpm-store

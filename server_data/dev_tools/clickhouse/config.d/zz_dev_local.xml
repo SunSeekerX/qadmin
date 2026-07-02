@@ -1,0 +1,33 @@
+<clickhouse>
+  <!-- 本地开发: 关 uncompressed cache, mark cache 压到 128M -->
+  <uncompressed_cache_size>0</uncompressed_cache_size>
+  <mark_cache_size>134217728</mark_cache_size>
+
+  <!-- 本地开发: 系统日志全关, 排查看代码日志即可, 省内存省磁盘 -->
+  <trace_log remove="1"/>
+  <metric_log remove="1"/>
+  <asynchronous_metric_log remove="1"/>
+  <processors_profile_log remove="1"/>
+  <query_log remove="1"/>
+  <query_thread_log remove="1"/>
+  <query_views_log remove="1"/>
+  <query_metric_log remove="1"/>
+  <part_log remove="1"/>
+  <text_log remove="1"/>
+  <error_log remove="1"/>
+  <latency_log remove="1"/>
+  <asynchronous_insert_log remove="1"/>
+  <backup_log remove="1"/>
+  <blob_storage_log remove="1"/>
+  <opentelemetry_span_log remove="1"/>
+  <session_log remove="1"/>
+  <zookeeper_log remove="1"/>
+  <transactions_info_log remove="1"/>
+  <filesystem_cache_log remove="1"/>
+  <filesystem_read_prefetches_log remove="1"/>
+  <s3queue_log remove="1"/>
+  <background_schedule_pool_log remove="1"/>
+
+  <!-- 文件日志只留 warning, 减少噪音 -->
+  <logger><level>warning</level></logger>
+</clickhouse>

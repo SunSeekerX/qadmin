@@ -1,0 +1,98 @@
+<template>
+  <div class="app-container">
+    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
+      <el-form-item label="手机号" prop="mobile">
+        <el-input v-model="queryParams.mobile" placeholder="请输入手机号" clearable style="width: 200px" @keyup.enter="handleQuery" />
+      </el-form-item>
+      <el-form-item label="发送状态" prop="sendStatus">
+        <el-select v-model="queryParams.sendStatus" placeholder="状态" clearable style="width: 140px">
+          <el-option label="待发" value="0" />
+          <el-option label="成功" value="1" />
+          <el-option label="失败" value="2" />
+        </el-select>
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" icon="Search" @click="handleQuery">搜索</el-button>
+        <el-button icon="Refresh" @click="resetQuery">重置</el-button>
+      </el-form-item>
+    </el-form>
+
+    <el-table ref="tableRef" v-loading="loading" :data="logList" :max-height="tableMaxHeight">
+      <el-table-column label="编号" align="center" prop="id" width="80" />
+      <el-table-column label="手机号" align="center" prop="mobile" width="140" />
+      <el-table-column label="模板编码" align="center" prop="templateCode" width="140" :show-overflow-tooltip="true" />
+      <el-table-column label="内容" align="center" prop="content" :show-overflow-tooltip="true" />
+      <el-table-column label="状态" align="center" width="90">
+        <template #default="scope">
+          <el-tag :type="statusTag(scope.row.sendStatus)">{{ statusLabel(scope.row.sendStatus) }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="失败原因" align="center" prop="errorMsg" :show-overflow-tooltip="true" />
+      <el-table-column label="时间" align="center" prop="createTime" width="210">
+        <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
+      </el-table-column>
+    </el-table>
+
+    <pagination
+      v-show="total > 0"
+      :total="total"
+      v-model:page="queryParams.pageNum"
+      v-model:limit="queryParams.pageSize"
+      storage-key="system:sms_log"
+      @pagination="getList"
+    />
+  </div>
+</template>
+
+<script setup name="SmsLog">
+import { listSmsLog } from '@/admin/libs/http_api.js'
+import { useTableMaxHeight } from '@/admin/libs/composables.js'
+import * as pagePref from '@/admin/libs/page_pref.js'
+import useAppStore from '@/admin/store/modules/app.js'
+import { formatDateTime } from '@/shared/libs/lib.js'
+
+const { proxy } = getCurrentInstance()
+
+const tableRef = ref(null)
+const tableMaxHeight = useTableMaxHeight(tableRef)
+const isMobile = computed(() => useAppStore().device === 'mobile')
+
+const logList = ref([])
+const loading = ref(true)
+const showSearch = ref(true)
+const total = ref(0)
+
+const data = reactive({
+  queryParams: {
+    pageNum: 1,
+    pageSize: pagePref.initPageSize('system:sms_log', 10),
+    mobile: undefined,
+    sendStatus: undefined,
+  },
+})
+const { queryParams } = toRefs(data)
+
+const statusLabel = (s) => (s === '1' ? '成功' : s === '2' ? '失败' : '待发')
+const statusTag = (s) => (s === '1' ? 'success' : s === '2' ? 'danger' : 'info')
+
+async function getList() {
+  loading.value = true
+  const response = await listSmsLog(queryParams.value)
+  loading.value = false
+  if (!response) return
+  logList.value = response.data.rows
+  total.value = response.data.total
+}
+
+function handleQuery() {
+  queryParams.value.pageNum = 1
+  getList()
+}
+
+function resetQuery() {
+  proxy.resetForm('queryRef')
+  handleQuery()
+}
+
+getList()
+</script>

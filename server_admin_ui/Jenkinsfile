@@ -1,0 +1,66 @@
+pipeline {
+    agent any
+
+    options {
+        disableConcurrentBuilds()
+    }
+
+    tools {
+        nodejs 'v24'
+    }
+
+    environment {
+        DEPLOY_DIR = '/www/wwwroot/qadmin'
+    }
+
+    stages {
+        stage('构建') {
+            steps {
+                dir('server_admin_ui') {
+                    sh 'command -v pnpm >/dev/null 2>&1 || npm install -g pnpm'
+                    sh 'pnpm install --frozen-lockfile'
+                    sh 'pnpm run build:prod'
+                    sh 'tar -czf dist.tar.gz -C dist .'
+                }
+            }
+        }
+
+        stage('部署') {
+            steps {
+                sshPublisher(
+                    publishers: [
+                        sshPublisherDesc(
+                            configName: 'us_1',
+                            verbose: true,
+                            transfers: [
+                                sshTransfer(
+                                    sourceFiles: 'server_admin_ui/dist.tar.gz',
+                                    removePrefix: 'server_admin_ui/',
+                                    remoteDirectory: "${DEPLOY_DIR}",
+                                    execCommand: """
+                                        set -e
+                                        cd ${DEPLOY_DIR}
+                                        rm -rf _new_release
+                                        mkdir _new_release
+                                        tar -zxf dist.tar.gz -C _new_release
+                                        find . -mindepth 1 \\( -name _new_release -o -name .htaccess -o -name .user.ini -o -name favicon.ico -o -name dist.tar.gz -o -name .well-known \\) -prune -o -print0 | xargs -0 rm -rf
+                                        cp -a _new_release/. ./
+                                        rm -rf _new_release dist.tar.gz
+                                    """.stripIndent().trim()
+                                )
+                            ]
+                        )
+                    ]
+                )
+            }
+        }
+    }
+
+    post {
+        always {
+            sh 'rm -f server_admin_ui/dist.tar.gz'
+        }
+        success { echo '部署成功' }
+        failure { echo '部署失败' }
+    }
+}

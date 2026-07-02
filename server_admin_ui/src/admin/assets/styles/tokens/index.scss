@@ -1,0 +1,16 @@
+// Design Token 系统入口
+// 加载顺序: 默认主题(slate) → 颜色主题 → 人格主题 → EP桥接 → 兼容别名 → FX覆盖
+
+@use 'slate';
+@use 'azure';
+@use 'zinc';
+@use 'emerald';
+@use 'classic';
+@use 'muted';
+@use 'macos';
+@use 'smartisan';
+@use 'base';
+@use 'compat';
+@use 'classic_fx';
+@use 'macos_fx';
+@use 'smartisan_fx';

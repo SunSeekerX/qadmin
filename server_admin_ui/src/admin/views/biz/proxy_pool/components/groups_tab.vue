@@ -1,0 +1,148 @@
+<template>
+  <div>
+    <div class="mb-4 flex flex-wrap gap-2 items-center">
+      <el-button type="primary" size="small" @click="openDialog()" v-if="hasPermiOr(['biz:proxy:add'])">新增分组</el-button>
+      <el-popconfirm v-if="selectedIds.length && hasPermiOr(['biz:proxy:remove'])" :title="`确定删除选中的 ${selectedIds.length} 个分组?`" @confirm="handleBatchDelete">
+        <template #reference><el-button size="small" type="danger" plain>批量删除({{ selectedIds.length }})</el-button></template>
+      </el-popconfirm>
+    </div>
+
+    <el-table ref="tableRef" :data="store.groups" v-loading="store.initLoading" border size="small" :max-height="tableMaxHeight" @selection-change="handleSelectionChange">
+      <el-table-column type="selection" width="40" />
+      <el-table-column prop="id" label="ID" width="80">
+        <template #default="{ row }"><span class="cursor-pointer" @click="copy(row.id)">{{ row.id }}</span></template>
+      </el-table-column>
+      <el-table-column prop="name" label="名称" min-width="150">
+        <template #default="{ row }"><span class="cursor-pointer" @click="copy(row.name)">{{ row.name }}</span></template>
+      </el-table-column>
+      <el-table-column prop="description" label="描述" min-width="200" show-overflow-tooltip />
+      <el-table-column label="状态" width="80">
+        <template #default="{ row }">
+          <el-tag :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '启用' : '禁用' }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column prop="sort" label="排序" width="80" />
+      <el-table-column label="操作" width="150" :fixed="isMobile ? false : 'right'">
+        <template #default="{ row }">
+          <div class="flex flex-wrap gap-1">
+            <el-button type="primary" size="small" @click="openDialog(row)" v-if="hasPermiOr(['biz:proxy:edit'])">编辑</el-button>
+            <el-popconfirm title="确定删除？" @confirm="handleDelete(row.id)" v-if="hasPermiOr(['biz:proxy:remove'])">
+              <template #reference><el-button type="danger" size="small" plain>删除</el-button></template>
+            </el-popconfirm>
+          </div>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑分组' : '新增分组'" :width="isMobile ? '95%' : '680px'">
+      <el-form :model="form" label-width="auto">
+        <el-form-item label="名称" required>
+          <el-input v-model="form.name" placeholder="分组名称" />
+        </el-form-item>
+        <el-form-item label="描述">
+          <el-input v-model="form.description" type="textarea" :rows="2" placeholder="分组描述" />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-select v-model="form.status" style="width: 100%">
+            <el-option label="启用" :value="1" />
+            <el-option label="禁用" :value="0" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="排序">
+          <el-input-number v-model="form.sort" :min="0" />
+        </el-form-item>
+      </el-form>
+      <div class="mt-4">
+        <div class="text-sm font-medium text-t-secondary mb-2">传输配置（覆盖全局默认）</div>
+        <TransportConfigForm v-model="form.transportConfig" :inherited="store.transportConfig" />
+      </div>
+      <template #footer>
+        <el-button text type="info" @click="form.transportConfig = {}; ElMessage.success('已重置为默认')" class="!float-left">重置传输配置</el-button>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleSubmit" :loading="submitting">确定</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed } from 'vue'
+import { ElMessage } from 'element-plus'
+
+import useAppStore from '@/admin/store/modules/app.js'
+import { useTableMaxHeight } from '@/admin/libs/composables.js'
+import { hasPermiOr } from '@/admin/libs/permission.js'
+import * as httpApis from '../http_api.js'
+import { useProxyPoolStore } from '../store.js'
+import TransportConfigForm from './transport_config_form.vue'
+
+const store = useProxyPoolStore()
+const appStore = useAppStore()
+const isMobile = computed(() => appStore.device === 'mobile')
+const tableRef = ref(null)
+const tableMaxHeight = useTableMaxHeight(tableRef)
+
+const copy = (val) => { if (val == null || val === '') return; navigator.clipboard.writeText(String(val)).then(() => ElMessage.success('已复制')).catch((e) => { console.error(e); ElMessage.error('复制失败') }) }
+
+const selectedIds = ref([])
+const handleSelectionChange = (rows) => { selectedIds.value = rows.map(r => r.id) }
+
+const handleBatchDelete = async () => {
+  let success = 0
+  for (const id of selectedIds.value) {
+    const res = await httpApis.deleteProxyGroupApi(id)
+    if (!res) continue
+    if (res.code === 200) { store.removeGroup(id); success++ }
+  }
+  if (success) ElMessage.success(`成功删除 ${success} 个`)
+  selectedIds.value = []
+}
+
+const dialogVisible = ref(false)
+const editingId = ref(null)
+const submitting = ref(false)
+const form = ref({ name: '', description: '', status: 1, sort: 0, transportConfig: {} })
+
+const openDialog = (row) => {
+  if (row) {
+    editingId.value = row.id
+    form.value = { name: row.name, description: row.description, status: row.status, sort: row.sort, transportConfig: row.transportConfig ? { ...row.transportConfig } : {} }
+  } else {
+    editingId.value = null
+    form.value = { name: '', description: '', status: 1, sort: 0, transportConfig: {} }
+  }
+  dialogVisible.value = true
+}
+
+const handleSubmit = async () => {
+  if (!form.value.name?.trim()) { ElMessage.error('请填写名称'); return }
+  submitting.value = true
+  if (editingId.value) {
+    const res = await httpApis.updateProxyGroupApi(editingId.value, form.value)
+    if (!res || res.code !== 200) { submitting.value = false; return }
+    const patchData = { ...form.value }
+    if (patchData.transportConfig) {
+      const cleaned = {}
+      for (const [k, v] of Object.entries(patchData.transportConfig)) {
+        if (v !== null && v !== undefined) cleaned[k] = v
+      }
+      patchData.transportConfig = Object.keys(cleaned).length ? cleaned : null
+    }
+    store.patchGroup(editingId.value, patchData)
+  } else {
+    const res = await httpApis.createProxyGroupApi(form.value)
+    if (!res || res.code !== 200) { submitting.value = false; return }
+    store.refreshInit()
+  }
+  ElMessage.success('操作成功')
+  dialogVisible.value = false
+  submitting.value = false
+}
+
+const handleDelete = async (id) => {
+  const res = await httpApis.deleteProxyGroupApi(id)
+  if (!res || res.code !== 200) return
+  ElMessage.success('删除成功')
+  store.removeGroup(id)
+}
+</script>

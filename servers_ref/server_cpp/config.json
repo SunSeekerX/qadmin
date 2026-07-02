@@ -1,0 +1,13 @@
+{
+  "_comment": "Drogon 运行参数。DB/Redis/监听端口由 main.cc 从环境变量(Env)装配，是单一入口；本文件仅放与业务无关的运行调优。main.cc 未调用 loadConfigFile，本文件当前不被加载，保留作为可选调优入口与文档。",
+  "app": {
+    "threads_num": 0,
+    "enable_session": false,
+    "document_root": "",
+    "max_connections": 100000,
+    "log": {
+      "use_spdlog": false,
+      "log_level": "DEBUG"
+    }
+  }
+}

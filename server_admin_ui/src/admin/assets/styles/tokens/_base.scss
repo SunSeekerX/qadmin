@@ -1,0 +1,69 @@
+// Design Token 基础层 - 全局常量 + Element Plus 变量桥接
+// 形态 token (圆角/过渡/字体/密度) 已移到各主题文件，由主题自行定义
+
+// 全局常量 — 所有页面共享，不随主题变化
+:root {
+  --t-font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  --t-font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+  --admin-text-shadow: 0px 0px 1px #acacac;
+}
+
+:root[data-admin-theme] {
+  // ========== 全局常量（不随主题变化）==========
+  --t-radius-full: 9999px;
+
+  // ========== Focus Ring ==========
+  --t-ring-width: 2px;
+  --t-ring-color: var(--t-color-primary-ring);
+  --t-ring-offset: 2px;
+  --t-ring-offset-color: var(--t-bg-surface);
+}
+
+// EP 变量桥接 — 需要同时覆盖 :root 和 html.dark
+// 因为 element-plus/theme-chalk/dark/css-vars.css 用 html.dark 选择器声明暗色值
+// :root 的优先级低于 html.dark，导致暗色模式下桥接被 EP 默认暗色覆盖
+html[data-admin-theme],
+html.dark[data-admin-theme] {
+  // 背景
+  --el-bg-color: var(--t-bg-surface);
+  --el-bg-color-page: var(--t-bg-page);
+  --el-bg-color-overlay: var(--t-bg-surface);
+
+  // 文字
+  --el-text-color-primary: var(--t-text-primary);
+  --el-text-color-regular: var(--t-text-secondary);
+  --el-text-color-secondary: var(--t-text-muted);
+  --el-text-color-placeholder: var(--t-text-muted);
+  --el-text-color-disabled: var(--t-text-disabled);
+
+  // 边框
+  --el-border-color: var(--t-border);
+  --el-border-color-light: var(--t-border-light);
+  --el-border-color-lighter: var(--t-border-light);
+  --el-border-color-extra-light: var(--t-border-light);
+  --el-border-color-dark: var(--t-border);
+  --el-border-color-darker: var(--t-border);
+
+  // 填充
+  --el-fill-color: var(--t-bg-surface-alt);
+  --el-fill-color-light: var(--t-bg-surface-alt);
+  --el-fill-color-lighter: var(--t-bg-surface);
+  --el-fill-color-blank: var(--t-bg-surface);
+
+  // 圆角
+  --el-border-radius-base: var(--t-radius);
+  --el-border-radius-small: var(--t-radius-sm);
+  --el-border-radius-round: var(--t-radius-full);
+
+  // 字体
+  --el-font-family: var(--t-font-family);
+
+  // 阴影
+  --el-box-shadow: var(--t-shadow);
+  --el-box-shadow-light: var(--t-shadow-sm);
+  --el-box-shadow-lighter: var(--t-shadow-sm);
+  --el-box-shadow-dark: var(--t-shadow-lg);
+
+  // 遮罩
+  --el-mask-color: var(--t-bg-overlay, rgba(0, 0, 0, 0.5));
+}

@@ -1,0 +1,13 @@
+{
+  "name": "qadmin",
+  "private": true,
+  "version": "0.0.0",
+  "description": "qadmin 通用后台管理底座 —— 仓库根本地开发命令（操作全在容器内跑，宿主机只需 Docker）",
+  "scripts": {
+    "setup": "node server_data/dev_tools/run_docker.js \"docker compose -f server_data/dev_tools/dev_env.compose.yml up -d mysql redis clickhouse && docker compose -f server_data/dev_tools/dev_tools.compose.yml run --rm mysqlc && docker compose -f server_data/dev_tools/dev_tools.compose.yml run --rm chc\"",
+    "reset": "node server_data/dev_tools/run_docker.js \"docker compose -f server_data/dev_tools/dev_env.compose.yml up -d mysql redis clickhouse && docker compose -f server_data/dev_tools/dev_tools.compose.yml run --rm mysqlc && docker compose -f server_data/dev_tools/dev_tools.compose.yml run --rm redisc && docker compose -f server_data/dev_tools/dev_tools.compose.yml run --rm chc reset\"",
+    "up": "node server_data/dev_tools/run_docker.js \"docker compose -f server_data/dev_tools/dev_env.compose.yml up -d mysql redis clickhouse\"",
+    "down": "node server_data/dev_tools/run_docker.js \"docker compose -f server_data/dev_tools/dev_env.compose.yml down\"",
+    "host_ip": "node server_data/dev_tools/host_ip.js"
+  }
+}

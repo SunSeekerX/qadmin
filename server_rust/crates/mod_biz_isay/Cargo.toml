@@ -1,0 +1,15 @@
+[package]
+name = "qadmin_mod_biz_isay"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+qadmin_core = { workspace = true }
+qadmin_infra = { workspace = true }
+qadmin_middleware = { workspace = true }
+axum = { workspace = true }
+sea-orm = { workspace = true }
+serde = { workspace = true }
+validator = { workspace = true }
+fred = { workspace = true }
+chrono = { workspace = true }

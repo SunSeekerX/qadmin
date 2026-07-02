@@ -1,0 +1,22 @@
+// 向后兼容别名 --admin-* → --t-*
+// 现有 45+ 文件使用 var(--admin-*) 无需修改
+
+:root[data-admin-theme] {
+  --admin-bg-page: var(--t-bg-page);
+  --admin-bg-surface: var(--t-bg-surface);
+  --admin-bg-surface-alt: var(--t-bg-surface-alt);
+  --admin-bg-hover: var(--t-bg-hover);
+  --admin-text-primary: var(--t-text-primary);
+  --admin-text-secondary: var(--t-text-secondary);
+  --admin-text-muted: var(--t-text-muted);
+  --admin-border: var(--t-border);
+  --admin-shadow: var(--t-shadow);
+  --admin-text-shadow: 0px 0px 1px #acacac;
+  --admin-table-header-bg: var(--t-table-header-bg);
+  --admin-table-header-text: var(--t-table-header-text);
+  --admin-auth-gradient: var(--t-auth-gradient);
+}
+
+html.dark[data-admin-theme] {
+  --admin-text-shadow: none;
+}

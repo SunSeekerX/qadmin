@@ -1,0 +1,15 @@
+# 构建产物 / 临时
+tmp/
+bin/
+*.exe
+*.log
+
+# 配置含密钥，走宿主机挂载，绝不进镜像
+config/config.*.yaml
+
+# 开发杂项
+.git
+.idea
+.vscode
+codegen-output/
+*.md

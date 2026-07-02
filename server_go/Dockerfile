@@ -1,0 +1,39 @@
+# ============================================================
+# Stage 1: build (纯 Go, CGO_ENABLED=0 静态编译)
+# ============================================================
+FROM golang:1.25-alpine AS builder
+
+WORKDIR /app
+
+# 先拷依赖清单，利用层缓存（依赖不变则不重新下载）
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+
+# 静态二进制，去符号表减小体积
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+    -ldflags="-s -w" \
+    -o qadmin_go ./cmd/server
+
+# ============================================================
+# Stage 2: runtime (alpine, 仅需 CA 证书 + 时区 + curl 健康检查)
+# ============================================================
+FROM alpine:3.20
+
+RUN apk add --no-cache ca-certificates tzdata curl
+
+WORKDIR /app
+
+COPY --from=builder /app/qadmin_go ./qadmin_go
+
+# 容器内数据目录：日志 + 上传（与 nest 对齐，宿主机挂载到此）
+RUN mkdir -p /app/data/logs /app/data/uploads
+
+ENV TZ=UTC
+
+# 生产 9712；config/config.${APP_ENV}.yaml 由宿主机挂载到 /app/config（含密钥，不进镜像）
+EXPOSE 9712
+
+# 靠 APP_ENV 选配置：docker run --env APP_ENV=production
+ENTRYPOINT ["./qadmin_go"]

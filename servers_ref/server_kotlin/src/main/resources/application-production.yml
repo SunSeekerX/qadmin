@@ -1,0 +1,27 @@
+# 生产环境：全部从环境变量读取，缺失即启动失败（不设防御性默认值）。
+# 部署时通过 systemd EnvironmentFile 或容器 --env-file 注入。
+spring:
+  datasource:
+    url: jdbc:mysql://${DB_HOST}:${DB_PORT}/${DB_DATABASE}?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT}
+      database: ${REDIS_DB}
+      password: ${REDIS_PASSWORD}
+
+server:
+  port: ${SERVER_PORT}
+
+app:
+  api-prefix: ${API_GLOBAL_PREFIX:/api-kotlin}
+  is-demo-env: ${IS_DEMO_ENV:false}
+  is-open-doc: ${IS_OPEN_DOC:false}
+  upload-path: ${UPLOAD_PATH}
+  jwt-secret: ${JWT_SECRET}
+  token-period: ${TOKEN_PERIOD:86400}
+  field-encrypt-key: ${FIELD_ENCRYPT_KEY}
+  disable-cron: ${DISABLE_CRON:false}
+  public-domain: ${PUBLIC_DOMAIN}

@@ -1,0 +1,1703 @@
+对比 3 个后端: nestjs(http://localhost:3000/api), go(http://localhost:9711/api-go), rust(http://localhost:9811/api)
+
+  nestjs: admin 登录 OK
+  go: admin 登录 OK
+  rust: admin 登录 OK
+
+========== 只读结构对比 ==========
+
+总计 155 | 一致 48 | 结构差异 86 | 状态码不一致 17 | 一致拒绝 0 | 跳过 4 | 数据不足 0
+
+---------- 结构差异（字段缺失/类型不一致） ----------
+
+[DIFF] captcha_image — 获取图形验证码（公开，后端存活探针）
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.captchaEnabled": nestjs=present, go=MISSING, rust=present
+  missing @ "data.img": nestjs=MISSING, go=present, rust=present
+  missing @ "data.uuid": nestjs=MISSING, go=present, rust=present
+
+[DIFF] get_info — 获取当前登录用户信息（权限/角色/用户）
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.user.tenantId": nestjs=present, go=MISSING, rust=present
+  missing @ "data.user.dept": nestjs=present, go=present, rust=MISSING
+  missing @ "data.user.posts": nestjs=present, go=present, rust=MISSING
+  missing @ "data.user.roles": nestjs=present, go=present, rust=MISSING
+
+[DIFF] get_routers — 获取当前用户菜单路由
+  status: nestjs=200, go=200, rust=200
+  missing @ "data[0].meta.link": nestjs=present, go=present, rust=MISSING
+  missing @ "data[0].children[0].meta.link": nestjs=present, go=present, rust=MISSING
+  missing @ "data[0].children[0].alwaysShow": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] list_users — 分页查询用户列表
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.rows[0].tenantId": nestjs=present, go=MISSING, rust=present
+  type_mismatch @ "data.rows[0].loginDate": nestjs=null, go=string, rust=string
+  missing @ "data.rows[0].dept.createTime": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.updateTime": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.createBy": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.updateBy": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.remark": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.tenantId": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.deptId": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.orderNum": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.leader": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.phone": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.email": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.status": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.delFlag": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.parentDeptId": nestjs=present, go=MISSING, rust=MISSING
+  missing @ "data.rows[0].dept.mpath": nestjs=present, go=MISSING, rust=MISSING
+  missing @ "data.rows[0].dept.parentId": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] list_users_filter — 按用户名筛选
+  status: nestjs=200, go=200, rust=200
+  array_empty_mismatch @ "data.rows[]": nestjs=0, go=1, rust=1
+
+[DIFF] get_profile — 获取当前用户个人信息
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.user": nestjs=present, go=MISSING, rust=MISSING
+  missing @ "data.data": nestjs=MISSING, go=present, rust=present
+
+[DIFF] get_user_by_id — 按 ID 获取用户详情（真实 id 自动解析）
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.user": nestjs=present, go=MISSING, rust=MISSING
+  missing @ "data.posts[0].tenantId": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.posts[0].updateTime": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.posts[0].updateBy": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.roles[0].dataScope": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.roles[0].menuCheckStrictly": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.roles[0].deptCheckStrictly": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.roles[0].delFlag": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.roles[0].tenantId": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.roles[0].updateTime": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.roles[0].updateBy": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.data": nestjs=MISSING, go=present, rust=present
+
+[DIFF] get_auth_role — 获取用户的角色授权
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.roles[0].dataScope": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.roles[0].menuCheckStrictly": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.roles[0].deptCheckStrictly": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.roles[0].delFlag": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.roles[0].tenantId": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.roles[0].updateTime": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.roles[0].updateBy": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.user.tenantId": nestjs=present, go=MISSING, rust=present
+  missing @ "data.user.dept": nestjs=present, go=present, rust=MISSING
+  missing @ "data.user.posts": nestjs=present, go=present, rust=MISSING
+  missing @ "data.user.roles": nestjs=present, go=present, rust=MISSING
+
+[DIFF] list_roles — 分页查询角色列表
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.rows[0].dataScope": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].menuCheckStrictly": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].deptCheckStrictly": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].delFlag": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].tenantId": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].updateTime": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].updateBy": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] get_role_by_id — 按 ID 获取角色详情
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.tenantId": nestjs=present, go=MISSING, rust=present
+
+[DIFF] list_depts — 查询部门列表（树）
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data[0].parentId": nestjs=string, go=string, rust=number
+  missing @ "data[0].leader": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data[0].phone": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data[0].email": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data[0].delFlag": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data[0].updateTime": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data[0].createBy": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data[0].updateBy": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data[0].remark": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] get_dept_by_id — 按 ID 获取部门详情
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data.parentId": nestjs=string, go=string, rust=number
+  missing @ "data.delFlag": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.updateTime": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.createBy": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.updateBy": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.remark": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] list_menus — 查询菜单列表（树）
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data[0].parentId": nestjs=string, go=number, rust=null
+  missing @ "data[0].path": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data[0].query": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data[0].isFrame": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data[0].isCache": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data[0].visible": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data[0].mpath": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data[0].updateTime": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data[0].createBy": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data[0].updateBy": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data[0].remark": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] menu_treeselect — 菜单下拉树
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data[0].parentId": nestjs=null, go=null, rust=number
+  missing @ "data[0].children": nestjs=present, go=MISSING, rust=present
+
+[DIFF] get_menu_by_id — 按 ID 获取菜单详情
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data.parentId": nestjs=string, go=number, rust=null
+  missing @ "data.mpath": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.updateTime": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.createBy": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.updateBy": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.remark": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] list_dict_data — 分页查询字典数据（dictType 必填，后端 DTO 强约束）
+  status: nestjs=200, go=200, rust=200
+  array_empty_mismatch @ "data.rows[]": nestjs=2, go=2, rust=0
+
+[DIFF] get_dicts_by_type — 按字典类型取字典数据（内置 sys_normal_disable）
+  status: nestjs=200, go=200, rust=200
+  array_empty_mismatch @ "data[]": nestjs=2, go=2, rust=0
+
+[DIFF] list_posts — 分页查询岗位
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.rows[0].tenantId": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].updateTime": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].updateBy": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] list_posts_filter — 按岗位名称筛选
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.rows[0].tenantId": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].updateTime": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].updateBy": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] get_post_by_id — 按 ID 获取岗位（真实 id 自动解析）
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.tenantId": nestjs=present, go=MISSING, rust=present
+
+[DIFF] list_notices — 分页查询通知公告
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.rows[0].noticeContent": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].tenantId": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].updateTime": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].updateBy": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].remark": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] get_notice_by_id — 按 ID 获取通知
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.tenantId": nestjs=present, go=MISSING, rust=present
+
+[DIFF] server_info — 服务器监控信息（CPU/内存/磁盘）；原 /monitor/server 已并入 /monitor/dashboard
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data.server.cpu.used": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.server.cpu.sys": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.server.cpu.free": nestjs=string, go=string, rust=number
+  missing @ "data.server.cpu.scope": nestjs=present, go=present, rust=MISSING
+  missing @ "data.server.cpu.total": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.server.cpu.wait": nestjs=MISSING, go=MISSING, rust=present
+  type_mismatch @ "data.server.mem.total": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.server.mem.used": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.server.mem.free": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.server.mem.usage": nestjs=string, go=string, rust=number
+  missing @ "data.server.mem.scope": nestjs=present, go=present, rust=MISSING
+  type_mismatch @ "data.server.sysFiles[0].total": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.server.sysFiles[0].free": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.server.sysFiles[0].used": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.server.sysFiles[0].usage": nestjs=string, go=string, rust=number
+  missing @ "data.server.node.title": nestjs=present, go=MISSING, rust=present
+  missing @ "data.server.node.execPath": nestjs=present, go=MISSING, rust=present
+  missing @ "data.server.node.argv": nestjs=present, go=MISSING, rust=MISSING
+  missing @ "data.server.node.numGoroutine": nestjs=MISSING, go=present, rust=MISSING
+  missing @ "data.redis.info.used_cpu_user_children": nestjs=present, go=present, rust=MISSING
+  missing @ "data.redis.info.aof_enabled": nestjs=present, go=present, rust=MISSING
+  missing @ "data.redis.info.rdb_last_bgsave_status": nestjs=present, go=present, rust=MISSING
+  missing @ "data.clickhouse": nestjs=present, go=present, rust=MISSING
+  missing @ "data.process.memory": nestjs=present, go=MISSING, rust=present
+  missing @ "data.process.cpu": nestjs=present, go=MISSING, rust=present
+  missing @ "data.process.handles": nestjs=present, go=MISSING, rust=present
+  missing @ "data.process.eventLoop": nestjs=present, go=MISSING, rust=present
+  missing @ "data.process.mysqlPools": nestjs=present, go=MISSING, rust=present
+  missing @ "data.process.mysqlServer": nestjs=present, go=MISSING, rust=present
+  missing @ "data.process.redis": nestjs=present, go=MISSING, rust=present
+  missing @ "data.process.gc": nestjs=present, go=MISSING, rust=present
+  missing @ "data.process.memoryRss": nestjs=MISSING, go=present, rust=MISSING
+  missing @ "data.process.heapUsed": nestjs=MISSING, go=present, rust=MISSING
+  missing @ "data.process.heapTotal": nestjs=MISSING, go=present, rust=MISSING
+  missing @ "data.process.heapSys": nestjs=MISSING, go=present, rust=MISSING
+  missing @ "data.process.numGoroutine": nestjs=MISSING, go=present, rust=MISSING
+  missing @ "data.process.numGC": nestjs=MISSING, go=present, rust=MISSING
+  missing @ "data.process.gcPauseTotal": nestjs=MISSING, go=present, rust=MISSING
+  missing @ "data.cluster.metrics.54580_go.mysqlServer": nestjs=present, go=MISSING, rust=present
+  missing @ "data.cluster.metrics.54580_go.nativeContexts": nestjs=present, go=MISSING, rust=present
+  missing @ "data.cluster.metrics.54580_go.redis": nestjs=present, go=MISSING, rust=present
+  missing @ "data.cluster.metrics.54580_go.requests": nestjs=present, go=MISSING, rust=present
+  missing @ "data.cluster.slots.rust_ZERO10_138136": nestjs=present, go=MISSING, rust=present
+  missing @ "data.cluster.slots.884193_go": nestjs=present, go=MISSING, rust=present
+  missing @ "data.cluster.slots.54580_go": nestjs=present, go=MISSING, rust=present
+  missing @ "data.cluster.slots.101568_nestjs": nestjs=present, go=MISSING, rust=present
+
+[DIFF] cache_info — Redis 缓存监控信息
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data.commandStats[0].value": nestjs=string, go=number, rust=string
+  missing @ "data.info.redis_git_sha1": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.redis_git_dirty": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.redis_build_id": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.os": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.arch_bits": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.monotonic_clock": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.multiplexing_api": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.atomicvar_api": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.gcc_version": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.process_id": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.process_supervised": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.run_id": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.server_time_usec": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.uptime_in_seconds": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.hz": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.configured_hz": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.lru_clock": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.executable": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.config_file": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.io_threads_active": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.listener0": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.cluster_connections": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.maxclients": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.client_recent_max_input_buffer": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.client_recent_max_output_buffer": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.blocked_clients": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.tracking_clients": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.pubsub_clients": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.watching_clients": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.clients_in_timeout_table": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.active_clients": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_watched_keys": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_blocking_keys": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_blocking_keys_on_nokey": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_rss": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_rss_human": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_peak": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_peak_human": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_peak_time": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_peak_perc": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_overhead": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_startup": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_dataset": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_dataset_perc": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.allocator_allocated": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.allocator_active": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.allocator_resident": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.allocator_muzzy": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_system_memory": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_system_memory_human": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_lua": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_vm_eval": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_lua_human": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_scripts_eval": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.number_of_cached_scripts": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.number_of_functions": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.number_of_libraries": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_vm_functions": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_vm_total": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_vm_total_human": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_functions": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_scripts": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_memory_scripts_human": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.maxmemory": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.maxmemory_policy": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.allocator_frag_ratio": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.allocator_frag_bytes": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.allocator_rss_ratio": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.allocator_rss_bytes": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.rss_overhead_ratio": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.rss_overhead_bytes": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.mem_fragmentation_ratio": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.mem_fragmentation_bytes": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.mem_not_counted_for_evict": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.mem_replication_backlog": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.mem_total_replication_buffers": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.mem_replica_full_sync_buffer": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.mem_clients_slaves": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.mem_clients_normal": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.mem_clients_normal_shared": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.mem_clients_normal_unshared": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.mem_cluster_slot_migration_output_buffer": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.mem_cluster_slot_migration_input_buffer": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.mem_cluster_slot_migration_input_buffer_peak": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.mem_cluster_links": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.mem_aof_buffer": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.mem_allocator": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.mem_overhead_db_hashtable_rehashing": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.active_defrag_running": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.lazyfree_pending_objects": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.lazyfreed_objects": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.loading": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.async_loading": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.current_cow_peak": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.current_cow_size": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.current_cow_size_age": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.current_fork_perc": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.current_save_keys_processed": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.current_save_keys_total": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.rdb_changes_since_last_save": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.rdb_bgsave_in_progress": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.rdb_last_save_time": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.rdb_last_bgsave_time_sec": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.rdb_current_bgsave_time_sec": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.rdb_saves": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.rdb_saves_consecutive_failures": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.rdb_last_cow_size": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.rdb_last_load_keys_expired": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.rdb_last_load_keys_loaded": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.aof_rewrite_in_progress": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.aof_rewrite_scheduled": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.aof_last_rewrite_time_sec": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.aof_current_rewrite_time_sec": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.aof_last_bgrewrite_status": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.aof_rewrites": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.aof_rewrites_consecutive_failures": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.aof_last_write_status": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.aof_last_cow_size": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.module_fork_in_progress": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.module_fork_last_cow_size": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.io_thread_0": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_connections_received": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_commands_processed": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.instantaneous_ops_per_sec": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_net_input_bytes": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_net_output_bytes": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_net_repl_input_bytes": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_net_repl_output_bytes": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.instantaneous_input_repl_kbps": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.instantaneous_output_repl_kbps": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.rejected_connections": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.sync_full": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.sync_partial_ok": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.sync_partial_err": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.expired_subkeys": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.expired_subkeys_active": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.expired_keys": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.expired_keys_active": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.expired_stale_perc": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.expired_time_cap_reached_count": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.expire_cycle_cpu_milliseconds": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.evicted_keys": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.evicted_clients": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.evicted_scripts": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_eviction_exceeded_time": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.current_eviction_exceeded_time": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.keyspace_hits": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.keyspace_misses": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.pubsub_channels": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.pubsub_patterns": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.pubsubshard_channels": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.latest_fork_usec": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_forks": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.migrate_cached_sockets": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.slave_expires_tracked_keys": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.active_defrag_hits": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.active_defrag_misses": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.active_defrag_key_hits": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.active_defrag_key_misses": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_active_defrag_time": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.current_active_defrag_time": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.tracking_total_keys": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.tracking_total_items": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.tracking_total_prefixes": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.unexpected_error_replies": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_error_replies": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.dump_payload_sanitizations": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_reads_processed": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_writes_processed": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.io_threaded_reads_processed": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.io_threaded_writes_processed": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.io_threaded_total_prefetch_batches": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.io_threaded_total_prefetch_entries": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.client_query_buffer_limit_disconnections": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.client_output_buffer_limit_disconnections": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.reply_buffer_shrinks": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.reply_buffer_expands": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.eventloop_cycles": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.eventloop_duration_sum": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.eventloop_duration_cmd_sum": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.instantaneous_eventloop_cycles_per_sec": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.instantaneous_eventloop_duration_usec": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.eventloop_cycles_with_clients_processing": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.total_client_processing_events": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.avg_pipeline_length_sum": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.avg_pipeline_length_cnt": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.avg_pipeline_length": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.slowlog_commands_count": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.slowlog_commands_time_ms_max": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.slowlog_commands_time_ms_sum": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.acl_access_denied_auth": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.acl_access_denied_cmd": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.acl_access_denied_key": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.acl_access_denied_channel": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.acl_access_denied_tls_cert": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.role": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.connected_slaves": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.master_failover_state": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.master_replid": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.master_replid2": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.master_repl_offset": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.second_repl_offset": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.repl_backlog_active": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.repl_backlog_size": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.repl_backlog_first_byte_offset": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.repl_backlog_histlen": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_cpu_sys": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_cpu_user": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_cpu_sys_children": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_cpu_sys_main_thread": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.used_cpu_user_main_thread": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.module": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.errorstat_WRONGTYPE": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.cluster_enabled": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.db0": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.db0_distrib_strings_sizes": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.db0_distrib_sets_items": nestjs=present, go=MISSING, rust=present
+  missing @ "data.info.db0_distrib_hashes_items": nestjs=present, go=MISSING, rust=present
+
+[DIFF] online_list — 在线用户列表
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.rows[0].sessionId": nestjs=present, go=MISSING, rust=MISSING
+  missing @ "data.rows[0].jwtToken": nestjs=present, go=MISSING, rust=MISSING
+
+[DIFF] operlog_list — 操作日志列表
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] job_list — 定时任务列表
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.rows[0].createTime": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].updateTime": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].createBy": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].updateBy": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].jobId": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].jobName": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].jobGroup": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].invokeTarget": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].cronExpression": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].misfirePolicy": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].tenantScope": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].job_id": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].job_name": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].job_group": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].invoke_target": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].cron_expression": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].misfire_policy": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].tenant_scope": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].create_time": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].update_time": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].create_by": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].update_by": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] template_list — 分页查询站内信模板
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] my_message_list — 我的站内信分页
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] unread_count — 我的站内信未读数
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] nav_data — 前端导航数据（公开，分类+网站聚合）
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] categories_paging — 分页查询分类
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] websites — 网站列表
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] mail_account_list — 邮箱账号分页
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] mail_account_enabled — 启用的邮箱账号
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] mail_template_list — 邮件模板分页
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] sms_channel_list — 短信渠道分页
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] sms_channel_enabled — 启用的短信渠道
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] sms_template_list — 短信模板分页
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] social_client_list — 社交客户端配置分页
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] gen_list — 代码生成表分页
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] gen_db_list — 数据库表列表(可导入)
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.rows[0].createTime": nestjs=present, go=present, rust=MISSING
+
+[DIFF] file_config_list — 文件配置分页
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] file_list — 文件记录分页
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] dashboard — 监控仪表盘（server/db/redis 聚合）
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data.server.cpu.used": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.server.cpu.sys": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.server.cpu.free": nestjs=string, go=string, rust=number
+  missing @ "data.server.cpu.scope": nestjs=present, go=present, rust=MISSING
+  missing @ "data.server.cpu.total": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.server.cpu.wait": nestjs=MISSING, go=MISSING, rust=present
+  type_mismatch @ "data.server.mem.total": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.server.mem.used": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.server.mem.free": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.server.mem.usage": nestjs=string, go=string, rust=number
+  missing @ "data.server.mem.scope": nestjs=present, go=present, rust=MISSING
+  type_mismatch @ "data.server.sysFiles[0].total": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.server.sysFiles[0].free": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.server.sysFiles[0].used": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.server.sysFiles[0].usage": nestjs=string, go=string, rust=number
+  missing @ "data.server.node.title": nestjs=present, go=MISSING, rust=present
+  missing @ "data.server.node.execPath": nestjs=present, go=MISSING, rust=present
+  missing @ "data.server.node.argv": nestjs=present, go=MISSING, rust=MISSING
+  missing @ "data.server.node.numGoroutine": nestjs=MISSING, go=present, rust=MISSING
+  missing @ "data.redis.info.used_cpu_user_children": nestjs=present, go=present, rust=MISSING
+  missing @ "data.redis.info.aof_enabled": nestjs=present, go=present, rust=MISSING
+  missing @ "data.redis.info.rdb_last_bgsave_status": nestjs=present, go=present, rust=MISSING
+  missing @ "data.clickhouse": nestjs=present, go=present, rust=MISSING
+  missing @ "data.process.memory": nestjs=present, go=MISSING, rust=present
+  missing @ "data.process.cpu": nestjs=present, go=MISSING, rust=present
+  missing @ "data.process.handles": nestjs=present, go=MISSING, rust=present
+  missing @ "data.process.eventLoop": nestjs=present, go=MISSING, rust=present
+  missing @ "data.process.mysqlPools": nestjs=present, go=MISSING, rust=present
+  missing @ "data.process.mysqlServer": nestjs=present, go=MISSING, rust=present
+  missing @ "data.process.redis": nestjs=present, go=MISSING, rust=present
+  missing @ "data.process.gc": nestjs=present, go=MISSING, rust=present
+  missing @ "data.process.memoryRss": nestjs=MISSING, go=present, rust=MISSING
+  missing @ "data.process.heapUsed": nestjs=MISSING, go=present, rust=MISSING
+  missing @ "data.process.heapTotal": nestjs=MISSING, go=present, rust=MISSING
+  missing @ "data.process.heapSys": nestjs=MISSING, go=present, rust=MISSING
+  missing @ "data.process.numGoroutine": nestjs=MISSING, go=present, rust=MISSING
+  missing @ "data.process.numGC": nestjs=MISSING, go=present, rust=MISSING
+  missing @ "data.process.gcPauseTotal": nestjs=MISSING, go=present, rust=MISSING
+  missing @ "data.cluster.metrics.54580_go.mysqlServer": nestjs=present, go=MISSING, rust=present
+  missing @ "data.cluster.metrics.54580_go.nativeContexts": nestjs=present, go=MISSING, rust=present
+  missing @ "data.cluster.metrics.54580_go.redis": nestjs=present, go=MISSING, rust=present
+  missing @ "data.cluster.metrics.54580_go.requests": nestjs=present, go=MISSING, rust=present
+  missing @ "data.cluster.slots.rust_ZERO10_138136": nestjs=present, go=MISSING, rust=present
+  missing @ "data.cluster.slots.884193_go": nestjs=present, go=MISSING, rust=present
+  missing @ "data.cluster.slots.54580_go": nestjs=present, go=MISSING, rust=present
+  missing @ "data.cluster.slots.101568_nestjs": nestjs=present, go=MISSING, rust=present
+
+[DIFF] resource_table_sizes — 表空间占用
+  status: nestjs=200, go=200, rust=200
+  array_empty_mismatch @ "data[]": nestjs=0, go=47, rust=0
+
+[DIFF] resource_redis_memory — Redis 内存快照
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=MISSING, go=present, rust=present
+
+[DIFF] db_tables — 数据库表清单（admin 角色）
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data[0].autoIncrement": nestjs=string, go=string, rust=null
+  type_mismatch @ "data[0].updateTime": nestjs=string, go=string, rust=null
+  type_mismatch @ "data[0].dataLength": nestjs=string, go=string, rust=null
+  type_mismatch @ "data[0].indexLength": nestjs=string, go=string, rust=null
+  type_mismatch @ "data[0].tableRows": nestjs=string, go=number, rust=number
+  type_mismatch @ "data[0].createTime": nestjs=string, go=string, rust=null
+
+[DIFF] diagnostics_diag_key — 诊断密钥查询（admin 角色）
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data.key": nestjs=null, go=string, rust=string
+
+[DIFF] tenant_simple_list — 登录页租户下拉
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] tenant_id_by_website — 按域名查租户编号
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=MISSING, go=present, rust=MISSING
+
+[DIFF] tenant_id_by_name — 按租户名查租户编号
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=MISSING, go=present, rust=MISSING
+
+[DIFF] tenant_list — 分页查询租户
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] tenant_detail — 租户详情
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] package_enabled_list — 启用套餐列表
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] package_list — 分页查询套餐
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] package_detail — 套餐详情
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] config_by_key — 按 key 获取配置值
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data": nestjs=string, go=string, rust=object
+
+[DIFF] user_dept_treeselect — 用户部门树
+  status: nestjs=200, go=200, rust=200
+  array_empty_mismatch @ "data[]": nestjs=3, go=0, rust=1
+
+[DIFF] role_dept_tree — 角色数据权限部门树
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data.depts": nestjs=array, go=null, rust=array
+
+[DIFF] role_menu_tree — 角色菜单树
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data.menus[0].parentId": nestjs=null, go=null, rust=number
+  missing @ "data.menus[0].children[0].children[0].children": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] resource_table_size_trend — 表空间趋势
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data": nestjs=array, go=null, rust=array
+
+[DIFF] diagnostics_realtime — 实时诊断指标
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data.eventLoopUtilization": nestjs=number, go=null, rust=null
+
+[DIFF] diagnostics_report — 综合诊断报告
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data.realtime.eventLoopUtilization": nestjs=number, go=null, rust=null
+  missing @ "data.metrics.mysqlPools.admin": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.metrics.mysqlPools.cron": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.metrics.mysqlPools.client": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.metrics.mysqlServer": nestjs=present, go=MISSING, rust=present
+  missing @ "data.metrics.redis": nestjs=present, go=MISSING, rust=present
+  missing @ "data.metrics.mysql": nestjs=MISSING, go=present, rust=MISSING
+  array_empty_mismatch @ "data.slowQueries[]": nestjs=0, go=1, rust=0
+  missing @ "data.mysql": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.redis": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] allocated_user_list — 角色已分配用户列表
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.rows[0].updateTime": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].createBy": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].updateBy": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].remark": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].tenantId": nestjs=present, go=MISSING, rust=MISSING
+  missing @ "data.rows[0].userType": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].sex": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].avatar": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].delFlag": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].loginIp": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].loginDate": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].allowMultiSession": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].deptId": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].dept": nestjs=present, go=present, rust=MISSING
+
+[DIFF] unallocated_user_list — 角色未分配用户列表
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.rows[0].updateTime": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].createBy": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].updateBy": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].remark": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].tenantId": nestjs=present, go=MISSING, rust=MISSING
+  missing @ "data.rows[0].userType": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].sex": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].avatar": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].delFlag": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].loginIp": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].loginDate": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].allowMultiSession": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].deptId": nestjs=present, go=present, rust=MISSING
+  missing @ "data.rows[0].dept": nestjs=present, go=present, rust=MISSING
+
+[DIFF] notify_unread_count — 我的站内信未读数
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] social_my_binds — 我的社交绑定列表
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=present, go=present, rust=MISSING
+
+[DIFF] proxy_init — 代理池初始化数据
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data.proxies.rows[0].totalRequests": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.proxies.rows[0].successRequests": nestjs=string, go=string, rust=number
+
+[DIFF] proxy_list — 代理列表
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data.rows[0].totalRequests": nestjs=string, go=string, rust=number
+  type_mismatch @ "data.rows[0].successRequests": nestjs=string, go=string, rust=number
+
+[DIFF] proxy_transport_config — 传输层配置
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.socksTlsVerify": nestjs=present, go=present, rust=MISSING
+
+[DIFF] proxy_tls_profiles — TLS 指纹配置列表
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data": nestjs=object, go=object, rust=array
+
+[DIFF] proxy_tls_profile_detail — TLS 指纹配置详情
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.enableGrease": nestjs=present, go=MISSING, rust=present
+  missing @ "data.cipherSuitesRaw": nestjs=present, go=MISSING, rust=present
+
+[DIFF] page_num_zero — 分页 pageNum=0 应正常返回（后端兜底为1）或业务失败
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.rows[0].tenantId": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].updateTime": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].updateBy": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] page_size_zero — 分页 pageSize=0 应正常兜底或返回空
+  status: nestjs=200, go=200, rust=200
+  array_empty_mismatch @ "data.rows[]": nestjs=0, go=0, rust=1
+
+[DIFF] page_size_huge — 分页 pageSize=999999 不应导致 OOM/超时
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.rows[0].tenantId": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].updateTime": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].updateBy": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] get_post_not_found — 查询不存在的岗位 id 应返回空
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=MISSING, go=present, rust=MISSING
+
+[DIFF] get_notice_not_found — 查询不存在的通知 id 应返回空
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=MISSING, go=present, rust=MISSING
+
+[DIFF] post_id_zero — 岗位 id=0 应返回空(不崩溃)
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=MISSING, go=present, rust=MISSING
+
+[DIFF] notice_id_zero — 通知 id=0 应返回空(不崩溃)
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=MISSING, go=present, rust=MISSING
+
+[DIFF] tenant_id_negative — 租户 id=-1 应返回空(不崩溃)
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=MISSING, go=present, rust=MISSING
+
+[DIFF] isay_id_zero — 随言 id=0 应返回空(不崩溃)
+  status: nestjs=200, go=200, rust=200
+  missing @ "data": nestjs=MISSING, go=present, rust=MISSING
+
+[DIFF] orderby_inject_post — 排序字段注入 SQL 片段应安全处理
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.rows[0].tenantId": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].updateTime": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].updateBy": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] orderby_inject_user — 用户排序字段注入应安全处理
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.rows[0].tenantId": nestjs=present, go=MISSING, rust=present
+  type_mismatch @ "data.rows[0].loginDate": nestjs=null, go=string, rust=string
+  missing @ "data.rows[0].dept.createTime": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.updateTime": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.createBy": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.updateBy": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.remark": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.tenantId": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.deptId": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.orderNum": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.leader": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.phone": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.email": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.status": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.delFlag": nestjs=present, go=MISSING, rust=present
+  missing @ "data.rows[0].dept.parentDeptId": nestjs=present, go=MISSING, rust=MISSING
+  missing @ "data.rows[0].dept.mpath": nestjs=present, go=MISSING, rust=MISSING
+  missing @ "data.rows[0].dept.parentId": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] isasc_invalid — 排序方向传非法值应安全处理
+  status: nestjs=200, go=200, rust=200
+  missing @ "data.rows[0].tenantId": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].updateTime": nestjs=MISSING, go=MISSING, rust=present
+  missing @ "data.rows[0].updateBy": nestjs=MISSING, go=MISSING, rust=present
+
+[DIFF] config_by_key_nonexistent — 按不存在 key 查配置应返回 null 或空
+  status: nestjs=200, go=200, rust=200
+  type_mismatch @ "data": nestjs=string, go=string, rust=object
+
+---------- 状态码不一致 ----------
+
+[STATUS_MISMATCH] diagnostics_cpu_profile — CPU 采样分析
+  status: nestjs=200, go=404, rust=200
+
+[STATUS_MISMATCH] proxy_stats_dashboard — 代理统计仪表盘
+  status: nestjs=200, go=200, rust=503
+
+[STATUS_MISMATCH] proxy_switch_logs — 代理切换日志
+  status: nestjs=200, go=200, rust=503
+
+[STATUS_MISMATCH] page_num_negative — 分页 pageNum=-1 应正常兜底或失败
+  status: nestjs=500, go=200, rust=400
+
+[STATUS_MISMATCH] page_num_string — 分页 pageNum 传非数字字符串
+  status: nestjs=400, go=200, rust=400
+
+[STATUS_MISMATCH] page_size_negative — 分页 pageSize=-1 应正常兜底
+  status: nestjs=500, go=200, rust=400
+
+[STATUS_MISMATCH] get_user_not_found — 查询不存在的用户 id 应业务失败或返回空
+  status: nestjs=500, go=200, rust=200
+
+[STATUS_MISMATCH] user_id_zero — 用户 id=0 应正常返回空或错误(不崩溃)
+  status: nestjs=500, go=200, rust=200
+
+[STATUS_MISMATCH] user_id_negative — 用户 id=-1 应正常返回空或错误(不崩溃)
+  status: nestjs=500, go=200, rust=200
+
+[STATUS_MISMATCH] user_id_max_int — 用户 id=MAX_INT 应返回空(不崩溃)
+  status: nestjs=500, go=200, rust=200
+
+[STATUS_MISMATCH] nav_category_id_negative — 分类 id=-1 应返回空(不崩溃)
+  status: nestjs=404, go=200, rust=200
+
+[STATUS_MISMATCH] nav_website_id_max_int — 网站 id=MAX_INT 应返回空(不崩溃)
+  status: nestjs=404, go=200, rust=200
+
+[STATUS_MISMATCH] proxy_status_invalid_enum — 代理列表 status 传非法枚举值应安全处理
+  status: nestjs=400, go=200, rust=200
+
+[STATUS_MISMATCH] cache_keys_inject — 缓存键名用通配符应安全处理
+  status: nestjs=403, go=200, rust=403
+
+[STATUS_MISMATCH] cache_value_nonexistent — 读取不存在缓存值应安全返回
+  status: nestjs=403, go=200, rust=403
+
+[STATUS_MISMATCH] unlock_nonexistent_user — 解锁不存在用户应安全返回
+  status: nestjs=404, go=404, rust=200
+
+[STATUS_MISMATCH] cross_tenant_user_list — 用不存在 tenant-id 查询用户列表应安全处理
+  status: nestjs=403, go=200, rust=200
+
+---------- 一致 ----------
+
+[OK] list_dict_type (nestjs:44ms | go:8ms | rust:10ms)
+[OK] dict_optionselect (nestjs:13ms | go:5ms | rust:7ms)
+[OK] list_config (nestjs:19ms | go:8ms | rust:13ms)
+[OK] get_config_by_id (nestjs:14ms | go:7ms | rust:9ms)
+[OK] logininfor_list (nestjs:15ms | go:6ms | rust:9ms)
+[OK] langs (nestjs:8ms | go:1ms | rust:0ms)
+[OK] catalog (nestjs:9ms | go:0ms | rust:1ms)
+[OK] translate (nestjs:3ms | go:0ms | rust:1ms)
+[OK] access_list (nestjs:16ms | go:7ms | rust:10ms)
+[OK] error_list (nestjs:15ms | go:5ms | rust:7ms)
+[OK] list (nestjs:14ms | go:6ms | rust:8ms)
+[OK] mail_log_list (nestjs:18ms | go:7ms | rust:9ms)
+[OK] sms_log_list (nestjs:13ms | go:5ms | rust:10ms)
+[OK] cache_names (nestjs:10ms | go:6ms | rust:5ms)
+[OK] resource_redis_history (nestjs:18ms | go:5ms | rust:5ms)
+[OK] db_columns (nestjs:12ms | go:7ms | rust:8ms)
+[OK] joblog_list (nestjs:14ms | go:7ms | rust:10ms)
+[OK] public_list (nestjs:11ms | go:3ms | rust:7ms)
+[OK] list (nestjs:11ms | go:8ms | rust:12ms)
+[OK] detail (nestjs:13ms | go:5ms | rust:8ms)
+[OK] user_pagination_pref (nestjs:19ms | go:5ms | rust:7ms)
+[OK] db_indexes (nestjs:11ms | go:5ms | rust:5ms)
+[OK] db_data (nestjs:9ms | go:4ms | rust:6ms)
+[OK] db_create_sql (nestjs:7ms | go:4ms | rust:7ms)
+[OK] proxy_route_stats (nestjs:12ms | go:5ms | rust:5ms)
+[OK] proxy_group_list (nestjs:11ms | go:5ms | rust:6ms)
+[OK] proxy_health_config (nestjs:9ms | go:6ms | rust:8ms)
+[OK] proxy_stress_targets (nestjs:11ms | go:3ms | rust:6ms)
+[OK] proxy_stress_tasks (nestjs:10ms | go:4ms | rust:6ms)
+[OK] sql_inject_user_filter (nestjs:16ms | go:9ms | rust:11ms)
+[OK] sql_inject_role_filter (nestjs:13ms | go:7ms | rust:9ms)
+[OK] sql_inject_config_filter (nestjs:14ms | go:7ms | rust:9ms)
+[OK] sql_inject_dict_filter (nestjs:19ms | go:6ms | rust:10ms)
+[OK] i18n_catalog_nonexistent_lang (nestjs:3ms | go:1ms | rust:1ms)
+[OK] i18n_translate_empty_key (nestjs:3ms | go:0ms | rust:1ms)
+[OK] i18n_translate_nonexistent_key (nestjs:8ms | go:1ms | rust:1ms)
+[OK] get_role_not_found (nestjs:16ms | go:6ms | rust:10ms)
+[OK] get_config_not_found (nestjs:11ms | go:4ms | rust:7ms)
+[OK] role_id_negative (nestjs:13ms | go:6ms | rust:9ms)
+[OK] dept_id_zero (nestjs:12ms | go:8ms | rust:6ms)
+[OK] menu_id_negative (nestjs:15ms | go:7ms | rust:8ms)
+[OK] config_id_max_int (nestjs:13ms | go:6ms | rust:7ms)
+[OK] db_columns_nonexistent_table (nestjs:17ms | go:5ms | rust:7ms)
+[OK] db_data_nonexistent_table (nestjs:17ms | go:6ms | rust:7ms)
+[OK] db_indexes_nonexistent_table (nestjs:17ms | go:6ms | rust:7ms)
+[OK] db_create_sql_inject (nestjs:10ms | go:6ms | rust:5ms)
+[OK] dict_data_type_nonexistent (nestjs:14ms | go:5ms | rust:8ms)
+[OK] gen_preview_nonexistent (nestjs:13ms | go:5ms | rust:7ms)
+
+---------- 跳过（带参且无真实 id）----------
+  dept_exclude_child
+  cache_keys
+  cache_value
+  gen_preview
+
+========== 负向错误契约对比（status + code + errCode，不比 msg）==========
+
+总计 148 | 一致 0 | 不一致 148 | 跳过/数据不足 0
+
+---------- 错误契约不一致 ----------
+
+[MISMATCH] list_users_no_token — 无 token 查询用户应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] add_user_validation — 新增用户缺必填字段应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=201 code=200 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] list_roles_no_token — 无 token 查询角色应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] add_role_validation — 新增角色缺必填字段应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=201 code=200 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] list_depts_no_token — 无 token 查询部门应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] add_dept_validation — 新增部门缺必填应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] list_menus_no_token — 无 token 查询菜单应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] add_menu_validation — 新增菜单缺必填应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] list_dict_type_no_token — 无 token 查询字典类型应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] add_dict_type_validation — 新增字典类型缺必填应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] add_dict_type_duplicate — 新增重复 dictType(sys_normal_disable)应业务失败
+  nestjs: status=200 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] list_config_no_token — 无 token 查询参数应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] add_config_validation — 新增参数缺必填应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=201 code=200 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] add_config_duplicate — 新增重复 configKey(sys.user.initPassword)应业务失败
+  nestjs: status=200 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] list_posts_no_token — 无 token 查询岗位应鉴权失败(code=401)
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] add_post_validation — 新增岗位缺必填字段应校验失败(HTTP 400)
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=201 code=200 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] add_post_duplicate — 新增重复岗位编码(ceo)应业务失败
+  nestjs: status=200 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] list_notices_no_token — 无 token 查询通知应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] add_notice_validation — 新增通知缺必填应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] access_list_no_token — 无 token 查询访问日志应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] list_no_token — 无 token 查询敏感词应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] add_validation — 新增敏感词缺 word 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] template_list_no_token — 无 token 查询模板应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] add_template_validation — 新增模板缺必填应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] categories_no_token — 无 token 查询分类应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] create_category_validation — 新增分类名称过短应校验失败(Length 2-50)
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] create_website_validation — 新增网站 url 非法应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] mail_account_no_token — 无 token 查询邮箱账号应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] sms_channel_no_token — 无 token 查询短信渠道应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] dashboard_no_token — 无 token 查询仪表盘应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] list_no_token — 无 token 查询随言应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] add_validation — 新增随言缺必填应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] tenant_list_no_token — 无 token 查询租户应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] tenant_register_validation — 租户注册缺必填应校验失败
+  nestjs: status=429 code=429 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] package_list_no_token — 无 token 查询套餐应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] package_add_validation — 新增套餐缺必填应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] config_by_key_no_token — 无 token 查配置应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] proxy_no_token — 无 token 查询代理列表应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] proxy_create_validation — 新增代理缺必填字段应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] proxy_tls_test_validation — 测试 TLS 指纹缺 host 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=201 code=200 errCode=null
+
+[MISMATCH] login_wrong_password — 密码错误应业务失败
+  nestjs: status=200 code=500 errCode=USER_PASSWORD_ERROR
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] login_nonexistent_user — 不存在用户应业务失败
+  nestjs: status=200 code=500 errCode=USER_PASSWORD_ERROR
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] login_empty_username — 空用户名应校验失败或业务失败
+  nestjs: status=500 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] login_empty_password — 空密码应校验失败或业务失败
+  nestjs: status=500 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] getinfo_garbage_token — 垃圾 token 应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] getinfo_empty_bearer — 空 Bearer 值应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] getinfo_no_bearer_prefix — 无 Bearer 前缀的 token 应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] login_username_as_number — 用户名传数字应校验失败
+  nestjs: status=200 code=500 errCode=CAPTCHA_ERROR
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] login_password_as_array — 密码传数组应校验失败
+  nestjs: status=500 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] login_password_as_null — 密码传 null 应校验失败
+  nestjs: status=500 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] category_name_1char — 分类名1字符(minLen-1)应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] category_name_51chars — 分类名51字符(maxLen+1)应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] category_name_empty — 分类名空字符串应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] website_url_no_protocol — 网站 URL 无协议(example.com)应校验失败
+  nestjs: status=201 code=200 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] website_url_javascript — 网站 URL javascript: 协议应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=500 errCode=null
+
+[MISMATCH] website_url_empty — 网站 URL 空字符串应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] website_color_6chars — 颜色代码6字符(少#号)应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] website_color_8chars — 颜色代码8字符(多1位)应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] website_color_invalid_hex — 颜色代码含非法 hex 字符应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=500 errCode=null
+
+[MISMATCH] website_name_1char — 网站名1字符(minLen-1)应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] website_name_101chars — 网站名101字符(maxLen+1)应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] website_desc_1char — 网站描述1字符(minLen-1)应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=500 errCode=null
+
+[MISMATCH] website_desc_201chars — 网站描述201字符(maxLen+1)应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] website_categoryid_string — 网站 categoryId 传字符串应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] website_missing_categoryid — 网站缺 categoryId 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] category_sort_string — 分类 sort 传字符串应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_code_65chars — 岗位编码65字符(超 postCode varchar(64))应校验失败或截断报错
+  nestjs: status=500 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] post_name_51chars — 岗位名称51字符(超 postName varchar(50))应校验失败或截断报错
+  nestjs: status=500 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] role_name_31chars — 角色名31字符(超 roleName varchar(30))应校验失败或截断报错
+  nestjs: status=500 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] config_key_101chars — 配置 key 101字符(超 configKey varchar(100))应校验失败
+  nestjs: status=500 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] config_value_501chars — 配置 value 501字符(超 configValue varchar(500))应校验失败
+  nestjs: status=500 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] notice_title_51chars — 通知标题51字符(超 noticeTitle varchar(50))应校验失败
+  nestjs: status=500 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] dict_type_101chars — 字典类型101字符(超 dictType varchar(100))应校验失败
+  nestjs: status=500 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] sensitive_word_65chars — 敏感词65字符(超 word varchar(64))应校验失败
+  nestjs: status=500 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=500 errCode=null
+
+[MISMATCH] post_sort_string — 岗位排序传字符串应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] user_deptid_string — 用户 deptId 传字符串应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=201 code=200 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] user_roleids_string — 用户 roleIds 传字符串应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] menu_parentid_string — 菜单 parentId 传字符串应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] dept_ordernum_string — 部门排序传非数字应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_name_emoji — 岗位名含 emoji 应正常或校验失败(不崩溃)
+  nestjs: status=200 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] post_name_null_byte — 岗位名含 null 字节不崩溃
+  nestjs: status=200 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] pref_size_zero — 分页偏好 size=0(低于 @Min(1))应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=200 errCode=null
+
+[MISMATCH] pref_size_1001 — 分页偏好 size=1001(超过 @Max(1000))应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=200 errCode=null
+
+[MISMATCH] pref_size_negative — 分页偏好 size=-1 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=200 errCode=null
+
+[MISMATCH] pref_key_empty — 分页偏好 key 空字符串应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=200 errCode=null
+
+[MISMATCH] pref_key_101chars — 分页偏好 key 超 @MaxLength(100) 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=200 errCode=null
+
+[MISMATCH] pref_size_float — 分页偏好 size 传浮点数(@IsInt)应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] file_config_invalid_storage — 文件配置 storage 传非枚举值应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=201 code=200 errCode=null
+  rust: status=201 code=200 errCode=null
+
+[MISMATCH] dict_data_list_no_dicttype — 查询字典数据不传必填 dictType 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=200 errCode=null
+  rust: status=200 code=500 errCode=null
+
+[MISMATCH] tenant_register_missing_username — 租户注册缺用户名应校验失败
+  nestjs: status=429 code=429 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] tenant_register_missing_password — 租户注册缺密码应校验失败
+  nestjs: status=429 code=429 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] proxy_create_url_not_proxy — 新增代理缺 url 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] proxy_group_create_missing_name — 新增代理分组缺 name 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] table_size_trend_days_zero — 表空间趋势 days=0(低于 @Min(1))应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=200 errCode=null
+  rust: status=200 code=200 errCode=null
+
+[MISMATCH] add_dict_data_type_missing — 新增字典数据缺必填 dictType 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] add_user_duplicate_username — 创建重复用户名应业务失败
+  nestjs: status=200 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] add_role_duplicate_key — 创建重复角色 key 应业务失败
+  nestjs: status=201 code=200 errCode=null
+  go: status=201 code=200 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] add_notice_missing_type — 新增通知缺 noticeType 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=201 code=200 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_user_empty_body — 新增用户空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_role_empty_body — 新增角色空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=201 code=200 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_dept_empty_body — 新增部门空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=201 code=200 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_menu_empty_body — 新增菜单空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_config_empty_body — 新增配置空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_notice_empty_body — 新增通知空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=201 code=200 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_dict_type_empty_body — 新增字典类型空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=201 code=200 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_dict_data_empty_body — 新增字典数据空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_mail_account_empty_body — 新增邮箱账号空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_sms_channel_empty_body — 新增短信渠道空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_social_client_empty_body — 新增社交客户端空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_mail_template_empty_body — 新增邮件模板空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_sms_template_empty_body — 新增短信模板空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_notify_template_empty_body — 新增站内信模板空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_file_config_empty_body — 新增文件配置空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_isay_empty_body — 新增随言空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_proxy_group_empty_body — 新增代理分组空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_tls_profile_empty_body — 新增 TLS 配置空 body 应校验失败
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=201 code=200 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] post_extra_fields — 新增岗位带多余字段应被忽略或校验失败(不崩溃)
+  nestjs: status=200 code=500 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] post_array_body — 新增岗位传数组 body 应校验失败(不崩溃)
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] user_array_body — 新增用户传数组 body 应校验失败(不崩溃)
+  nestjs: status=400 code=400 errCode=VALIDATION_FAILED
+  go: status=200 code=500 errCode=null
+  rust: status=422 code=null errCode=null
+
+[MISMATCH] config_type_invalid — 配置 configType 传非 Y/N 应校验失败或安全处理
+  nestjs: status=201 code=200 errCode=null
+  go: status=200 code=500 errCode=null
+  rust: status=200 code=400 errCode=null
+
+[MISMATCH] cache_info_no_token — 无 token 查询缓存信息应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] online_list_no_token — 无 token 查询在线用户应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] operlog_no_token — 无 token 查询操作日志应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] logininfor_no_token — 无 token 查询登录日志应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] job_list_no_token — 无 token 查询定时任务应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] joblog_no_token — 无 token 查询任务日志应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] db_tables_no_token — 无 token 查询数据库表清单应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] diagnostics_realtime_no_token — 无 token 查询实时诊断应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] diagnostics_report_no_token — 无 token 查询诊断报告应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] resource_table_sizes_no_token — 无 token 查询表空间应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] resource_redis_memory_no_token — 无 token 查询 Redis 内存应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] api_error_log_no_token — 无 token 查询错误日志应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] file_config_no_token — 无 token 查询文件配置应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] file_list_no_token — 无 token 查询文件列表应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] mail_template_no_token — 无 token 查询邮件模板应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] mail_log_no_token — 无 token 查询邮件日志应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] sms_template_no_token — 无 token 查询短信模板应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] sms_log_no_token — 无 token 查询短信日志应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] social_client_no_token — 无 token 查询社交客户端应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] gen_list_no_token — 无 token 查询代码生成应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] nav_websites_no_token — 无 token 查询网站列表应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] proxy_group_no_token — 无 token 查询代理分组应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] proxy_tls_no_token — 无 token 查询 TLS 配置应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] proxy_health_config_no_token — 无 token 查询健康检查配置应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] proxy_stats_no_token — 无 token 查询代理统计应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] getinfo_no_token — 无 token 获取用户信息应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] getrouters_no_token — 无 token 获取路由应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+[MISMATCH] profile_no_token — 无 token 获取个人资料应鉴权失败
+  nestjs: status=200 code=401 errCode=null
+  go: status=401 code=401 errCode=null
+  rust: status=401 code=401 errCode=null
+
+=============================
+

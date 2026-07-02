@@ -1,0 +1,14 @@
+# 开发镜像：mvn spring-boot:run，本机零 JDK/Maven。
+# 源码由 compose bind-mount 进 /app；~/.m2 用具名卷缓存依赖（首次启动会下载，较慢）。
+# 无 spring-boot-devtools，改代码后 make dev-restart B=java 重启生效。改本文件后重打镜像：make dev-rebuild B=java
+FROM maven:3.9-eclipse-temurin-21
+
+ENV TZ=UTC APP_ENV=development MAVEN_OPTS="-Dmaven.repo.local=/root/.m2/repository"
+
+WORKDIR /app
+
+# dev 端口；连接串由 compose 的 SPRING_* 环境变量覆盖 application-development.yml
+EXPOSE 9411
+
+# fork=false 让 JVM 与 mvn 同进程，docker stop 能正确关停
+CMD ["mvn", "-q", "-DskipTests", "-Dspring-boot.run.fork=false", "spring-boot:run"]

@@ -1,0 +1,12 @@
+vendor/
+runtime/
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+Dockerfile*
+.dockerignore
+tests/
+README.md
+deploy.sh

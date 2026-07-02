@@ -1,0 +1,21 @@
+source 'https://rubygems.org'
+
+# Rails 7 API-only 基座（登录垂直切片骨架）
+gem 'rails', '~> 7.1.0'
+gem 'puma', '~> 6.4'
+
+# DB：mysql2 直连，仅用 ActiveRecord 查询层，不建 association/关系映射
+gem 'mysql2', '~> 0.5'
+
+# Redis：跨后端共享运行态（session/token/version/权限缓存/worker 注册）
+gem 'redis', '~> 5.0'
+
+# JWT HS256 + bcrypt round10（与 NestJS bcryptjs / @nestjs/jwt 互验）
+gem 'jwt', '~> 2.8'
+gem 'bcrypt', '~> 3.1'
+
+# 跨域（管理后台前端独立 origin）
+gem 'rack-cors', '~> 2.0'
+
+# .env.development 加载（启动引导，早于 Env 模块）
+gem 'dotenv-rails', '~> 3.0'

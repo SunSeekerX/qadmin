@@ -1,0 +1,46 @@
+# 开发镜像：drogon 官方镜像内 cmake 构建 + 热重载脚本，本机零 C++ 工具链。
+# 源码由 compose bind-mount 进 /app；构建产物落容器内 build/。
+# Drogon 自带 HTTP + DbClient(MySQL) + Redis client + jsoncpp。
+# 额外装 jwt-cpp(header-only) + libbcrypt(crypt_blowfish C 库)。
+# 改本文件后重打镜像：make dev-rebuild
+FROM drogonframework/drogon:latest
+
+ENV TZ=UTC APP_ENV=development DEBIAN_FRONTEND=noninteractive
+
+WORKDIR /app
+
+# 工具链 + 依赖：cmake/g++ 镜像已带；补 entr(文件变更触发重建)、jwt-cpp、libbcrypt、libxls
+# autoconf/automake/libtool：libxls 走 autotools 构建需要
+RUN apt-get update -qq \
+    && apt-get install -y -qq --no-install-recommends git ca-certificates entr autoconf automake libtool autoconf-archive gettext pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+# jwt-cpp（header-only）
+RUN git clone --depth 1 https://github.com/Thalhammer/jwt-cpp.git /tmp/jwt-cpp \
+    && cmake -S /tmp/jwt-cpp -B /tmp/jwt-cpp/build -DJWT_BUILD_EXAMPLES=OFF -DJWT_DISABLE_PICOJSON=OFF \
+    && cmake --install /tmp/jwt-cpp/build \
+    && rm -rf /tmp/jwt-cpp
+
+# libbcrypt（crypt_blowfish，标准 $2a/$2b，与 bcryptjs 互验）
+RUN git clone --depth 1 https://github.com/trusch/libbcrypt.git /tmp/libbcrypt \
+    && cmake -S /tmp/libbcrypt -B /tmp/libbcrypt/build \
+    && cmake --build /tmp/libbcrypt/build --target install \
+    && ldconfig \
+    && rm -rf /tmp/libbcrypt
+
+# libxls（解析老式 .xls OLE2/BIFF8 导入，BSD）。autotools 构建：autogen→configure→make install 到 /usr/local
+# 装到 /usr/local/lib/libxlsreader.so + /usr/local/include/xls.h（CMake find_library NAMES xlsreader 命中）
+RUN git clone --depth 1 https://github.com/libxls/libxls.git /tmp/libxls \
+    && cd /tmp/libxls \
+    && ./autogen.sh \
+    && ./configure --prefix=/usr/local \
+    && make -j \
+    && make install \
+    && ldconfig \
+    && rm -rf /tmp/libxls
+
+EXPOSE 10211
+
+# 热重载：首次构建并运行；监听 src/main.cc 变更后重新 cmake build 并重启
+# 简化版用 entr 监听源码触发重建（dev 体验够用；生产走原生二进制交付）
+CMD ["bash", "-lc", "cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug && cmake --build build -j && ./build/qadmin_cpp"]

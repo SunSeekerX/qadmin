@@ -1,0 +1,77 @@
+# 公共配置（与环境无关）。环境相关值在 application-<env>.yml
+# 通过 APP_ENV 选择 profile：development(默认) / production / production_hk ...
+spring:
+  application:
+    name: qadmin_kotlin
+  profiles:
+    active: ${APP_ENV:development}
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      pool-name: qadmin-kotlin-pool
+      maximum-pool-size: ${DB_POOL_MAX:20}
+      minimum-idle: ${DB_POOL_MIN:5}
+      connection-timeout: 10000
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 50MB
+  # 关闭 Spring Security 默认登录页与 user 自动配置（自定义全套）
+  main:
+    banner-mode: "off"
+
+server:
+  shutdown: graceful
+  port: ${SERVER_PORT:9311}
+
+# MyBatis-Plus：下划线转驼峰；逻辑删除仅作用于含 delFlag 字段的实体(user/role/dept)，
+# del_flag '0'存在 '2'删除（对齐 NestJS 软删语义），其余表为物理删除
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+    db-config:
+      logic-delete-field: delFlag
+      logic-delete-value: "2"
+      logic-not-delete-value: "0"
+
+springdoc:
+  swagger-ui:
+    path: ${API_GLOBAL_PREFIX:/api-kotlin}/swagger-ui
+    enabled: ${IS_OPEN_DOC:false}
+  api-docs:
+    path: ${API_GLOBAL_PREFIX:/api-kotlin}/v3/api-docs
+
+# 应用自定义配置（com.qadmin.config.AppProps 绑定）
+app:
+  env: ${APP_ENV:development}
+  api-prefix: ${API_GLOBAL_PREFIX:/api-kotlin}
+  is-demo-env: ${IS_DEMO_ENV:false}
+  is-open-doc: ${IS_OPEN_DOC:false}
+  upload-path: ${UPLOAD_PATH:../../server_data/shared/uploads}
+  jwt-secret: ${JWT_SECRET}
+  token-period: ${TOKEN_PERIOD:86400}
+  # 字段加密 key：此 dev 默认仅供 development profile 回退；非 dev 必须注入 FIELD_ENCRYPT_KEY（AppProps init 强校验，否则启动失败）
+  field-encrypt-key: ${FIELD_ENCRYPT_KEY:qadmin-dev-field-key}
+  disable-cron: ${DISABLE_CRON:false}
+  public-domain: ${PUBLIC_DOMAIN:http://localhost:9311}
+  # i18n 错误码契约：默认按 Accept-Language 协商；i18n-enabled=false 锁默认语言；i18n-force-lang 非空则强制单语言
+  i18n-enabled: ${I18N_ENABLED:true}
+  i18n-default-lang: ${I18N_DEFAULT_LANG:zh-CN}
+  i18n-force-lang: ${I18N_FORCE_LANG:}
+  # 性能诊断公开通道（/monitor/diag/*）开关：默认关闭，开启后持 diag-key 可免登录访问
+  mon-diag-public-enabled: ${MON_DIAG_PUBLIC_ENABLED:false}
+  # ClickHouse（仅分析用，弱依赖）：走 HTTP 接口(8123)。连不上不阻塞启动，监控/统计端点降级
+  clickhouse:
+    url: ${CLICKHOUSE_URL:http://localhost:8123}
+    user: ${CLICKHOUSE_USER:default}
+    password: ${CLICKHOUSE_PASSWORD:}
+    database: ${CLICKHOUSE_DATABASE:qadmin_dev}
+    # DDL 文件目录；空则按进程 cwd 回退到 ../../server_data/shared/clickhouse
+    ddl-dir: ${CLICKHOUSE_DDL_DIR:}
+
+logging:
+  level:
+    root: info
+    com.qadmin: ${LOG_LEVEL:debug}

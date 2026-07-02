@@ -1,0 +1,108 @@
+# qadmin 生产 nginx 示例 —— 前端静态托管 + 多后端 API 反代
+# 多后端共享同一 MySQL + Redis，各后端在独立端口 + 独立 /api-<lang> 前缀下提供服务；
+# 前端 backend-switcher 按前缀路由（前缀清单与 server_admin_ui/src/shared/libs/backend_config.js 一致）。
+# 生产端口表：NestJS 3100 / Python 9512 / C# 9612 / Go 9712 / Rust 9812 / Kotlin 9312 / Java 9412 / PHP 9912
+# 只部署 NestJS 时：删掉下面「多后端切换前缀」「多后端 WebSocket」两段即可。
+server {
+    listen 80;
+    server_name qadmin.example.com;
+
+    # 前端静态文件
+    root /www/wwwroot/qadmin.example.com;
+    index index.html;
+
+    client_max_body_size 50M;
+
+    # 反代通用头：只写 proxy_pass 的 location 自动继承；写了自己 proxy_set_header 的 location（WebSocket）需自带全套
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    # 后端会主动返回 502/503 作为业务降级响应（如 ClickHouse 缺失自愈降级 503），前端要读响应体里的 { code, msg, errCode }，
+    # 必须把后端响应体原样透传，不让 nginx 用自带错误页替换掉：
+    proxy_intercept_errors off;   # 本 server 内也不要为 502/503 配 error_page；面板全局若开了拦截，这里显式关掉覆盖它
+
+    # 多入口 MPA：/admin* 走管理后台 admin.html，其余走对外 index.html（Vue Router history 模式）
+    location ~ ^/admin(/|$) {
+        try_files $uri $uri/ /admin.html;
+    }
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # ===== 默认后端 NestJS =====
+    # API 反代：/api -> NestJS（前端默认 base 为 /api）
+    location /api/ {
+        proxy_pass http://127.0.0.1:3100/api/;
+    }
+    # 上传文件反代（uploads 为各后端共享目录 server_data/shared/uploads）
+    location /upload/ {
+        proxy_pass http://127.0.0.1:3100/upload/;
+    }
+    # Swagger UI（挂在后端服务根 /swagger-ui，非 API 前缀下）
+    location /swagger-ui {
+        proxy_pass http://127.0.0.1:3100/swagger-ui;
+    }
+
+    # ===== 多后端切换前缀（各后端在自身 /api-<lang> 前缀下 serve，前缀原样透传不 rewrite）=====
+    location /api-go/     { proxy_pass http://127.0.0.1:9712/api-go/; }
+    location /api-rust/   { proxy_pass http://127.0.0.1:9812/api-rust/; }
+    location /api-php/    { proxy_pass http://127.0.0.1:9912/api-php/; }
+    location /api-py/     { proxy_pass http://127.0.0.1:9512/api-py/; }
+    location /api-java/   { proxy_pass http://127.0.0.1:9412/api-java/; }
+    location /api-kotlin/ { proxy_pass http://127.0.0.1:9312/api-kotlin/; }
+    location /api-cs/     { proxy_pass http://127.0.0.1:9612/api-cs/; }
+
+    # ===== 多后端 WebSocket（前端 /ws-<id> -> 各后端服务根 /ws，需自带全套反代头）=====
+    location /ws {
+        proxy_pass http://127.0.0.1:3100/ws;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+    location /ws-go {
+        proxy_pass http://127.0.0.1:9712/ws;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+    location /ws-rust {
+        proxy_pass http://127.0.0.1:9812/ws;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+    location /ws-kotlin {
+        proxy_pass http://127.0.0.1:9312/ws;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+    location /ws-cs {
+        proxy_pass http://127.0.0.1:9612/ws;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}

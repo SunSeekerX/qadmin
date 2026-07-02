@@ -1,0 +1,294 @@
+@use './variables.module' as *;
+
+#app {
+  .main-container {
+    position: relative;
+    margin-left: $base-sidebar-width;
+    transition: margin-left 0.28s;
+    background: var(--t-bg-page);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sidebarHide {
+    margin-left: 0 !important;
+  }
+
+  .sidebar-container {
+    position: fixed;
+    z-index: 1001;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: $base-sidebar-width !important;
+    height: 100%;
+    overflow: hidden;
+    transition: width 0.28s;
+    background-color: var(--t-sidebar-bg);
+    box-shadow: var(--t-sidebar-shadow);
+    border-right: 1px solid var(--t-sidebar-border, transparent);
+    font-size: 0;
+    display: flex;
+    flex-direction: column;
+
+    // reset element-ui css
+    .horizontal-collapse-transition {
+      transition:
+        0s width ease-in-out,
+        0s padding-left ease-in-out,
+        0s padding-right ease-in-out;
+    }
+
+    .scrollbar-wrapper {
+      overflow-x: hidden !important;
+    }
+
+    .el-scrollbar__bar.is-vertical {
+      right: 0;
+    }
+
+    .el-scrollbar {
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+
+    .is-horizontal {
+      display: none;
+    }
+
+    a {
+      display: inline-block;
+      width: 100%;
+      overflow: hidden;
+    }
+
+    .menu-icon {
+      margin-right: 16px;
+    }
+
+    .svg-icon {
+      margin-right: 16px;
+    }
+
+    .el-menu {
+      width: 100% !important;
+      height: 100%;
+      border: none;
+      background-color: var(--t-sidebar-bg);
+      --el-menu-text-color: var(--t-sidebar-text);
+      --el-menu-active-color: var(--t-sidebar-text-active);
+      --el-menu-bg-color: var(--t-sidebar-bg);
+      --el-menu-hover-bg-color: var(--t-sidebar-bg-hover);
+    }
+
+    .el-menu-item,
+    .menu-title {
+      overflow: hidden !important;
+      text-overflow: ellipsis !important;
+      white-space: nowrap !important;
+    }
+
+    .el-menu-item .el-menu-tooltip__trigger {
+      display: inline-block !important;
+    }
+
+    // 菜单项现代化 - 圆角 + 间距
+    .el-menu-item,
+    .el-sub-menu__title {
+      border-radius: var(--t-radius);
+      margin: 2px 8px;
+      transition: all var(--t-transition-fast) ease;
+    }
+
+    // 选中项激活态底色 + 左侧指示条
+    .el-menu-item.is-active {
+      position: relative;
+      background-color: var(--t-sidebar-bg-active) !important;
+      &::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 25%;
+        height: 50%;
+        width: 3px;
+        border-radius: 0 3px 3px 0;
+        background: var(--t-color-primary);
+      }
+    }
+
+    // menu hover
+    .submenu-title-noDropdown,
+    .el-sub-menu__title {
+      &:hover {
+        background-color: var(--t-sidebar-bg-hover) !important;
+      }
+    }
+
+    .is-active > .el-sub-menu__title {
+      color: var(--t-sidebar-text-active) !important;
+      background-color: var(--t-sidebar-bg-active) !important;
+    }
+
+    .nest-menu .el-sub-menu > .el-sub-menu__title,
+    .el-sub-menu .el-menu-item {
+      min-width: $base-sidebar-width !important;
+      background-color: var(--t-sidebar-bg-sub) !important;
+
+      &:hover {
+        background-color: var(--t-sidebar-bg-hover) !important;
+      }
+
+      // 激活态在 hover 之后，确保 is-active + hover 时也保持 active 底色
+      &.is-active,
+      &.is-active:hover {
+        background-color: var(--t-sidebar-bg-active) !important;
+      }
+    }
+  }
+
+  .hideSidebar {
+    .sidebar-container {
+      width: 54px !important;
+    }
+
+    .main-container {
+      margin-left: 54px;
+    }
+
+    .submenu-title-noDropdown {
+      position: relative;
+      padding: 0 !important;
+
+      .el-menu-tooltip__trigger {
+        padding: 0 !important;
+        display: flex !important;
+        justify-content: center;
+        align-items: center;
+
+        .menu-icon,
+        .svg-icon {
+          margin-left: 0;
+          margin-right: 0;
+        }
+      }
+    }
+
+    .el-sub-menu {
+      overflow: hidden;
+
+      & > .el-sub-menu__title {
+        padding: 0 !important;
+        display: flex !important;
+        justify-content: center;
+        align-items: center;
+
+        .menu-icon,
+        .svg-icon {
+          margin-left: 0;
+          margin-right: 0;
+        }
+      }
+    }
+
+    .el-menu--collapse {
+      .el-sub-menu {
+        & > .el-sub-menu__title {
+          & > span:not(.menu-icon) {
+            display: inline-block;
+            visibility: hidden;
+            width: 0;
+            height: 0;
+            overflow: hidden;
+          }
+
+          & > i {
+            display: inline-block;
+            visibility: hidden;
+            width: 0;
+            height: 0;
+            overflow: hidden;
+          }
+        }
+      }
+    }
+  }
+
+  .el-menu--collapse .el-menu .el-sub-menu {
+    min-width: $base-sidebar-width !important;
+  }
+
+  // mobile responsive
+  .mobile {
+    .main-container {
+      margin-left: 0;
+    }
+
+    .sidebar-container {
+      width: $base-sidebar-width !important;
+      transition: transform 0.28s;
+    }
+
+    &.hideSidebar {
+      .sidebar-container {
+        transform: translate3d(-$base-sidebar-width, 0, 0);
+        transition-duration: 0.3s;
+        pointer-events: none;
+      }
+    }
+  }
+
+  .withoutAnimation {
+    .main-container,
+    .sidebar-container {
+      transition: none;
+    }
+  }
+}
+
+// when menu collapsed
+.el-menu--vertical {
+  & > .el-menu {
+    .menu-icon,
+    .svg-icon {
+      margin-right: 16px;
+    }
+  }
+
+  .nest-menu .el-sub-menu > .el-sub-menu__title,
+  .el-menu-item {
+    &:hover {
+      background-color: var(--t-sidebar-bg-hover) !important;
+    }
+  }
+
+  // the scroll bar appears when the sub-menu is too long
+  > .el-menu--popup {
+    max-height: 100vh;
+    overflow-y: auto;
+    background-color: var(--t-sidebar-bg-sub) !important;
+    --el-menu-text-color: var(--t-sidebar-text);
+    --el-menu-active-color: var(--t-sidebar-text-active);
+    --el-menu-bg-color: var(--t-sidebar-bg-sub);
+    --el-menu-hover-bg-color: var(--t-sidebar-bg-hover);
+
+    &::-webkit-scrollbar-track-piece {
+      background: var(--t-scrollbar-track);
+    }
+
+    &::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      border-radius: 20px;
+      background: var(--t-scrollbar-thumb);
+    }
+  }
+}
+
+// 移动端侧边栏打开时锁文档滚动：overflow 锁保留滚动位置
+// 勿改回给 .app-wrapper 加 position:fixed——抬出文档流会塌缩文档高度，scrollTop 被钳到 0，关闭后滚动位置丢失
+html:has(.app-wrapper.mobile.openSidebar) {
+  overflow: hidden;
+}

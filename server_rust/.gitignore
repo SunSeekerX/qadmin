@@ -1,0 +1,13 @@
+# Rust 构建产物
+/target/
+
+# 环境文件（生产凭证不提交，开发/示例提交）
+.env
+.env.local
+.env.production
+.env.production.*
+!.env.production.example
+
+# IDE
+.idea/
+.vscode/

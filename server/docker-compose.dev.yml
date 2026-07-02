@@ -1,0 +1,45 @@
+# server(NestJS) 开发容器（本机零工具链，容器内 swc watch 热重载）。
+# 前置：先起 dev 栈 —— 仓库根 `npm run up`（或 `npm run setup` 含灌种子/建 CH 表）。
+name: qadmin_dev_server
+
+services:
+  server:
+    build: { context: ., dockerfile: Dockerfile.dev }
+    image: qadmin-dev-server
+    working_dir: /app
+    volumes:
+      - .:/app
+      - /app/node_modules
+      - ../server_data/shared:/server_data/shared
+    environment:
+      NODE_ENV: development
+      APP_ENV: development
+      TZ: UTC
+      SERVER_PORT: "3000"
+      API_GLOBAL_PREFIX: /api
+      IS_OPEN_DOC: "true"
+      IS_USING_REDIS: "true"
+      TENANT_ENABLE: "true"
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_DATABASE: qadmin_dev
+      DB_USER: root
+      DB_PASSWORD: ""
+      DB_SYNCHRONIZE: "true"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_DB: "0"
+      JWT_SECRET: qadmin-dev-shared-jwt-secret
+      UPLOAD_PATH: /server_data/shared/uploads
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: root
+      CLICKHOUSE_DATABASE: qadmin_dev
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [dev]
+    restart: unless-stopped
+
+networks:
+  dev:
+    name: qadmin_dev_default
+    external: true

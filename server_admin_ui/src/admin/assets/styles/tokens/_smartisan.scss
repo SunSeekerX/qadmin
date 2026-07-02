@@ -1,0 +1,127 @@
+// Smartisan 主题 - 锤子拟物风格，温暖木质色调 + 精致光影层次
+
+[data-admin-theme][data-theme="smartisan"] {
+  --t-radius-sm: 3px;
+  --t-radius: 5px;
+  --t-radius-md: 8px;
+  --t-radius-lg: 10px;
+  --t-transition-fast: 120ms;
+  --t-transition: 200ms;
+  --t-transition-slow: 300ms;
+  --t-font-family: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --t-font-weight-normal: 500;
+  --t-font-weight-medium: 600;
+  --t-font-weight-bold: 700;
+  --t-letter-spacing: 0;
+  --t-navbar-height: 50px;
+  --t-tagsview-height: 34px;
+  --t-tag-height: 26px;
+  --t-tag-radius: 5px;
+  --t-tag-font-size: 14px;
+  --t-card-header-padding: 16px 20px 10px;
+  --t-card-body-padding: 20px 24px 24px;
+  --t-table-header-height: 44px;
+  --t-table-header-font-size: 14px;
+  --t-density-padding: 24px;
+  --t-density-gap: 14px;
+
+  --t-color-primary: #C0392B;
+  --t-color-primary-hover: #A93226;
+  --t-color-primary-light: rgba(192, 57, 43, 0.08);
+  --t-color-primary-ring: rgba(192, 57, 43, 0.25);
+  --t-color-success: #27AE60;
+  --t-color-warning: #F39C12;
+  --t-color-danger: #E74C3C;
+  --t-color-info: #95A5A6;
+
+  --t-bg-page: #E8E0D8;
+  --t-bg-surface: #F5F0EB;
+  --t-bg-surface-alt: #EDE7E0;
+  --t-bg-overlay: rgba(0, 0, 0, 0.5);
+  --t-bg-hover: rgba(0, 0, 0, 0.03);
+  --t-bg-active: rgba(0, 0, 0, 0.06);
+
+  --t-text-primary: #2C2016;
+  --t-text-secondary: #6B5B4F;
+  --t-text-muted: #9C8E82;
+  --t-text-disabled: #C4B9AE;
+
+  --t-border: #C4B9AE;
+  --t-border-light: #D4C9BE;
+
+  --t-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  --t-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.08);
+  --t-shadow-md: 0 2px 4px rgba(0, 0, 0, 0.1), 0 4px 8px rgba(0, 0, 0, 0.08);
+  --t-shadow-lg: 0 4px 8px rgba(0, 0, 0, 0.1), 0 8px 16px rgba(0, 0, 0, 0.1);
+
+  --t-table-header-bg: #EDE7E0;
+  --t-table-header-text: #6B5B4F;
+
+  --t-auth-gradient: linear-gradient(135deg, #E8E0D8, #D4C9BE, #C0392B);
+
+  --t-scrollbar-track: #EDE7E0;
+  --t-scrollbar-thumb: #C4B9AE;
+  --t-scrollbar-thumb-hover: #9C8E82;
+
+  --t-sidebar-bg: #2C2016;
+  --t-sidebar-bg-sub: #1A1410;
+  --t-sidebar-bg-hover: rgba(255, 255, 255, 0.04);
+  --t-sidebar-bg-active: rgba(192, 57, 43, 0.2);
+  --t-sidebar-text: #9C8E82;
+  --t-sidebar-text-active: #F5F0EB;
+  --t-sidebar-logo-bg: #2C2016;
+  --t-sidebar-logo-text: #F5F0EB;
+  --t-sidebar-border: transparent;
+  --t-sidebar-shadow: 2px 0 8px rgba(0, 0, 0, 0.15);
+}
+
+[data-admin-theme][data-theme="smartisan"].dark {
+  --t-color-primary: #E74C3C;
+  --t-color-primary-hover: #F06A5E;
+  --t-color-primary-light: rgba(231, 76, 60, 0.12);
+  --t-color-primary-ring: rgba(231, 76, 60, 0.3);
+  --t-color-success: #2ECC71;
+  --t-color-warning: #F1C40F;
+  --t-color-danger: #E74C3C;
+  --t-color-info: #95A5A6;
+
+  --t-bg-page: #1A1410;
+  --t-bg-surface: #2C2016;
+  --t-bg-surface-alt: #3C3028;
+  --t-bg-overlay: rgba(0, 0, 0, 0.6);
+  --t-bg-hover: rgba(255, 255, 255, 0.03);
+  --t-bg-active: rgba(255, 255, 255, 0.06);
+
+  --t-text-primary: #D4C9BE;
+  --t-text-secondary: #9C8E82;
+  --t-text-muted: #6B5B4F;
+  --t-text-disabled: #443828;
+
+  --t-border: rgba(68, 56, 40, 0.6);
+  --t-border-light: rgba(68, 56, 40, 0.3);
+
+  --t-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --t-shadow: 0 1px 3px rgba(0, 0, 0, 0.25), 0 2px 6px rgba(0, 0, 0, 0.15);
+  --t-shadow-md: 0 2px 4px rgba(0, 0, 0, 0.2), 0 4px 8px rgba(0, 0, 0, 0.15);
+  --t-shadow-lg: 0 4px 8px rgba(0, 0, 0, 0.2), 0 8px 16px rgba(0, 0, 0, 0.2);
+
+  --t-table-header-bg: #3C3028;
+  --t-table-header-text: #D4C9BE;
+
+  --t-auth-gradient: linear-gradient(135deg, #1A1410, #2C2016, #1A1410);
+
+  --t-scrollbar-track: #2C2016;
+  --t-scrollbar-thumb: rgba(156, 142, 130, 0.3);
+  --t-scrollbar-thumb-hover: rgba(156, 142, 130, 0.5);
+
+  --t-sidebar-bg: #1A1410;
+  --t-sidebar-bg-sub: #0E0A06;
+  --t-sidebar-bg-hover: rgba(255, 255, 255, 0.04);
+  --t-sidebar-bg-active: rgba(231, 76, 60, 0.2);
+  --t-sidebar-text: #9C8E82;
+  --t-sidebar-text-active: #D4C9BE;
+  --t-sidebar-logo-bg: #1A1410;
+  --t-sidebar-logo-text: #D4C9BE;
+  --t-sidebar-border: transparent;
+  --t-sidebar-shadow: 2px 0 8px rgba(0, 0, 0, 0.3);
+}

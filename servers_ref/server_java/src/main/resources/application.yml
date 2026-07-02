@@ -1,0 +1,77 @@
+# qadmin server_java 基础配置（按 APP_ENV 激活 application-<env>.yml）
+spring:
+  application:
+    name: qadmin_server_java
+  profiles:
+    active: ${APP_ENV:development}
+  # 时间统一 UTC：DB 存 UTC，进程内 UTC，序列化带 Z
+  # 保留 null 字段（对齐 NestJS JSON.stringify，前端菜单 VO 依赖 component/query/perms 为 null）
+  jackson:
+    time-zone: UTC
+
+server:
+  port: ${SERVER_PORT:9411}
+  # 优雅关闭，给 worker 注销留时间
+  shutdown: graceful
+
+# qadmin 应用级配置（对齐 NestJS env.ts 语义）
+qadmin:
+  # 全局前缀，Nginx 按前缀分流到各后端
+  api-prefix: ${API_GLOBAL_PREFIX:/api-java}
+  # JWT secret：必须与其它后端相同；dev 兜底值与 NestJS 一致以便 token 互通，生产必须显式配 JWT_SECRET
+  jwt-secret: ${JWT_SECRET:qadmin-dev-shared-jwt-secret}
+  # token 有效期（秒），与 NestJS TOKEN_PERIOD 默认一致
+  token-period: ${TOKEN_PERIOD:86400}
+  # 多租户总开关，默认开启
+  tenant-enable: ${TENANT_ENABLE:true}
+  # 演示环境（拦截写操作）
+  demo-env: ${IS_DEMO_ENV:false}
+  # 是否开 swagger（暂未接入 springdoc，占位）
+  open-doc: ${IS_OPEN_DOC:true}
+  # 上传根目录，三端共用 server_data/shared/uploads
+  upload-path: ${UPLOAD_PATH:../../server_data/shared/uploads}
+  # API 访问日志开关与保留天数（定时清理用）
+  api-access-log-enable: ${API_ACCESS_LOG_ENABLE:true}
+  api-access-log-retention-days: ${API_ACCESS_LOG_RETENTION_DAYS:7}
+  api-error-log-retention-days: ${API_ERROR_LOG_RETENTION_DAYS:30}
+  # 字段加密密钥（加密列用）
+  field-encrypt-key: ${FIELD_ENCRYPT_KEY:qadmin-dev-field-key}
+  # 是否禁用定时任务（对齐其它后端 DISABLE_CRON=true）
+  disable-cron: ${DISABLE_CRON:false}
+  # i18n 错误码契约（docs/architecture.md 4.4）
+  # enabled=false → 永远用默认语言（大陆专用部署，不看请求头）
+  i18n-enabled: ${I18N_ENABLED:true}
+  # 默认/回退语言
+  i18n-default-lang: ${I18N_DEFAULT_LANG:zh-CN}
+  # 强制锁定某语言（即使 enabled），优先级高于协商；空 → 不强制
+  i18n-force-lang: ${I18N_FORCE_LANG:}
+  # 性能诊断公开通道（/monitor/diag/*，持 diag-key 免登录访问）；默认关闭对外 404
+  mon-diag-public-enabled: ${MON_DIAG_PUBLIC_ENABLED:false}
+  # ClickHouse（仅分析用，弱依赖）：走 HTTP 接口（8123）。url 空 → CH 客户端 disabled、统计端点降级
+  # [人工决策-2026-06-20 17:26:57] 引入 ClickHouse（仅分析用，弱依赖）
+  clickhouse-url: ${CLICKHOUSE_URL:}
+  clickhouse-user: ${CLICKHOUSE_USER:default}
+  clickhouse-password: ${CLICKHOUSE_PASSWORD:}
+  clickhouse-database: ${CLICKHOUSE_DATABASE:qadmin_dev}
+  # DDL 文件目录（空则按 cwd 推导 ../../server_data/shared/clickhouse）
+  clickhouse-ddl-dir: ${CLICKHOUSE_DDL_DIR:}
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
+  global-config:
+    banner: false
+    db-config:
+      # 主键由 DB 自增，禁止应用层雪花/DDL
+      id-type: auto
+      # 逻辑删除：del_flag '0'存在 / '2'删除（仅部分表有该列，无该列的实体不配 @TableLogic）
+      logic-delete-field: delFlag
+      logic-not-delete-value: "0"
+      logic-delete-value: "2"
+  mapper-locations: classpath*:/mapper/**/*.xml
+
+logging:
+  level:
+    root: info
+    com.qadmin: debug

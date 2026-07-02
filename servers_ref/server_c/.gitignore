@@ -1,0 +1,6 @@
+build/
+*.o
+*.a
+.env
+.env.local
+.env.production

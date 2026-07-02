@@ -1,0 +1,17 @@
+target/
+*.class
+.idea/
+*.iml
+.vscode/
+.env
+.env.local
+.env.production
+.env.production.*
+!.env.production.example
+application-production.local.yml
+logs/
+*.log
+HELP.md
+.mvn/
+mvnw
+mvnw.cmd

@@ -1,0 +1,43 @@
+# server_c 开发容器（本机零工具链，容器内 gcc 编译+运行）。
+# 前置：先起 dev 栈 —— 仓库根 `npm run up`（或 `npm run setup` 含灌种子）。
+# 网络接已存在的外部网络 qadmin_dev_default，连 mysql/redis 用容器内服务名 mysql/redis。
+name: qadmin_dev_c
+
+services:
+  server_c:
+    build: { context: ., dockerfile: Dockerfile.dev }
+    image: qadmin-dev-c
+    working_dir: /app
+    volumes:
+      - .:/app
+      - ../../server_data/shared:/server_data/shared
+    environment:
+      APP_ENV: development
+      TZ: UTC
+      SERVER_PORT: "10311"
+      API_GLOBAL_PREFIX: /api-c
+      TENANT_ENABLE: "true"
+      I18N_ENABLED: "true"
+      I18N_DEFAULT_LANG: zh-CN
+      # 必须与 Nest/Go/Rust 完全一致，否则签发的 token 互不识别
+      TOKEN_PERIOD: "2592000"
+      JWT_SECRET: qadmin-dev-shared-jwt-secret
+      # 数据库：与其它后端同一个库（容器内服务名 mysql:3306）
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_DATABASE: qadmin_dev_c
+      DB_USER: root
+      DB_PASSWORD: ""
+      # Redis：必须与其它后端同实例同 db，否则看不到彼此 key 与 worker 注册
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_DB: "8"
+      REDIS_PASSWORD: ""
+    ports: ["127.0.0.1:10311:10311"]
+    networks: [dev]
+    restart: unless-stopped
+
+networks:
+  dev:
+    name: qadmin_dev_default
+    external: true

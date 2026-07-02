@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    // TS6 适配: 默认值变更(strict→true / types→[] / baseUrl 解析废弃), 显式固定 5.x 行为
+    "strict": false,
+    "ignoreDeprecations": "6.0",
+    "types": ["node", "express", "jest", "multer", "supertest", "crypto-js", "ua-parser-js"],
+    "module": "commonjs",
+    "declaration": true,
+    "removeComments": true,
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    "allowSyntheticDefaultImports": true,
+    "target": "esnext",
+    "sourceMap": true,
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "baseUrl": "./",
+    "paths": {
+      "src/*": ["src/*"]
+    },
+    "incremental": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "strictNullChecks": false,
+    "noImplicitAny": false,
+    "strictBindCallApply": false,
+    "forceConsistentCasingInFileNames": false,
+    "noFallthroughCasesInSwitch": false
+  }
+}

@@ -1,0 +1,47 @@
+app:
+  env: development
+  port: 9711
+  api_prefix: /api-go
+  is_demo_env: false
+  is_open_doc: true
+  jwt_secret: "qadmin-dev-shared-jwt-secret"
+  token_period: 2592000
+  disable_cron: true
+  upload_path: "../server_data/shared/uploads"
+  # 业务时区：日志时间戳、cron 触发、时间转换均使用此值，DB 始终存 UTC
+  biz_timezone: "Asia/Shanghai"
+
+db:
+  host: localhost
+  port: 43306
+  database: qadmin_dev
+  user: root
+  password: ""
+  max_idle_conns: 10
+  max_open_conns: 50
+  # dev 统一口径：NestJS 50 + Go 50 + Rust 50 = 150 ≤ 151；这里预留另外两端之和，启动自检直接反映真实跨端总额。
+  peer_reserved_conns: 100
+  log_mode: false
+
+redis:
+  host: localhost
+  port: 46379
+  db: 0
+  password: ""
+
+# [人工决策-2026-06-20 17:26:57] 引入 ClickHouse（仅分析用，弱依赖），推翻 CLAUDE.md「本项目无 ClickHouse」
+# 留空则代理池统计降级为关闭；dev 库名 qadmin_dev
+clickhouse:
+  dsn: "clickhouse://default:root@localhost:29000/qadmin_dev"
+
+log:
+  level: debug
+  http_log_style: bordered
+
+public:
+  domain: "http://localhost:9711"
+  domain_acc: ""
+  public_api_prefix: /api-go
+
+monitor:
+  cron: "0 0 * * * *"

@@ -1,0 +1,250 @@
+<template>
+  <div class="app-container">
+    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
+      <el-form-item label="编码" prop="code">
+        <el-input v-model="queryParams.code" placeholder="请输入编码" clearable style="width: 200px" @keyup.enter="handleQuery" />
+      </el-form-item>
+      <el-form-item label="状态" prop="status">
+        <el-select v-model="queryParams.status" placeholder="状态" clearable style="width: 140px">
+          <el-option label="正常" value="0" />
+          <el-option label="停用" value="1" />
+        </el-select>
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" icon="Search" @click="handleQuery">搜索</el-button>
+        <el-button icon="Refresh" @click="resetQuery">重置</el-button>
+      </el-form-item>
+    </el-form>
+
+    <el-row :gutter="10" class="mb8">
+      <el-col :span="1.5">
+        <el-button type="primary" plain icon="Plus" @click="handleAdd" v-if="hasPermiOr(['system:sms-template:add'])">新增</el-button>
+      </el-col>
+      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+    </el-row>
+
+    <el-table ref="tableRef" v-loading="loading" :data="templateList" :max-height="tableMaxHeight">
+      <el-table-column label="编号" align="center" prop="id" width="80" />
+      <el-table-column label="编码" align="center" prop="code" :show-overflow-tooltip="true" />
+      <el-table-column label="名称" align="center" prop="name" :show-overflow-tooltip="true" />
+      <el-table-column label="内容" align="center" prop="content" :show-overflow-tooltip="true" />
+      <el-table-column label="状态" align="center" width="90">
+        <template #default="scope">
+          <el-tag :type="scope.row.status === '0' ? 'success' : 'danger'">{{ scope.row.status === '0' ? '正常' : '停用' }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+        <template #default="scope">
+          <el-button type="info" size="small" icon="Position" @click="handleTest(scope.row)" v-if="hasPermiOr(['system:sms-template:edit'])">测试</el-button>
+          <el-button type="primary" size="small" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:sms-template:edit'])">修改</el-button>
+          <el-button type="danger" size="small" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:sms-template:remove'])">删除</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <pagination
+      v-show="total > 0"
+      :total="total"
+      v-model:page="queryParams.pageNum"
+      v-model:limit="queryParams.pageSize"
+      storage-key="system:sms_template"
+      @pagination="getList"
+    />
+
+    <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '600px'" append-to-body>
+      <el-form ref="templateRef" :model="form" :rules="rules" label-width="auto" :label-position="isMobile ? 'top' : 'right'">
+        <el-form-item label="编码" prop="code">
+          <el-input v-model="form.code" placeholder="业务发送时按此查找" />
+        </el-form-item>
+        <el-form-item label="名称" prop="name">
+          <el-input v-model="form.name" />
+        </el-form-item>
+        <el-form-item label="渠道" prop="channelId">
+          <el-select v-model="form.channelId" class="w-full" placeholder="请选择渠道">
+            <el-option v-for="c in channelOptions" :key="c.id" :label="`${c.signature || c.code}(${c.code})`" :value="c.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="渠道模板ID" prop="apiTemplateId">
+          <el-input v-model="form.apiTemplateId" placeholder="云厂商侧模板ID，可选" />
+        </el-form-item>
+        <el-form-item label="内容" prop="content">
+          <el-input v-model="form.content" type="textarea" :rows="3" placeholder="支持 {param} 占位符" />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-radio-group v-model="form.status">
+            <el-radio value="0">正常</el-radio>
+            <el-radio value="1">停用</el-radio>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button type="primary" @click="submitForm">确 定</el-button>
+        <el-button @click="cancel">取 消</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog title="发送测试短信" v-model="testOpen" :width="isMobile ? '95%' : '480px'" append-to-body>
+      <el-form label-width="auto" :label-position="isMobile ? 'top' : 'right'">
+        <el-form-item label="模板编码">
+          <el-input :model-value="testForm.templateCode" disabled />
+        </el-form-item>
+        <el-form-item label="手机号">
+          <el-input v-model="testForm.mobile" placeholder="请输入手机号" />
+        </el-form-item>
+        <el-form-item label="参数JSON">
+          <el-input v-model="testForm.paramsText" type="textarea" :rows="3" placeholder='如 {"code":"1234"}' />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button type="primary" @click="doTest">发送</el-button>
+        <el-button @click="testOpen = false">取 消</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup name="SmsTemplate">
+import { hasPermiOr } from '@/admin/libs/permission.js'
+import { useTableMaxHeight } from '@/admin/libs/composables.js'
+import { listSmsTemplate, getSmsTemplate, addSmsTemplate, updateSmsTemplate, delSmsTemplate, enabledSmsChannel, sendTestSms } from '@/admin/libs/http_api.js'
+import * as modal from '@/admin/libs/modal.js'
+import * as pagePref from '@/admin/libs/page_pref.js'
+import useAppStore from '@/admin/store/modules/app.js'
+
+const { proxy } = getCurrentInstance()
+
+const tableRef = ref(null)
+const tableMaxHeight = useTableMaxHeight(tableRef)
+const isMobile = computed(() => useAppStore().device === 'mobile')
+
+const templateList = ref([])
+const channelOptions = ref([])
+const open = ref(false)
+const loading = ref(true)
+const showSearch = ref(true)
+const total = ref(0)
+const title = ref('')
+
+const testOpen = ref(false)
+const testForm = ref({ templateCode: '', mobile: '', paramsText: '' })
+
+const data = reactive({
+  form: {},
+  queryParams: {
+    pageNum: 1,
+    pageSize: pagePref.initPageSize('system:sms_template', 10),
+    code: undefined,
+    status: undefined,
+  },
+  rules: {
+    code: [{ required: true, message: '编码不能为空', trigger: 'blur' }],
+    content: [{ required: true, message: '内容不能为空', trigger: 'blur' }],
+    channelId: [{ required: true, message: '请选择渠道', trigger: 'change' }],
+  },
+})
+const { queryParams, form, rules } = toRefs(data)
+
+async function getList() {
+  loading.value = true
+  const response = await listSmsTemplate(queryParams.value)
+  loading.value = false
+  if (!response) return
+  templateList.value = response.data.rows
+  total.value = response.data.total
+}
+
+async function getChannelOptions() {
+  const response = await enabledSmsChannel()
+  if (!response) return
+  channelOptions.value = response.data || []
+}
+
+function cancel() {
+  open.value = false
+  reset()
+}
+
+function reset() {
+  form.value = { id: undefined, code: undefined, name: undefined, channelId: undefined, apiTemplateId: undefined, content: undefined, status: '0' }
+  proxy.resetForm('templateRef')
+}
+
+function handleQuery() {
+  queryParams.value.pageNum = 1
+  getList()
+}
+
+function resetQuery() {
+  proxy.resetForm('queryRef')
+  handleQuery()
+}
+
+function handleAdd() {
+  reset()
+  open.value = true
+  title.value = '新增模板'
+}
+
+async function handleUpdate(row) {
+  reset()
+  const response = await getSmsTemplate(row.id)
+  if (!response) return
+  form.value = response.data
+  open.value = true
+  title.value = '修改模板'
+}
+
+function submitForm() {
+  proxy.$refs['templateRef'].validate(async (valid) => {
+    if (!valid) return
+    const api = form.value.id !== undefined ? updateSmsTemplate : addSmsTemplate
+    const res = await api(form.value)
+    if (!res) return
+    modal.msgSuccess(form.value.id !== undefined ? '修改成功' : '新增成功')
+    open.value = false
+    getList()
+  })
+}
+
+async function handleDelete(row) {
+  try { await modal.confirm('是否确认删除该模板？') } catch { return }
+  const res = await delSmsTemplate(row.id)
+  if (!res) return
+  getList()
+  modal.msgSuccess('删除成功')
+}
+
+function handleTest(row) {
+  testForm.value = { templateCode: row.code, mobile: '', paramsText: '' }
+  testOpen.value = true
+}
+
+const parseTestParams = () => {
+  if (!testForm.value.paramsText) return {}
+  let params
+  try {
+    params = JSON.parse(testForm.value.paramsText)
+  } catch {
+    modal.msgError('参数 JSON 格式错误')
+    return null
+  }
+  if (!params || Array.isArray(params) || typeof params !== 'object') {
+    modal.msgError('参数 JSON 必须是对象')
+    return null
+  }
+  return { ...params, __orderedKeys: Object.keys(params) }
+}
+
+async function doTest() {
+  const params = parseTestParams()
+  if (params === null) return
+  const res = await sendTestSms({ mobile: testForm.value.mobile, templateCode: testForm.value.templateCode, params })
+  if (!res) return
+  if (res.data?.success) modal.msgSuccess('发送成功')
+  else modal.msgError('发送失败：' + (res.data?.error || ''))
+  testOpen.value = false
+}
+
+getList()
+getChannelOptions()
+</script>

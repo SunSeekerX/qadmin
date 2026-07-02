@@ -1,0 +1,44 @@
+# server_csharp 开发容器（本机零工具链，.NET 10 dotnet watch）。
+# 前置：先起 dev 栈 —— 仓库根 `npm run up`（或 `npm run setup` 含灌种子/建 CH 表）。
+name: qadmin_dev_csharp
+
+services:
+  server_csharp:
+    build: { context: ., dockerfile: Dockerfile.dev }
+    image: qadmin-dev-csharp
+    working_dir: /app
+    volumes:
+      - .:/app
+      - qadmin_dev_nuget:/root/.nuget/packages
+      - ../../server_data/shared:/server_data/shared
+    environment:
+      APP_ENV: Development
+      TZ: UTC
+      DOTNET_USE_POLLING_FILE_WATCHER: "true"
+      Db__Host: mysql
+      Db__Port: "3306"
+      Db__Database: qadmin_dev_cs
+      Db__User: root
+      Db__Password: ""
+      Redis__Host: redis
+      Redis__Port: "6379"
+      Redis__Db: "5"
+      App__JwtSecret: qadmin-dev-shared-jwt-secret
+      ClickHouse__Url: http://clickhouse:8123
+      ClickHouse__User: default
+      ClickHouse__Password: root
+      ClickHouse__Database: qadmin_dev
+      App__UploadPath: /server_data/shared/uploads
+      App__TenantEnable: "true"
+    ports: ["127.0.0.1:9611:9611"]
+    networks: [dev]
+    restart: unless-stopped
+
+networks:
+  dev:
+    name: qadmin_dev_default
+    external: true
+
+volumes:
+  qadmin_dev_nuget:
+    name: qadmin_dev_nuget

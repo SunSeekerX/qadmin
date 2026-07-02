@@ -1,0 +1,115 @@
+<template>
+  <div class="app-container">
+    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
+      <el-form-item label="请求地址" prop="requestUrl">
+        <el-input v-model="queryParams.requestUrl" placeholder="请输入请求地址" clearable style="width: 220px" @keyup.enter="handleQuery" />
+      </el-form-item>
+      <el-form-item label="用户编号" prop="userId">
+        <el-input v-model="queryParams.userId" placeholder="用户编号" clearable style="width: 140px" @keyup.enter="handleQuery" />
+      </el-form-item>
+      <el-form-item label="时间">
+        <el-date-picker v-model="dateRange" value-format="YYYY-MM-DD HH:mm:ss" type="daterange" range-separator="-" start-placeholder="开始" end-placeholder="结束" :default-time="[new Date(2000, 1, 1, 0, 0, 0), new Date(2000, 1, 1, 23, 59, 59)]" />
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" icon="Search" @click="handleQuery">搜索</el-button>
+        <el-button icon="Refresh" @click="resetQuery">重置</el-button>
+      </el-form-item>
+    </el-form>
+
+    <el-row :gutter="10" class="mb8">
+      <el-col :span="1.5">
+        <el-button type="danger" plain icon="Delete" @click="handleClean" v-if="hasPermiOr(['infra:api-access-log:remove'])">清空</el-button>
+      </el-col>
+      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+    </el-row>
+
+    <el-table ref="tableRef" v-loading="loading" :data="logList" :max-height="tableMaxHeight">
+      <el-table-column label="编号" align="center" prop="id" width="80" />
+      <el-table-column label="用户" align="center" prop="userId" width="80" />
+      <el-table-column label="方法" align="center" prop="requestMethod" width="80" />
+      <el-table-column label="请求地址" align="center" prop="requestUrl" :show-overflow-tooltip="true" />
+      <el-table-column label="IP" align="center" prop="userIp" width="130" />
+      <el-table-column label="HTTP" align="center" prop="status" width="70" />
+      <el-table-column label="业务码" align="center" prop="resultCode" width="70">
+        <template #default="scope">
+          <el-tag :type="scope.row.resultCode === 200 ? 'success' : 'danger'">{{ scope.row.resultCode }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="耗时(ms)" align="center" prop="duration" width="90" />
+      <el-table-column label="时间" align="center" prop="createTime" width="210">
+        <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
+      </el-table-column>
+    </el-table>
+
+    <pagination
+      v-show="total > 0"
+      :total="total"
+      v-model:page="queryParams.pageNum"
+      v-model:limit="queryParams.pageSize"
+      storage-key="infra:api_access_log"
+      @pagination="getList"
+    />
+  </div>
+</template>
+
+<script setup name="ApiAccessLog">
+import { hasPermiOr } from '@/admin/libs/permission.js'
+import { listApiAccessLog, cleanApiAccessLog } from '@/admin/libs/http_api.js'
+import * as pagePref from '@/admin/libs/page_pref.js'
+import * as modal from '@/admin/libs/modal.js'
+import { useTableMaxHeight } from '@/admin/libs/composables.js'
+import useAppStore from '@/admin/store/modules/app.js'
+import { formatDateTime } from '@/shared/libs/lib.js'
+
+const { proxy } = getCurrentInstance()
+
+const tableRef = ref(null)
+const tableMaxHeight = useTableMaxHeight(tableRef)
+const isMobile = computed(() => useAppStore().device === 'mobile')
+
+const logList = ref([])
+const loading = ref(true)
+const showSearch = ref(true)
+const total = ref(0)
+const dateRange = ref([])
+
+const data = reactive({
+  queryParams: {
+    pageNum: 1,
+    pageSize: pagePref.initPageSize('infra:api_access_log', 10),
+    requestUrl: undefined,
+    userId: undefined,
+  },
+})
+const { queryParams } = toRefs(data)
+
+async function getList() {
+  loading.value = true
+  const response = await listApiAccessLog(proxy.addDateRange(queryParams.value, dateRange.value))
+  loading.value = false
+  if (!response) return
+  logList.value = response.data.rows
+  total.value = response.data.total
+}
+
+function handleQuery() {
+  queryParams.value.pageNum = 1
+  getList()
+}
+
+function resetQuery() {
+  dateRange.value = []
+  proxy.resetForm('queryRef')
+  handleQuery()
+}
+
+async function handleClean() {
+  try { await modal.confirm('是否确认清空所有访问日志？') } catch { return }
+  const res = await cleanApiAccessLog()
+  if (!res) return
+  getList()
+  modal.msgSuccess('清空成功')
+}
+
+getList()
+</script>

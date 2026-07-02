@@ -1,0 +1,58 @@
+{
+    "name": "ssx/qadmin-php",
+    "description": "qadmin PHP(Webman) 管理后台基座 — 与 NestJS/Go/Rust 同构共存，共享同一 MySQL + Redis",
+    "license": "MIT",
+    "type": "project",
+    "require": {
+        "php": ">=8.2",
+        "ext-json": "*",
+        "ext-openssl": "*",
+        "ext-pdo": "*",
+        "ext-pdo_mysql": "*",
+        "ext-curl": "*",
+        "ext-mbstring": "*",
+        "workerman/webman-framework": "^2.1",
+        "monolog/monolog": "^2.0",
+        "vlucas/phpdotenv": "^5.6",
+        "webman/database": "^2.1",
+        "webman/redis": "^2.1",
+        "predis/predis": "^2.2",
+        "illuminate/pagination": "^10.0 || ^11.0 || ^12.0",
+        "firebase/php-jwt": "^6.11.2 || ^7.0",
+        "phpoffice/phpspreadsheet": "^2.0",
+        "dragonmantank/cron-expression": "^3.3"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^10.5"
+    },
+    "suggest": {
+        "ext-event": "高并发场景建议安装 event 扩展提升性能",
+        "aws/aws-sdk-php": "仅 infra/file 用 S3 兼容对象存储时需要（本地存储无需）"
+    },
+    "autoload": {
+        "psr-4": {
+            "app\\": "app/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true,
+        "optimize-autoloader": true,
+        "platform": {
+            "php": "8.3.31",
+            "ext-pdo_mysql": "8.3.31",
+            "ext-gd": "8.3.31",
+            "ext-zip": "1.22.6"
+        }
+    },
+    "scripts": {
+        "start": "php start.php start",
+        "stop": "php start.php stop",
+        "restart": "php start.php restart",
+        "status": "php start.php status"
+    }
+}

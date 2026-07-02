@@ -1,0 +1,13 @@
+build/
+.gradle/
+.git
+.gitignore
+Dockerfile*
+.dockerignore
+*.iml
+.idea/
+README.md
+deploy.sh
+.env
+.env.*
+!.env.production.example

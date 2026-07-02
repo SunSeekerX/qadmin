@@ -1,0 +1,24 @@
+# 环境文件（生产凭证不提交，开发/示例提交）
+.env
+.env.local
+.env.production
+.env.production.*
+!.env.production.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# 开发日志
+logs_dev/
+*.log
+
+# 构建产物
+dist/
+build/

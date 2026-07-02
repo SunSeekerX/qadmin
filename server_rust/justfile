@@ -1,0 +1,31 @@
+# 默认列出所有命令
+default:
+    @just --list
+
+set export
+set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
+
+APP_ENV := "development"
+
+# rsa + aes-gcm 纯 Rust，不再需要跳过 jwe feature
+_no_default := ""
+
+# 开发：热重启（单进程 worker，不 fork 多进程）
+dev:
+    cargo watch --why --ignore 'target/' -x 'run -p qadmin_app {{ _no_default }}'
+
+# 开发：单次运行（单进程 worker）
+run:
+    cargo run -p qadmin_app {{ _no_default }}
+
+# 生产构建（Linux）
+build:
+    cargo build --release -p qadmin_app
+
+# 检查
+check:
+    cargo clippy --workspace {{ _no_default }}
+
+# 测试
+test:
+    cargo test --workspace {{ _no_default }}

@@ -1,0 +1,103 @@
+// Emerald 主题 - 自然绿
+
+[data-admin-theme][data-theme="emerald"] {
+  --t-color-primary: #059669;
+  --t-color-primary-hover: #047857;
+  --t-color-primary-light: rgba(5, 150, 105, 0.1);
+  --t-color-primary-ring: rgba(5, 150, 105, 0.35);
+  --t-color-success: #22c55e;
+  --t-color-warning: #d97706;
+  --t-color-danger: #dc2626;
+  --t-color-info: #64748b;
+
+  --t-bg-page: #f0fdf4;
+  --t-bg-surface: #ffffff;
+  --t-bg-surface-alt: #f0fdf4;
+  --t-bg-overlay: rgba(0, 0, 0, 0.5);
+  --t-bg-hover: rgba(5, 150, 105, 0.04);
+  --t-bg-active: rgba(5, 150, 105, 0.08);
+
+  --t-text-primary: #14532d;
+  --t-text-secondary: #4b5563;
+  --t-text-muted: #9ca3af;
+  --t-text-disabled: #d1d5db;
+
+  --t-border: #d1fae5;
+  --t-border-light: #ecfdf5;
+
+  --t-shadow-sm: 0 1px 2px rgba(5, 150, 105, 0.04);
+  --t-shadow: 0 1px 3px rgba(5, 150, 105, 0.06);
+  --t-shadow-md: 0 4px 8px rgba(5, 150, 105, 0.08);
+  --t-shadow-lg: 0 10px 24px rgba(5, 150, 105, 0.1);
+
+  --t-table-header-bg: #f0fdf4;
+  --t-table-header-text: #14532d;
+
+  --t-auth-gradient: linear-gradient(135deg, #f0fdf4, #d1fae5, #ecfdf5);
+
+  --t-scrollbar-track: transparent;
+  --t-scrollbar-thumb: #a7f3d0;
+  --t-scrollbar-thumb-hover: #6ee7b7;
+
+  --t-sidebar-bg: #14532d;
+  --t-sidebar-bg-sub: #052e16;
+  --t-sidebar-bg-hover: rgba(255, 255, 255, 0.08);
+  --t-sidebar-bg-active: rgba(5, 150, 105, 0.2);
+  --t-sidebar-text: #bbf7d0;
+  --t-sidebar-text-active: #ffffff;
+  --t-sidebar-logo-bg: #14532d;
+  --t-sidebar-logo-text: #ffffff;
+  --t-sidebar-border: transparent;
+  --t-sidebar-shadow: 2px 0 6px rgba(5, 150, 105, 0.08);
+}
+
+[data-admin-theme][data-theme="emerald"].dark {
+  --t-color-primary: #34d399;
+  --t-color-primary-hover: #6ee7b7;
+  --t-color-primary-light: rgba(52, 211, 153, 0.15);
+  --t-color-primary-ring: rgba(52, 211, 153, 0.35);
+  --t-color-success: #4ade80;
+  --t-color-warning: #fbbf24;
+  --t-color-danger: #f87171;
+  --t-color-info: #94a3b8;
+
+  --t-bg-page: #052e16;
+  --t-bg-surface: #14532d;
+  --t-bg-surface-alt: #166534;
+  --t-bg-overlay: rgba(0, 0, 0, 0.6);
+  --t-bg-hover: rgba(52, 211, 153, 0.06);
+  --t-bg-active: rgba(52, 211, 153, 0.1);
+
+  --t-text-primary: #ecfdf5;
+  --t-text-secondary: #6ee7b7;
+  --t-text-muted: #34d399;
+  --t-text-disabled: #14532d;
+
+  --t-border: rgba(52, 211, 153, 0.2);
+  --t-border-light: rgba(52, 211, 153, 0.1);
+
+  --t-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --t-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --t-shadow-md: 0 4px 8px rgba(0, 0, 0, 0.35);
+  --t-shadow-lg: 0 10px 24px rgba(0, 0, 0, 0.4);
+
+  --t-table-header-bg: #166534;
+  --t-table-header-text: #ecfdf5;
+
+  --t-auth-gradient: linear-gradient(135deg, #052e16, #14532d, #052e16);
+
+  --t-scrollbar-track: #14532d;
+  --t-scrollbar-thumb: #166534;
+  --t-scrollbar-thumb-hover: #059669;
+
+  --t-sidebar-bg: #052e16;
+  --t-sidebar-bg-sub: #022c22;
+  --t-sidebar-bg-hover: rgba(255, 255, 255, 0.06);
+  --t-sidebar-bg-active: rgba(52, 211, 153, 0.2);
+  --t-sidebar-text: #bbf7d0;
+  --t-sidebar-text-active: #ffffff;
+  --t-sidebar-logo-bg: #052e16;
+  --t-sidebar-logo-text: #ecfdf5;
+  --t-sidebar-border: transparent;
+  --t-sidebar-shadow: 2px 0 6px rgba(0, 0, 0, 0.3);
+}

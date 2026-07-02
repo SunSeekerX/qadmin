@@ -1,0 +1,156 @@
+// Slate 主题 - 默认主题，:root 定义亮色，html.dark 定义暗色
+// 形态 token 也在此定义默认值，其他主题可覆盖
+
+:root[data-admin-theme] {
+  // ========== 形态 token（可被主题覆盖）==========
+
+  // 圆角
+  --t-radius-sm: 2px;
+  --t-radius: 6px;
+  --t-radius-md: 8px;
+  --t-radius-lg: 12px;
+
+  // 过渡
+  --t-transition-fast: 150ms;
+  --t-transition: 200ms;
+  --t-transition-slow: 300ms;
+
+  // 字体
+  --t-font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  --t-font-weight-normal: 500;
+  --t-font-weight-medium: 500;
+  --t-font-weight-bold: 700;
+  --t-letter-spacing: 0;
+
+  // 布局尺寸
+  --t-navbar-height: 50px;
+  --t-tagsview-height: 34px;
+
+  // 标签页形态
+  --t-tag-height: 24px;
+  --t-tag-radius: 9999px;
+  --t-tag-font-size: 14px;
+
+  // 卡片
+  --t-card-header-padding: 14px 15px 7px;
+  --t-card-body-padding: 15px 20px 20px;
+
+  // 表格
+  --t-table-header-height: 40px;
+  --t-table-header-font-size: 14px;
+
+  // 密度
+  --t-density-padding: 20px;
+  --t-density-gap: 12px;
+
+  // ========== 品牌色 ==========
+
+  // 品牌色
+  --t-color-primary: #6366f1;
+  --t-color-primary-hover: #4f46e5;
+  --t-color-primary-light: rgba(99, 102, 241, 0.1);
+  --t-color-primary-ring: rgba(99, 102, 241, 0.35);
+  --t-color-success: #22c55e;
+  --t-color-warning: #f59e0b;
+  --t-color-danger: #ef4444;
+  --t-color-info: #64748b;
+
+  // 背景
+  --t-bg-page: #f1f5f9;
+  --t-bg-surface: #ffffff;
+  --t-bg-surface-alt: #f8fafc;
+  --t-bg-overlay: rgba(0, 0, 0, 0.5);
+  --t-bg-hover: rgba(0, 0, 0, 0.03);
+  --t-bg-active: rgba(0, 0, 0, 0.06);
+
+  // 文字
+  --t-text-primary: #0f172a;
+  --t-text-secondary: #475569;
+  --t-text-muted: #94a3b8;
+  --t-text-disabled: #cbd5e1;
+
+  // 边框
+  --t-border: #e2e8f0;
+  --t-border-light: #f1f5f9;
+
+  // 阴影
+  --t-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --t-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --t-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.07), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+  --t-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -4px rgba(0, 0, 0, 0.04);
+
+  // 表格
+  --t-table-header-bg: #f8fafc;
+  --t-table-header-text: #475569;
+
+  // 认证页
+  --t-auth-gradient: linear-gradient(135deg, #e2e8f0, #cbd5e1, #a5b1c5);
+
+  // 滚动条
+  --t-scrollbar-track: transparent;
+  --t-scrollbar-thumb: #cbd5e1;
+  --t-scrollbar-thumb-hover: #94a3b8;
+
+  // 侧边栏
+  --t-sidebar-bg: #1e293b;
+  --t-sidebar-bg-sub: #0f172a;
+  --t-sidebar-bg-hover: rgba(255, 255, 255, 0.06);
+  --t-sidebar-bg-active: rgba(99, 102, 241, 0.15);
+  --t-sidebar-text: #cbd5e1;
+  --t-sidebar-text-active: #f1f5f9;
+  --t-sidebar-logo-bg: #1e293b;
+  --t-sidebar-logo-text: #f1f5f9;
+  --t-sidebar-border: transparent;
+  --t-sidebar-shadow: 2px 0 6px rgba(0, 0, 0, 0.08);
+}
+
+html.dark[data-admin-theme] {
+  --t-color-primary: #818cf8;
+  --t-color-primary-hover: #a5b4fc;
+  --t-color-primary-light: rgba(129, 140, 248, 0.15);
+  --t-color-primary-ring: rgba(129, 140, 248, 0.35);
+  --t-color-success: #4ade80;
+  --t-color-warning: #fbbf24;
+  --t-color-danger: #f87171;
+  --t-color-info: #94a3b8;
+
+  --t-bg-page: #0f172a;
+  --t-bg-surface: #1e293b;
+  --t-bg-surface-alt: #334155;
+  --t-bg-overlay: rgba(0, 0, 0, 0.6);
+  --t-bg-hover: rgba(255, 255, 255, 0.05);
+  --t-bg-active: rgba(255, 255, 255, 0.08);
+
+  --t-text-primary: #e2e8f0;
+  --t-text-secondary: #94a3b8;
+  --t-text-muted: #64748b;
+  --t-text-disabled: #475569;
+
+  --t-border: #334155;
+  --t-border-light: #1e293b;
+
+  --t-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --t-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.2);
+  --t-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.35), 0 2px 4px -2px rgba(0, 0, 0, 0.25);
+  --t-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.4), 0 4px 6px -4px rgba(0, 0, 0, 0.25);
+
+  --t-table-header-bg: #334155;
+  --t-table-header-text: #e2e8f0;
+
+  --t-auth-gradient: linear-gradient(135deg, #0f172a, #1e293b, #0f172a);
+
+  --t-scrollbar-track: #1e293b;
+  --t-scrollbar-thumb: #475569;
+  --t-scrollbar-thumb-hover: #64748b;
+
+  --t-sidebar-bg: #0f172a;
+  --t-sidebar-bg-sub: #020617;
+  --t-sidebar-bg-hover: rgba(255, 255, 255, 0.06);
+  --t-sidebar-bg-active: rgba(129, 140, 248, 0.15);
+  --t-sidebar-text: #cbd5e1;
+  --t-sidebar-text-active: #f1f5f9;
+  --t-sidebar-logo-bg: #0f172a;
+  --t-sidebar-logo-text: #e2e8f0;
+  --t-sidebar-border: transparent;
+  --t-sidebar-shadow: 2px 0 6px rgba(0, 0, 0, 0.3);
+}

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN" data-admin-theme>
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1" />
+    <meta name="renderer" content="webkit" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <link rel="icon" href="/favicon.ico" />
+    <title>%VITE_SITE_NAME%</title>
+    <script type="module" src="/src/polyfills.js"></script>
+    <style>
+      html, body, #app { height: 100%; margin: 0; padding: 0; }
+      body { background: #0a0a0f; }
+      #loader-wrapper { position: fixed; inset: 0; z-index: 999999; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0a0a0f; font-family: system-ui, -apple-system, sans-serif; }
+      .ld-spin { width: 38px; height: 38px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.12); border-top-color: rgba(255, 255, 255, 0.85); animation: ld-spin 0.8s linear infinite; }
+      .ld-text { margin-top: 16px; color: rgba(255, 255, 255, 0.4); font-size: 13px; letter-spacing: 3px; }
+      @keyframes ld-spin { to { transform: rotate(360deg); } }
+    </style>
+  </head>
+
+  <body>
+    <div id="app">
+      <div id="loader-wrapper">
+        <div class="ld-spin"></div>
+        <p class="ld-text">加载中</p>
+      </div>
+    </div>
+    <script type="module" src="/src/admin/main.js"></script>
+  </body>
+</html>

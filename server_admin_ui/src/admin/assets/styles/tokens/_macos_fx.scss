@@ -1,0 +1,76 @@
+// macOS Sonoma FX - 毛玻璃 + 无边框卡片 + Apple 设计语言组件覆盖
+
+[data-admin-theme][data-theme="macos"] {
+  // 侧边栏毛玻璃
+  .sidebar-container {
+    backdrop-filter: saturate(180%) blur(30px);
+    -webkit-backdrop-filter: saturate(180%) blur(30px);
+  }
+
+  // 卡片: 无边框，纯阴影悬浮 + 微毛玻璃
+  .el-card {
+    border: none;
+    background: rgba(255, 255, 255, 0.72);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06), 0 0 1px rgba(0, 0, 0, 0.08);
+  }
+
+  // 对话框: 毛玻璃 + 大圆角
+  .el-dialog {
+    border: none;
+    background: rgba(255, 255, 255, 0.85);
+    backdrop-filter: saturate(180%) blur(30px);
+    -webkit-backdrop-filter: saturate(180%) blur(30px);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.12), 0 0 1px rgba(0, 0, 0, 0.1);
+    border-radius: var(--t-radius-lg);
+  }
+
+  // Input focus 蓝光 ring
+  .el-input__wrapper:focus-within {
+    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.25) !important;
+  }
+
+  // 表头: 轻量分割线
+  .el-table th {
+    border-bottom: 1px solid rgba(0, 0, 0, 0.06) !important;
+  }
+
+  // 标签页 active: 浮起卡片感
+  .tags-view-wrapper .tags-view-item.active {
+    background: var(--t-bg-surface) !important;
+    color: var(--t-text-primary) !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  }
+}
+
+[data-admin-theme][data-theme="macos"].dark {
+  // 卡片暗色
+  .el-card {
+    border: none;
+    background: rgba(28, 28, 30, 0.72);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25), 0 0 1px rgba(255, 255, 255, 0.06);
+  }
+
+  // 对话框暗色
+  .el-dialog {
+    border: none;
+    background: rgba(44, 44, 46, 0.85);
+    backdrop-filter: saturate(180%) blur(30px);
+    -webkit-backdrop-filter: saturate(180%) blur(30px);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4), 0 0 1px rgba(255, 255, 255, 0.06);
+    border-radius: var(--t-radius-lg);
+  }
+
+  // Input focus 蓝光 ring
+  .el-input__wrapper:focus-within {
+    box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.3) !important;
+  }
+
+  // 表头暗色
+  .el-table th {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
+  }
+}

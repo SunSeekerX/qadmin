@@ -1,0 +1,35 @@
+# server_c 开发镜像：容器内 gcc 编译 + 运行，本机零 C 工具链。
+# 源码由 compose bind-mount 进 /app；容器启动时 make 编译再运行。
+# 依赖：libmicrohttpd / hiredis / mysqlclient / cJSON 走 apt；libjwt / libbcrypt 走源码编译。
+FROM debian:bookworm-slim
+
+ENV TZ=UTC DEBIAN_FRONTEND=noninteractive
+
+# 基础工具链 + apt 可得的依赖开发包
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+      build-essential cmake pkg-config git ca-certificates curl \
+      libmicrohttpd-dev libhiredis-dev default-libmysqlclient-dev libcjson-dev \
+      libjansson-dev libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# libjwt（HS256，依赖 jansson + openssl）源码编译安装
+RUN git clone --depth 1 --branch v1.17.0 https://github.com/benmcollins/libjwt.git /tmp/libjwt \
+    && cmake -S /tmp/libjwt -B /tmp/libjwt/build -DCMAKE_BUILD_TYPE=Release \
+    && cmake --build /tmp/libjwt/build --target install \
+    && rm -rf /tmp/libjwt && ldconfig
+
+# libbcrypt（密码校验，标准 $2a/$2b 与 NestJS bcryptjs 互验）源码编译安装
+RUN git clone --depth 1 https://github.com/rg3/libbcrypt.git /tmp/libbcrypt \
+    && make -C /tmp/libbcrypt \
+    && cp /tmp/libbcrypt/bcrypt.h /usr/local/include/ 2>/dev/null || true \
+    && mkdir -p /usr/local/include/bcrypt \
+    && cp /tmp/libbcrypt/bcrypt.h /usr/local/include/bcrypt/bcrypt.h \
+    && cp /tmp/libbcrypt/bcrypt.a /usr/local/lib/libbcrypt.a 2>/dev/null || true \
+    && rm -rf /tmp/libbcrypt && ldconfig
+
+WORKDIR /app
+
+EXPOSE 10311
+
+# 容器启动：编译后运行（源码挂载，改代码后 make dev-restart 重编）
+CMD ["sh", "-c", "make all && ./build/qadmin_c"]

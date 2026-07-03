@@ -119,7 +119,6 @@ docker run -d \
     --network=host \
     --restart=unless-stopped \
     --memory=2g \
-    --cpus=2 \
     --stop-signal SIGTERM \
     --env-file "$ENV_FILE" \
     --env APP_ENV="${DEPLOY_ENV}" \

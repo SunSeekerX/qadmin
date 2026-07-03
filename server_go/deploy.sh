@@ -133,7 +133,6 @@ docker run -d \
     --network=host \
     --restart=unless-stopped \
     --memory=2g \
-    --cpus=2 \
     --stop-signal SIGTERM \
     --env APP_ENV="${DEPLOY_ENV}" \
     --env TZ=UTC \

@@ -132,7 +132,6 @@ docker run -d \
     --network=host \
     --restart=unless-stopped \
     --memory=2g \
-    --cpus=2 \
     --stop-signal SIGTERM \
     --env-file "$CONFIG_FILE" \
     --env APP_ENV=production \

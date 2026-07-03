@@ -128,7 +128,6 @@ docker run -d \
     --network=host \
     --restart=unless-stopped \
     --memory=6g \
-    --cpus=3.5 \
     --stop-signal SIGTERM \
     --env-file "$ENV_FILE" \
     --env NODE_ENV=production \

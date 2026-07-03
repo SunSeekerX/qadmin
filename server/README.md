@@ -193,7 +193,7 @@ bash deploy_bun.sh qadmin_nest_bun 1 production image  # bun 运行时（容器�
 ```bash
 docker run -d --name qadmin_nest \
   --network=host --restart=unless-stopped \
-  --memory=6g --cpus=3.5 --stop-signal SIGTERM \
+  --memory=6g --stop-signal SIGTERM \
   --env-file /data/docker/qadmin/nest/.env.production \
   --env NODE_ENV=production --env APP_ENV=production --env TZ=UTC \
   -v /data/docker/qadmin/nest/logs:/app/data/logs \

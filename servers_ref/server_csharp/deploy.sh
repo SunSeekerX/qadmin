@@ -125,7 +125,6 @@ docker run -d \
     --network=host \
     --restart=unless-stopped \
     --memory=2g \
-    --cpus=2 \
     --stop-signal SIGTERM \
     --env APP_ENV="$(printf '%s' "${DEPLOY_ENV:0:1}" | tr '[:lower:]' '[:upper:]')${DEPLOY_ENV:1}" \
     --env App__Port="${DEPLOY_PORT}" \

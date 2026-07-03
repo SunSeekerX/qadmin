@@ -1,17 +1,22 @@
-# qadmin 生产 nginx 示例 —— 前端静态托管 + 多后端 API 反代
+# qadmin 生产 nginx 示例 —— 多后端 API 反代 + 前端托管（两种模式二选一）
 # 多后端共享同一 MySQL + Redis，各后端在独立端口 + 独立 /api-<lang> 前缀下提供服务；
 # 前端 backend-switcher 按前缀路由（前缀清单与 server_admin_ui/src/shared/libs/backend_config.js 一致）。
 # 生产端口表：NestJS 3100 / Python 9512 / C# 9612 / Go 9712 / Rust 9812 / Kotlin 9312 / Java 9412 / PHP 9912
 #            / Ruby 10012 / Swift 10112 / C++ 10212 / C 10312
 # 只部署 NestJS 时：删掉下面「多后端切换前缀」「多后端 WebSocket」两段即可。
+#
+# 前端托管两种模式（本文件默认启用模式 A）：
+#   模式 A：前端产物打进 NestJS 镜像（/app/web），nginx 全站兜底反代 3100，webroot 无需放任何文件；
+#           后端 main.ts 自带 MPA history 回退（/admin* → admin.html，其余 → index.html）
+#   模式 B：nginx 静态托管前端 dist，try_files 做 MPA 回退（见下方注释块），需要发布流程把 dist 同步到 root 目录
+#
 # 反代 location 一律写 ^~：本示例合并进宝塔等面板模板时，面板自带的静态缓存正则
 # （location ~ .*\.(js|css)$ 等）会优先于普通前缀，截胡 /upload/*.png、/swagger-ui/*.js 这类带扩展名的反代路径；
-# ^~ 让最长前缀命中后不再参与正则匹配。
+# ^~ 让最长前缀命中后不再参与正则匹配。模式 A 的 ^~ / 兜底同样使面板残留正则全部失效。
 server {
     listen 80;
     server_name qadmin.example.com;
 
-    # 前端静态文件
     root /www/wwwroot/qadmin.example.com;
     index index.html;
 
@@ -27,13 +32,19 @@ server {
     # 必须把后端响应体原样透传，不让 nginx 用自带错误页替换掉：
     proxy_intercept_errors off;   # 本 server 内也不要为 502/503 配 error_page；面板全局若开了拦截，这里显式关掉覆盖它
 
+    # ===== 模式 A：前端由 NestJS 容器托管，全站兜底反代 =====
+    location ^~ / {
+        proxy_pass http://127.0.0.1:3100;
+    }
+
+    # ===== 模式 B：nginx 静态托管前端（启用时删掉上面模式 A 的 location ^~ /）=====
     # 多入口 MPA：/admin* 走管理后台 admin.html，其余走对外 index.html（Vue Router history 模式）
-    location ~ ^/admin(/|$) {
-        try_files $uri $uri/ /admin.html;
-    }
-    location / {
-        try_files $uri $uri/ /index.html;
-    }
+    # location ~ ^/admin(/|$) {
+    #     try_files $uri $uri/ /admin.html;
+    # }
+    # location / {
+    #     try_files $uri $uri/ /index.html;
+    # }
 
     # ===== 默认后端 NestJS =====
     # API 反代：/api -> NestJS（前端默认 base 为 /api）

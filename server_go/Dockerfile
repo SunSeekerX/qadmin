@@ -1,7 +1,7 @@
 # ============================================================
 # Stage 1: build (纯 Go, CGO_ENABLED=0 静态编译)
 # ============================================================
-FROM golang:1.25-alpine AS builder
+FROM golang:1.26-alpine AS builder
 
 WORKDIR /app
 

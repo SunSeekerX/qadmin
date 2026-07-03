@@ -12,3 +12,6 @@ target/
 .vscode
 codegen-output/
 *.md
+
+# 本机开发链接器配置（clang+mold 提速），容器内没有这俩工具，用镜像默认 gcc 链接
+.cargo/

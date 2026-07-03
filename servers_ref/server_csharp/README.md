@@ -59,7 +59,7 @@ C# 不产原生二进制，**统一用 Docker 发布**（见根 `DEPLOY.md` §�
 - `Dockerfile`：多阶段 `dotnet publish` → `aspnet` 运行时（非 root + HEALTHCHECK），默认端口 9612、`/api-cs`。
 - `appsettings.Production.json`：随仓库提交的 **`CHANGE_ME` 占位模板**（不含真实凭据），部署时在目标机填真实值或用环境变量覆盖。
 - `deploy.sh`：目标机部署脚本（蓝绿切换 + 健康检查 + 失败回滚），与 `server_go/deploy.sh` 同构；用法 `bash deploy.sh qadmin_csharp <TAG> production <image|source>`。
-- `Jenkinsfile`：Jenkins 流水线（`ENV`=production、`MODE`=image/source，SSH Server 名 `us_1`，镜像名 `qadmin_csharp`），构建镜像 → `docker save | zstd` → 传 `.tar.zst + deploy.sh` 到目标机 `/data/docker/qadmin/csharp/` → 远程 `deploy.sh`。
+- `Jenkinsfile`：Jenkins 流水线（`ENV`=production、`MODE`=source/image，默认 source，SSH Server 名 `us_1`，镜像名 `qadmin_csharp`）；默认打 `src_bundle.tar.gz + deploy.sh` 到目标机 `/data/docker/qadmin/csharp/` 后远端 `docker build`，切到 image 时才走本机构建镜像 → `docker save | zstd` → 传 `.tar.zst + deploy.sh`。
 
 手工构建/运行：
 

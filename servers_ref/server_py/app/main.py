@@ -147,7 +147,14 @@ class I18nASGIMiddleware:
             i18n.reset_lang(token)
 
 
-app = FastAPI(title="qadmin-py", docs_url="/swagger-ui" if settings.is_open_doc else None, lifespan=lifespan)
+# docs/openapi 挂在 /api-py 前缀下（对齐 php/kotlin/cs 的 /api-xxx/swagger 模式，复用前端 /api-py 代理；nest 走根 /swagger-ui 例外）
+app = FastAPI(
+    title="qadmin-py",
+    docs_url=f"{settings.api_global_prefix}/swagger-ui" if settings.is_open_doc else None,
+    redoc_url=f"{settings.api_global_prefix}/redoc" if settings.is_open_doc else None,
+    openapi_url=f"{settings.api_global_prefix}/openapi.json" if settings.is_open_doc else None,
+    lifespan=lifespan,
+)
 
 # 中间件顺序(add 越晚越外层)：CORS(最外) > i18n 语言 > 请求日志 > 租户(最内贴近 app)
 app.add_middleware(TenantASGIMiddleware)

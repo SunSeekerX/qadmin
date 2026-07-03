@@ -223,11 +223,11 @@ PUBLIC_DOMAIN=https://你的域名
 
 各后端 `Jenkinsfile` 触发参数：
 
-- **NestJS**（`server/Jenkinsfile`）：`ENV`=production、`MODE`=image/source、`RUNTIME`=bun/node、`BUNDLE_UI`=是否合并前端。
-- **Go**（`server_go/Jenkinsfile`）：`ENV`=production、`MODE`=image/source。
-- **Rust**（`server_rust/Jenkinsfile`）：`ENV`=production、`MODE`=image/source。
+- **NestJS**（`server/Jenkinsfile`）：`ENV`=production、`MODE`=source/image（默认 source）、`RUNTIME`=bun/node（默认 bun）、`BUNDLE_UI`=是否合并前端。
+- **Go**（`server_go/Jenkinsfile`）：`ENV`=production、`MODE`=source/image（默认 source）。
+- **Rust**（`server_rust/Jenkinsfile`）：`ENV`=production、`MODE`=source/image（默认 source）。
 
-流程统一：构建镜像 → `docker save | zstd` 压缩 → SSH 传 `.tar.zst + deploy.sh` 到目标机 → 远程 `deploy.sh` 部署（蓝绿切换 + 健康检查 + 失败自动回滚）。配置文件不参与传输，需预先常驻目标机（见上）。
+流程统一：默认走 source 模式（Jenkins 打源码包 → SSH 传 `src_bundle.tar.gz + deploy.sh` → 目标机 `docker build` + 部署）；切到 image 模式时改为 Jenkins 构建镜像 → `docker save | zstd` 压缩 → SSH 传 `.tar.zst + deploy.sh` → 远程 `deploy.sh` 部署。两种模式都复用同一套蓝绿切换 + 健康检查 + 失败自动回滚逻辑。配置文件不参与传输，需预先常驻目标机（见上）。
 
 > Jenkins 预置：NodeJS 工具名 `v24`、SSH Server 名 `us_1`，名字须与 Jenkinsfile 逐字一致。
 
@@ -236,10 +236,11 @@ PUBLIC_DOMAIN=https://你的域名
 `server_data/demo_deploy/Jenkinsfile.demo` 是开源演示服务器专用流水线，一个 job 接管全部 8 个后端的发布（与前端切换器的 8 后端一一对齐）。参数：
 
 - `BACKEND`=nestjs/go/rust/py/php/java/kotlin/csharp（发哪个后端，一次发一个）
+- `MODE`=source/image（默认 source，目标机构建优先）
 - `RESET_DATA`=是否清空 MySQL+Redis+ClickHouse 从种子重建（默认 true，部署即全新）
-- `RUNTIME`=node/bun、`BUNDLE_UI`=是否合并前端（仅 nestjs 用）
+- `RUNTIME`=bun/node（默认 bun）、`BUNDLE_UI`=是否合并前端（仅 nestjs 用）
 
-**架构（跨域行为归上层 + 下层领域闭环）**：数据重建是跨后端的全局一次性动作（8 端共享同一 MySQL/Redis/CH），由流水线独立前置 stage 跑一次，与具体后端解耦；各后端构建/部署是各自闭环，复用其原版 `deploy.sh`（已统一为 Docker 契约 `bash deploy.sh <IMAGE> <TAG> <ENV> image`，蓝绿切换 + 回滚 + 健康检查、**不碰数据**）。NestJS 因前端合并 + node/bun 双运行时单列分支，其余 7 端由数据驱动的 `backendConf` 表收敛为统一构建/部署逻辑。
+**架构（跨域行为归上层 + 下层领域闭环）**：数据重建是跨后端的全局一次性动作（8 端共享同一 MySQL/Redis/CH），由流水线独立前置 stage 跑一次，与具体后端解耦；各后端构建/部署是各自闭环，复用其原版 `deploy.sh`（已统一契约 `bash deploy.sh <IMAGE> <TAG> <ENV> <MODE>`：`source`=目标机解压源码后 `docker build`、`image`=Jenkins 构建镜像后传 `.tar.zst`，蓝绿切换 + 回滚 + 健康检查、**不碰数据**）。NestJS 因前端合并 + node/bun 双运行时单列分支，其余 7 端由数据驱动的 `backendConf` 表收敛为统一构建/部署逻辑。
 
 **数据重建** `server_data/demo_deploy/reset_data.sh`：连接信息从 `.env.reset` 读（含密钥，常驻目标机 `/data/docker/qadmin/_reset/`、git 忽略、不经 Jenkins 传输；`init.sql`/`clickhouse_ddl.sql` 不含密钥，随脚本一起传）。
 

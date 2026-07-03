@@ -147,7 +147,7 @@ class UserService(
         userData["roles"] = if (roleIds.isEmpty()) emptyList() else
             roleMapper.selectBatchIds(roleIds).filter { it.delFlag == "0" }.map { roleUserVO(it) }
 
-        result["data"] = userData
+        result["user"] = userData
         result["postIds"] = postIds
         result["roleIds"] = roleIds
         return result
@@ -258,7 +258,7 @@ class UserService(
 
     // ========== 个人中心 ==========
 
-    // GET /system/user/profile：data(含 dept/posts/roles) + postGroup/roleGroup
+    // GET /system/user/profile：user(含 dept/posts/roles) + postGroup/roleGroup
     fun getProfile(userId: Int): Map<String, Any?> {
         val user = userMapper.selectById(userId) ?: throw ApiException("获取用户信息失败", 500)
         val roleIds = relationMapper.selectRoleIdsByUser(userId)
@@ -273,7 +273,7 @@ class UserService(
         userData["roles"] = roles.map { roleUserVO(it) }
 
         return mapOf(
-            "data" to userData,
+            "user" to userData,
             "roleGroup" to roles.joinToString("、") { it.roleName ?: "" },
             "postGroup" to posts.joinToString("、") { it.postName ?: "" },
         )

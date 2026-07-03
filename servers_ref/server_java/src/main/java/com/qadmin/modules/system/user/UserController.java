@@ -118,12 +118,12 @@ public class UserController {
   @GetMapping("/{userId}")
   @RequiresPermissions("system:user:query")
   public Map<String, Object> one(@PathVariable Integer userId) {
-    User user = userService.findById(userId);
+    User user = userService.userAllInfo(userId);
     if (user == null) throw new ApiException("用户不存在或不属于当前租户");
     List<Integer> postIds = userService.getPostIds(userId);
     List<Integer> roleIds = userService.getRoleIds(userId);
     Map<String, Object> data = new LinkedHashMap<>();
-    data.put("data", user);
+    data.put("user", user);
     data.put("postIds", postIds);
     data.put("roleIds", roleIds);
     data.put("posts", postService.listAll());
@@ -210,7 +210,8 @@ public class UserController {
   @GetMapping("/profile")
   public Map<String, Object> profile() {
     Integer userId = AuthHolder.userId();
-    User user = userService.findById(userId);
+    User user = userService.userAllInfo(userId);
+    if (user == null) throw new ApiException("获取用户信息失败");
     // 岗位名拼接：用户岗位 id ∩ 全部岗位
     List<Integer> ownPostIds = userService.getPostIds(userId);
     List<String> postNames = new ArrayList<>();
@@ -224,7 +225,7 @@ public class UserController {
       if (ownRoleIds.contains(role.getRoleId())) roleNames.add(role.getRoleName());
     }
     Map<String, Object> result = new LinkedHashMap<>();
-    result.put("data", user);
+    result.put("user", user);
     result.put("postGroup", String.join("、", postNames));
     result.put("roleGroup", String.join("、", roleNames));
     return result;

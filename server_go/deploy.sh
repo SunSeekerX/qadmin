@@ -74,8 +74,11 @@ if [ "$DEPLOY_MODE" = "source" ]; then
     echo "[1/4] extract source + docker build (old container keeps running)..."
     rm -rf _src
     mkdir -p _src
+    # 蓝绿 rollback trap 尚未安装：本阶段(解压/构建)失败自清 _src/ + 源码包，避免残留在部署目录
+    trap 'echo "ERROR: source build failed"; rm -rf _src src_bundle.tar.gz; exit 1' ERR
     tar -xzf src_bundle.tar.gz -C _src
     docker build -t "${IMAGE_NAME}:${IMAGE_TAG}" _src/
+    trap - ERR
     rm -rf _src src_bundle.tar.gz
 else
     echo "[1/4] docker load..."

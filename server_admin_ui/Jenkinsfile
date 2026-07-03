@@ -28,6 +28,8 @@ pipeline {
         stage('部署') {
             steps {
                 sshPublisher(
+                    failOnError: true,
+                    continueOnError: false,
                     publishers: [
                         sshPublisherDesc(
                             configName: 'us_1',

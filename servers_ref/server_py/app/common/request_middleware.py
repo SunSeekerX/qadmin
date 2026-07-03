@@ -45,7 +45,9 @@ def _skip_access(request) -> bool:
     if request.method == "OPTIONS":
         return True
     path = request.url.path
-    return path == "/" or path.startswith(("/upload", "/swagger-ui", "/openapi", "/docs", "/redoc"))
+    # 文档路径已前缀化到 /api-py 下（见 main.py FastAPI docs_url/openapi_url/redoc_url），白名单同步用前缀匹配
+    prefix = settings.api_global_prefix
+    return path == "/" or path.startswith(("/upload", f"{prefix}/swagger-ui", f"{prefix}/openapi", f"{prefix}/redoc"))
 
 
 async def _run(coro) -> None:

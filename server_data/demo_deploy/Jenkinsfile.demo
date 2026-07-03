@@ -8,10 +8,12 @@ pipeline {
     //   - 数据重建是跨后端的全局一次性动作(所有后端共享同一 MySQL/Redis/CH)，由本流水线
     //     的独立前置 stage 跑一次(reset_data.sh)，与具体后端解耦。
     //   - 各后端构建/部署是各自的闭环，复用其原版 deploy.sh(蓝绿切换 + 回滚 + 健康检查、不碰数据)。
-    //     全部 deploy.sh 已统一为 Docker 契约: bash deploy.sh <IMAGE> <TAG> <ENV> image
+    //     全部 deploy.sh 已统一契约: bash deploy.sh <IMAGE> <TAG> <ENV> <MODE>
+    //       MODE=image  预构建镜像: Jenkins docker build → save → 传 tar.zst → 目标机 docker load
+    //       MODE=source 目标机构建: 打包源码 → 传 src_bundle.tar.gz → 目标机 docker build(Jenkins 免 Docker 构建)
     //
-    // 参数 BACKEND 选发哪个后端(与前端切换器 8 后端对齐)；RESET_DATA 控制是否清空重建。
-    // 连接信息 .env.reset 含密钥，常驻目标机 /data/docker/qadmin/_reset/(git 忽略、不传输)。
+    // 参数 BACKEND 选发哪个后端(与前端切换器 8 后端对齐)；MODE 选构建位置；RESET_DATA 控制是否清空重建。
+    // 连接信息 .env.reset 与各后端 .env/config 含密钥，常驻目标机(git 忽略、不传输)。
     // ============================================================
 
     options {
@@ -20,8 +22,9 @@ pipeline {
 
     parameters {
         choice(name: 'BACKEND', choices: ['nestjs', 'go', 'rust', 'py', 'php', 'java', 'kotlin', 'csharp'], description: '部署哪个后端')
+        choice(name: 'MODE', choices: ['source', 'image'], description: '构建位置: source=目标机构建(Jenkins 免 Docker) / image=Jenkins 构建发镜像')
         booleanParam(name: 'RESET_DATA', defaultValue: true, description: '清空 MySQL+Redis+ClickHouse 从种子重建(部署即全新)')
-        choice(name: 'RUNTIME', choices: ['node', 'bun'], description: '[仅 nestjs] 运行时: node=PM2 cluster / bun=Bun 单实例')
+        choice(name: 'RUNTIME', choices: ['bun', 'node'], description: '[仅 nestjs] 运行时(默认 bun，对齐 server/Jenkinsfile): bun=Bun 单实例 / node=PM2 cluster')
         booleanParam(name: 'BUNDLE_UI', defaultValue: true, description: '[仅 nestjs] 合并前端进镜像(后端托管,单容器)')
     }
 
@@ -45,6 +48,8 @@ pipeline {
                 script {
                     def start = System.currentTimeMillis()
                     sshPublisher(
+                        failOnError: true,
+                        continueOnError: false,
                         publishers: [
                             sshPublisherDesc(
                                 configName: SSH_TARGET,
@@ -99,9 +104,9 @@ pipeline {
             }
         }
 
-        // ==================== NestJS: 构建镜像 + 导出 ====================
-        stage('[nestjs] 构建镜像 + 导出') {
-            when { expression { params.BACKEND == 'nestjs' } }
+        // ==================== NestJS(image): 构建镜像 + 导出 ====================
+        stage('[nestjs][image] 构建镜像 + 导出') {
+            when { expression { params.BACKEND == 'nestjs' && params.MODE == 'image' } }
             steps {
                 dir('server') {
                     script {
@@ -119,25 +124,48 @@ pipeline {
             }
         }
 
-        // ==================== NestJS: 传输 + 部署 ====================
+        // ==================== NestJS(source): 打包源码 ====================
+        // web/ 已在上一步合并进来，随包一起走；node_modules/dist 不打包(目标机 docker build 时重装/重编)
+        stage('[nestjs][source] 打包源码') {
+            when { expression { params.BACKEND == 'nestjs' && params.MODE == 'source' } }
+            steps {
+                dir('server') {
+                    sh """
+                        tar -czf /tmp/src_bundle_${BUILD_NUMBER}.tar.gz \
+                            --exclude=node_modules --exclude=dist --exclude=coverage \
+                            --exclude=data --exclude=logs --exclude=logs_dev --exclude='*.log' \
+                            --exclude=.git --exclude='.env' --exclude='.env.*' \
+                            --exclude='*.tar.zst' --exclude=src_bundle.tar.gz --exclude=_src .
+                        mv /tmp/src_bundle_${BUILD_NUMBER}.tar.gz src_bundle.tar.gz
+                        echo "=== source bundle: \$(du -h src_bundle.tar.gz | cut -f1) ==="
+                    """
+                }
+            }
+        }
+
+        // ==================== NestJS: 传输 + 部署(image/source 同一出口) ====================
         stage('[nestjs] 传输 + 部署') {
             when { expression { params.BACKEND == 'nestjs' } }
             steps {
                 script {
                     def img = params.RUNTIME == 'bun' ? 'qadmin_nest_bun' : 'qadmin_nest'
                     def deployScript = params.RUNTIME == 'bun' ? 'deploy_bun.sh' : 'deploy.sh'
+                    def artifact = params.MODE == 'source' ? 'server/src_bundle.tar.gz' : "server/${img}.tar.zst"
+                    def execTimeout = params.MODE == 'source' ? 1800000 : 600000
                     sshPublisher(
+                        failOnError: true,
+                        continueOnError: false,
                         publishers: [
                             sshPublisherDesc(
                                 configName: SSH_TARGET,
                                 verbose: true,
                                 transfers: [
                                     sshTransfer(
-                                        sourceFiles: "server/${img}.tar.zst, server/deploy.sh, server/deploy_bun.sh",
+                                        sourceFiles: "${artifact}, server/deploy.sh, server/deploy_bun.sh",
                                         removePrefix: 'server/',
                                         remoteDirectory: "${BASE_DIR}/nest",
-                                        execCommand: "cd ${BASE_DIR}/nest && chmod +x ${deployScript} && bash ${deployScript} ${img} ${BUILD_NUMBER} ${DEPLOY_ENV} image",
-                                        execTimeout: 600000
+                                        execCommand: "cd ${BASE_DIR}/nest && chmod +x ${deployScript} && bash ${deployScript} ${img} ${BUILD_NUMBER} ${DEPLOY_ENV} ${params.MODE}",
+                                        execTimeout: execTimeout
                                     )
                                 ]
                             )
@@ -147,10 +175,10 @@ pipeline {
             }
         }
 
-        // ==================== 其余 7 个后端: 构建镜像 + 导出(数据驱动，统一逻辑) ====================
+        // ==================== 其余 7 个后端(image): 构建镜像 + 导出 ====================
         // go/rust/py/php/java/kotlin/csharp 的镜像构建差异(build-arg / BUILDKIT)收敛进 backendConf
-        stage('[backend] 构建镜像 + 导出') {
-            when { expression { params.BACKEND != 'nestjs' } }
+        stage('[backend][image] 构建镜像 + 导出') {
+            when { expression { params.BACKEND != 'nestjs' && params.MODE == 'image' } }
             steps {
                 script {
                     def conf = backendConf(params.BACKEND)
@@ -167,24 +195,49 @@ pipeline {
             }
         }
 
-        // ==================== 其余 7 个后端: 传输 + 部署 ====================
+        // ==================== 其余 7 个后端(source): 打包源码 ====================
+        // 每个后端排除各自的构建产物目录(rust target / go tmp / java build 等)，避免 bundle 过大
+        stage('[backend][source] 打包源码') {
+            when { expression { params.BACKEND != 'nestjs' && params.MODE == 'source' } }
+            steps {
+                script {
+                    def conf = backendConf(params.BACKEND)
+                    dir(conf.dir) {
+                        sh """
+                            tar -czf /tmp/src_bundle_${BUILD_NUMBER}.tar.gz \
+                                --exclude=.git --exclude='.env' --exclude='.env.*' \
+                                --exclude='*.tar.zst' --exclude=src_bundle.tar.gz --exclude=_src \
+                                --exclude=logs --exclude='*.log' ${conf.srcExclude} .
+                            mv /tmp/src_bundle_${BUILD_NUMBER}.tar.gz src_bundle.tar.gz
+                            echo "=== source bundle: \$(du -h src_bundle.tar.gz | cut -f1) ==="
+                        """
+                    }
+                }
+            }
+        }
+
+        // ==================== 其余 7 个后端: 传输 + 部署(image/source 同一出口) ====================
         stage('[backend] 传输 + 部署') {
             when { expression { params.BACKEND != 'nestjs' } }
             steps {
                 script {
                     def conf = backendConf(params.BACKEND)
+                    def artifact = params.MODE == 'source' ? "${conf.dir}/src_bundle.tar.gz" : "${conf.dir}/${conf.image}.tar.zst"
+                    def execTimeout = params.MODE == 'source' ? 1800000 : 900000
                     sshPublisher(
+                        failOnError: true,
+                        continueOnError: false,
                         publishers: [
                             sshPublisherDesc(
                                 configName: SSH_TARGET,
                                 verbose: true,
                                 transfers: [
                                     sshTransfer(
-                                        sourceFiles: "${conf.dir}/${conf.image}.tar.zst, ${conf.dir}/deploy.sh",
+                                        sourceFiles: "${artifact}, ${conf.dir}/deploy.sh",
                                         removePrefix: "${conf.dir}/",
                                         remoteDirectory: "${BASE_DIR}/${conf.deployDir}",
-                                        execCommand: "cd ${BASE_DIR}/${conf.deployDir} && chmod +x deploy.sh && bash deploy.sh ${conf.image} ${BUILD_NUMBER} ${DEPLOY_ENV} image",
-                                        execTimeout: 900000
+                                        execCommand: "cd ${BASE_DIR}/${conf.deployDir} && chmod +x deploy.sh && bash deploy.sh ${conf.image} ${BUILD_NUMBER} ${DEPLOY_ENV} ${params.MODE}",
+                                        execTimeout: execTimeout
                                     )
                                 ]
                             )
@@ -198,11 +251,14 @@ pipeline {
     post {
         always {
             sh '''
-                rm -f server/qadmin_nest.tar.zst server/qadmin_nest_bun.tar.zst
-                rm -f server_go/qadmin_go.tar.zst server_rust/qadmin_rust.tar.zst
-                rm -f servers_ref/server_py/qadmin_py.tar.zst servers_ref/server_php/qadmin_php.tar.zst
-                rm -f servers_ref/server_java/qadmin_java.tar.zst servers_ref/server_kotlin/qadmin_kotlin.tar.zst
-                rm -f servers_ref/server_csharp/qadmin_csharp.tar.zst
+                rm -f server/qadmin_nest.tar.zst server/qadmin_nest_bun.tar.zst server/src_bundle.tar.gz
+                rm -f server_go/qadmin_go.tar.zst server_go/src_bundle.tar.gz
+                rm -f server_rust/qadmin_rust.tar.zst server_rust/src_bundle.tar.gz
+                rm -f servers_ref/server_py/qadmin_py.tar.zst servers_ref/server_py/src_bundle.tar.gz
+                rm -f servers_ref/server_php/qadmin_php.tar.zst servers_ref/server_php/src_bundle.tar.gz
+                rm -f servers_ref/server_java/qadmin_java.tar.zst servers_ref/server_java/src_bundle.tar.gz
+                rm -f servers_ref/server_kotlin/qadmin_kotlin.tar.zst servers_ref/server_kotlin/src_bundle.tar.gz
+                rm -f servers_ref/server_csharp/qadmin_csharp.tar.zst servers_ref/server_csharp/src_bundle.tar.gz
             '''
             sh "docker rmi qadmin_nest:${BUILD_NUMBER} qadmin_nest_bun:${BUILD_NUMBER} qadmin_go:${BUILD_NUMBER} qadmin_rust:${BUILD_NUMBER} qadmin_py:${BUILD_NUMBER} qadmin_php:${BUILD_NUMBER} qadmin_java:${BUILD_NUMBER} qadmin_kotlin:${BUILD_NUMBER} qadmin_csharp:${BUILD_NUMBER} 2>/dev/null || true"
         }
@@ -211,16 +267,18 @@ pipeline {
     }
 }
 
-// 非 nestjs 后端的构建/部署配置表(dir=源码目录, deployDir=目标机子目录, image=镜像名, buildArgs/buildEnv=构建差异)
+// 非 nestjs 后端的构建/部署配置表:
+//   dir=源码目录, deployDir=目标机子目录, image=镜像名
+//   buildArgs/buildEnv=image 模式的构建差异；srcExclude=source 模式打包时额外排除的构建产物目录
 def backendConf(backend) {
     def table = [
-        go:     [dir: 'server_go',                  deployDir: 'go',     image: 'qadmin_go',     buildArgs: "--build-arg BUILD_TAG=${BUILD_NUMBER}", buildEnv: ''],
-        rust:   [dir: 'server_rust',                deployDir: 'rust',   image: 'qadmin_rust',   buildArgs: '',                                       buildEnv: 'DOCKER_BUILDKIT=1'],
-        py:     [dir: 'servers_ref/server_py',      deployDir: 'py',     image: 'qadmin_py',     buildArgs: '',                                       buildEnv: ''],
-        php:    [dir: 'servers_ref/server_php',     deployDir: 'php',    image: 'qadmin_php',    buildArgs: '',                                       buildEnv: ''],
-        java:   [dir: 'servers_ref/server_java',    deployDir: 'java',   image: 'qadmin_java',   buildArgs: '',                                       buildEnv: ''],
-        kotlin: [dir: 'servers_ref/server_kotlin',  deployDir: 'kotlin', image: 'qadmin_kotlin', buildArgs: '',                                       buildEnv: ''],
-        csharp: [dir: 'servers_ref/server_csharp',  deployDir: 'csharp', image: 'qadmin_csharp', buildArgs: '',                                       buildEnv: ''],
+        go:     [dir: 'server_go',                  deployDir: 'go',     image: 'qadmin_go',     buildArgs: "--build-arg BUILD_TAG=${BUILD_NUMBER}", buildEnv: '',                 srcExclude: "--exclude=tmp --exclude=bin"],
+        rust:   [dir: 'server_rust',                deployDir: 'rust',   image: 'qadmin_rust',   buildArgs: '',                                       buildEnv: 'DOCKER_BUILDKIT=1', srcExclude: "--exclude=target"],
+        py:     [dir: 'servers_ref/server_py',      deployDir: 'py',     image: 'qadmin_py',     buildArgs: '',                                       buildEnv: '',                 srcExclude: "--exclude=__pycache__ --exclude=.venv --exclude=venv --exclude='*.pyc'"],
+        php:    [dir: 'servers_ref/server_php',     deployDir: 'php',    image: 'qadmin_php',    buildArgs: '',                                       buildEnv: '',                 srcExclude: "--exclude=vendor --exclude=runtime"],
+        java:   [dir: 'servers_ref/server_java',    deployDir: 'java',   image: 'qadmin_java',   buildArgs: '',                                       buildEnv: '',                 srcExclude: "--exclude=target --exclude=build --exclude=.gradle"],
+        kotlin: [dir: 'servers_ref/server_kotlin',  deployDir: 'kotlin', image: 'qadmin_kotlin', buildArgs: '',                                       buildEnv: '',                 srcExclude: "--exclude=build --exclude=.gradle"],
+        csharp: [dir: 'servers_ref/server_csharp',  deployDir: 'csharp', image: 'qadmin_csharp', buildArgs: '',                                       buildEnv: '',                 srcExclude: "--exclude=bin --exclude=obj"],
     ]
     return table[backend]
 }

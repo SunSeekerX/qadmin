@@ -247,7 +247,7 @@ location /        { try_files $uri $uri/ /index.html; }
 
 ## CI
 
-`Jenkinsfile`：构建镜像 → 传输（tar + deploy 脚本）→ 目标机 `deploy.sh` 部署，与上面手工流程一致。`.env.production` 不参与传输，需预先常驻目标机（见「生产部署 → 1. 准备环境文件」）。
+`Jenkinsfile`：默认走 `MODE=source + RUNTIME=bun`，即 Jenkins 先打 `src_bundle.tar.gz`，传到目标机后由 `deploy_bun.sh` 在远端 `docker build` 再部署；切到 `image` 时才走本机构建镜像 → 传输 `.tar.zst + deploy*.sh`。`.env.production` 不参与传输，需预先常驻目标机（见「生产部署 → 1. 准备环境文件」）。
 
 ---
 

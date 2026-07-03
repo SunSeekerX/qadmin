@@ -58,6 +58,14 @@ public class UserService {
     return userMapper.selectById(userId);
   }
 
+  // 通过 id 查用户全量信息：含 dept + roles，受当前租户过滤（对齐 NestJS userAllInfo）
+  public User userAllInfo(Integer userId) {
+    User user = userMapper.selectById(userId);
+    if (user == null) return null;
+    attachDeptAndRoles(user);
+    return user;
+  }
+
   // 通过 id 查用户全量信息：含 dept + roles，忽略租户过滤（getInfo/getRouters 用）
   // 对齐 findOneUserAllById：排除停用和删除（del_flag=0 status=0）
   public User findOneUserAllById(Integer userId) {

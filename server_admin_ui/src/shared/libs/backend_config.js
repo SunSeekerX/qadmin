@@ -14,7 +14,7 @@ export const BACKEND_OPTIONS = [
   { id: 'go', label: 'Go', path: '/api-go', color: '#00ADD8', wsPath: '/ws-go' },
   { id: 'rust', label: 'Rust', path: '/api-rust', color: '#DEA584', wsPath: '/ws-rust' },
   { id: 'php', label: 'PHP', path: '/api-php', color: '#777BB4', swaggerUrl: '/api-php/swagger-ui' },
-  { id: 'py', label: 'Python', path: '/api-py', color: '#3776AB' },
+  { id: 'py', label: 'Python', path: '/api-py', color: '#3776AB', swaggerUrl: '/api-py/swagger-ui' },
   { id: 'java', label: 'Java', path: '/api-java', color: '#F89820' },
   { id: 'kotlin', label: 'Kotlin', path: '/api-kotlin', color: '#7F52FF', wsPath: '/ws-kotlin', swaggerUrl: '/api-kotlin/swagger-ui/index.html' },
   { id: 'cs', label: 'C#', path: '/api-cs', color: '#512BD4', wsPath: '/ws-cs', swaggerUrl: '/api-cs/swagger/index.html' },

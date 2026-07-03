@@ -1,0 +1,106 @@
+pipeline {
+    agent any
+
+    // .env.${ENV} 含密钥（jwt/db/redis），不进仓库（.gitignore 忽略）、不经 Jenkins 传输：
+    // 首次部署手动放到目标机 /data/docker/qadmin/cpp/，常驻不动。deploy.sh 启动前校验其存在，缺失即报错退出。
+
+    // 整条流水线共享同一 workspace 的固定文件名(src_bundle.tar.gz、*.tar.zst)，并发构建会互相覆盖，必须串行
+    options {
+        disableConcurrentBuilds()
+    }
+
+    parameters {
+        choice(name: 'ENV', choices: ['production', 'production_hk'], description: '部署环境')
+        choice(name: 'MODE', choices: ['source', 'image'], description: '部署模式(默认 source): source=目标机构建 / image=Jenkins构建发镜像')
+    }
+
+    environment {
+        IMAGE_NAME = 'qadmin_cpp'
+        DEPLOY_DIR = '/data/docker/qadmin/cpp'
+    }
+
+    stages {
+        // ==================== source mode：打包源码，目标机 docker build ====================
+        stage('[source] 打包源码') {
+            when { expression { params.MODE == 'source' } }
+            steps {
+                dir('servers_ref/server_cpp') {
+                    sh """
+                        tar -czf /tmp/src_bundle_${BUILD_NUMBER}.tar.gz \
+                            --exclude=build --exclude='cmake-build-*' --exclude=.cache --exclude=uploads \
+                            --exclude='.env.*' --exclude='.git' --exclude='*.log' --exclude='*.md' --exclude=.workflows .
+                        mv /tmp/src_bundle_${BUILD_NUMBER}.tar.gz src_bundle.tar.gz
+                        echo "=== source bundle: \$(du -h src_bundle.tar.gz | cut -f1) ==="
+                    """
+                }
+            }
+        }
+
+        // ==================== image mode：Jenkins docker build + zstd 压缩 ====================
+        stage('[image] 构建镜像') {
+            when { expression { params.MODE == 'image' } }
+            steps {
+                dir('servers_ref/server_cpp') {
+                    sh """
+                        docker build -t ${IMAGE_NAME}:${BUILD_NUMBER} .
+                        echo "=== image size: \$(docker images ${IMAGE_NAME}:${BUILD_NUMBER} --format '{{.Size}}') ==="
+                    """
+                }
+            }
+        }
+
+        stage('[image] 导出镜像') {
+            when { expression { params.MODE == 'image' } }
+            steps {
+                dir('servers_ref/server_cpp') {
+                    sh """
+                        command -v zstd || (apt-get update -qq && apt-get install -y -qq zstd) || apk add --no-cache zstd
+                        docker save ${IMAGE_NAME}:${BUILD_NUMBER} | zstd -3 -T0 > ${IMAGE_NAME}.tar.zst
+                        echo "=== compressed image: \$(du -h ${IMAGE_NAME}.tar.zst | cut -f1) ==="
+                    """
+                }
+            }
+        }
+
+        // ==================== 传输 + 部署 ====================
+        stage('传输 + 部署') {
+            steps {
+                script {
+                    def sshTarget = 'us_1'
+                    def artifact = params.MODE == 'image' ? "servers_ref/server_cpp/${IMAGE_NAME}.tar.zst" : "servers_ref/server_cpp/src_bundle.tar.gz"
+                    def start = System.currentTimeMillis()
+                    sshPublisher(
+                        failOnError: true,
+                        continueOnError: false,
+                        publishers: [
+                            sshPublisherDesc(
+                                configName: sshTarget,
+                                verbose: true,
+                                transfers: [
+                                    sshTransfer(
+                                        sourceFiles: "${artifact}, servers_ref/server_cpp/deploy.sh",
+                                        removePrefix: 'servers_ref/server_cpp/',
+                                        remoteDirectory: "${DEPLOY_DIR}",
+                                        execCommand: "cd ${DEPLOY_DIR} && chmod +x deploy.sh && bash deploy.sh ${IMAGE_NAME} ${BUILD_NUMBER} ${params.ENV} ${params.MODE}",
+                                        execTimeout: 900000
+                                    )
+                                ]
+                            )
+                        ]
+                    )
+                    def elapsed = (System.currentTimeMillis() - start) / 1000
+                    echo "=== transfer + deploy: ${elapsed}s ==="
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            sh "rm -rf servers_ref/server_cpp/src_bundle.tar.gz servers_ref/server_cpp/${IMAGE_NAME}.tar.zst"
+            sh "docker rmi ${IMAGE_NAME}:${BUILD_NUMBER} 2>/dev/null || true"
+        }
+        success { echo '部署成功' }
+        failure { echo '部署失败' }
+    }
+}

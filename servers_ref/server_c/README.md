@@ -93,7 +93,9 @@ make all
 
 ## 生产交付
 
-编译原生二进制 `build/qadmin_c`，拷到目标机直接跑（环境变量配置见 `.env.development`）。
+标准路径 Jenkins + Docker（对齐其它参考后端）：生产 `Dockerfile`（debian:bookworm 多阶段编译 → slim runtime，非 root + HEALTHCHECK）+ `Jenkinsfile`（ENV=production/production_hk、MODE=source/image）+ `deploy.sh`（蓝绿 + 健康检查 + 回滚），配置 `.env.${ENV}` 常驻目标机 `/data/docker/qadmin/c/`、`--env-file` 注入。生产默认端口 10312。
+
+也可编译原生二进制 `build/qadmin_c` 拷到目标机直接跑（环境变量配置见 `.env.development`）。
 
 ## 验证（与 NestJS 共享登录态）
 

@@ -3,3 +3,5 @@ build/
 *.a
 .git/
 README.md
+.env
+.env.*

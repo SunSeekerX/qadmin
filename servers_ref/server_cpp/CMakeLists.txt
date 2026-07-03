@@ -4,8 +4,8 @@ project(qadmin_cpp CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# 生产交付：原生二进制（对齐 [人工决策-2026-06-29 12:48:41] 中可产二进制的后端思路，
-# 但 cpp 因 Windows 本机装 Drogon 困难，本次仅给 dev 容器化三件套）
+# 生产交付：标准路径 Jenkins + Docker（Dockerfile/Jenkinsfile/deploy.sh，见 [人工决策-2026-07-03 13:26:21]）；
+# 也可产原生二进制（对齐 [人工决策-2026-06-29 12:48:41] 中可产二进制的后端思路）
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()

@@ -96,8 +96,10 @@ curl http://127.0.0.1:10211/api-cpp/getInfo -H 'Authorization: Bearer <token>'
 
 ## 生产交付
 
-按 [人工决策-2026-06-29 12:48:41] 思路，C++ 产原生二进制：`cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build`，
-产物 `build/qadmin_cpp` 拷到目标机直接跑（需运行时有 Drogon/libbcrypt 动态库，或静态链接）。本轮只交付 dev 容器化三件套。
+标准路径 Jenkins + Docker（对齐其它参考后端，见 [人工决策-2026-07-03 13:26:21]）：生产 `Dockerfile`（drogon 官方镜像 Release 构建 → ubuntu:24.04 runtime + ldd 依赖拷贝，非 root + HEALTHCHECK）+ `Jenkinsfile`（ENV=production/production_hk、MODE=source/image）+ `deploy.sh`（蓝绿 + 健康检查 + 回滚），配置 `.env.${ENV}` 常驻目标机 `/data/docker/qadmin/cpp/`、`--env-file` 注入。生产默认端口 10212。
+
+也可按 [人工决策-2026-06-29 12:48:41] 思路产原生二进制：`cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build`，
+产物 `build/qadmin_cpp` 拷到目标机直接跑（需运行时有 Drogon/libbcrypt 动态库，或静态链接）。
 
 ## 已知缺口（待后续轮次补齐）
 

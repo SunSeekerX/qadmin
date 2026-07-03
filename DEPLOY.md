@@ -1,6 +1,6 @@
 # qadmin 部署文档
 
-三套主力后端（NestJS / Go / Rust）统一用 **Docker** 部署，共享同一 MySQL + Redis，可同时运行；前端通过 Nginx 把 `/api`、`/api-go`、`/api-rust` 反代到各后端。Go/Rust 也可直接交付原生二进制（见根 CLAUDE.md 发布决策）。参考实现后端（py/php/java/kotlin/csharp）不产二进制，**统一用 Docker 发布**，各带生产 `Dockerfile`，构建/运行同理（见 §三『参考实现后端镜像』）。
+三套主力后端（NestJS / Go / Rust）统一用 **Docker** 部署，共享同一 MySQL + Redis，可同时运行；前端通过 Nginx 把 `/api`、`/api-go`、`/api-rust` 反代到各后端。Go/Rust 也可直接交付原生二进制（见根 CLAUDE.md 发布决策）。参考实现后端（py/php/java/kotlin/csharp/ruby/swift/cpp/c）**统一用 Docker 发布**（c/cpp/swift 亦可产原生二进制作为补充交付），各带生产 `Dockerfile`，构建/运行同理（见 §三『参考实现后端镜像』）。
 
 本文档面向生产服务器的手工运维。Jenkins 自动部署见各后端的 `Jenkinsfile`，与本文手工流程一致。本地开发可把所有 Docker 后端容器化（本机零工具链），见下节。
 
@@ -8,7 +8,7 @@
 
 ## 本地开发（Docker，容器内跑后端，本机零工具链）
 
-不想在本机装 Node/bun、Python、PHP、JDK/Maven/Gradle、.NET？6 个走 Docker 的后端（NestJS + py/php/java/kotlin/csharp）都能在容器内跑：源码 bind-mount 进容器、改代码即时生效（能热重载的热重载，JVM 系手动重启）。Go/Rust 仍在本机跑（产原生二进制，dev 不容器化）。
+不想在本机装 Node/bun、Python、PHP、JDK/Maven/Gradle、.NET、Ruby、Swift、C/C++ 工具链？10 个走 Docker 的后端（NestJS + py/php/java/kotlin/csharp/ruby/swift/cpp/c）都能在容器内跑：源码 bind-mount 进容器、改代码即时生效（能热重载的热重载，JVM 系与编译型手动重启重编）。Go/Rust 仍在本机跑（产原生二进制，dev 不容器化）。
 
 每个后端一份 `Dockerfile.dev`（工具链 + 热重载）+ `docker-compose.dev.yml` + `Makefile`，各自管各自。
 
@@ -16,7 +16,7 @@
 
 ```bash
 # 进入对应后端目录后执行
-cd server                   # 或 servers_ref/{server_py,server_php,server_java,server_kotlin,server_csharp}
+cd server                   # 或 servers_ref/{server_py,server_php,server_java,server_kotlin,server_csharp,server_ruby,server_swift,server_cpp,server_c}
 make dev-build              # 构建 dev 镜像（首次较慢：装工具链/依赖）
 make dev-up                 # 起容器
 make dev-logs               # 跟随日志
@@ -27,9 +27,9 @@ make dev-sh                 # 进容器排查
 make dev-down               # 停容器
 ```
 
-dev 端口（宿主机 `127.0.0.1`）：NestJS `3000` / java `9411` / py `9511` / csharp `9611` / kotlin `9311` / php `9911`。容器内用服务名 `mysql:3306`、`redis:6379`、`clickhouse:8123` 直连 dev 栈，连接串由 compose 覆盖各后端 `.env.development`（无需改它们的配置文件）。NestJS 也可不走容器，直接本机 `npm run dev`。
+dev 端口（宿主机 `127.0.0.1`）：NestJS `3000` / kotlin `9311` / java `9411` / py `9511` / csharp `9611` / php `9911` / ruby `10011` / swift `10111` / cpp `10211` / c `10311`。容器内用服务名 `mysql:3306`、`redis:6379`、`clickhouse:8123` 直连 dev 栈，连接串由 compose 覆盖各后端 `.env.development`（无需改它们的配置文件）。NestJS 也可不走容器，直接本机 `npm run dev`。
 
-热重载能力：NestJS（swc watch）、py（uvicorn --reload）、csharp（dotnet watch）即时生效；php 用 `make dev-reload`；java/kotlin 无 devtools，用 `make dev-restart`。首次 `make dev-build` 后 java/kotlin/csharp 首启会下载依赖（m2/gradle/nuget 已用具名卷缓存，后续快）。
+热重载能力：NestJS（swc watch）、py（uvicorn --reload）、csharp（dotnet watch）即时生效；php 用 `make dev-reload`；java/kotlin 无 devtools、ruby/swift/cpp/c 改代码后重编/重载，均用 `make dev-restart`。首次 `make dev-build` 后 java/kotlin/csharp 首启会下载依赖（m2/gradle/nuget 已用具名卷缓存，后续快），swift 首启全量编译较慢（SPM 缓存具名卷加速增量）。
 
 ### 跨后端登录态边界
 
@@ -226,6 +226,7 @@ PUBLIC_DOMAIN=https://你的域名
 - **NestJS**（`server/Jenkinsfile`）：`ENV`=production、`MODE`=source/image（默认 source）、`RUNTIME`=bun/node（默认 bun）、`BUNDLE_UI`=是否合并前端。
 - **Go**（`server_go/Jenkinsfile`）：`ENV`=production、`MODE`=source/image（默认 source）。
 - **Rust**（`server_rust/Jenkinsfile`）：`ENV`=production、`MODE`=source/image（默认 source）。
+- **参考实现**（`servers_ref/{server_py,server_php,server_java,server_kotlin,server_csharp,server_ruby,server_swift,server_cpp,server_c}/Jenkinsfile`）：`ENV` + `MODE`，流程与三主力一致。
 
 流程统一：默认走 source 模式（Jenkins 打源码包 → SSH 传 `src_bundle.tar.gz + deploy.sh` → 目标机 `docker build` + 部署）；切到 image 模式时改为 Jenkins 构建镜像 → `docker save | zstd` 压缩 → SSH 传 `.tar.zst + deploy.sh` → 远程 `deploy.sh` 部署。两种模式都复用同一套蓝绿切换 + 健康检查 + 失败自动回滚逻辑。配置文件不参与传输，需预先常驻目标机（见上）。
 
@@ -368,9 +369,9 @@ cd server && docker build -f Dockerfile.bun -t qadmin_nest_bun:1 .
 docker save qadmin_go:1 | zstd -3 -T0 > qadmin_go.tar.zst
 ```
 
-### 参考实现后端镜像（py / php / java / kotlin / csharp）
+### 参考实现后端镜像（py / php / java / kotlin / csharp / ruby / swift / cpp / c）
 
-这 5 个不产二进制的后端各带生产 `Dockerfile`（多阶段 + 非 root + HEALTHCHECK），构建同理：
+这 9 个参考后端各带生产 `Dockerfile`（多阶段 + 非 root + HEALTHCHECK），构建同理：
 
 ```bash
 cd servers_ref/server_py     && docker build -t qadmin_py:1 .       # python:3.11-slim，uvicorn
@@ -378,6 +379,10 @@ cd servers_ref/server_php    && docker build -t qadmin_php:1 .      # php:8.3-cl
 cd servers_ref/server_java   && docker build -t qadmin_java:1 .     # maven 构建 → temurin JRE
 cd servers_ref/server_kotlin && docker build -t qadmin_kotlin:1 .   # gradlew bootJar → temurin JRE
 cd servers_ref/server_csharp && docker build -t qadmin_csharp:1 .   # dotnet publish → aspnet（framework-dependent）
+cd servers_ref/server_ruby   && docker build -t qadmin_ruby:1 .     # ruby:3.3-slim，puma
+cd servers_ref/server_swift  && docker build -t qadmin_swift:1 .    # swift:5.10-jammy 静态 stdlib 构建 → ubuntu:22.04
+cd servers_ref/server_cpp    && docker build -t qadmin_cpp:1 .      # drogon 镜像构建 → ubuntu:24.04 + ldd 依赖拷贝
+cd servers_ref/server_c      && docker build -t qadmin_c:1 .        # debian:bookworm 编译原生二进制 → bookworm-slim
 ```
 
 配置注入与三主力一致：密钥/连接串不进镜像，运行时注入或挂载。
@@ -385,8 +390,9 @@ cd servers_ref/server_csharp && docker build -t qadmin_csharp:1 .   # dotnet pub
 - **py / php**：用 `--env-file <prod .env>`（同 NestJS），或 `--env` 逐个传；端口 py 默认 9512、php 默认 9912，前缀 `/api-py`、`/api-php`。
 - **java / kotlin**：`--env-file` 传环境变量（`SERVER_PORT`/`DB_*`/`REDIS_*`/`JWT_SECRET` 等），或用 Spring 标准 `SPRING_DATASOURCE_URL`/`SPRING_DATA_REDIS_*` 覆盖；端口由 `SERVER_PORT` 决定（java 默认 9412、kotlin 默认 9312），前缀 `/api-java`、`/api-kotlin`。
 - **csharp**：挂载 `appsettings.Production.json` 到 `/app/`，或用层级环境变量 `Db__Host`/`Redis__Host`/`App__JwtSecret` 等覆盖；端口默认 9612，`/api-cs`。
+- **ruby / swift / cpp / c**：全走 `--env-file`（`SERVER_PORT`/`API_GLOBAL_PREFIX`/`JWT_SECRET`/`DB_*`/`REDIS_*`/`UPLOAD_PATH=/app/data/uploads`，键名同各自 `.env.development`）；端口 ruby 默认 10012、swift 10112、cpp 10212、c 10312，前缀 `/api-ruby`、`/api-swift`、`/api-cpp`、`/api-c`。**ruby 生产另需 `SECRET_KEY_BASE`**（Rails 要求，`openssl rand -hex 64`）。
 
-> **端口合同**：镜像内的监听端口、`EXPOSE`、`HEALTHCHECK` 全部由 `SERVER_PORT`（csharp 为 `App__Port`）驱动；各后端生产默认端口互不冲突，可同机同时运行——NestJS 3100 / Python 9512 / C# 9612 / Go 9712 / Rust 9812 / Kotlin 9312 / Java 9412 / PHP 9912。改端口请用该环境变量，三者一起变，不会出现"按文档改了端口、健康检查仍打旧端口被误判 unhealthy"。
+> **端口合同**：镜像内的监听端口、`EXPOSE`、`HEALTHCHECK` 全部由 `SERVER_PORT`（csharp 为 `App__Port`）驱动；各后端生产默认端口互不冲突，可同机同时运行——NestJS 3100 / Kotlin 9312 / Java 9412 / Python 9512 / C# 9612 / Go 9712 / Rust 9812 / PHP 9912 / Ruby 10012 / Swift 10112 / C++ 10212 / C 10312。改端口请用该环境变量，三者一起变，不会出现"按文档改了端口、健康检查仍打旧端口被误判 unhealthy"。
 > **JWT 一致**：`JWT_SECRET`（csharp `App__JwtSecret`）各后端生产环境必须填同一值，否则跨后端 token 互验失败。
 
 run 模式参考上面三主力的 `docker run`（`--network=host` + 挂载 `shared/uploads` 到 `/app/data/uploads`）。
@@ -430,11 +436,15 @@ location /api-php/   { proxy_pass http://127.0.0.1:9912/api-php/; }  # PHP
 location /api-java/  { proxy_pass http://127.0.0.1:9412/api-java/; } # Java
 location /api-kotlin/ { proxy_pass http://127.0.0.1:9312/api-kotlin/; } # Kotlin
 location /api-cs/    { proxy_pass http://127.0.0.1:9612/api-cs/; }   # C#
+location /api-ruby/  { proxy_pass http://127.0.0.1:10012/api-ruby/; }  # Ruby
+location /api-swift/ { proxy_pass http://127.0.0.1:10112/api-swift/; } # Swift
+location /api-cpp/   { proxy_pass http://127.0.0.1:10212/api-cpp/; }   # C++
+location /api-c/     { proxy_pass http://127.0.0.1:10312/api-c/; }     # C
 location /upload/    { alias /data/docker/qadmin/shared/uploads/; }  # 上传直接 serve
 location /           { try_files $uri $uri/ /index.html; }           # 前端 SPA
 ```
 
-> 生产端口对照：nest 3100 / go 9712 / rust 9812 / py 9512 / php 9912 / java 9412 / kotlin 9312 / cs 9612。各后端 `.env.production`(csharp 为 `appsettings.Production.json`)的 `API_GLOBAL_PREFIX` 须与前端切换器前缀一致(py 设 `/api-py`、java `/api-java` 等)。
+> 生产端口对照：nest 3100 / kotlin 9312 / java 9412 / py 9512 / cs 9612 / go 9712 / rust 9812 / php 9912 / ruby 10012 / swift 10112 / cpp 10212 / c 10312。各后端 `.env.production`(csharp 为 `appsettings.Production.json`)的 `API_GLOBAL_PREFIX` 须与前端切换器前缀一致(py 设 `/api-py`、java `/api-java` 等)。前端切换器当前只含 8 后端，ruby/swift/cpp/c 未纳入切换器与演示流水线，反代条目按需启用。
 
 > 后端会主动返回 502/503 作为业务降级（如 ClickHouse 缺失自愈降级），前端要读响应体里的 `{ code, msg, errCode }`。server 级须加 `proxy_intercept_errors off;`（不让 nginx 用错误页替换后端 JSON；面板全局若开了拦截，站点内显式关掉覆盖它），且本 server 内不要为 502/503 配 `error_page`。完整可直接用的 server 配置见仓库根 `nginx.conf.example`。
 

@@ -4,3 +4,6 @@
 .swiftpm
 Package.resolved
 *.md
+2026/
+.env
+.env.*

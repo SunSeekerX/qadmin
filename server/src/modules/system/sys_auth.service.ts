@@ -47,7 +47,7 @@ export class AuthService {
   async validateUser(username: string, password: string) {
     const user = await this.userService.findOneByUsername(username)
     if (!user) throw bizError('USER_PASSWORD_ERROR')
-    if (!bcrypt.compareSync(password, user.password)) throw bizError('USER_PASSWORD_ERROR')
+    if (!(await bcrypt.compare(password, user.password))) throw bizError('USER_PASSWORD_ERROR')
     return user
   }
 

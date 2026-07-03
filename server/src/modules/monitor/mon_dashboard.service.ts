@@ -26,32 +26,35 @@ export class MonDashboardService {
 
   // MySQL 状态
   async getMysqlStatus() {
-    const [versionResult] = await this.dataSource.query(`SELECT VERSION() as version`)
-    const [uptimeResult] = await this.dataSource.query(`SHOW STATUS LIKE 'Uptime'`)
-    const [connectionsResult] = await this.dataSource.query(`SHOW STATUS LIKE 'Threads_connected'`)
-    const [maxConnectionsResult] = await this.dataSource.query(`SHOW VARIABLES LIKE 'max_connections'`)
-    const [threadsResult] = await this.dataSource.query(`SHOW STATUS LIKE 'Threads_running'`)
-    const [queriesResult] = await this.dataSource.query(`SHOW STATUS LIKE 'Questions'`)
-    const [slowQueriesResult] = await this.dataSource.query(`SHOW STATUS LIKE 'Slow_queries'`)
-    const [tableCountResult] = await this.dataSource.query(`
+    const [versionRows, statusRows, maxConnectionsRows, tableCountRows] = await Promise.all([
+      this.dataSource.query(`SELECT VERSION() as version`),
+      this.dataSource.query(
+        `SHOW STATUS WHERE Variable_name IN ('Uptime','Threads_connected','Threads_running','Questions','Slow_queries')`,
+      ),
+      this.dataSource.query(`SHOW VARIABLES LIKE 'max_connections'`),
+      this.dataSource.query(`
       SELECT COUNT(*) as count FROM information_schema.tables WHERE table_schema = DATABASE()
-    `)
+    `),
+    ])
+    const status = new Map<string, string>(
+      statusRows.map((row: { Variable_name: string; Value: string }) => [row.Variable_name, row.Value]),
+    )
 
-    const uptimeSeconds = Number(uptimeResult?.Value) || 0
+    const uptimeSeconds = Number(status.get('Uptime')) || 0
     const days = Math.floor(uptimeSeconds / 86400)
     const hours = Math.floor((uptimeSeconds % 86400) / 3600)
     const minutes = Math.floor((uptimeSeconds % 3600) / 60)
 
     return {
-      version: versionResult?.version || 'Unknown',
+      version: versionRows[0]?.version || 'Unknown',
       uptime: `${days}天${hours}小时${minutes}分钟`,
       uptimeSeconds,
-      connections: Number(connectionsResult?.Value) || 0,
-      maxConnections: Number(maxConnectionsResult?.Value) || 0,
-      threadsRunning: Number(threadsResult?.Value) || 0,
-      queries: Number(queriesResult?.Value) || 0,
-      slowQueries: Number(slowQueriesResult?.Value) || 0,
-      tableCount: Number(tableCountResult?.count) || 0,
+      connections: Number(status.get('Threads_connected')) || 0,
+      maxConnections: Number(maxConnectionsRows[0]?.Value) || 0,
+      threadsRunning: Number(status.get('Threads_running')) || 0,
+      queries: Number(status.get('Questions')) || 0,
+      slowQueries: Number(status.get('Slow_queries')) || 0,
+      tableCount: Number(tableCountRows[0]?.count) || 0,
     }
   }
 

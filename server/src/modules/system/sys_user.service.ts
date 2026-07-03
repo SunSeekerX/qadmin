@@ -169,7 +169,7 @@ export class UserService {
     const roles = await this.resolveRoles(reqAddUserDto.roleIds)
     ;(reqAddUserDto as any).deptId = dept ? dept.deptId : null
     if (reqAddUserDto.password) {
-      reqAddUserDto.password = bcrypt.hashSync(reqAddUserDto.password, 10)
+      reqAddUserDto.password = await bcrypt.hash(reqAddUserDto.password, 10)
       reqAddUserDto.salt = ''
     }
     // 明文 dto 非实体实例，Subscriber 拦不到，手动设租户号
@@ -341,7 +341,7 @@ export class UserService {
     const user = await this.findById(userId)
     if (!user) throw new ApiException('用户不存在或不属于当前租户')
     user.updateBy = updateBy
-    user.password = bcrypt.hashSync(password, 10)
+    user.password = await bcrypt.hash(password, 10)
     user.salt = ''
     user.updateTime = new Date()
     await this.userRepository.save(user)
@@ -423,8 +423,8 @@ export class UserService {
   /* 更新自己的密码 */
   async updateSelfPwd(reqUpdateSelfPwd: dtos.ReqSysUpdateSelfPwd, userName: string) {
     const user = await this.findOneByUsername(userName)
-    if (!bcrypt.compareSync(reqUpdateSelfPwd.oldPassword, user.password)) throw new ApiException('旧密码错误')
-    user.password = bcrypt.hashSync(reqUpdateSelfPwd.newPassword, 10)
+    if (!(await bcrypt.compare(reqUpdateSelfPwd.oldPassword, user.password))) throw new ApiException('旧密码错误')
+    user.password = await bcrypt.hash(reqUpdateSelfPwd.newPassword, 10)
     user.salt = ''
     user.updateTime = new Date()
     await this.userRepository.save(user)
@@ -444,7 +444,7 @@ export class UserService {
         throw new ApiException('用户账号、用户昵称、用户密码不能为空')
       const one = await this.findOneByUsername(iterator.userName)
       if (one) throw new ApiException('用户账号已存在，请检查')
-      iterator.password = bcrypt.hashSync(iterator.password, 10)
+      iterator.password = await bcrypt.hash(iterator.password, 10)
       iterator.salt = ''
       iterator.createBy = iterator.updateBy = userName
       // 多租户下不再硬编码 deptId=1（新租户无此部门）。导入行带了 deptId 就用其本租户部门，否则不挂部门

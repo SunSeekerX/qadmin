@@ -253,7 +253,7 @@ function submitForm() {
 async function handleDelete(row) {
   const dataIds = row.id || ids.value
   try { await modal.confirm('是否确认删除编号为"' + dataIds + '"的数据项？') } catch { return }
-  const res = await api.delNavCategory(dataIds)
+  const res = await api.delNavCategory([].concat(dataIds))
   if (!res) return
   getList()
   modal.msgSuccess('删除成功')

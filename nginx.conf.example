@@ -2,7 +2,11 @@
 # 多后端共享同一 MySQL + Redis，各后端在独立端口 + 独立 /api-<lang> 前缀下提供服务；
 # 前端 backend-switcher 按前缀路由（前缀清单与 server_admin_ui/src/shared/libs/backend_config.js 一致）。
 # 生产端口表：NestJS 3100 / Python 9512 / C# 9612 / Go 9712 / Rust 9812 / Kotlin 9312 / Java 9412 / PHP 9912
+#            / Ruby 10012 / Swift 10112 / C++ 10212 / C 10312
 # 只部署 NestJS 时：删掉下面「多后端切换前缀」「多后端 WebSocket」两段即可。
+# 反代 location 一律写 ^~：本示例合并进宝塔等面板模板时，面板自带的静态缓存正则
+# （location ~ .*\.(js|css)$ 等）会优先于普通前缀，截胡 /upload/*.png、/swagger-ui/*.js 这类带扩展名的反代路径；
+# ^~ 让最长前缀命中后不再参与正则匹配。
 server {
     listen 80;
     server_name qadmin.example.com;
@@ -33,31 +37,38 @@ server {
 
     # ===== 默认后端 NestJS =====
     # API 反代：/api -> NestJS（前端默认 base 为 /api）
-    location /api/ {
+    location ^~ /api/ {
         proxy_pass http://127.0.0.1:3100/api/;
     }
     # 上传文件反代（uploads 为各后端共享目录 server_data/shared/uploads）
-    location /upload/ {
+    location ^~ /upload/ {
         proxy_pass http://127.0.0.1:3100/upload/;
     }
     # Swagger UI（挂在后端服务根 /swagger-ui，非 API 前缀下）
-    location /swagger-ui {
+    location ^~ /swagger-ui {
         proxy_pass http://127.0.0.1:3100/swagger-ui;
     }
 
     # ===== 多后端切换前缀（各后端在自身 /api-<lang> 前缀下 serve，前缀原样透传不 rewrite）=====
-    location /api-go/     { proxy_pass http://127.0.0.1:9712/api-go/; }
-    location /api-rust/   { proxy_pass http://127.0.0.1:9812/api-rust/; }
-    location /api-php/    { proxy_pass http://127.0.0.1:9912/api-php/; }
-    location /api-py/     { proxy_pass http://127.0.0.1:9512/api-py/; }
-    location /api-java/   { proxy_pass http://127.0.0.1:9412/api-java/; }
-    location /api-kotlin/ { proxy_pass http://127.0.0.1:9312/api-kotlin/; }
-    location /api-cs/     { proxy_pass http://127.0.0.1:9612/api-cs/; }
+    location ^~ /api-go/     { proxy_pass http://127.0.0.1:9712/api-go/; }
+    location ^~ /api-rust/   { proxy_pass http://127.0.0.1:9812/api-rust/; }
+    location ^~ /api-php/    { proxy_pass http://127.0.0.1:9912/api-php/; }
+    location ^~ /api-py/     { proxy_pass http://127.0.0.1:9512/api-py/; }
+    location ^~ /api-java/   { proxy_pass http://127.0.0.1:9412/api-java/; }
+    location ^~ /api-kotlin/ { proxy_pass http://127.0.0.1:9312/api-kotlin/; }
+    location ^~ /api-cs/     { proxy_pass http://127.0.0.1:9612/api-cs/; }
+    # 参考后端（前端 backend-switcher 暂未纳入这 4 端，仅按生产部署契约提供反代）
+    location ^~ /api-ruby/   { proxy_pass http://127.0.0.1:10012/api-ruby/; }
+    location ^~ /api-swift/  { proxy_pass http://127.0.0.1:10112/api-swift/; }
+    location ^~ /api-cpp/    { proxy_pass http://127.0.0.1:10212/api-cpp/; }
+    location ^~ /api-c/      { proxy_pass http://127.0.0.1:10312/api-c/; }
 
-    # ===== 多后端 WebSocket（前端 /ws-<id> -> 各后端服务根 /ws，需自带全套反代头）=====
-    location /ws {
+    # ===== 多后端 WebSocket（前端 /ws-<id> -> 各后端服务根 /ws，需自带全套反代头；600s 防空闲连接被默认 60s 掐断）=====
+    location ^~ /ws {
         proxy_pass http://127.0.0.1:3100/ws;
         proxy_http_version 1.1;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;
@@ -65,9 +76,11 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
-    location /ws-go {
+    location ^~ /ws-go {
         proxy_pass http://127.0.0.1:9712/ws;
         proxy_http_version 1.1;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;
@@ -75,9 +88,11 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
-    location /ws-rust {
+    location ^~ /ws-rust {
         proxy_pass http://127.0.0.1:9812/ws;
         proxy_http_version 1.1;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;
@@ -85,9 +100,11 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
-    location /ws-kotlin {
+    location ^~ /ws-kotlin {
         proxy_pass http://127.0.0.1:9312/ws;
         proxy_http_version 1.1;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;
@@ -95,9 +112,11 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
-    location /ws-cs {
+    location ^~ /ws-cs {
         proxy_pass http://127.0.0.1:9612/ws;
         proxy_http_version 1.1;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;

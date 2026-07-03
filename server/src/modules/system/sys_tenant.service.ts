@@ -164,7 +164,7 @@ export class TenantService {
       const user = Object.assign(new SysUser(), {
         userName: dto.username,
         nickName: dto.username,
-        password: bcrypt.hashSync(dto.password, 10),
+        password: await bcrypt.hash(dto.password, 10),
         salt: '',
         status: '0',
         delFlag: '0',

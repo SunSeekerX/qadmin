@@ -1,6 +1,7 @@
 tmp/
 logs_dev/
-server
+# 只忽略根目录编译产物，勿裸写 server（会连 cmd/server 源码目录一起忽略，曾致 Jenkins 检出缺入口构建失败）
+/server
 *.exe
 *.exe~
 *.dll

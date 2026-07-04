@@ -46,7 +46,7 @@ class Crypto
             $plain = openssl_decrypt($cipher, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
             return $plain === false ? $stored : $plain;
         } catch (\Throwable $e) {
-            error_log((string) $e);
+            Logger::error('crypto', (string) $e);
             return $stored;
         }
     }

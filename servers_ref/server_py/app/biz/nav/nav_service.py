@@ -9,8 +9,11 @@ from sqlalchemy import delete, func, select
 
 from app.core.response import ApiException
 from app.libs import utc_now
+from app.log import get_logger
 
 from app.biz.nav.nav_entities import NavCategory, NavWebsite
+
+logger = get_logger("nav")
 
 
 # 分类行转 dict（字段平铺，对齐 NestJS 直接返回实体 + CategoryResponse）
@@ -280,10 +283,8 @@ def _head_ok(url: str) -> bool:
         with urllib.request.urlopen(request, timeout=10) as response:
             return 200 <= response.status < 300
     except Exception as error:
-        # 请求失败视为无效，打印完整堆栈后返回 False（对齐 catch return false）
-        import traceback
-
-        traceback.print_exc()
+        # 请求失败视为无效（URL 不可达属例行外部探测，warning 不带堆栈）后返回 False（对齐 catch return false）
+        logger.warning(f"URL 可达性检查失败 url={url}: {error}")
         return False
 
 
@@ -299,8 +300,6 @@ async def get_favicon(url: str) -> str:
         if not domain:
             return ""
         return f"https://www.google.com/s2/favicons?domain={domain}&sz=64"
-    except Exception as error:
-        import traceback
-
-        traceback.print_exc()
+    except Exception:
+        logger.exception(f"生成 favicon 失败 url={url}")
         return ""

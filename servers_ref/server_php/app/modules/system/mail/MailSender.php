@@ -2,6 +2,8 @@
 
 namespace app\modules\system\mail;
 
+use app\common\Logger;
+
 // 邮件发送（等价 NestJS mail_sender.ts）。无 nodemailer 等价依赖，改用原生 socket SMTP 实现到协议边界
 // 绝不抛出：所有异常捕获进 {success:false,error}，打印完整堆栈到 stderr（对齐 console.error(e)）
 class MailSender
@@ -56,7 +58,7 @@ class MailSender
             return ['success' => true];
         } catch (\Throwable $e) {
             // 打印完整堆栈（对齐 console.error(e)），错误信息捕获进结果不抛出
-            error_log((string) $e);
+            Logger::error('mail', (string) $e);
             return ['success' => false, 'error' => $e->getMessage()];
         }
     }

@@ -2,6 +2,7 @@
 #include "common/db.h"
 #include "common/db_internal.h"
 #include "common/env.h"
+#include "common/log.h"
 
 #include <mysql/mysql.h>
 #include <cjson/cJSON.h>
@@ -37,7 +38,7 @@ char *db_escape_dup(const char *in) {
 void db_init(void) {
   g_conn = mysql_init(NULL);
   if (g_conn == NULL) {
-    fprintf(stderr, "[db] mysql_init 失败\n");
+    log_error("db", "mysql_init 失败");
     exit(1);
   }
   // 连接字符集 utf8mb4，自动重连
@@ -46,7 +47,7 @@ void db_init(void) {
   mysql_options(g_conn, MYSQL_OPT_RECONNECT, &reconnect);
   if (mysql_real_connect(g_conn, g_env.db_host, g_env.db_user, g_env.db_password,
                          g_env.db_database, g_env.db_port, NULL, 0) == NULL) {
-    fprintf(stderr, "[db] 连接失败: %s\n", mysql_error(g_conn));
+    log_error("db", "连接失败: %s", mysql_error(g_conn));
     exit(1);
   }
 }
@@ -59,7 +60,7 @@ static void escape(char *out, const char *in) {
 // 执行查询并返回结果集（调用方 mysql_free_result）。失败打印并返回 NULL。调用方持锁
 static MYSQL_RES *query(const char *sql) {
   if (mysql_query(g_conn, sql) != 0) {
-    fprintf(stderr, "[db] 查询失败: %s\nSQL: %s\n", mysql_error(g_conn), sql);
+    log_error("db", "查询失败: %s\nSQL: %s", mysql_error(g_conn), sql);
     return NULL;
   }
   return mysql_store_result(g_conn);

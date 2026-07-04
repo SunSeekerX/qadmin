@@ -8,6 +8,7 @@ use app\common\RedisKeys;
 use app\common\ApiException;
 use app\common\Jwt;
 use app\common\Env;
+use app\common\Logger;
 use app\modules\system\user\UserService;
 use app\modules\login\AuthService;
 use app\modules\login\LoginService;
@@ -325,7 +326,7 @@ class SocialService
     private static function httpRequest(string $method, string $url, array $headers, ?string $body): string
     {
         if (Env::isDev()) {
-            error_log("[OAuth2] $method $url");
+            Logger::debug('OAuth2', "$method $url");
         }
         $ch = curl_init($url);
         curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);

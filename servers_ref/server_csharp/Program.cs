@@ -21,10 +21,12 @@ builder.Configuration
 var cfg = builder.Configuration.Get<AppConfig>() ?? throw new InvalidOperationException("配置加载失败");
 
 // ===== 日志 =====
+// 行格式统一 [C#] PID  - YYYY/MM/DD HH:mm:ss  LEVEL [ctx] message（对齐 llysc/NestJS，见 NestLogFormatter）；
+// Warning 及以上分流 stderr，容器 entrypoint tee 落盘 app.log/err.log 并轮转
 var logCfg = new LoggerConfiguration()
     .MinimumLevel.Is(cfg.App.IsDev ? Serilog.Events.LogEventLevel.Debug : Serilog.Events.LogEventLevel.Information)
     .Enrich.FromLogContext()
-    .WriteTo.Console(outputTemplate: "[{Timestamp:yyyy-MM-dd HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}");
+    .WriteTo.Console(formatter: new NestLogFormatter(), standardErrorFromLevel: Serilog.Events.LogEventLevel.Warning);
 if (cfg.App.DevLog)
     logCfg.WriteTo.File($"../../server_data/shared/logs/cs/app.log", rollingInterval: RollingInterval.Day);
 Log.Logger = logCfg.CreateLogger();

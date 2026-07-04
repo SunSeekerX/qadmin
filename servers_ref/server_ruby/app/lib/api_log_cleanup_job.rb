@@ -24,14 +24,14 @@ class ApiLogCleanupJob
     def handle
       access_days = Env.api_access_log_retention_days
       error_days = Env.api_error_log_retention_days
-      puts "[apiLogCleanup] start accessDays=#{access_days} errorDays=#{error_days}"
+      Rails.logger.info('apiLogCleanup') { "start accessDays=#{access_days} errorDays=#{error_days}" }
       if access_days.positive?
         deleted = ApiLogService.clean_access_before(days_ago(access_days))
-        puts "[apiLogCleanup] access deleted=#{deleted}"
+        Rails.logger.info('apiLogCleanup') { "access deleted=#{deleted}" }
       end
       if error_days.positive?
         deleted = ApiLogService.clean_error_before(days_ago(error_days))
-        puts "[apiLogCleanup] error deleted=#{deleted}"
+        Rails.logger.info('apiLogCleanup') { "error deleted=#{deleted}" }
       end
     end
 

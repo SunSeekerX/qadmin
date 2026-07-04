@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common'
+import { Controller, Get, Logger } from '@nestjs/common'
 import { ApiTags, ApiOperation } from '@nestjs/swagger'
 
 import { RequiresPermissions } from 'src/common/decorators'
@@ -11,6 +11,8 @@ import { MonClickHouseService } from './mon_clickhouse.service'
 @ApiTags('仪表盘')
 @Controller('monitor/dashboard')
 export class MonDashboardController {
+  private readonly logger = new Logger(MonDashboardController.name)
+
   constructor(
     private readonly serverService: ServerService,
     private readonly dashboardService: MonDashboardService,
@@ -31,7 +33,7 @@ export class MonDashboardController {
       try {
         return await fn()
       } catch (e) {
-        console.error(`[dashboard] ${label} 采集失败:`, e)
+        this.logger.warn(`[dashboard] ${label} 采集失败: ${e instanceof Error ? (e.stack || e.message) : String(e)}`)
         return fallback
       }
     }

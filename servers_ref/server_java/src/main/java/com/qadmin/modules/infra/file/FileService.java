@@ -22,6 +22,8 @@ import com.qadmin.modules.infra.file.mapper.FileRecordMapper;
 import com.qadmin.modules.infra.file.storage.FileStorage;
 import com.qadmin.modules.infra.file.storage.StorageConfig;
 import com.qadmin.modules.infra.file.storage.StorageFactory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -29,6 +31,7 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class FileService {
 
+  private static final Logger log = LoggerFactory.getLogger(FileService.class);
   private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy/MM/dd");
   // 存储类型白名单：源头封堵未知值写入共享表（对齐 NestJS @IsIn）
   private static final java.util.Set<String> STORAGES = java.util.Set.of("local", "s3", "ftp", "sftp");
@@ -217,7 +220,7 @@ public class FileService {
     try {
       return file.getBytes();
     } catch (Exception e) {
-      e.printStackTrace();
+      log.error("read upload file bytes failed", e);
       throw new ApiException("读取上传文件失败");
     }
   }

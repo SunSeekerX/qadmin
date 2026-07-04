@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.qadmin.common.ApiException;
@@ -17,6 +19,8 @@ import com.qadmin.common.ApiException;
 // 文件落盘工具（纯函数式静态方法），对齐 server_go upload_handler.go + NestJS common/upload.controller.ts
 // 规则：保存到 uploadPath/<yyyy-MM-dd>/<uuid无横杠>.<ext>，URL 路径 /upload/日期/文件名
 public final class UploadUtil {
+
+  private static final Logger log = LoggerFactory.getLogger(UploadUtil.class);
 
   private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
@@ -62,7 +66,7 @@ public final class UploadUtil {
       file.transferTo(dest);
     } catch (IOException | IllegalStateException e) {
       // 落盘失败必须打印完整堆栈
-      e.printStackTrace();
+      log.error("save upload file failed", e);
       throw new ApiException("保存文件失败");
     }
 

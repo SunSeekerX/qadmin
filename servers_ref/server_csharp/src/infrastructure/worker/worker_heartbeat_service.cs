@@ -21,7 +21,7 @@ public sealed class WorkerHeartbeatService : BackgroundService
             await _registry.RegisterAsync();
             _logger.LogInformation("Worker 注册完成: {WorkerId}", _registry.WorkerId);
         }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { _logger.LogWarning(e, "Worker 注册失败, 心跳将重试"); }
 
         var ticks = 0;
         while (!stoppingToken.IsCancellationRequested)
@@ -35,7 +35,7 @@ public sealed class WorkerHeartbeatService : BackgroundService
                 ticks++;
                 if (ticks % 3 == 0) await _registry.SnapshotAsync(); // 每 30s 快照
             }
-            catch (Exception e) { Console.Error.WriteLine(e); }
+            catch (Exception e) { _logger.LogWarning(e, "Worker 心跳失败"); }
         }
     }
 
@@ -46,7 +46,7 @@ public sealed class WorkerHeartbeatService : BackgroundService
             await _registry.DeregisterAsync();
             _logger.LogInformation("Worker 注销完成: {WorkerId}", _registry.WorkerId);
         }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { _logger.LogWarning(e, "Worker 注销失败"); }
         await base.StopAsync(cancellationToken);
     }
 }

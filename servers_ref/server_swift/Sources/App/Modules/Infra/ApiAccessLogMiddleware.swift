@@ -43,13 +43,13 @@ struct ApiAccessLogMiddleware: AsyncMiddleware {
                 try await ApiLogService.addAccessLog(sql, userId: userId, method: method, url: url, params: params,
                                                      ip: ip, ua: ua, status: status, resultCode: resultCode,
                                                      resultMsg: msg, duration: durationMs, now: now)
-            } catch { print("[apiLog] 写访问日志失败: \(error)") }
+            } catch { Logger(label: "apiLog").error("写访问日志失败: \(error)") }
             if error != nil && status >= 500 {
                 do {
                     try await ApiLogService.addErrorLog(sql, userId: userId, method: method, url: url, params: params,
                                                         ip: ip, ua: ua, exceptionName: exceptionName,
                                                         exceptionMessage: exceptionMessage, exceptionStackTrace: exceptionMessage, now: now)
-                } catch { print("[apiLog] 写错误日志失败: \(error)") }
+                } catch { Logger(label: "apiLog").error("写错误日志失败: \(error)") }
             }
         }
     }

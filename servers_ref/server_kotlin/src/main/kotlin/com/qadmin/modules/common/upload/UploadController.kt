@@ -4,6 +4,7 @@ import com.qadmin.common.ApiException
 import com.qadmin.common.DataObj
 import com.qadmin.common.RequiresPermissions
 import com.qadmin.config.AppProps
+import org.slf4j.LoggerFactory
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -22,6 +23,8 @@ import kotlin.random.Random
 class UploadController(
     private val appProps: AppProps,
 ) {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     // 单文件上传 POST /common/upload
     @PostMapping("/upload")
@@ -64,8 +67,7 @@ class UploadController(
         try {
             file.transferTo(File(dir, storedName))
         } catch (e: Exception) {
-            System.err.println("[upload] 保存文件失败 name=$storedName")
-            e.printStackTrace()
+            log.error("保存文件失败 name=$storedName", e)
             throw ApiException("保存文件失败")
         }
 

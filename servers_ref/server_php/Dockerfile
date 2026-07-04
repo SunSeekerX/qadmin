@@ -22,8 +22,9 @@ WORKDIR /app
 
 # 从 vendor stage 整体拷贝（源码 + vendor）
 COPY --from=vendor /app ./
+COPY docker-entrypoint.sh ./docker-entrypoint.sh
 
-RUN mkdir -p /app/runtime /app/data/uploads && chown -R app:app /app
+RUN chmod +x docker-entrypoint.sh && mkdir -p /app/runtime /app/data/uploads && chown -R app:app /app
 USER app
 
 # SERVER_PORT 同时驱动 Webman 监听端口（config/server.php 读取）与健康检查；默认 9912，可被 env-file 覆盖
@@ -36,6 +37,7 @@ EXPOSE 9912
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${SERVER_PORT:-9912}/" | grep -qE '^(2|3|4)' || exit 1
 
-# 容器内前台运行（不加 -d），Workerman master 作为前台进程
-ENTRYPOINT ["tini", "--"]
-CMD ["php", "start.php", "start"]
+# 容器内前台运行（不加 -d），Workerman master 作为前台进程；php start.php start 内嵌于 entrypoint
+# entrypoint 负责日志落盘（tee 双写 app.log/err.log）+ copytruncate 轮转（50MB×5 gz），对齐 server_go/docker-entrypoint.sh
+# 应用日志与 Workerman 框架日志都已收口 stdout/stderr（config/log.php + config/server.php），统一由 entrypoint tee 落盘轮转
+ENTRYPOINT ["tini", "--", "./docker-entrypoint.sh"]

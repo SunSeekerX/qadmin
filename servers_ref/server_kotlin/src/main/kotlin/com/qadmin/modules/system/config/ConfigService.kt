@@ -6,6 +6,7 @@ import com.qadmin.common.ApiException
 import com.qadmin.common.PageQuery
 import com.qadmin.common.TimeUtil
 import com.qadmin.shared.RedisKeys
+import org.slf4j.LoggerFactory
 import org.springframework.data.redis.core.ScanOptions
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Service
@@ -17,6 +18,8 @@ class ConfigService(
     private val configMapper: ConfigMapper,
     private val redis: StringRedisTemplate,
 ) {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     // 分页查询
     fun list(query: ConfigListQuery): Pair<List<ConfigEntity>, Long> {
@@ -100,7 +103,7 @@ class ConfigService(
             redis.convertAndSend(RedisKeys.CONFIG_REFRESH_CHANNEL, version.toString())
         } catch (e: Exception) {
             // 广播失败不阻塞主流程：L2 缓存已清，他端 TTL 过期可自愈
-            e.printStackTrace()
+            log.warn("配置变更广播失败", e)
         }
     }
 

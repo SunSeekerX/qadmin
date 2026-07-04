@@ -43,6 +43,7 @@ func New() *App {
 
 	// 初始化日志
 	logger.Init(cfg.Log.Level, cfg.App.Env)
+	appLog.Infof("config loaded: %s (env=%s)", config.ConfigFileUsed(), cfg.App.Env)
 
 	// 初始化数据库
 	gormCfg := &gorm.Config{
@@ -128,25 +129,19 @@ func (a *App) Run() {
 	if publicPrefix != "" && publicPrefix != appPrefix {
 		acceptedPrefixes = append(acceptedPrefixes, publicPrefix)
 	}
-	fmt.Printf("\n     \x1b[36m[PID %d] App running at:\x1b[0m\n"+
-		"     - APP_ENV:        \x1b[32m%s\x1b[0m\n"+
-		"     - Locale:         \x1b[32m%s\x1b[0m\n"+
-		"     - 业务时区:       \x1b[33m%s\x1b[0m\n"+
-		"     - API Prefixes:   \x1b[32m%s\x1b[0m\n"+
-		"     - Local API:      \x1b[32mhttp://localhost:%d%s/\x1b[0m\n"+
-		"     - Network API:    \x1b[32mhttp://%s:%d%s/\x1b[0m\n",
+	appLog.Infof(
+		"[PID %d] APP_ENV=%s locale=%s 业务时区=%s API Prefixes=%s Local API=http://localhost:%d%s/ Network API=http://%s:%d%s/",
 		os.Getpid(), cfg.App.Env, time.Now().String(),
 		utils.FormatBizTime(time.Now()),
 		strings.Join(acceptedPrefixes, ", "),
-		cfg.App.Port, appPrefix, localIP, cfg.App.Port, appPrefix)
+		cfg.App.Port, appPrefix, localIP, cfg.App.Port, appPrefix,
+	)
 	if publicPrefix != "" && publicPrefix != appPrefix {
-		fmt.Printf(
-			"     - Local Public:   \x1b[32mhttp://localhost:%d%s/\x1b[0m\n"+
-				"     - Network Public: \x1b[32mhttp://%s:%d%s/\x1b[0m\n",
+		appLog.Infof(
+			"Local Public=http://localhost:%d%s/ Network Public=http://%s:%d%s/",
 			cfg.App.Port, publicPrefix, localIP, cfg.App.Port, publicPrefix,
 		)
 	}
-	fmt.Printf("\n")
 
 	go func() {
 		if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {

@@ -81,7 +81,7 @@ return 0";
         finally
         {
             cts.Cancel();
-            try { await ReleaseAsync(key, token); } catch (Exception e) { Console.Error.WriteLine(e); }
+            try { await ReleaseAsync(key, token); } catch (Exception e) { _logger.LogWarning(e, "释放分布式锁失败: {Key}", key); }
         }
     }
 }

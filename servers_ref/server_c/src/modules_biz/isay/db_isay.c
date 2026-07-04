@@ -4,6 +4,7 @@
 // content 为 text 可能很大，转义到堆缓冲（2*len+1），SQL 缓冲随内容大小
 #include "modules_biz/isay/db_isay.h"
 #include "common/db_internal.h"
+#include "common/log.h"
 
 #include <mysql/mysql.h>
 #include <cjson/cJSON.h>
@@ -16,7 +17,7 @@
 static MYSQL_RES *q(const char *sql) {
   MYSQL *c = db_conn();
   if (mysql_query(c, sql) != 0) {
-    fprintf(stderr, "[db_isay] 查询失败: %s\nSQL: %s\n", mysql_error(c), sql);
+    log_error("db_isay", "查询失败: %s\nSQL: %s", mysql_error(c), sql);
     return NULL;
   }
   return mysql_store_result(c);
@@ -26,7 +27,7 @@ static MYSQL_RES *q(const char *sql) {
 static int exec_sql(const char *sql) {
   MYSQL *c = db_conn();
   if (mysql_query(c, sql) != 0) {
-    fprintf(stderr, "[db_isay] 执行失败: %s\nSQL: %s\n", mysql_error(c), sql);
+    log_error("db_isay", "执行失败: %s\nSQL: %s", mysql_error(c), sql);
     return -1;
   }
   return (int)mysql_affected_rows(c);

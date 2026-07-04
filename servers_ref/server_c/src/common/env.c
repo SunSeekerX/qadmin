@@ -1,5 +1,6 @@
 // 环境变量单一入口实现，对齐 NestJS env.ts 的 fail-fast 与默认值口径
 #include "common/env.h"
+#include "common/log.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,7 +30,7 @@ static bool get_bool_default_true(const char *key) {
 }
 
 static void fail_fast(const char *key) {
-  fprintf(stderr, "[env] 缺少必需配置: %s\n", key);
+  log_error("env", "缺少必需配置: %s", key);
   exit(1);
 }
 

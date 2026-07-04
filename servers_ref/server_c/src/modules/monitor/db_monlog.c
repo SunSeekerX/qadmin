@@ -3,6 +3,7 @@
 // 排序列走白名单（防 SQL 注入）；过滤项 LIKE/=，日期范围直传 oper_time/login_time 比较
 #include "modules/monitor/db_monlog.h"
 #include "common/db_internal.h"
+#include "common/log.h"
 
 #include <mysql/mysql.h>
 #include <cjson/cJSON.h>
@@ -15,7 +16,7 @@
 static MYSQL_RES *q(const char *sql) {
   MYSQL *c = db_conn();
   if (mysql_query(c, sql) != 0) {
-    fprintf(stderr, "[db_monlog] 查询失败: %s\nSQL: %s\n", mysql_error(c), sql);
+    log_error("db_monlog", "查询失败: %s\nSQL: %s", mysql_error(c), sql);
     return NULL;
   }
   return mysql_store_result(c);
@@ -25,7 +26,7 @@ static MYSQL_RES *q(const char *sql) {
 static int exec_sql(const char *sql) {
   MYSQL *c = db_conn();
   if (mysql_query(c, sql) != 0) {
-    fprintf(stderr, "[db_monlog] 执行失败: %s\nSQL: %s\n", mysql_error(c), sql);
+    log_error("db_monlog", "执行失败: %s\nSQL: %s", mysql_error(c), sql);
     return -1;
   }
   return (int)mysql_affected_rows(c);
@@ -106,7 +107,7 @@ void db_oper_log_insert(const char *title, const char *business_type, const char
         "VALUES ('%s','%s','%s','%s','1','%s','%s','%s','%s',LEFT('%s',2000),'',%d,LEFT('%s',2000),'%s')",
         e_title, e_btype, e_method, e_rmethod, e_oname, e_dname, e_url, e_ip, e_param, status, e_emsg, now);
       if (mysql_query(db_conn(), sql) != 0)
-        fprintf(stderr, "[db_monlog] oper_log 写入失败: %s\n", mysql_error(db_conn()));
+        log_error("db_monlog", "oper_log 写入失败: %s", mysql_error(db_conn()));
       free(sql);
     }
   }
@@ -259,7 +260,7 @@ void db_logininfor_insert(const char *user_name, const char *ipaddr, const char 
       "VALUES (LEFT('%s',50),LEFT('%s',128),LEFT('%s',255),LEFT('%s',50),LEFT('%s',50),'%s',LEFT('%s',255),'%s',0,'')",
       e_user, e_ip, e_loc, e_browser, e_os, success ? "0" : "1", e_msg, now);
     if (mysql_query(db_conn(), sql) != 0)
-      fprintf(stderr, "[db_monlog] logininfor 写入失败: %s\n", mysql_error(db_conn()));
+      log_error("db_monlog", "logininfor 写入失败: %s", mysql_error(db_conn()));
   }
   free(e_user); free(e_ip); free(e_loc); free(e_browser); free(e_os); free(e_msg);
   db_unlock();

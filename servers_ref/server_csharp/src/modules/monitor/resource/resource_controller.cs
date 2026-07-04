@@ -67,7 +67,7 @@ public sealed class ResourceController : ControllerBase
         if (raw.IsNull) return null;
         JsonNode? node;
         try { node = JsonNode.Parse((string)raw!); }
-        catch (Exception e) { Console.Error.WriteLine(e); return null; }
+        catch (Exception e) { Serilog.Log.ForContext<ResourceController>().Warning(e, "Redis 快照解析失败"); return null; }
         if (node == null) return null;
         return new { data = node };
     }
@@ -89,7 +89,7 @@ public sealed class ResourceController : ControllerBase
             if (raw.IsNull) continue;
             JsonNode? node;
             try { node = JsonNode.Parse((string)raw!); }
-            catch (Exception e) { Console.Error.WriteLine(e); continue; } // Redis 边界：坏快照跳过，不打挂整接口
+            catch (Exception e) { Serilog.Log.ForContext<ResourceController>().Warning(e, "Redis 快照解析失败"); continue; } // Redis 边界：坏快照跳过，不打挂整接口
             if (node == null) continue;
             result.Add(new
             {

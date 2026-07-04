@@ -28,8 +28,7 @@ class OnlineService(
             val data: Map<String, Any?> = try {
                 mapper.readValue(raw)
             } catch (e: Exception) {
-                log.warn("[Online] 解析在线记录失败 key=$key")
-                e.printStackTrace()
+                log.warn("[Online] 解析在线记录失败 key=$key", e)
                 continue
             }
             val name = data["userName"]?.toString() ?: continue
@@ -60,8 +59,7 @@ class OnlineService(
             val data: Map<String, Any?>? = try {
                 mapper.readValue(raw)
             } catch (e: Exception) {
-                log.warn("[Online] 强退解析在线记录失败 tokenKey=$tokenKey")
-                e.printStackTrace()
+                log.warn("[Online] 强退解析在线记录失败 tokenKey=$tokenKey", e)
                 null
             }
             val jwtToken = data?.get("jwtToken")?.toString()

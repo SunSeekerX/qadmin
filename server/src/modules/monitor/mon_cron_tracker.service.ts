@@ -99,16 +99,17 @@ const computeNextRun = (cronExpr: string): string | null => {
     }
     return CronExpressionParser.parse(expr, { tz: env.bizTimezone }).next().toISOString()
   } catch (e) {
-    console.error(e)
+    trackerLog.error(e instanceof Error ? (e.stack || e.message) : String(e))
     return null
   }
 }
 
 const CH_TABLE = 'qadmin_cron_log'
+const trackerLog = new Logger('MonCronTrackerService')
 
 @Injectable()
 export class MonCronTrackerService implements OnApplicationBootstrap, OnModuleDestroy {
-  private readonly logger = new Logger(MonCronTrackerService.name)
+  private readonly logger = trackerLog
   private readonly registry = new Map<string, TaskMeta>()
   private readonly runningTasks = new Set<string>()
   private readonly pendingClickhouseWrites = new Set<Promise<void>>()
@@ -190,17 +191,17 @@ export class MonCronTrackerService implements OnApplicationBootstrap, OnModuleDe
     this.redis.sismember(CronTrackerKeys.disabled, name).then(disabled => {
       if (disabled) return
       this._doReport(name, success, durationMs, error, details)
-    }).catch(e => console.error(e))
+    }).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
   }
 
   private _doReport(name: string, success: boolean, durationMs: number, error?: string, details?: Record<string, any>): void {
     const meta = this.registry.get(name)
     const lastRun: LastRun = { at: new Date().toISOString(), durationMs, success, error }
-    this.redis.hset(CronTrackerKeys.lastRuns, name, JSON.stringify(lastRun)).catch(e => console.error(e))
+    this.redis.hset(CronTrackerKeys.lastRuns, name, JSON.stringify(lastRun)).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     if (success) {
-      this.redis.hset(CronTrackerKeys.failures, name, '0').catch(e => console.error(e))
+      this.redis.hset(CronTrackerKeys.failures, name, '0').catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     } else {
-      this.redis.hincrby(CronTrackerKeys.failures, name, 1).catch(e => console.error(e))
+      this.redis.hincrby(CronTrackerKeys.failures, name, 1).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }
     if (meta && !isHighFrequency(meta.cronExpr)) {
       const now = DateTime.now()
@@ -213,7 +214,7 @@ export class MonCronTrackerService implements OnApplicationBootstrap, OnModuleDe
         success: success ? 1 : 0,
         error_message: error?.slice(0, 2000) ?? null,
         details_json: details ? JSON.stringify(details) : null,
-      }]).catch((e) => { console.error(e); this.logger.warn(`cron log 写入失败: ${e.message}`) }))
+      }]).catch((e) => this.logger.warn(e instanceof Error ? `cron log 写入失败: ${e.message}\n${e.stack || e.message}` : String(e))))
     }
   }
 
@@ -245,11 +246,11 @@ export class MonCronTrackerService implements OnApplicationBootstrap, OnModuleDe
           success: 1,
           error_message: null,
           details_json: details ? JSON.stringify(details) : null,
-        }]).catch((e) => { console.error(e); this.logger.warn(`cron log 写入失败: ${e.message}`) }))
+        }]).catch((e) => this.logger.warn(e instanceof Error ? `cron log 写入失败: ${e.message}\n${e.stack || e.message}` : String(e))))
       }
       return result
     } catch (e) {
-      console.error(e)
+      this.logger.error(e instanceof Error ? (e.stack || e.message) : String(e))
       const durationMs = Date.now() - startedAt.getTime()
       const lastRun: LastRun = { at: startedAt.toISOString(), durationMs, success: false, error: e.message }
       await this.redis.hset(CronTrackerKeys.lastRuns, name, JSON.stringify(lastRun))
@@ -265,7 +266,7 @@ export class MonCronTrackerService implements OnApplicationBootstrap, OnModuleDe
           success: 0,
           error_message: e.message?.slice(0, 2000) ?? null,
           details_json: details ? JSON.stringify(details) : null,
-        }]).catch((err) => { console.error(err); this.logger.warn(`cron log 写入失败: ${err.message}`) }))
+        }]).catch((err) => this.logger.warn(err instanceof Error ? `cron log 写入失败: ${err.message}\n${err.stack || err.message}` : String(err))))
       }
       throw e
     }

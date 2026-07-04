@@ -51,7 +51,8 @@ COPY --from=builder /src/build/qadmin_c ./qadmin_c
 # 构建期兜底：动态库缺失/版本不匹配直接 fail 构建，不留到运行期
 RUN ldconfig && (ldd ./qadmin_c | grep 'not found' && exit 1 || true)
 
-RUN mkdir -p /app/data/uploads /app/data/logs && chown -R app:app /app
+COPY docker-entrypoint.sh ./docker-entrypoint.sh
+RUN chmod +x docker-entrypoint.sh && mkdir -p /app/data/uploads /app/data/logs && chown -R app:app /app
 USER app
 
 # SERVER_PORT 同时驱动监听端口与健康检查；默认 10312，可被 env-file 覆盖。
@@ -64,4 +65,5 @@ EXPOSE 10312
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${SERVER_PORT:-10312}/" | grep -qE '^(2|3|4)' || exit 1
 
-ENTRYPOINT ["tini", "--", "/app/qadmin_c"]
+# entrypoint 负责日志落盘（tee 双写 app.log/err.log）+ copytruncate 轮转（50MB×5 gz），/app/qadmin_c 启动内嵌其中，对齐 server_go/docker-entrypoint.sh
+ENTRYPOINT ["tini", "--", "./docker-entrypoint.sh"]

@@ -19,6 +19,7 @@ from app.db.session import engine
 from app.infra import clickhouse, worker
 from app.infra.redis import redis
 from app.libs import utc_now
+from app.log import get_logger
 from app.modules.login import login_router
 from app.modules.monitor import (
     mon_cache_router,
@@ -74,7 +75,7 @@ async def lifespan(app: FastAPI):
     # 启动 WebSocket 推送（可选，WEBSOCKET_ENABLE=true 时记录事件循环并订阅 notify 事件）
     if settings.websocket_enable:
         websocket_service.start()
-        print("[WebSocket] 原生 ws 已挂载于 /ws")
+        get_logger("WebSocket").info("原生 ws 已挂载于 /ws")
     # 启动定时任务调度器（分布式锁，多 worker 同分钟只跑一次）
     if not settings.disable_cron:
         await job_scheduler.start()

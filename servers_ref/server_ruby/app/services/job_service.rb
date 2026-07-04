@@ -15,7 +15,7 @@ class JobService
     def handlers
       @handlers ||= {
         'demo' => lambda { |_tenant_id|
-          puts "demo 定时任务执行 #{Time.now.utc.strftime('%Y-%m-%dT%H:%M:%SZ')}"
+          Rails.logger.info('job') { "demo 定时任务执行 #{Time.now.utc.strftime('%Y-%m-%dT%H:%M:%SZ')}" }
           sleep 10
         }
       }

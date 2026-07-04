@@ -338,7 +338,6 @@ const maskProxyUrl = (rawUrl: string): string => {
     if (u.password) u.password = '***'
     return u.toString()
   } catch (e) {
-    console.error(e)
     return rawUrl
   }
 }
@@ -480,10 +479,10 @@ export class ProxyStressService implements OnModuleDestroy {
       task.shutdownStopped = true
       task.abort.abort()
       clearInterval(task.renewTimer)
-      await this.redis.hset(STRESS_TASK_KEY(taskId), { status: 'stopped', error: shutdownError }).catch(e => console.error(e))
-      await this.redis.expire(STRESS_TASK_KEY(taskId), STRESS_TASK_TTL).catch(e => console.error(e))
-      await this.redis.publish(STRESS_PROGRESS_CH(taskId), JSON.stringify({ type: 'stopped', data: { error: shutdownError } })).catch(e => console.error(e))
-      await this.redis.decr(STRESS_ACTIVE_COUNT).catch(e => console.error(e))
+      await this.redis.hset(STRESS_TASK_KEY(taskId), { status: 'stopped', error: shutdownError }).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
+      await this.redis.expire(STRESS_TASK_KEY(taskId), STRESS_TASK_TTL).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
+      await this.redis.publish(STRESS_PROGRESS_CH(taskId), JSON.stringify({ type: 'stopped', data: { error: shutdownError } })).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
+      await this.redis.decr(STRESS_ACTIVE_COUNT).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }
     this.localTasks.clear()
   }
@@ -492,7 +491,7 @@ export class ProxyStressService implements OnModuleDestroy {
   private subscribeStopChannel() {
     this.stopSubRedis = this.redis.duplicate()
     attachRedisConnLog(this.stopSubRedis, 'stressStop')
-    this.stopSubRedis.psubscribe(STRESS_STOP_CH('*')).catch(e => console.error(e))
+    this.stopSubRedis.psubscribe(STRESS_STOP_CH('*')).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     this.stopSubRedis.on('pmessage', (_pattern, channel, _message) => {
       const taskId = channel.split(':').pop()!
       const local = this.localTasks.get(taskId)
@@ -546,8 +545,8 @@ export class ProxyStressService implements OnModuleDestroy {
 
     // 运行期间定时续租 Redis key TTL
     const renewTimer = setInterval(() => {
-      this.redis.expire(STRESS_TASK_KEY(taskId), STRESS_TASK_TTL).catch(e => console.error(e))
-      this.redis.expire(STRESS_ACTIVE_COUNT, ACTIVE_COUNT_TTL).catch(e => console.error(e))
+      this.redis.expire(STRESS_TASK_KEY(taskId), STRESS_TASK_TTL).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
+      this.redis.expire(STRESS_ACTIVE_COUNT, ACTIVE_COUNT_TTL).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }, RENEW_INTERVAL_MS)
 
     this.localTasks.set(taskId, { abort, renewTimer, shutdownStopped: false })
@@ -556,7 +555,7 @@ export class ProxyStressService implements OnModuleDestroy {
     await this.redis.expire(STRESS_TASK_KEY(taskId), STRESS_TASK_TTL)
 
     const onProgress: ProgressCallback = (snap) => {
-      this.redis.publish(STRESS_PROGRESS_CH(taskId), JSON.stringify(snap)).catch(e => console.error(e))
+      this.redis.publish(STRESS_PROGRESS_CH(taskId), JSON.stringify(snap)).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }
 
     const cleanup = () => {
@@ -571,15 +570,15 @@ export class ProxyStressService implements OnModuleDestroy {
       await this.redis.expire(STRESS_TASK_KEY(taskId), STRESS_TASK_TTL)
       await this.redis.publish(STRESS_PROGRESS_CH(taskId), JSON.stringify({ type: status, data: result }))
       cleanup()
-      await this.redis.decr(STRESS_ACTIVE_COUNT).catch(e => console.error(e))
+      await this.redis.decr(STRESS_ACTIVE_COUNT).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }).catch(async (err) => {
       if (this.localTasks.get(taskId)?.shutdownStopped) { cleanup(); return }
-      console.error(err)
+      this.logger.error(err instanceof Error ? (err.stack || err.message) : String(err))
       await this.redis.hset(STRESS_TASK_KEY(taskId), { status: 'error', error: err.message })
       await this.redis.expire(STRESS_TASK_KEY(taskId), STRESS_TASK_TTL)
       await this.redis.publish(STRESS_PROGRESS_CH(taskId), JSON.stringify({ type: 'error', data: { error: err.message } }))
       cleanup()
-      await this.redis.decr(STRESS_ACTIVE_COUNT).catch(e => console.error(e))
+      await this.redis.decr(STRESS_ACTIVE_COUNT).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     })
 
     return { taskId, ticket }
@@ -621,12 +620,12 @@ export class ProxyStressService implements OnModuleDestroy {
     let closed = false
     const writeSSE = (snap: ProgressSnapshot) => {
       if (closed) return
-      try { res.write(`data: ${JSON.stringify(snap)}\n\n`) } catch (e) { console.error(e) }
+      try { res.write(`data: ${JSON.stringify(snap)}\n\n`) } catch (e) { this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)) }
     }
     const closeSSE = (subRedis: Redis, channel: string) => {
       if (closed) return
       closed = true
-      subRedis.unsubscribe(channel).catch(e => console.error(e))
+      subRedis.unsubscribe(channel).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
       subRedis.disconnect()
       res.end()
     }
@@ -643,7 +642,7 @@ export class ProxyStressService implements OnModuleDestroy {
 
     // 先订阅 pub/sub，再回读终态，消除竞态窗口
     const subRedis = this.redis.duplicate()
-    subRedis.on('error', e => console.error(e)) // 每请求短连: 只防 unhandled error + 留完整堆栈, 不挂 close/reconnecting(频繁建销会刷噪音)
+    subRedis.on('error', e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))) // 每请求短连: 只防 unhandled error + 留完整堆栈, 不挂 close/reconnecting(频繁建销会刷噪音)
     const channel = STRESS_PROGRESS_CH(taskId)
 
     subRedis.on('message', (_ch, message) => {
@@ -652,7 +651,7 @@ export class ProxyStressService implements OnModuleDestroy {
         writeSSE(snap)
         if (terminalStatuses.includes(snap.type)) closeSSE(subRedis, channel)
       } catch (e) {
-        console.error(e)
+        this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
       }
     })
 

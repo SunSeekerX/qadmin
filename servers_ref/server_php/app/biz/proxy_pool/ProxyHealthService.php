@@ -7,6 +7,7 @@ use support\Redis;
 use app\common\ApiException;
 use app\common\DistributedLock;
 use app\common\Env;
+use app\common\Logger;
 use app\common\RedisKeys;
 
 // 代理健康检查服务，对齐 NestJS proxy_health.service.ts
@@ -120,13 +121,13 @@ class ProxyHealthService
             try {
                 self::recordHealthCheck((int) $proxy->id, $result);
             } catch (\Throwable $e) {
-                echo $e->getTraceAsString() . "\n[proxy] 记录健康检查历史失败: {$e->getMessage()}\n";
+                Logger::error('proxy', "记录健康检查历史失败: {$e->getMessage()}\n" . $e->getTraceAsString());
             }
             if ($result['healthy']) {
                 $healthy++;
             }
         }
-        echo "[proxy] 健康检查完成: 健康 {$healthy}, 不健康 " . (count($proxies) - $healthy) . "\n";
+        Logger::info('proxy', "健康检查完成: 健康 {$healthy}, 不健康 " . (count($proxies) - $healthy));
     }
 
     // 单代理探测：curl HEAD 经代理打 google，2xx-3xx 即健康
@@ -362,7 +363,7 @@ class ProxyHealthService
         try {
             return array_merge(['target' => $target], $fn());
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[proxy] 质量检测项 {$target} 异常: {$e->getMessage()}\n";
+            Logger::error('proxy', "质量检测项 {$target} 异常: {$e->getMessage()}\n" . $e->getTraceAsString());
             return [
                 'target' => $target,
                 'status' => 'fail',

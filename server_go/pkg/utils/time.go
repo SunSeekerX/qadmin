@@ -1,10 +1,10 @@
 package utils
 
 import (
-	"fmt"
-	"os"
 	"strings"
 	"time"
+
+	"server_go/pkg/logger"
 )
 
 const (
@@ -25,7 +25,7 @@ func InitBizTimezone(tzName string) {
 	}
 	loc, err := time.LoadLocation(tzName)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[utils] 无法加载时区 %s: %v，回退 UTC+8\n", tzName, err)
+		logger.Bootstrapf("utils", "ERROR", "无法加载时区 %s: %v，回退 UTC+8", tzName, err)
 		return
 	}
 	BizLoc = loc

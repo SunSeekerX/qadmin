@@ -5,6 +5,7 @@ namespace app\process;
 use Workerman\Worker;
 use Workerman\Timer;
 use support\Redis;
+use app\common\Logger;
 use app\common\RedisKeys;
 
 // Worker 注册与指标上报：进程注册进 qadmin:workers，写心跳与指标快照
@@ -49,13 +50,13 @@ class WorkerRegistry
         Timer::add(self::SAMPLE_INTERVAL, fn () => $this->safe(fn () => $this->sample()));
         Timer::add(self::ZOMBIE_INTERVAL, fn () => $this->safe(fn () => $this->cleanupZombies()));
 
-        echo "[worker] 注册完成: {$this->workerId}\n";
+        Logger::info('worker', "注册完成: {$this->workerId}");
     }
 
     public function onWorkerStop(Worker $worker): void
     {
         $this->safe(fn () => $this->deregister());
-        echo "[worker] 注销完成: {$this->workerId}\n";
+        Logger::info('worker', "注销完成: {$this->workerId}");
     }
 
     // 后台任务包裹：打印完整堆栈后吞掉，绝不让 timer 挂掉
@@ -64,7 +65,7 @@ class WorkerRegistry
         try {
             $fn();
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[worker] 后台任务异常: {$e->getMessage()}\n";
+            Logger::error('worker', "后台任务异常: {$e->getMessage()}\n" . $e->getTraceAsString());
         }
     }
 

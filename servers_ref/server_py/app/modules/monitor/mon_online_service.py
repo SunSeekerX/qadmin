@@ -2,10 +2,12 @@
 # 读侧严格读 login_service 写的在线会话 key：qadmin:admin:online:{uid}:{sid}（JSON camelCase）
 # 强退按 tokenKey 删该 online key，并撤销其 jwtToken 登录态（单/多会话 token 一并移除）
 import json
-import traceback
 
 from app.core.redis_keys import AdminKeys
 from app.infra.redis import redis
+from app.log import get_logger
+
+logger = get_logger("online")
 
 # 在线会话扫描前缀（含父 key qadmin:admin:online:{uid}，靠 userName 真值过滤排除）
 _ONLINE_PREFIX = "qadmin:admin:online:"
@@ -22,7 +24,7 @@ async def list_online(ipaddr: str = "", user_name: str = "") -> tuple[list[dict]
         try:
             data = json.loads(val)
         except Exception:
-            traceback.print_exc()
+            logger.exception("解析在线会话失败")
             continue
         # 只保留含 userName 的真实会话条目（父 key 无此字段，自然排除）
         if not (data and data.get("userName")):
@@ -43,7 +45,7 @@ async def force_logout(token_key: str) -> None:
     try:
         data = json.loads(raw)
     except Exception:
-        traceback.print_exc()
+        logger.exception("解析在线会话失败")
         await redis.delete(token_key)
         return
 

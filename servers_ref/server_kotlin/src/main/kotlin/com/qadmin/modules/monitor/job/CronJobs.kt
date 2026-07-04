@@ -58,7 +58,6 @@ class CronJobs(
                 }
             }
         }.onFailure { e ->
-            e.printStackTrace()
             log.error("[apiLogCleanup] 清理失败", e)
         }
     }
@@ -74,8 +73,7 @@ class CronJobs(
             }
         } catch (e: Exception) {
             // 表不存在（api log 表由 NestJS infra 维护，共库可能未建）则跳过
-            e.printStackTrace()
-            log.warn("[apiLogCleanup] 清理 {} 失败（表可能不存在），跳过", table)
+            log.warn("[apiLogCleanup] 清理 {} 失败（表可能不存在），跳过", table, e)
         }
         return total
     }
@@ -94,7 +92,6 @@ class CronJobs(
                 sampleRedisMemory()
             }
         }.onFailure { e ->
-            e.printStackTrace()
             log.error("[collectRedisMemory] 采集失败", e)
         }
     }
@@ -176,7 +173,6 @@ class CronJobs(
                 sampleTableSizes()
             }
         }.onFailure { e ->
-            e.printStackTrace()
             log.error("[collectTableSizes] 采集失败", e)
         }
     }
@@ -221,7 +217,6 @@ class CronJobs(
             log.debug("[collectTableSizes] 采集 {} 张表大小", rows.size)
         } catch (e: Exception) {
             // sys_table_size_snapshot 表可能不存在则打印堆栈跳过
-            e.printStackTrace()
             log.warn("[collectTableSizes] 写入失败（表可能不存在），跳过", e)
         }
     }

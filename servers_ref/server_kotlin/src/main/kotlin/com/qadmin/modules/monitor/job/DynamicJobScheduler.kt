@@ -65,7 +65,6 @@ class DynamicJobScheduler(
         val jobs = runCatching {
             jobMapper.selectList(QueryWrapper<JobEntity>().eq("status", "0"))
         }.getOrElse { e ->
-            e.printStackTrace()
             log.error("[DynamicJobScheduler] 查询任务列表失败", e)
             return
         }
@@ -99,7 +98,6 @@ class DynamicJobScheduler(
             try {
                 Thread.startVirtualThread { invokeAndLog(job) }
             } catch (e: Throwable) {
-                e.printStackTrace()
                 log.error("[DynamicJobScheduler] 异步线程创建失败，转同步执行 jobId=${job.jobId}", e)
                 invokeAndLog(job)
             }
@@ -148,7 +146,6 @@ class DynamicJobScheduler(
             val next = expr.next(startOfMinute.minusNanos(1)) ?: return@runCatching false
             !next.isAfter(startOfMinute.plusSeconds(59))
         }.getOrElse { e ->
-            e.printStackTrace()
             log.error("[DynamicJobScheduler] cron 解析失败 cron={}", springCron, e)
             false
         }
@@ -182,7 +179,6 @@ class DynamicJobScheduler(
             writeLog(job, "执行成功，耗时 ${cost}ms", "0", "")
             log.debug("[DynamicJobScheduler] 任务执行成功 jobId={} cost={}ms", job.jobId, cost)
         } catch (e: Throwable) {
-            e.printStackTrace()
             writeLog(job, "执行失败", "1", e.stackTraceToString())
             log.error("[DynamicJobScheduler] 任务执行失败 jobId=${job.jobId} invokeTarget=${job.invokeTarget}", e)
         }
@@ -200,7 +196,6 @@ class DynamicJobScheduler(
             jobLog.createTime = LocalDateTime.now(ZoneOffset.UTC)
             jobLogMapper.insert(jobLog)
         }.onFailure {
-            it.printStackTrace()
             log.error("[DynamicJobScheduler] 写 job_log 失败 jobId=${job.jobId}", it)
         }
     }

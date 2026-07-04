@@ -130,7 +130,7 @@ public sealed class MonitorInfoService
                 });
             }
         }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { Serilog.Log.ForContext<MonitorInfoService>().Warning(e, "磁盘信息采集失败"); }
         return list;
     }
 
@@ -166,7 +166,7 @@ public sealed class MonitorInfoService
             var verRows = await _db.Ado.SqlQueryAsync<string>("SELECT VERSION()");
             if (verRows.Count > 0) version = verRows[0] ?? "";
         }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { Serilog.Log.ForContext<MonitorInfoService>().Warning(e, "MySQL 版本查询失败"); }
 
         try
         {
@@ -186,14 +186,14 @@ public sealed class MonitorInfoService
                 }
             }
         }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { Serilog.Log.ForContext<MonitorInfoService>().Warning(e, "MySQL 全局状态查询失败"); }
 
         try
         {
             var maxRows = await _db.Ado.SqlQueryAsync<StatusRow>("SHOW VARIABLES LIKE 'max_connections'");
             if (maxRows.Count > 0) _ = int.TryParse(maxRows[0].Value, out maxConnections);
         }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { Serilog.Log.ForContext<MonitorInfoService>().Warning(e, "MySQL max_connections 查询失败"); }
 
         try
         {
@@ -201,7 +201,7 @@ public sealed class MonitorInfoService
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()");
             if (cntRows.Count > 0) tableCount = cntRows[0];
         }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { Serilog.Log.ForContext<MonitorInfoService>().Warning(e, "MySQL 表数量查询失败"); }
 
         var d = uptimeSeconds / 86400;
         var h = (uptimeSeconds % 86400) / 3600;
@@ -236,14 +236,14 @@ public sealed class MonitorInfoService
         var commandStats = new List<object>();
 
         try { dbSize = (long)await Rdb.ExecuteAsync("DBSIZE"); }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { Serilog.Log.ForContext<MonitorInfoService>().Warning(e, "Redis DBSIZE 查询失败"); }
 
         try
         {
             var raw = (await Rdb.ExecuteAsync("INFO")).ToString();
             info = ParseRedisInfo(raw);
         }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { Serilog.Log.ForContext<MonitorInfoService>().Warning(e, "Redis INFO 查询失败"); }
 
         // commandStats：对齐 Go 版用 keyspace_hits/misses 两项（前端饼图）
         _ = int.TryParse(info.GetValueOrDefault("keyspace_hits"), out var hits);
@@ -344,7 +344,7 @@ public sealed class MonitorInfoService
                 map[row.Variable_name] = val;
             }
         }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { Serilog.Log.ForContext<MonitorInfoService>().Warning(e, "MySQL 服务端状态查询失败"); }
 
         var bpReqs = map.GetValueOrDefault("Innodb_buffer_pool_read_requests");
         var bpReads = map.GetValueOrDefault("Innodb_buffer_pool_reads");
@@ -374,7 +374,7 @@ public sealed class MonitorInfoService
             var raw = (await Rdb.ExecuteAsync("INFO")).ToString();
             info = ParseRedisInfo(raw);
         }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { Serilog.Log.ForContext<MonitorInfoService>().Warning(e, "Redis 状态查询失败"); }
 
         return new
         {
@@ -438,7 +438,7 @@ public sealed class MonitorInfoService
             }
             if (fallback != null) return fallback;
         }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { Serilog.Log.ForContext<MonitorInfoService>().Warning(e, "获取本机 IP 失败"); }
         return "127.0.0.1";
     }
 
@@ -459,7 +459,7 @@ public sealed class MonitorInfoService
                     };
             }
         }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { Serilog.Log.ForContext<MonitorInfoService>().Warning(e, "读取系统负载失败"); }
         return new double[] { 0, 0, 0 };
     }
 }

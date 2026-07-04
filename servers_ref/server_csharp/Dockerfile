@@ -18,7 +18,8 @@ RUN apt-get update -qq \
     && useradd -r -u 10001 -m app
 WORKDIR /app
 COPY --from=build /app/out ./
-RUN mkdir -p /app/data/uploads && chown -R app:app /app
+COPY docker-entrypoint.sh ./docker-entrypoint.sh
+RUN chmod +x docker-entrypoint.sh && mkdir -p /app/data/uploads && chown -R app:app /app
 USER app
 
 # App__Port 同时驱动 Kestrel 监听端口（Program.cs 读 cfg.App.Port）与健康检查；默认 9612，可被环境变量覆盖
@@ -33,4 +34,5 @@ EXPOSE 9612
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${App__Port:-9612}/" | grep -qE '^(2|3|4)' || exit 1
 
-ENTRYPOINT ["tini", "--", "dotnet", "qadmin_server.dll"]
+# entrypoint 负责日志落盘（tee 双写 app.log/err.log）+ copytruncate 轮转（50MB×5 gz），dotnet qadmin_server.dll 内嵌其中，对齐 server_go/docker-entrypoint.sh
+ENTRYPOINT ["tini", "--", "./docker-entrypoint.sh"]

@@ -17,12 +17,15 @@ import com.qadmin.biz.nav.mapper.WebsiteMapper;
 import com.qadmin.common.ApiException;
 import com.qadmin.common.PageQuery;
 import com.qadmin.common.PageTable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 // 导航领域服务（对齐 NestJS biz/nav nav.service.ts）。物理删，无缓存；删分类级联删其下网站
 @Service
 public class NavService {
 
+  private static final Logger log = LoggerFactory.getLogger(NavService.class);
   private final CategoryMapper categoryMapper;
   private final WebsiteMapper websiteMapper;
 
@@ -239,7 +242,7 @@ public class NavService {
       int code = response.statusCode();
       return code >= 200 && code < 300;
     } catch (Exception e) {
-      System.err.println(e);
+      log.error("检查 URL 有效性失败 url={}", url, e);
       return false;
     }
   }
@@ -266,7 +269,7 @@ public class NavService {
       String domain = java.net.URI.create(url).toURL().getHost();
       return "https://www.google.com/s2/favicons?domain=" + domain + "&sz=64";
     } catch (Exception e) {
-      System.err.println(e);
+      log.error("获取网站图标失败 url={}", url, e);
       return "";
     }
   }

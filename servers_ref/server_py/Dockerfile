@@ -32,8 +32,9 @@ COPY --from=builder /opt/venv /opt/venv
 
 WORKDIR /app
 COPY app/ ./app/
+COPY docker-entrypoint.sh ./docker-entrypoint.sh
 
-RUN mkdir -p /app/data/uploads && chown -R app:app /app
+RUN chmod +x docker-entrypoint.sh && mkdir -p /app/data/uploads && chown -R app:app /app
 USER app
 
 # 生产端口由 SERVER_PORT 决定（默认 9512）；.env.production 与 server_data 共享目录由宿主机挂载（不进镜像）
@@ -42,5 +43,5 @@ EXPOSE 9512
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${SERVER_PORT:-9512}/" | grep -qE '^(2|3|4)' || exit 1
 
-ENTRYPOINT ["tini", "--"]
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${SERVER_PORT:-9512}"]
+# entrypoint 负责日志落盘（tee 双写 app.log/err.log）+ copytruncate 轮转（50MB×5 gz），uvicorn 启动命令内嵌其中，对齐 server_go/docker-entrypoint.sh
+ENTRYPOINT ["tini", "--", "./docker-entrypoint.sh"]

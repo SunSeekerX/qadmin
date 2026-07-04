@@ -2,7 +2,7 @@
 https://docs.nestjs.com/providers#services
 */
 
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import { InjectRedis } from '@nestjs-modules/ioredis'
 import { InjectRepository } from '@nestjs/typeorm'
 import { setImmediate } from 'timers'
@@ -28,6 +28,7 @@ export class JobService {
   // handler 注册表：invoke_target(命名 key) -> 执行函数。各后端各自实现同名 handler，未注册的 handler 本端跳过
   private handlers = new Map<string, () => Promise<void>>()
   private timer: NodeJS.Timeout
+  private readonly logger = new Logger(JobService.name)
 
   constructor(
     @InjectRepository(MonJob) private readonly jobRepository: Repository<MonJob>,
@@ -41,11 +42,11 @@ export class JobService {
   onModuleInit() {
     // 登记内置 demo handler（移植旧 JobService.ceshi，纯演示无副作用）
     this.handlers.set('demo', async () => {
-      console.log('demo 定时任务执行', new Date())
+      this.logger.log(`demo 定时任务执行 ${new Date().toISOString()}`)
       await new Promise((resolve) => setTimeout(resolve, 10 * 1000))
     })
     // 纯 setInterval 每 60s tick；分布式锁去重，每个 PM2 worker 都跑也只执行一次
-    this.timer = setInterval(() => this.tick().catch((e) => console.error(e)), 60_000)
+    this.timer = setInterval(() => this.tick().catch((e) => this.logger.error(e instanceof Error ? (e.stack || e.message) : String(e))), 60_000)
   }
 
   onModuleDestroy() {
@@ -205,7 +206,7 @@ export class JobService {
       })
       return interval.prev().getTime() >= startOfMinute
     } catch (e) {
-      console.error(e)
+      this.logger.error(e instanceof Error ? (e.stack || e.message) : String(e))
       return false
     }
   }
@@ -225,7 +226,7 @@ export class JobService {
           missed.push(bucket)
         }
       } catch (e) {
-        console.error(e)
+        this.logger.error(e instanceof Error ? (e.stack || e.message) : String(e))
         return []
       }
     }
@@ -268,13 +269,13 @@ export class JobService {
         if (ran === null) return false
       } else {
         setImmediate(() => {
-          tenantContext.runIgnore(() => execute().catch((e) => console.error(e)))
+          tenantContext.runIgnore(() => execute().catch((e) => this.logger.error(e instanceof Error ? (e.stack || e.message) : String(e))))
         })
       }
       jobLog.jobMessage = '执行成功'
       jobLog.status = '0'
     } catch (e) {
-      console.error(e)
+      this.logger.error(e instanceof Error ? (e.stack || e.message) : String(e))
       jobLog.jobMessage = '执行失败了'
       jobLog.exceptionInfo = e instanceof ApiException ? e.getResponse().toString() : e.message
       jobLog.status = '1'

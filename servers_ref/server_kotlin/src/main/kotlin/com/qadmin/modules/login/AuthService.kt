@@ -173,8 +173,7 @@ class AuthService(
             }
             logininforMapper.insert(entity)
         } catch (e: Exception) {
-            log.warn("写登录日志失败 user=$username ip=$ip")
-            println(e.stackTraceToString())
+            log.warn("写登录日志失败 user=$username ip=$ip", e)
         }
     }
 
@@ -430,7 +429,7 @@ class AuthService(
         val userId = try {
             jwt.verify(token).getClaim("userId").asInt()
         } catch (e: Exception) {
-            println(e.stackTraceToString())
+            log.warn("登出时校验 token 失败", e)
             null
         } ?: return
 
@@ -443,8 +442,7 @@ class AuthService(
             // 删该用户名下匹配当前 token 的 online session
             removeOnlineByToken(userId, token)
         } catch (e: Exception) {
-            log.warn("登出清理失败 uid=$userId")
-            println(e.stackTraceToString())
+            log.warn("登出清理失败 uid=$userId", e)
         }
     }
 
@@ -462,7 +460,7 @@ class AuthService(
             val node = try {
                 objectMapper.readTree(json)
             } catch (e: Exception) {
-                println(e.stackTraceToString())
+                log.warn("解析在线会话 JSON 失败", e)
                 continue
             }
             if (node.path("jwtToken").asText() == token) {

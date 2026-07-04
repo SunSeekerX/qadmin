@@ -48,7 +48,7 @@ export class DistributedLockService {
 
     const renewInterval = Math.max(Math.floor(ttlMs / 3), 1000)
     const timer = setInterval(async () => {
-      const renewed = await this.renew(lockKey, token, ttlMs).catch(e => { console.error(e); return false })
+      const renewed = await this.renew(lockKey, token, ttlMs).catch(e => { this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)); return false })
       if (!renewed) {
         clearInterval(timer)
         this.logger.warn(`锁续租失败: ${lockKey}`)
@@ -59,7 +59,7 @@ export class DistributedLockService {
       return await fn()
     } finally {
       clearInterval(timer)
-      await this.release(lockKey, token).catch(e => console.error(e))
+      await this.release(lockKey, token).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }
   }
 }

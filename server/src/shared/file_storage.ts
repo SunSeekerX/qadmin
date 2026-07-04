@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
 import { Readable, Writable } from 'stream'
+import { Logger } from '@nestjs/common'
 
 import { DateTime } from 'src/common/libs'
 import { optionalRequire } from 'src/common/optional_require'
@@ -33,6 +34,8 @@ export interface StorageConfig {
   allowSeparateTransferHost?: boolean
 }
 
+const storageLog = new Logger('FileStorage')
+
 // 拼接远程路径：basePath + storagePath（POSIX 风格）
 const joinPosix = (basePath: string | undefined, storagePath: string): string => {
   const base = (basePath || '').replace(/\/+$/, '')
@@ -53,7 +56,7 @@ class LocalStorage implements FileStorage {
     return `${this.config.domain || ''}/${storagePath}`.replace(/\\/g, '/')
   }
   async delete(storagePath: string): Promise<void> {
-    await fs.promises.unlink(path.join(this.config.basePath || '', storagePath)).catch((e) => console.error(e))
+    await fs.promises.unlink(path.join(this.config.basePath || '', storagePath)).catch((e) => storageLog.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
   }
   getContent(storagePath: string): Promise<Buffer> {
     return fs.promises.readFile(path.join(this.config.basePath || '', storagePath))
@@ -155,7 +158,7 @@ class SftpStorage implements FileStorage {
       await sftp.put(content, remote)
       return buildUrl(this.config, storagePath)
     } finally {
-      await sftp.end().catch((e: unknown) => console.error(e))
+      await sftp.end().catch((e: unknown) => storageLog.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }
   }
   async delete(storagePath: string): Promise<void> {
@@ -164,7 +167,7 @@ class SftpStorage implements FileStorage {
       await sftp.connect(this.connectOptions())
       await sftp.delete(joinPosix(this.config.basePath, storagePath))
     } finally {
-      await sftp.end().catch((e: unknown) => console.error(e))
+      await sftp.end().catch((e: unknown) => storageLog.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }
   }
   async getContent(storagePath: string): Promise<Buffer> {
@@ -173,7 +176,7 @@ class SftpStorage implements FileStorage {
       await sftp.connect(this.connectOptions())
       return (await sftp.get(joinPosix(this.config.basePath, storagePath))) as Buffer
     } finally {
-      await sftp.end().catch((e: unknown) => console.error(e))
+      await sftp.end().catch((e: unknown) => storageLog.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }
   }
 }

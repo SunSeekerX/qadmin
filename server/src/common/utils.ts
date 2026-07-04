@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common'
 import { networkInterfaces } from 'os'
 
 // ========== SnowFlake ==========
@@ -154,7 +155,7 @@ export const getLocalIpAddresses = (): string[] => {
   try {
     interfaces = networkInterfaces()
   } catch (e) {
-    console.error('[utils] 读取本机网卡失败，回退空列表:', e)
+    Logger.warn(`[utils] 读取本机网卡失败，回退空列表: ${e instanceof Error ? (e.stack || e.message) : String(e)}`, 'Utils')
     return []
   }
   const addresses: string[] = []
@@ -208,7 +209,7 @@ export const getJSONFromURL = async (url: string) => {
       throw new Error('Network response was not ok.')
     }
   } catch (error) {
-    console.error('Error:', error)
+    Logger.warn(`getJSONFromURL failed: ${error instanceof Error ? (error.stack || error.message) : String(error)}`, 'Utils')
   }
 }
 

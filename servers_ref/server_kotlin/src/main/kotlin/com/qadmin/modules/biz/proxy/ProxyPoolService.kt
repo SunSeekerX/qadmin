@@ -112,7 +112,6 @@ class ProxyPoolService(
                 proxyConfigs.size, groupConfigs.size, proxyStates.size,
             )
         }.onFailure { e ->
-            e.printStackTrace()
             log.error("代理池初始化失败", e)
         }
     }
@@ -124,7 +123,7 @@ class ProxyPoolService(
             drainClickHouseSync()
             subContainer?.stop()
             subContainer?.destroy()
-        }.onFailure { it.printStackTrace() }
+        }.onFailure { log.warn("代理池关闭失败", it) }
     }
 
     // ========== 初始化 ==========
@@ -261,7 +260,7 @@ class ProxyPoolService(
                 redis.expire(key, java.time.Duration.ofSeconds(120))
                 proxyStates["$proxyId:$ctx"] = newest
                 restored++
-            }.onFailure { it.printStackTrace() }
+            }.onFailure { log.warn("恢复运行态失败", it) }
         }
         log.info("从 Redis 恢复 {} 个运行态", restored)
     }
@@ -297,7 +296,6 @@ class ProxyPoolService(
 
     override fun onMessage(message: Message, pattern: ByteArray?) {
         runCatching { handleConfigChanged() }.onFailure {
-            it.printStackTrace()
             log.error("处理配置变更失败", it)
         }
     }
@@ -308,7 +306,7 @@ class ProxyPoolService(
         reloadFromRedis()
         localVersion = remote
         log.debug("[proxy] 配置已从 Redis 重载 version={}", localVersion)
-        for (cb in configChangedCallbacks) runCatching { cb() }.onFailure { it.printStackTrace() }
+        for (cb in configChangedCallbacks) runCatching { cb() }.onFailure { log.warn("配置变更回调执行失败", it) }
     }
 
     private fun reloadFromRedis() {
@@ -320,7 +318,7 @@ class ProxyPoolService(
                 val c = parseStaticConfig(json)
                 proxyConfigs[c.id] = c
                 c.transportConfig?.let { proxyTransportConfigs[c.id] = it }
-            }.onFailure { it.printStackTrace() }
+            }.onFailure { log.warn("解析代理配置失败", it) }
         }
         groupConfigs.clear(); groupTransportConfigs.clear()
         for ((id, json) in groupsRaw) {
@@ -331,7 +329,7 @@ class ProxyPoolService(
                 val tc = n.get("transportConfig")?.let { mapper.convertValue(it, Map::class.java) as Map<String, Any?> }
                 groupConfigs[gid] = GroupConfig(gid, n.get("name")?.asText() ?: "", n.get("status")?.asInt() ?: 1, tc)
                 tc?.let { groupTransportConfigs[gid] = it }
-            }.onFailure { it.printStackTrace() }
+            }.onFailure { log.warn("解析分组配置失败", it) }
         }
         groupProxyIds.clear()
         for (gid in groupConfigs.keys) {
@@ -381,7 +379,7 @@ class ProxyPoolService(
         runCatching {
             val remote = (redis.opsForValue().get(ProxyPoolKeys.ROUTE_VERSION) ?: "0").toLongOrNull() ?: 0
             if (remote > localVersion) handleConfigChanged()
-        }.onFailure { it.printStackTrace() }
+        }.onFailure { log.warn("检查版本漂移失败", it) }
     }
 
     // 定时态刷新：熔断恢复 + 慢启动权重递增 + 本地 GC（对齐 NestJS refreshRuntimeStates 5s）
@@ -488,7 +486,7 @@ class ProxyPoolService(
                 redis.opsForHash<String, String>().put(statsKey, shardId, state.serialize(mapper))
                 redis.expire(statsKey, java.time.Duration.ofSeconds(120))
             }
-        }.onFailure { it.printStackTrace() }
+        }.onFailure { log.warn("运行态回写 Redis 失败", it) }
     }
 
     // ========== ClickHouse flush ==========
@@ -514,8 +512,7 @@ class ProxyPoolService(
         try {
             statsChService.insertRequestLogs(batch)
         } catch (e: Exception) {
-            e.printStackTrace()
-            log.warn("代理请求日志 CH flush 失败，回填 {} 条: {}", batch.size, e.message)
+            log.warn("代理请求日志 CH flush 失败，回填 {} 条: {}", batch.size, e.message, e)
             refillFront(requestLogRing, requestLogRingSize, batch, REQUEST_LOG_RING_LIMIT)
         }
     }
@@ -526,8 +523,7 @@ class ProxyPoolService(
         try {
             statsChService.insertSwitchLogs(batch)
         } catch (e: Exception) {
-            e.printStackTrace()
-            log.warn("切换日志 CH flush 失败，回填 {} 条: {}", batch.size, e.message)
+            log.warn("切换日志 CH flush 失败，回填 {} 条: {}", batch.size, e.message, e)
             refillFront(switchLogBuffer, switchLogBufferSize, batch, SWITCH_LOG_BUFFER_LIMIT)
         }
     }
@@ -559,8 +555,7 @@ class ProxyPoolService(
             try {
                 statsChService.insertRequestLogs(requestBatch)
             } catch (e: Exception) {
-                e.printStackTrace()
-                log.error("shutdown 请求日志落盘失败 ({} 条丢失): {}", requestBatch.size, e.message)
+                log.error("shutdown 请求日志落盘失败 ({} 条丢失): {}", requestBatch.size, e.message, e)
             }
         }
         val switchBatch = drainQueue(switchLogBuffer, switchLogBufferSize)
@@ -568,8 +563,7 @@ class ProxyPoolService(
             try {
                 statsChService.insertSwitchLogs(switchBatch)
             } catch (e: Exception) {
-                e.printStackTrace()
-                log.error("shutdown 切换日志落盘失败 ({} 条丢失): {}", switchBatch.size, e.message)
+                log.error("shutdown 切换日志落盘失败 ({} 条丢失): {}", switchBatch.size, e.message, e)
             }
         }
     }

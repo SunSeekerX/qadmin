@@ -39,7 +39,7 @@ public sealed class DiagProfileBusService : BackgroundService
         {
             HandleCommandAsync(message.ToString()).ContinueWith(t =>
             {
-                if (t.Exception != null) Console.Error.WriteLine(t.Exception);
+                if (t.Exception != null) _logger.LogWarning(t.Exception, "采样指令处理失败");
             });
         });
         _logger.LogInformation("CPU 采样指令总线已订阅");
@@ -49,7 +49,7 @@ public sealed class DiagProfileBusService : BackgroundService
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         try { await _mux.GetSubscriber().UnsubscribeAsync(RedisChannel.Literal(RedisKeys.DiagProfileCmdChannel)); }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { _logger.LogWarning(e, "退订采样指令总线失败"); }
         await base.StopAsync(cancellationToken);
     }
 
@@ -72,7 +72,7 @@ public sealed class DiagProfileBusService : BackgroundService
             await Db.StringSetAsync(RedisKeys.DiagProfileResult(requestId, _registry.WorkerId),
                 JsonSerializer.Serialize(result), TimeSpan.FromSeconds(RedisKeyTtl.DiagProfileResult));
         }
-        catch (Exception e) { Console.Error.WriteLine(e); _logger.LogWarning("采样结果写回失败: {Msg}", e.Message); }
+        catch (Exception e) { _logger.LogWarning(e, "采样结果写回失败: {Msg}", e.Message); }
     }
 
     private async Task<object> ProfileLocalSafeAsync(int seconds, int top, bool raw)
@@ -85,7 +85,7 @@ public sealed class DiagProfileBusService : BackgroundService
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
+            _logger.LogWarning(e, "本地 CPU 采样失败");
             return new { workerId = _registry.WorkerId, lang = WorkerRegistry.Lang, pid = Environment.ProcessId, error = e.Message };
         }
     }
@@ -155,7 +155,7 @@ public sealed class DiagProfileBusService : BackgroundService
             var json = await Db.StringGetAsync(key);
             if (!json.IsNullOrEmpty)
             {
-                try { await Db.KeyDeleteAsync(key); } catch (Exception e) { Console.Error.WriteLine(e); }
+                try { await Db.KeyDeleteAsync(key); } catch (Exception e) { _logger.LogWarning(e, "删除采样结果 key 失败"); }
                 return JsonNode.Parse((string)json!) ?? new JsonObject();
             }
             await Task.Delay(250);

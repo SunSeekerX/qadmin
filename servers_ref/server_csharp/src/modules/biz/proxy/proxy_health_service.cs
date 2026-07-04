@@ -100,7 +100,7 @@ public sealed class ProxyHealthService
         {
             const string release = "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) else return 0 end";
             try { await Redis.ScriptEvaluateAsync(release, new RedisKey[] { ProxyKeys.HealthCheckLock }, new RedisValue[] { token }); }
-            catch (Exception e) { Console.Error.WriteLine(e); }
+            catch (Exception e) { Serilog.Log.ForContext<ProxyHealthService>().Warning(e, "释放健康检查锁失败"); }
         }
     }
 
@@ -117,7 +117,7 @@ public sealed class ProxyHealthService
             var result = await CheckProxyAsync(proxy);
             await OnHealthChangedAsync(proxy.Id, result.Healthy);
             try { await RecordHealthCheckAsync(proxy.Id, result); }
-            catch (Exception e) { Console.Error.WriteLine(e); }
+            catch (Exception e) { Serilog.Log.ForContext<ProxyHealthService>().Warning(e, "记录健康检查历史失败"); }
             return 0;
         }, Concurrency);
     }
@@ -143,7 +143,7 @@ public sealed class ProxyHealthService
         catch (Exception e)
         {
             sw.Stop();
-            Console.Error.WriteLine(e);
+            Serilog.Log.ForContext<ProxyHealthService>().Warning(e, "代理健康检查请求失败");
             // 收不到响应：传输失败，按异常归类 error_type（对齐 NestJS classifyProxyError(undefined, error)）
             _statsBuffer.RecordRequestLog(proxy.Id, HealthConfigKey, false, (int)sw.ElapsedMilliseconds, ClassifyError(e));
             return new HealthCheckResult { Healthy = false, LatencyMs = (int)sw.ElapsedMilliseconds, Error = e.Message, Request = requestCtx };
@@ -199,7 +199,7 @@ public sealed class ProxyHealthService
             catch (Exception e)
             {
                 sw.Stop();
-                Console.Error.WriteLine(e);
+                Serilog.Log.ForContext<ProxyHealthService>().Warning(e, "代理 URL 检查请求失败");
                 return (object)new { url, healthy = false, latencyMs = (int)sw.ElapsedMilliseconds, error = e.Message };
             }
         }, Concurrency);
@@ -289,7 +289,7 @@ public sealed class ProxyHealthService
             var builder = new UriBuilder(u) { UserName = "***", Password = "***" };
             return builder.Uri.ToString();
         }
-        catch (Exception e) { Console.Error.WriteLine(e); return url; }
+        catch (Exception e) { Serilog.Log.ForContext<ProxyHealthService>().Warning(e, "代理 URL 脱敏失败"); return url; }
     }
 
     public async Task<List<JsonElement>> GetHealthHistoryAsync(int proxyId)
@@ -303,7 +303,7 @@ public sealed class ProxyHealthService
                 var el = JsonDocument.Parse((string)item!).RootElement.Clone();
                 if (el.TryGetProperty("time", out _)) result.Add(el);
             }
-            catch (Exception e) { Console.Error.WriteLine(e); }
+            catch (Exception e) { Serilog.Log.ForContext<ProxyHealthService>().Warning(e, "解析健康历史失败"); }
         }
         return result;
     }
@@ -351,7 +351,7 @@ public sealed class ProxyHealthService
             }
             catch (Exception e)
             {
-                Console.Error.WriteLine(e);
+                Serilog.Log.ForContext<ProxyHealthService>().Warning(e, "出口 IP 检测失败, 回退 httpbin");
                 // fallback httpbin
                 var sw2 = Stopwatch.StartNew();
                 using var http2 = ProxyHttp.Create(proxy.Url, 8_000);
@@ -420,7 +420,7 @@ public sealed class ProxyHealthService
         catch (Exception e)
         {
             sw.Stop();
-            Console.Error.WriteLine(e);
+            Serilog.Log.ForContext<ProxyHealthService>().Warning(e, "质量检测目标失败");
             var msg = e.Message.Length > 200 ? e.Message[..200] : e.Message;
             return new QualityItem(target, "fail", null, (int)sw.ElapsedMilliseconds, msg);
         }

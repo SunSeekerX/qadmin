@@ -19,6 +19,7 @@
 #include "common/redis_keys.h"
 #include "common/env.h"
 #include "common/http.h"
+#include "common/log.h"
 
 #include <microhttpd.h>
 #include <cjson/cJSON.h>
@@ -287,7 +288,7 @@ typedef struct {
 
 static int run_collect_table_sizes(void) {
   db_result_t r = db_monitor_collect_table_sizes();
-  if (!r.ok) { fprintf(stderr, "[resource-cron] 表大小采集失败: %s\n", r.err); return -1; }
+  if (!r.ok) { log_error("resource-cron", "表大小采集失败: %s", r.err); return -1; }
   return 0;
 }
 
@@ -362,8 +363,8 @@ void resource_cron_start(void) {
   pthread_t tid;
   if (pthread_create(&tid, NULL, resource_cron_loop, NULL) == 0) {
     pthread_detach(tid);
-    printf("[resource-cron] 资源采集定时任务已启动（60s tick）\n");
+    log_info("resource-cron", "资源采集定时任务已启动（60s tick）");
   } else {
-    fprintf(stderr, "[resource-cron] 调度线程创建失败\n");
+    log_error("resource-cron", "调度线程创建失败");
   }
 }

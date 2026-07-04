@@ -3,6 +3,7 @@
 // gen 为平台级工具：无租户过滤、无 del_flag（硬删除）；用户输入一律 db_escape 转义防注入
 #include "modules/tool/db_gen.h"
 #include "common/db_internal.h"
+#include "common/log.h"
 #include "modules/tool/gen_util.h"
 #include "common/env.h"
 
@@ -17,7 +18,7 @@
 static MYSQL_RES *q(const char *sql) {
   MYSQL *c = db_conn();
   if (mysql_query(c, sql) != 0) {
-    fprintf(stderr, "[db_gen] 查询失败: %s\nSQL: %s\n", mysql_error(c), sql);
+    log_error("db_gen", "查询失败: %s\nSQL: %s", mysql_error(c), sql);
     return NULL;
   }
   return mysql_store_result(c);
@@ -27,7 +28,7 @@ static MYSQL_RES *q(const char *sql) {
 static int exec_sql(const char *sql) {
   MYSQL *c = db_conn();
   if (mysql_query(c, sql) != 0) {
-    fprintf(stderr, "[db_gen] 执行失败: %s\nSQL: %s\n", mysql_error(c), sql);
+    log_error("db_gen", "执行失败: %s\nSQL: %s", mysql_error(c), sql);
     return -1;
   }
   return (int)mysql_affected_rows(c);

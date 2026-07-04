@@ -4,8 +4,9 @@ import Vapor
 @main
 enum Entrypoint {
     static func main() async throws {
-        var env = try Environment.detect()
-        try LoggingSystem.bootstrap(from: &env)
+        let env = try Environment.detect()
+        // 统一日志格式（对齐各后端）：自定义 sink，替换默认 StreamLogHandler。级别由 LOG_LEVEL 决定（见 NestLogHandler）
+        LoggingSystem.bootstrap { label in NestLogHandler(label: label) }
 
         let app = try await Application.make(env)
         do {

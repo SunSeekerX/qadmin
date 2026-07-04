@@ -6,6 +6,8 @@ import java.io.IOException;
 
 import org.apache.commons.net.ftp.FTPClient;
 import org.apache.commons.net.ftp.FTPReply;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.qadmin.common.ApiException;
 
@@ -13,6 +15,7 @@ import com.qadmin.common.ApiException;
 // 每次操作开/关一个连接，避免共享连接状态；port 默认 21
 public class FtpStorage implements FileStorage {
 
+  private static final Logger log = LoggerFactory.getLogger(FtpStorage.class);
   private final StorageConfig config;
 
   public FtpStorage(StorageConfig config) {
@@ -42,7 +45,7 @@ public class FtpStorage implements FileStorage {
       client.setFileType(FTPClient.BINARY_FILE_TYPE);
       return action.run(client);
     } catch (IOException e) {
-      e.printStackTrace();
+      log.error("FTP operation failed", e);
       throw new ApiException("FTP 操作失败");
     } finally {
       disconnect(client);
@@ -57,7 +60,7 @@ public class FtpStorage implements FileStorage {
         client.disconnect();
       }
     } catch (IOException e) {
-      e.printStackTrace();
+      log.warn("FTP disconnect failed", e);
     }
   }
 

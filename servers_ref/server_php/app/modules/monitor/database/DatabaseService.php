@@ -4,6 +4,7 @@ namespace app\modules\monitor\database;
 
 use support\Db;
 use app\common\ApiException;
+use app\common\Logger;
 
 // 数据库浏览服务（逐行对齐 Go database_service.go）。纯 raw SQL，无 ORM 关系
 // 唯一注入面：表名/列名不能绑参，只能反引号拼接；故先 ^[a-zA-Z0-9_]+$ 正则 + information_schema 存在性校验
@@ -239,7 +240,7 @@ class DatabaseService
         try {
             return Db::select($sql, $bindings);
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[database] 查询失败: {$e->getMessage()}\n";
+            Logger::error('database', "查询失败: {$e->getMessage()}\n" . $e->getTraceAsString());
             throw new ApiException($e->getMessage());
         }
     }

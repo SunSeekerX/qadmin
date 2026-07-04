@@ -26,6 +26,7 @@
 #include "worker/worker.h"
 #include "common/env.h"
 #include "common/http.h"
+#include "common/log.h"
 
 #include <microhttpd.h>
 #include <cjson/cJSON.h>
@@ -114,9 +115,9 @@ static void check_all_proxies(void) {
   if (!proxies) return;
   int n = db_proxy_health_list_enabled(proxies, 1024);
   if (n <= 0) { free(proxies); return; }
-  printf("[proxy-health] 开始健康检查，共 %d 个代理（占位探测，无对外 HTTP 客户端）\n", n);
+  log_info("proxy-health", "开始健康检查，共 %d 个代理（占位探测，无对外 HTTP 客户端）", n);
   for (int i = 0; i < n; i++) record_health_check(proxies[i].id, proxies[i].url);
-  printf("[proxy-health] 健康检查完成: 健康 0, 不健康 %d（占位）\n", n);
+  log_info("proxy-health", "健康检查完成: 健康 0, 不健康 %d（占位）", n);
   free(proxies);
 }
 
@@ -384,8 +385,8 @@ void proxy_health_cron_start(void) {
   pthread_t tid;
   if (pthread_create(&tid, NULL, proxy_health_cron_loop, NULL) == 0) {
     pthread_detach(tid);
-    printf("[proxy-health-cron] 代理健康检查定时任务已启动（每 2 分钟，leader 锁互斥）\n");
+    log_info("proxy-health-cron", "代理健康检查定时任务已启动（每 2 分钟，leader 锁互斥）");
   } else {
-    fprintf(stderr, "[proxy-health-cron] 调度线程创建失败\n");
+    log_error("proxy-health-cron", "调度线程创建失败");
   }
 }

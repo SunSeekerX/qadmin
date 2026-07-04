@@ -4,6 +4,7 @@
 // 多租户：tenant_id<0 不过滤；>=0 按该租户过滤/落号；编辑沿用既有租户号
 #include "modules/system/db_notice.h"
 #include "common/db_internal.h"
+#include "common/log.h"
 
 #include <mysql/mysql.h>
 #include <cjson/cJSON.h>
@@ -16,7 +17,7 @@
 static MYSQL_RES *q(const char *sql) {
   MYSQL *c = db_conn();
   if (mysql_query(c, sql) != 0) {
-    fprintf(stderr, "[db_notice] 查询失败: %s\nSQL: %s\n", mysql_error(c), sql);
+    log_error("db_notice", "查询失败: %s\nSQL: %s", mysql_error(c), sql);
     return NULL;
   }
   return mysql_store_result(c);
@@ -26,7 +27,7 @@ static MYSQL_RES *q(const char *sql) {
 static int exec_sql(const char *sql) {
   MYSQL *c = db_conn();
   if (mysql_query(c, sql) != 0) {
-    fprintf(stderr, "[db_notice] 执行失败: %s\nSQL: %s\n", mysql_error(c), sql);
+    log_error("db_notice", "执行失败: %s\nSQL: %s", mysql_error(c), sql);
     return -1;
   }
   return (int)mysql_affected_rows(c);

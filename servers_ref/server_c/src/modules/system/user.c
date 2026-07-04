@@ -10,6 +10,7 @@
 #include "common/redis_keys.h"
 #include "common/env.h"
 #include "common/time_util.h"
+#include "common/log.h"
 
 #include <microhttpd.h>
 #include <cjson/cJSON.h>
@@ -559,10 +560,10 @@ static enum MHD_Result h_avatar(struct MHD_Connection *conn, http_ctx_t *ctx) {
   char *slash = strrchr(dircopy, '/');
   if (slash) { *slash = '\0'; avatar_mkdir_p(dircopy); }
   FILE *fp = fopen(full, "wb");
-  if (!fp) { fprintf(stderr, "[user] 头像落盘失败: %s\n", full); return http_send_error(conn, lang, 500, "文件落盘失败"); }
+  if (!fp) { log_error("user", "头像落盘失败: %s", full); return http_send_error(conn, lang, 500, "文件落盘失败"); }
   size_t w = fwrite(content, 1, content_len, fp);
   fclose(fp);
-  if (w != content_len) { fprintf(stderr, "[user] 头像写入不完整: %s\n", full); return http_send_error(conn, lang, 500, "文件落盘失败"); }
+  if (w != content_len) { log_error("user", "头像写入不完整: %s", full); return http_send_error(conn, lang, 500, "文件落盘失败"); }
 
   char url[1024];
   snprintf(url, sizeof(url), "/upload/%s", storage_path);

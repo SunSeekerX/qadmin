@@ -9,7 +9,7 @@ import Redis from 'ioredis'
 
 export const attachRedisConnLog = (redis: Redis, label: string, opts?: { skipError?: boolean }): void => {
   if (!opts?.skipError) {
-    redis.on('error', (e: Error) => { console.error(e); Logger.warn(`[${label}] 连接错误: ${e.message}`, 'Redis') })
+    redis.on('error', (e: Error) => Logger.warn(`[${label}] 连接错误: ${e.stack || e.message}`, 'Redis'))
   }
   redis.on('reconnecting', (delay: number) => Logger.warn(`[${label}] 连接断开, ${delay}ms 后重连`, 'Redis'))
   redis.on('ready', () => Logger.log(`[${label}] 连接就绪`, 'Redis'))

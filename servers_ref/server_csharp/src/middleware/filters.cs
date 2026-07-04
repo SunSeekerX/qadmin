@@ -219,7 +219,7 @@ public sealed class OperationLogFilter : IAsyncActionFilter
         _ = Task.Run(async () =>
         {
             try { await _db.Insertable(log).ExecuteCommandAsync(); }
-            catch (Exception e) { Console.Error.WriteLine(e); }
+            catch (Exception e) { Serilog.Log.ForContext<OperationLogFilter>().Warning(e, "操作日志写入失败"); }
         });
     }
 

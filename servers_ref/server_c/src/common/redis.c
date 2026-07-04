@@ -1,6 +1,7 @@
 // Redis 封装实现（hiredis）。单连接 + pthread 互斥串行化命令
 #include "common/redis.h"
 #include "common/env.h"
+#include "common/log.h"
 
 #include <hiredis/hiredis.h>
 #include <pthread.h>
@@ -24,14 +25,14 @@ void redis_init(void) {
   struct timeval tv = { 2, 0 }; // 2s 连接超时
   g_ctx = redisConnectWithTimeout(g_env.redis_host, g_env.redis_port, tv);
   if (g_ctx == NULL || g_ctx->err) {
-    fprintf(stderr, "[redis] 连接失败: %s\n", g_ctx ? g_ctx->errstr : "alloc 失败");
+    log_error("redis", "连接失败: %s", g_ctx ? g_ctx->errstr : "alloc 失败");
     exit(1);
   }
   // AUTH（如配置了密码）
   if (g_env.redis_password && g_env.redis_password[0]) {
     redisReply *r = redisCommand(g_ctx, "AUTH %s", g_env.redis_password);
     if (r == NULL || r->type == REDIS_REPLY_ERROR) {
-      fprintf(stderr, "[redis] AUTH 失败\n");
+      log_error("redis", "AUTH 失败");
       exit(1);
     }
     freeReplyObject(r);
@@ -39,7 +40,7 @@ void redis_init(void) {
   // SELECT db
   redisReply *r = redisCommand(g_ctx, "SELECT %d", g_env.redis_db);
   if (r == NULL || r->type == REDIS_REPLY_ERROR) {
-    fprintf(stderr, "[redis] SELECT db 失败\n");
+    log_error("redis", "SELECT db 失败");
     exit(1);
   }
   freeReplyObject(r);
@@ -52,7 +53,7 @@ static redisReply *exec(const char *fmt, ...) {
   redisReply *r = redisvCommand(g_ctx, fmt, ap);
   va_end(ap);
   if (r == NULL) {
-    fprintf(stderr, "[redis] 命令执行失败(ctx err=%d %s)\n", g_ctx->err, g_ctx->errstr);
+    log_error("redis", "命令执行失败(ctx err=%d %s)", g_ctx->err, g_ctx->errstr);
   }
   return r;
 }

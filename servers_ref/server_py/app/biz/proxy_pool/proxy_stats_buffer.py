@@ -3,12 +3,14 @@
 # 数据来源：本端健康探测结果（record_request_log，ctx='health_check'）；切换日志留 API+buffer 供数据面/未来扩展
 # CH 不可用：flush 整批回填到上限（不超额、不丢顺序、不崩），主流程旁路不受影响
 import asyncio
-import traceback
 
 from app.infra import clickhouse
 from app.libs import utc_now
+from app.log import get_logger
 
 from app.biz.proxy_pool import proxy_stats_ch
+
+logger = get_logger("proxy_stats_buffer")
 
 # 上限对齐 NestJS：请求日志 ring 5w，切换日志 buffer 5k；超上限丢弃（不阻塞热路径）
 _REQUEST_LOG_RING_LIMIT = 50_000
@@ -53,16 +55,14 @@ async def _flush_once() -> None:
         if request_batch:
             try:
                 await proxy_stats_ch.insert_request_logs(request_batch)
-            except Exception as e:
-                traceback.print_exc()
-                print(f"[proxy_stats_buffer] 请求日志 CH flush 失败，回填 {len(request_batch)} 条: {e}")
+            except Exception:
+                logger.exception(f"请求日志 CH flush 失败，回填 {len(request_batch)} 条")
                 _request_log_ring = (request_batch + _request_log_ring)[:_REQUEST_LOG_RING_LIMIT]
         if switch_batch:
             try:
                 await proxy_stats_ch.insert_switch_logs(switch_batch)
-            except Exception as e:
-                traceback.print_exc()
-                print(f"[proxy_stats_buffer] 切换日志 CH flush 失败，回填 {len(switch_batch)} 条: {e}")
+            except Exception:
+                logger.exception(f"切换日志 CH flush 失败，回填 {len(switch_batch)} 条")
                 _switch_log_buffer = (switch_batch + _switch_log_buffer)[:_SWITCH_LOG_BUFFER_LIMIT]
     finally:
         _is_flushing = False
@@ -73,15 +73,14 @@ async def _loop() -> None:
         await asyncio.sleep(_FLUSH_INTERVAL)
         try:
             await _flush_once()
-        except Exception as e:
-            traceback.print_exc()
-            print(f"[proxy_stats_buffer] flush 循环异常: {e}")
+        except Exception:
+            logger.exception("flush 循环异常")
 
 
 async def start() -> None:
     global _task
     _task = asyncio.create_task(_loop())
-    print("[proxy_stats_buffer] 请求/切换日志 CH flush 循环启动")
+    logger.info("请求/切换日志 CH flush 循环启动")
 
 
 async def stop() -> None:
@@ -99,12 +98,10 @@ async def drain() -> None:
     if request_batch:
         try:
             await proxy_stats_ch.insert_request_logs(request_batch)
-        except Exception as e:
-            traceback.print_exc()
-            print(f"[proxy_stats_buffer] shutdown 请求日志落盘失败（{len(request_batch)} 条丢失）: {e}")
+        except Exception:
+            logger.exception(f"shutdown 请求日志落盘失败（{len(request_batch)} 条丢失）")
     if switch_batch:
         try:
             await proxy_stats_ch.insert_switch_logs(switch_batch)
-        except Exception as e:
-            traceback.print_exc()
-            print(f"[proxy_stats_buffer] shutdown 切换日志落盘失败（{len(switch_batch)} 条丢失）: {e}")
+        except Exception:
+            logger.exception(f"shutdown 切换日志落盘失败（{len(switch_batch)} 条丢失）")

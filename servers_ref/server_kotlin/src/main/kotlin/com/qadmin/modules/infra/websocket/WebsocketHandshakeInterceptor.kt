@@ -1,6 +1,7 @@
 package com.qadmin.modules.infra.websocket
 
 import com.qadmin.security.JwtService
+import org.slf4j.LoggerFactory
 import org.springframework.http.server.ServerHttpRequest
 import org.springframework.http.server.ServerHttpResponse
 import org.springframework.stereotype.Component
@@ -13,6 +14,8 @@ import org.springframework.web.util.UriComponentsBuilder
 // 仅做无状态签名校验（对齐 NestJS 握手期 jwtService.verify），不查 Redis token 态；校验失败拒绝握手。
 @Component
 class WebsocketHandshakeInterceptor(private val jwtService: JwtService) : HandshakeInterceptor {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     override fun beforeHandshake(
         request: ServerHttpRequest,
@@ -27,8 +30,7 @@ class WebsocketHandshakeInterceptor(private val jwtService: JwtService) : Handsh
             attributes[ATTR_USER_ID] = userId
             true
         } catch (e: Exception) {
-            System.err.println("[Websocket] handshake reject: ${e.message}")
-            e.printStackTrace()
+            log.warn("handshake reject", e)
             false
         }
     }

@@ -49,7 +49,7 @@ public sealed class SmsService
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
+            Serilog.Log.ForContext<SmsService>().Error(e, "短信发送失败");
             result = new SmsSendResult { Success = false, Error = e.Message };
         }
         log.SendStatus = result.Success ? "1" : "2";

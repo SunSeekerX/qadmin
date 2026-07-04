@@ -173,14 +173,14 @@ export class LoginService {
                 await this.redis.del(keys[i])
                 break
               }
-            } catch (e) { console.error(e) }
+            } catch (e) { this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)) }
           }
         }
       } while (cursor !== '0')
 
       // 兼容旧格式单键
       await this.redis.del(redisKeys.AdminKeys.online(userId))
-    } catch (error) { console.error(error) }
+    } catch (error) { this.logger.warn(error instanceof Error ? (error.stack || error.message) : String(error)) }
   }
 
   /* 获取用户信息 */

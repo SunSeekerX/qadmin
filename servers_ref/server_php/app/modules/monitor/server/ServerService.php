@@ -2,6 +2,8 @@
 
 namespace app\modules\monitor\server;
 
+use app\common\Logger;
+
 // 服务器信息采集服务（对齐 NestJS mon_server.service / server_py mon_server_service）
 // 纯只读采集：/proc（CPU/内存/负载）+ disk_free_space（磁盘）+ php_uname/gethostname（系统）+ PHP 进程信息
 // 不引入新依赖。容器/WSL 内 /proc 可读；缺文件/取不到给合理默认并 echo 完整堆栈
@@ -61,7 +63,7 @@ class ServerService
                 $count = preg_match_all('/^processor\s*:/m', $raw);
             }
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[server] 读取 cpuinfo 核数失败: {$e->getMessage()}\n";
+            Logger::error('server', "读取 cpuinfo 核数失败: {$e->getMessage()}\n" . $e->getTraceAsString());
         }
         return $count > 0 ? $count : 1;
     }
@@ -75,7 +77,7 @@ class ServerService
                 return trim($m[1]);
             }
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[server] 读取 cpu 型号失败: {$e->getMessage()}\n";
+            Logger::error('server', "读取 cpu 型号失败: {$e->getMessage()}\n" . $e->getTraceAsString());
         }
         return 'Unknown';
     }
@@ -117,7 +119,7 @@ class ServerService
             $idle = $vals[3] + ($vals[4] ?? 0);
             return [$user, $sys, $idle, $total];
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[server] 读取 /proc/stat 失败: {$e->getMessage()}\n";
+            Logger::error('server', "读取 /proc/stat 失败: {$e->getMessage()}\n" . $e->getTraceAsString());
             return [0, 0, 0, 1];
         }
     }
@@ -161,7 +163,7 @@ class ServerService
                 }
             }
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[server] 读取 /proc/meminfo 失败: {$e->getMessage()}\n";
+            Logger::error('server', "读取 /proc/meminfo 失败: {$e->getMessage()}\n" . $e->getTraceAsString());
         }
         return [$total, $free, $available];
     }
@@ -203,7 +205,7 @@ class ServerService
                 }
             }
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[server] 探测本机 IP 失败: {$e->getMessage()}\n";
+            Logger::error('server', "探测本机 IP 失败: {$e->getMessage()}\n" . $e->getTraceAsString());
         }
         $byHost = gethostbyname(self::hostname());
         return $byHost !== self::hostname() && $byHost !== '' ? $byHost : '127.0.0.1';
@@ -219,7 +221,7 @@ class ServerService
             $raw = @file_get_contents('/proc/mounts');
             $lines = $raw === false ? [] : explode("\n", $raw);
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[server] 读取 /proc/mounts 失败: {$e->getMessage()}\n";
+            Logger::error('server', "读取 /proc/mounts 失败: {$e->getMessage()}\n" . $e->getTraceAsString());
             $lines = [];
         }
 
@@ -271,7 +273,7 @@ class ServerService
             $total = @disk_total_space($mountPoint);
             $free = @disk_free_space($mountPoint);
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[server] 读取磁盘容量失败 mount={$mountPoint}: {$e->getMessage()}\n";
+            Logger::error('server', "读取磁盘容量失败 mount={$mountPoint}: {$e->getMessage()}\n" . $e->getTraceAsString());
             return null;
         }
         if ($total === false || $free === false || $total === null || $free === null) {
@@ -368,7 +370,7 @@ class ServerService
             $procUptime = $sysUptime - $startTicks / $clkTck;
             return $procUptime > 0 ? (int) $procUptime : 0;
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[server] 计算进程 uptime 失败: {$e->getMessage()}\n";
+            Logger::error('server', "计算进程 uptime 失败: {$e->getMessage()}\n" . $e->getTraceAsString());
             return 0;
         }
     }

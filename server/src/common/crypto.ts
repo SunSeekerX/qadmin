@@ -1,4 +1,5 @@
 import * as crypto from 'crypto'
+import { Logger } from '@nestjs/common'
 
 import { env } from './env'
 
@@ -7,6 +8,7 @@ import { env } from './env'
 // 局限：随机 IV 保证语义安全，但同一明文每次密文不同，故加密列不可按值 WHERE 查询
 
 const ALGORITHM = 'aes-256-gcm'
+const cryptoLog = new Logger('Crypto')
 
 // 由 FIELD_ENCRYPT_KEY 派生 32 字节密钥
 const getKey = (): Buffer => {
@@ -37,7 +39,7 @@ export const decryptField = (stored: string): string => {
     decipher.setAuthTag(authTag)
     return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8')
   } catch (e) {
-    console.error(e)
+    cryptoLog.warn(e instanceof Error ? (e.stack || e.message) : String(e))
     return stored
   }
 }

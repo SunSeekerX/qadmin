@@ -260,7 +260,11 @@ func LogHttpExchange(req HttpLogRequest, res HttpLogResponse, label string, opts
 	default:
 		formatted = formatBordered(label, req, res)
 	}
-	fmt.Fprint(os.Stderr, formatted)
+	if L != nil {
+		Named("HTTP").Debug(strings.TrimRight(formatted, "\n"))
+		return
+	}
+	Bootstrapf("HTTP", "DEBUG", "%s", strings.TrimRight(formatted, "\n"))
 }
 
 // ========== LoggingRoundTripper ==========

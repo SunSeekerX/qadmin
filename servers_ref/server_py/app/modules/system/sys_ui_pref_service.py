@@ -5,7 +5,10 @@ import json
 from sqlalchemy import select, update
 
 from app.libs import utc_now
+from app.log import get_logger
 from app.modules.system.sys_ui_pref_entities import SysUiPref
+
+logger = get_logger("SysUiPref")
 
 
 # 读取用户分页偏好映射 {位置key: pageSize}；无记录或解析失败返回空映射（DB JSON 列是系统边界，解析失败兜底）
@@ -15,8 +18,8 @@ async def get_pagination(db, user_id: int) -> dict:
         return {}
     try:
         return json.loads(row.pagination)
-    except Exception as e:
-        print(e)
+    except Exception:
+        logger.exception("分页偏好 JSON 解析失败")
         return {}
 
 
@@ -39,8 +42,8 @@ async def set_pagination(db, user_id: int, key: str, size: int) -> None:
         return
     try:
         mapping = json.loads(row.pagination or "{}")
-    except Exception as e:
-        print(e)
+    except Exception:
+        logger.exception("分页偏好 JSON 解析失败")
         mapping = {}
     mapping[key] = size
     await db.execute(

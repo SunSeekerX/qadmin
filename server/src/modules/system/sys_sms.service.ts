@@ -41,7 +41,7 @@ export class SmsService {
     try {
       result = await createSmsSender(channel.code).send(channel, mobile, content, template.apiTemplateId, params || {})
     } catch (e) {
-      console.error(e)
+      this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
       result = { success: false, error: String(e?.message ?? e) }
     }
     log.sendStatus = result.success ? '1' : '2'

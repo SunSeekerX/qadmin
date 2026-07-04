@@ -228,7 +228,7 @@ public class SmsService {
     try {
       return mapper.writeValueAsString(params);
     } catch (Exception e) {
-      e.printStackTrace();
+      log.error("serialize sms params failed", e);
       return null;
     }
   }

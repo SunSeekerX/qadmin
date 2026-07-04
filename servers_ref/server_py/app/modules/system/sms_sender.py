@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 import httpx
 
+from app.log import get_logger
 from app.modules.system.sms_entities import SmsChannel
 
 
@@ -44,7 +45,7 @@ def _percent_code(value: str) -> str:
 # debug 渠道：仅打印，开发用
 class _DebugSender:
     async def send(self, channel: SmsChannel, mobile: str, content: str, api_template_id: str, params: dict) -> SmsSendResult:
-        print(f"[SMS-DEBUG] -> {mobile}: {content}")
+        get_logger("SMS-DEBUG").debug(f"-> {mobile}: {content}")
         return SmsSendResult(True)
 
 

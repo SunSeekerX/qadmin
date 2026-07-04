@@ -4,15 +4,17 @@
 # 字节序（Go utls 的 cipher_suites_raw/extensions 顺序等），test 走 ssl.SSLContext 尽力实现
 import asyncio
 import ssl
-import traceback
 
 from sqlalchemy import select
 
 from app.core.redis_keys import TlsFingerprintKeys
 from app.infra.redis import redis
 from app.libs import utc_now
+from app.log import get_logger
 
 from app.biz.proxy_pool.proxy_entities import TlsFingerprintProfile
+
+logger = get_logger("proxy_pool")
 
 
 def _to_dict(row: TlsFingerprintProfile) -> dict:
@@ -50,9 +52,8 @@ async def _notify_changed() -> None:
     try:
         version = await redis.incr(TlsFingerprintKeys.version_key)
         await redis.publish(TlsFingerprintKeys.changed_channel, str(version))
-    except Exception as e:
-        traceback.print_exc()
-        print(f"[proxy_pool] TLS 指纹变更广播失败: {e}")
+    except Exception:
+        logger.exception("TLS 指纹变更广播失败")
 
 
 # ========== CRUD ==========
@@ -165,9 +166,9 @@ async def test_profile(db, host: str, port: int, profile_id: int | None) -> dict
     try:
         return await asyncio.to_thread(_tls_connect_sync, host, port, profile)
     except (TimeoutError, OSError) as e:
-        traceback.print_exc()
+        logger.warning(f"TLS 握手测试网络失败: {e}")
         kind = "timeout" if isinstance(e, TimeoutError) else "error"
         return {"protocol": kind, "cipher": kind, "authorized": False, "error": str(e) or "Connection timeout"}
     except Exception as e:
-        traceback.print_exc()
+        logger.exception("TLS 握手测试失败")
         return {"protocol": "error", "cipher": "error", "authorized": False, "error": str(e)}

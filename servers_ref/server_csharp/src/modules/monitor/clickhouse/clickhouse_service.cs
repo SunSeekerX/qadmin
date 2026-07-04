@@ -135,7 +135,7 @@ public sealed class ClickHouseService
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
+            _logger.LogWarning(e, "ClickHouse 概览获取失败");
             return new { connected = false, version = "", database = "", uptime = "", tableCount = 0, totalRows = 0, totalBytes = 0, topTables = Array.Empty<object>() };
         }
     }
@@ -250,7 +250,7 @@ public sealed class ClickHouseService
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
+            _logger.LogError(e, "读取 clickhouse_ddl.sql 失败");
             throw new ApiException("clickhouse_ddl.sql 文件不存在");
         }
     }
@@ -473,7 +473,7 @@ public sealed class ClickHouseService
                     try { await _ch.CommandAsync(rewritten); executed++; continue; }
                     catch (Exception e)
                     {
-                        Console.Error.WriteLine(e);
+                        _logger.LogWarning(e, "ClickHouse 建表(clone)失败");
                         errors.Add(new { sql = rewritten.Length > 200 ? rewritten[..200] + "..." : rewritten, error = e.Message });
                         skippedCloneTables.Add(fullTarget);
                         continue;
@@ -488,7 +488,7 @@ public sealed class ClickHouseService
             try { await _ch.CommandAsync(stmt); executed++; }
             catch (Exception e)
             {
-                Console.Error.WriteLine(e);
+                _logger.LogWarning(e, "ClickHouse DDL 执行失败");
                 errors.Add(new { sql = stmt.Length > 200 ? stmt[..200] + "..." : stmt, error = e.Message });
             }
         }
@@ -504,7 +504,7 @@ public sealed class ClickHouseService
                 var alterSql = $"ALTER TABLE `{currentDb}`.`{tableDiff.TableName}` ADD COLUMN IF NOT EXISTS `{col.Name}` {col.Type}{defaultClause}";
                 total++;
                 try { await _ch.CommandAsync(alterSql); executed++; }
-                catch (Exception e) { Console.Error.WriteLine(e); errors.Add(new { sql = alterSql, error = e.Message }); }
+                catch (Exception e) { _logger.LogWarning(e, "ClickHouse 补列失败"); errors.Add(new { sql = alterSql, error = e.Message }); }
             }
             foreach (var tc in tableDiff.TypeChanges)
                 warnings.Add($"{tableDiff.TableName}.{tc.Name} 类型不一致(期望 {tc.Expected}, 实际 {tc.Actual}), 需手动 MODIFY COLUMN");

@@ -7,6 +7,7 @@ import com.qadmin.common.ApiException
 import com.qadmin.config.AppProps
 import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.ObjectMapper
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.web.multipart.MultipartFile
 import java.io.File
@@ -27,6 +28,8 @@ class FileService(
     private val appProps: AppProps,
     private val objectMapper: ObjectMapper,
 ) {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     // ========== 文件记录 ==========
 
@@ -55,8 +58,7 @@ class FileService(
         try {
             file.transferTo(target)
         } catch (e: Exception) {
-            System.err.println("[file] 保存文件失败 path=$storagePath")
-            e.printStackTrace()
+            log.error("保存文件失败 path=$storagePath", e)
             throw ApiException("保存文件失败")
         }
 
@@ -92,7 +94,7 @@ class FileService(
             val path = record.path
             if (!path.isNullOrBlank()) {
                 runCatching { File(appProps.uploadPath, path).takeIf { it.exists() }?.delete() }
-                    .onFailure { System.err.println("[file] 删除存储文件失败 path=$path"); it.printStackTrace() }
+                    .onFailure { log.error("删除存储文件失败 path=$path", it) }
             }
         }
         fileMapper.deleteByIds(ids)

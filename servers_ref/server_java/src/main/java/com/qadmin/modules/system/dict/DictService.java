@@ -19,12 +19,15 @@ import com.qadmin.modules.system.dict.mapper.DictDataMapper;
 import com.qadmin.modules.system.dict.mapper.DictTypeMapper;
 import com.qadmin.shared.RedisService;
 import com.qadmin.shared.SysRedisKeys;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 // 字典领域服务（对齐 NestJS dict.service.ts）。字典数据按 dictType 字符串关联，程序化查 dict_type
 @Service
 public class DictService {
 
+  private static final Logger log = LoggerFactory.getLogger(DictService.class);
   private final DictTypeMapper dictTypeMapper;
   private final DictDataMapper dictDataMapper;
   private final RedisService redis;
@@ -117,8 +120,7 @@ public class DictService {
         return mapper.readValue(cached, new TypeReference<List<DictData>>() {});
       } catch (Exception e) {
         // 缓存反序列化失败：打印堆栈后回退 DB 重建
-        System.err.println("[DictService] dict cache decode failed dictType=" + dictType);
-        e.printStackTrace();
+        log.error("dict cache decode failed dictType={}", dictType, e);
       }
     }
     // 字典类型须启用（status=0）且匹配；字典数据须启用，按 dict_sort 排序
@@ -135,7 +137,7 @@ public class DictService {
       redis.set(SysRedisKeys.sysDict(dictType), mapper.writeValueAsString(list));
     } catch (Exception e) {
       // 写缓存失败不影响返回，打印堆栈后忽略
-      e.printStackTrace();
+      log.warn("dict cache write failed dictType={}", dictType, e);
     }
     return list;
   }

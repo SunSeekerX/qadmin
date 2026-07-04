@@ -120,7 +120,7 @@ public sealed class ProxyStressService : IDisposable
                 await Redis.KeyExpireAsync(ProxyStressKeys.Task(taskId), TimeSpan.FromSeconds(ProxyStressKeyTtl.TaskSeconds));
                 await Redis.KeyExpireAsync(ProxyStressKeys.ActiveCount, TimeSpan.FromSeconds(ProxyStressKeyTtl.ActiveCountSeconds));
             }
-            catch (Exception e) { Console.Error.WriteLine(e); }
+            catch (Exception e) { Serilog.Log.ForContext<ProxyStressService>().Warning(e, "压测任务 TTL 续租失败"); }
         }, null, RenewIntervalMs, RenewIntervalMs);
 
         var taskKey = ProxyStressKeys.Task(taskId);
@@ -155,7 +155,7 @@ public sealed class ProxyStressService : IDisposable
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
+            Serilog.Log.ForContext<ProxyStressService>().Error(e, "压测任务执行失败");
             if (local.ShutdownStopped) { Cleanup(taskId); return; }
             await Redis.HashSetAsync(taskKey, new HashEntry[] { new("status", "error"), new("error", e.Message) });
             await Redis.KeyExpireAsync(taskKey, TimeSpan.FromSeconds(ProxyStressKeyTtl.TaskSeconds));
@@ -249,7 +249,7 @@ public sealed class ProxyStressService : IDisposable
                 var type = JsonNode.Parse(json)?["type"]?.GetValue<string>();
                 if (type != null && terminal.Contains(type)) done.TrySetResult();
             }
-            catch (Exception e) { Console.Error.WriteLine(e); done.TrySetResult(); }
+            catch (Exception e) { Serilog.Log.ForContext<ProxyStressService>().Warning(e, "SSE 推送失败"); done.TrySetResult(); }
         });
 
         // 订阅后再查一次（race-window catch-up）
@@ -605,7 +605,7 @@ public sealed class ProxyStressService : IDisposable
         {
             var hsw = Stopwatch.StartNew();
             try { using var http = ProxyHttp.Create(proxy.Url, 10_000); using var m = new HttpRequestMessage(HttpMethod.Head, "https://www.google.com"); await http.SendAsync(m, HttpCompletionOption.ResponseHeadersRead, ct); hsw.Stop(); handshakeLatencies.Add(hsw.ElapsedMilliseconds); }
-            catch (Exception e) { Console.Error.WriteLine(e); }
+            catch (Exception e) { Serilog.Log.ForContext<ProxyStressService>().Warning(e, "SOCKS 握手采样失败"); }
         }
         var hsAvg = handshakeLatencies.Count > 0 ? (int)handshakeLatencies.Average() : 0;
         var handshakeBreakdown = new JsonObject { ["tcpConnectMs"] = 0, ["socksHandshakeMs"] = 0, ["tlsHandshakeMs"] = 0, ["firstByteMs"] = hsAvg, ["totalMs"] = hsAvg, ["samples"] = handshakeLatencies.Count };
@@ -622,7 +622,7 @@ public sealed class ProxyStressService : IDisposable
                 var ip = JsonDocument.Parse(body).RootElement.TryGetProperty("query", out var q) ? q.GetString() : null;
                 if (!string.IsNullOrEmpty(ip)) ips[ip] = ips.GetValueOrDefault(ip) + 1;
             }
-            catch (Exception e) { Console.Error.WriteLine(e); }
+            catch (Exception e) { Serilog.Log.ForContext<ProxyStressService>().Warning(e, "SOCKS 出口 IP 采样失败"); }
             await Task.Delay(200, ct).ContinueWith(_ => { });
         }
         var ipDist = new JsonObject();
@@ -672,7 +672,7 @@ public sealed class ProxyStressService : IDisposable
         {
             var nsw = Stopwatch.StartNew();
             try { using var http = ProxyHttp.Create(proxy.Url, 10_000); using var m = new HttpRequestMessage(HttpMethod.Head, "https://www.google.com"); await http.SendAsync(m, HttpCompletionOption.ResponseHeadersRead, ct); nsw.Stop(); newConnLatencies.Add(nsw.ElapsedMilliseconds); }
-            catch (Exception e) { Console.Error.WriteLine(e); }
+            catch (Exception e) { Serilog.Log.ForContext<ProxyStressService>().Warning(e, "SOCKS 新建连接采样失败"); }
         }
         using (var reuseHttp = ProxyHttp.Create(proxy.Url, 10_000))
         {
@@ -680,7 +680,7 @@ public sealed class ProxyStressService : IDisposable
             {
                 var rsw = Stopwatch.StartNew();
                 try { using var m = new HttpRequestMessage(HttpMethod.Head, "https://www.google.com"); await reuseHttp.SendAsync(m, HttpCompletionOption.ResponseHeadersRead, ct); rsw.Stop(); reuseLatencies.Add(rsw.ElapsedMilliseconds); }
-                catch (Exception e) { Console.Error.WriteLine(e); }
+                catch (Exception e) { Serilog.Log.ForContext<ProxyStressService>().Warning(e, "SOCKS 连接复用采样失败"); }
             }
         }
         var newConnAvg = newConnLatencies.Count > 0 ? newConnLatencies.Average() : 0;
@@ -731,7 +731,7 @@ public sealed class ProxyStressService : IDisposable
     // 优雅停机：终止本地任务
     public void Dispose()
     {
-        try { _stopSub?.UnsubscribeAll(); } catch (Exception e) { Console.Error.WriteLine(e); }
+        try { _stopSub?.UnsubscribeAll(); } catch (Exception e) { Serilog.Log.ForContext<ProxyStressService>().Warning(e, "退订压测停止信号失败"); }
         lock (_lock)
         {
             foreach (var (taskId, t) in _local)
@@ -747,7 +747,7 @@ public sealed class ProxyStressService : IDisposable
                     Redis.Publish(RedisChannel.Literal(ProxyStressKeys.ProgressChannel(taskId)), new JsonObject { ["type"] = "stopped", ["data"] = new JsonObject { ["error"] = "服务器正在重启，任务被终止" } }.ToJsonString());
                     Redis.StringDecrement(ProxyStressKeys.ActiveCount);
                 }
-                catch (Exception e) { Console.Error.WriteLine(e); }
+                catch (Exception e) { Serilog.Log.ForContext<ProxyStressService>().Warning(e, "压测任务停机清理失败"); }
             }
             _local.Clear();
         }

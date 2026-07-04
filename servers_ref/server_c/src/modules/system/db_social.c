@@ -4,6 +4,7 @@
 // client_secret 明文存储 + 出参打码 '******' 不回明文：共库部署下其他后端直接读该值发 OAuth，加密会致其他后端拿密文当 secret，社交登录失效。对齐 NestJS（@Sensitive 仅输出脱敏，无 encryptedColumn）
 #include "modules/system/db_social.h"
 #include "common/db_internal.h"
+#include "common/log.h"
 
 #include <mysql/mysql.h>
 #include <cjson/cJSON.h>
@@ -16,7 +17,7 @@
 static MYSQL_RES *q(const char *sql) {
   MYSQL *c = db_conn();
   if (mysql_query(c, sql) != 0) {
-    fprintf(stderr, "[db_social] 查询失败: %s\nSQL: %s\n", mysql_error(c), sql);
+    log_error("db_social", "查询失败: %s\nSQL: %s", mysql_error(c), sql);
     return NULL;
   }
   return mysql_store_result(c);
@@ -26,7 +27,7 @@ static MYSQL_RES *q(const char *sql) {
 static int exec_sql(const char *sql) {
   MYSQL *c = db_conn();
   if (mysql_query(c, sql) != 0) {
-    fprintf(stderr, "[db_social] 执行失败: %s\nSQL: %s\n", mysql_error(c), sql);
+    log_error("db_social", "执行失败: %s\nSQL: %s", mysql_error(c), sql);
     return -1;
   }
   return (int)mysql_affected_rows(c);

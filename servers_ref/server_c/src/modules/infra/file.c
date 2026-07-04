@@ -11,6 +11,7 @@
 #include "common/authz.h"
 #include "modules/infra/db_file.h"
 #include "common/http.h"
+#include "common/log.h"
 
 #include <microhttpd.h>
 #include <cjson/cJSON.h>
@@ -161,10 +162,10 @@ static bool local_upload(const char *config_json, const char *storage_path,
   char *slash = strrchr(dircopy, '/');
   if (slash) { *slash = '\0'; mkdir_p(dircopy); }
   FILE *fp = fopen(full, "wb");
-  if (!fp) { fprintf(stderr, "[file] 落盘失败: %s\n", full); return false; }
+  if (!fp) { log_error("file", "落盘失败: %s", full); return false; }
   size_t w = fwrite(content, 1, content_len, fp);
   fclose(fp);
-  if (w != content_len) { fprintf(stderr, "[file] 写入不完整: %s\n", full); return false; }
+  if (w != content_len) { log_error("file", "写入不完整: %s", full); return false; }
   snprintf(out_url, url_size, "%s/%s", domain, storage_path);
   return true;
 }
@@ -195,7 +196,7 @@ static void local_delete(const char *config_json, const char *storage_path) {
   config_local_paths(config_json, base_path, sizeof(base_path), domain, sizeof(domain));
   char full[1280];
   snprintf(full, sizeof(full), "%s/%s", base_path, storage_path);
-  if (remove(full) != 0) fprintf(stderr, "[file] 删除文件失败: %s\n", full);
+  if (remove(full) != 0) log_error("file", "删除文件失败: %s", full);
 }
 
 // ========== multipart/form-data 解析（自包含，从 body 首行取 boundary）==========

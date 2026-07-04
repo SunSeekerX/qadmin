@@ -4,6 +4,7 @@
 // 用户输入一律 db_escape 转义；程序数据(id 数组)直接拼；租户/套餐平台级，查询不按租户过滤
 #include "modules/system/db_tenant.h"
 #include "common/db_internal.h"
+#include "common/log.h"
 
 #include <mysql/mysql.h>
 #include <cjson/cJSON.h>
@@ -19,7 +20,7 @@
 static MYSQL_RES *tn_query(const char *sql) {
   MYSQL *conn = db_conn();
   if (mysql_query(conn, sql) != 0) {
-    fprintf(stderr, "[db_tenant] 查询失败: %s\nSQL: %s\n", mysql_error(conn), sql);
+    log_error("db_tenant", "查询失败: %s\nSQL: %s", mysql_error(conn), sql);
     return NULL;
   }
   return mysql_store_result(conn);
@@ -29,7 +30,7 @@ static MYSQL_RES *tn_query(const char *sql) {
 static bool tn_exec(const char *sql, long *out_affected, bool want_insert_id) {
   MYSQL *conn = db_conn();
   if (mysql_query(conn, sql) != 0) {
-    fprintf(stderr, "[db_tenant] 写入失败: %s\nSQL: %s\n", mysql_error(conn), sql);
+    log_error("db_tenant", "写入失败: %s\nSQL: %s", mysql_error(conn), sql);
     return false;
   }
   if (out_affected) *out_affected = want_insert_id ? (long)mysql_insert_id(conn) : (long)mysql_affected_rows(conn);

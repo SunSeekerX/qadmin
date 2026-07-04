@@ -13,10 +13,14 @@ import com.qadmin.common.ApiException;
 import com.qadmin.modules.system.config.entity.Config;
 import com.qadmin.modules.system.dict.entity.DictData;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 // 参数配置导出工具（对齐 NestJS excel.service + SysConfig @Excel）
 // config_type 用 sys_yes_no 字典翻译为中文标签（对齐 NestJS @Excel dictType: 'sys_yes_no'）
 public final class ConfigExcelUtil {
+
+  private static final Logger log = LoggerFactory.getLogger(ConfigExcelUtil.class);
 
   private ConfigExcelUtil() {}
 
@@ -65,7 +69,7 @@ public final class ConfigExcelUtil {
       EasyExcel.write(response.getOutputStream()).head(head).sheet("表格1").doWrite(data);
     } catch (Exception e) {
       // 导出失败打印完整堆栈
-      e.printStackTrace();
+      log.error("excel export failed", e);
       throw new ApiException("导出失败：" + e.getMessage());
     }
   }

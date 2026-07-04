@@ -31,7 +31,7 @@ func (e *nestEncoder) Clone() zapcore.Encoder {
 }
 
 func (e *nestEncoder) EncodeEntry(entry zapcore.Entry, fields []zapcore.Field) (*buffer.Buffer, error) {
-	// [Go] PID  - MM/DD/YYYY, HH:mm:ss PM     LEVEL [Context] message {key=val, ...}
+	// [Go] PID  - YYYY/MM/DD HH:mm:ss     LEVEL [Context] message {key=val, ...}（时间格式对齐 llysc）
 	buf := e.pool.Get()
 
 	// 前缀: [Go] PID
@@ -44,7 +44,7 @@ func (e *nestEncoder) EncodeEntry(entry zapcore.Entry, fields []zapcore.Field) (
 		t = time.Now()
 	}
 	buf.AppendString("  - ")
-	buf.AppendString(t.In(bizZone).Format("01/02/2006, 03:04:05 PM"))
+	buf.AppendString(t.In(bizZone).Format("2006/01/02 15:04:05"))
 
 	// 级别
 	buf.AppendString("  ")

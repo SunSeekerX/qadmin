@@ -7,6 +7,7 @@ use Workerman\Timer;
 use support\Db;
 use support\Redis;
 use Cron\CronExpression;
+use app\common\Logger;
 use app\common\RedisKeys;
 use app\modules\monitor\job\JobHandlers;
 
@@ -26,7 +27,7 @@ class JobScheduler
     {
         JobHandlers::boot();
         Timer::add(60, fn () => $this->safe(fn () => $this->tick()));
-        echo "[job] 调度器启动\n";
+        Logger::info('job', '调度器启动');
     }
 
     private function tick(): void
@@ -88,7 +89,7 @@ class JobScheduler
                 default => $currentDue ? [$currentMinute] : [],
             };
         } catch (\Throwable $e) {
-            echo "[job] cron 解析失败 {$expr}: {$e->getMessage()}\n";
+            Logger::warning('job', "cron 解析失败 {$expr}: {$e->getMessage()}");
             return [];
         }
     }
@@ -98,7 +99,7 @@ class JobScheduler
         try {
             $fn();
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[job] 调度异常: {$e->getMessage()}\n";
+            Logger::error('job', "调度异常: {$e->getMessage()}\n" . $e->getTraceAsString());
         }
     }
 }

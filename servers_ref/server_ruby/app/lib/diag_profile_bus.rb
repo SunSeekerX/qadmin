@@ -36,7 +36,7 @@ class DiagProfileBus
       rescue StandardError => e
         warn e.full_message
       end
-      puts '[diag] CPU 采样指令总线已订阅'
+      Rails.logger.info('diag') { 'CPU 采样指令总线已订阅' }
     end
 
     # 处理指令：仅当 targets 含本 worker 才应答；ruby 不支持采样 → 写回 error 结果

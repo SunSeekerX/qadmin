@@ -2,7 +2,6 @@
 # 每 2 分钟 tick；config.cronEnabled 开启时抢分布式锁（leader election），抢到才全量检查
 # 多 worker 共用同一 Redis，同窗口只一个执行；锁 key 与 NestJS 共用 health_check_lock
 import asyncio
-import traceback
 
 from app.core.config import settings
 from app.core.redis_keys import RELEASE_LOCK_LUA, ProxyPoolKeys
@@ -10,8 +9,11 @@ from app.db.session import SessionFactory
 from app.infra.redis import redis
 from app.infra.worker import WORKER_ID
 from app.libs import utc_now
+from app.log import get_logger
 
 from app.biz.proxy_pool import proxy_health
+
+logger = get_logger("proxy_health_cron")
 
 _CHECK_INTERVAL = 60  # 每分钟检查一次，偶数分钟才真正执行（对齐 NestJS '0 */2 * * * *'）
 _task: asyncio.Task | None = None
@@ -43,15 +45,14 @@ async def _loop() -> None:
         await asyncio.sleep(_CHECK_INTERVAL)
         try:
             await _run_once()
-        except Exception as e:
-            traceback.print_exc()
-            print(f"[proxy_health_cron] 健康检查失败: {e}")
+        except Exception:
+            logger.exception("健康检查失败")
 
 
 async def start() -> None:
     global _task
     _task = asyncio.create_task(_loop())
-    print("[proxy_health_cron] 健康检查调度启动")
+    logger.info("健康检查调度启动")
 
 
 async def stop() -> None:

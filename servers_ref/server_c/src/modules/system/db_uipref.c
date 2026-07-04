@@ -3,6 +3,7 @@
 // 偏好按位置 key 记忆，读-改-写整张 pagination JSON；用户输入一律 db_escape 转义
 #include "modules/system/db_uipref.h"
 #include "common/db_internal.h"
+#include "common/log.h"
 
 #include <mysql/mysql.h>
 #include <cjson/cJSON.h>
@@ -16,7 +17,7 @@
 static MYSQL_RES *up_query(const char *sql) {
   MYSQL *conn = db_conn();
   if (mysql_query(conn, sql) != 0) {
-    fprintf(stderr, "[db_uipref] 查询失败: %s\nSQL: %s\n", mysql_error(conn), sql);
+    log_error("db_uipref", "查询失败: %s\nSQL: %s", mysql_error(conn), sql);
     return NULL;
   }
   return mysql_store_result(conn);
@@ -26,7 +27,7 @@ static MYSQL_RES *up_query(const char *sql) {
 static bool up_exec(const char *sql) {
   MYSQL *conn = db_conn();
   if (mysql_query(conn, sql) != 0) {
-    fprintf(stderr, "[db_uipref] 写入失败: %s\nSQL: %s\n", mysql_error(conn), sql);
+    log_error("db_uipref", "写入失败: %s\nSQL: %s", mysql_error(conn), sql);
     return false;
   }
   return true;

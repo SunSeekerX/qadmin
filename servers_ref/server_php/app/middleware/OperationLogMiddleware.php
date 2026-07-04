@@ -5,6 +5,7 @@ namespace app\middleware;
 use Webman\MiddlewareInterface;
 use Webman\Http\Request;
 use Webman\Http\Response;
+use app\common\Logger;
 use app\common\RouteAttr;
 use app\common\attributes\OperLog;
 use app\modules\monitor\log\LogService;
@@ -26,7 +27,7 @@ class OperationLogMiddleware implements MiddlewareInterface
         try {
             LogService::addOperLog($request, $attr, is_array($body) ? $body : []);
         } catch (\Throwable $e) {
-            error_log((string) $e);
+            Logger::error('oper_log', (string) $e);
         }
         return $response;
     }

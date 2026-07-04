@@ -25,3 +25,8 @@ app:
   field-encrypt-key: ${FIELD_ENCRYPT_KEY}
   disable-cron: ${DISABLE_CRON:false}
   public-domain: ${PUBLIC_DOMAIN}
+
+logging:
+  level:
+    root: info
+    com.qadmin: ${LOG_LEVEL:info}

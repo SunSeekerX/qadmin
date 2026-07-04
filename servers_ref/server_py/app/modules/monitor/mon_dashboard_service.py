@@ -2,12 +2,14 @@
 # 逐子系统容错降级：单个子系统采集异常返回 fallback 不拖垮整体，并打完整堆栈暴露失败项
 # 各子系统能力直接复用本端已有实现：server/mysql/redis/process 取 mon_server_service，cluster 取 mon_worker_service
 # clickhouse 槽位：server_py 无 CH，固定返回 connected:False fallback（对齐 NestJS 容错语义）
-import traceback
 from typing import Any, Awaitable, Callable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.log import get_logger
 from app.modules.monitor import mon_server_service, mon_worker_service
+
+logger = get_logger("dashboard")
 
 
 # 单子系统采集兜底：异常时打完整堆栈 + 返回 fallback（对齐 NestJS getAll 内 safe）
@@ -15,8 +17,7 @@ async def _safe(fn: Callable[[], Awaitable[Any]], fallback: Any, label: str) -> 
     try:
         return await fn()
     except Exception:
-        print(f"[dashboard] {label} 采集失败:")
-        traceback.print_exc()
+        logger.exception(f"{label} 采集失败")
         return fallback
 
 

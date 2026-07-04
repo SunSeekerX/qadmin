@@ -6,6 +6,7 @@
 #include "common/redis.h"
 #include "common/redis_keys.h"
 #include "common/env.h"
+#include "common/log.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -65,7 +66,7 @@ static int demo_handler(void) {
   gmtime_r(&now, &tmv);
   char ts[32];
   strftime(ts, sizeof(ts), "%Y-%m-%dT%H:%M:%SZ", &tmv);
-  printf("[cron] demo 定时任务执行 %s\n", ts);
+  log_info("cron", "demo 定时任务执行 %s", ts);
   sleep(10);
   return 0;
 }
@@ -148,10 +149,10 @@ static int run_job(const mon_job_row_t *job, cron_handler_fn handler) {
     char ex[128];
     snprintf(ex, sizeof(ex), "handler 返回错误码 %d", exec_err);
     db_result_t lr = db_job_add_log(job->job_name, job->job_group, job->invoke_target, "执行失败了", "1", ex);
-    if (!lr.ok) fprintf(stderr, "[cron] 写调度日志失败: %s\n", lr.err);
+    if (!lr.ok) log_error("cron", "写调度日志失败: %s", lr.err);
   } else {
     db_result_t lr = db_job_add_log(job->job_name, job->job_group, job->invoke_target, "执行成功", "0", "");
-    if (!lr.ok) fprintf(stderr, "[cron] 写调度日志失败: %s\n", lr.err);
+    if (!lr.ok) log_error("cron", "写调度日志失败: %s", lr.err);
   }
   (void)executed;
   return 1;
@@ -216,8 +217,8 @@ void cron_start(void) {
   pthread_t tid;
   if (pthread_create(&tid, NULL, cron_loop, NULL) == 0) {
     pthread_detach(tid);
-    printf("[cron] 定时任务调度已启动（60s tick）\n");
+    log_info("cron", "定时任务调度已启动（60s tick）");
   } else {
-    fprintf(stderr, "[cron] 调度线程创建失败\n");
+    log_error("cron", "调度线程创建失败");
   }
 }

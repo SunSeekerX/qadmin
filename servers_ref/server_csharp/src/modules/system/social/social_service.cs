@@ -189,7 +189,7 @@ public sealed class SocialService
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
+            Serilog.Log.ForContext<SocialService>().Warning(e, "OAuth 请求失败");
             return "";
         }
     }
@@ -213,7 +213,7 @@ public sealed class SocialService
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
+            Serilog.Log.ForContext<SocialService>().Warning(e, "解析 OAuth 响应失败");
             return "";
         }
     }

@@ -5,10 +5,11 @@ https://docs.nestjs.com/providers#services
 import * as os from 'os'
 import { readFile, stat, statfs } from 'fs/promises'
 
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import * as systeminformation from 'systeminformation'
 @Injectable()
 export class ServerService {
+  private readonly logger = new Logger(ServerService.name)
   // CPU 采样基线: 容器 CPU 使用率需两次采样的 CPU 时间差值计算
   private lastCpuSample: { ts: number; userUsec: number; systemUsec: number } | null = null
 
@@ -148,7 +149,7 @@ export class ServerService {
       try {
         isDir = (await stat(item.mount)).isDirectory()
       } catch (e) {
-        console.error(e)
+        this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
       }
       if (!isDir) continue
       const prev = byDevice.get(item.fs)
@@ -193,7 +194,7 @@ export class ServerService {
           usage: usage.toFixed(2),
         })
       } catch (e) {
-        console.error(e)
+        this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
       }
     }
     return sysFilesArr

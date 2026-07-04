@@ -6,6 +6,7 @@ use support\Db;
 use support\Redis;
 use app\common\ApiException;
 use app\common\DistributedLock;
+use app\common\Logger;
 use app\common\Lua;
 use app\common\RedisKeys;
 
@@ -489,7 +490,7 @@ class ProxyPoolService
             self::seedAllToRedis();
         }, RedisKeys::TTL_PROXY_SYNC_LOCK_MS);
         if ($result === null) {
-            echo "[proxy] 未获取到 seed 锁，其他后端正在种子\n";
+            Logger::info('proxy', '未获取到 seed 锁，其他后端正在种子');
         }
     }
 
@@ -520,7 +521,7 @@ class ProxyPoolService
             }
         }
         Redis::setNx(RedisKeys::PROXY_ROUTE_VERSION, '1');
-        echo "[proxy] 配置已 seed 到 Redis\n";
+        Logger::info('proxy', '配置已 seed 到 Redis');
     }
 
     // 写单个代理镜像（含 groupIds），对齐 syncSingleProxyToRedis

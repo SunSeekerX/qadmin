@@ -54,8 +54,7 @@ export class ClickHouseService implements OnModuleInit, OnModuleDestroy {
       this.available = true
       this.logger.log('ClickHouse 连接成功')
     } catch (e) {
-      console.error(e)
-      this.logger.error(`ClickHouse 探活失败: ${e instanceof Error ? e.message : e}`)
+      this.logger.error(`ClickHouse 探活失败: ${e instanceof Error ? (e.stack || e.message) : e}`)
     }
   }
 
@@ -103,8 +102,7 @@ export class ClickHouseService implements OnModuleInit, OnModuleDestroy {
       })
       return result.json() as Promise<T[]>
     } catch (e) {
-      console.error(e)
-      this.logger.error(`ClickHouse 查询失败: ${sql.slice(0, 200)}`, e instanceof Error ? e.stack : `${e}`)
+      this.logger.error(`ClickHouse 查询失败: ${sql.slice(0, 200)}\n${e instanceof Error ? (e.stack || e.message) : `${e}`}`)
       throw new ClickHouseUnavailableException()
     }
   }

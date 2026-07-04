@@ -44,7 +44,6 @@ class ApiAccessLogFilter(
                 record(request, wrapped, start)
             } catch (e: Exception) {
                 // 写日志失败绝不影响主流程
-                e.printStackTrace()
                 log.error("[ApiAccessLog] 记录访问日志失败", e)
             } finally {
                 // 必须回写缓存的响应体，否则客户端收不到内容
@@ -123,7 +122,7 @@ class ApiAccessLogFilter(
     private fun safeJson(value: Any?): String = try {
         mapper.writeValueAsString(value)
     } catch (e: Exception) {
-        e.printStackTrace()
+        log.warn("[ApiAccessLog] 参数序列化失败", e)
         "{}"
     }
 

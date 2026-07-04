@@ -13,10 +13,14 @@ import com.qadmin.common.ApiException;
 import com.qadmin.modules.system.dict.entity.DictData;
 import com.qadmin.modules.system.role.entity.Role;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 // 角色导出工具（对齐 NestJS role.entity @Excel + excel.service.export）
 // 导出列：roleId/roleName/roleKey/roleSort/status（status 用 sys_normal_disable 字典翻译）
 public final class RoleExcelUtil {
+
+  private static final Logger log = LoggerFactory.getLogger(RoleExcelUtil.class);
 
   private RoleExcelUtil() {}
 
@@ -60,7 +64,7 @@ public final class RoleExcelUtil {
       EasyExcel.write(response.getOutputStream()).head(head).sheet("表格1").doWrite(data);
     } catch (Exception e) {
       // 导出失败打印完整堆栈
-      e.printStackTrace();
+      log.error("excel export failed", e);
       throw new ApiException("导出失败：" + e.getMessage());
     }
   }

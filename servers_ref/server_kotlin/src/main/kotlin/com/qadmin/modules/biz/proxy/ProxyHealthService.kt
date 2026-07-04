@@ -38,8 +38,8 @@ class ProxyHealthService(
     fun init() {
         runCatching {
             reloadConfig()
-            proxyPoolService.onConfigChanged { runCatching { reloadConfig() }.onFailure { it.printStackTrace() } }
-        }.onFailure { it.printStackTrace() }
+            proxyPoolService.onConfigChanged { runCatching { reloadConfig() }.onFailure { log.error("重载健康检查配置失败", it) } }
+        }.onFailure { log.error("健康检查服务初始化失败", it) }
     }
 
     // ========== 配置 ==========
@@ -82,7 +82,7 @@ class ProxyHealthService(
             } finally {
                 distributedLock.release(ProxyPoolKeys.HEALTH_CHECK_LOCK, token)
             }
-        }.onFailure { it.printStackTrace() }
+        }.onFailure { log.warn("健康检查定时任务执行失败", it) }
     }
 
     // 手动全量检查（带分布式锁防重复）；已有在跑返回 false
@@ -109,7 +109,7 @@ class ProxyHealthService(
                 pool.submit {
                     val result = checkProxy(proxy)
                     proxyPoolService.onHealthChanged(proxy.id, result.healthy)
-                    runCatching { recordHealthCheck(proxy.id, result) }.onFailure { it.printStackTrace() }
+                    runCatching { recordHealthCheck(proxy.id, result) }.onFailure { log.warn("记录健康检查历史失败", it) }
                     if (result.healthy) healthy.incrementAndGet()
                 }
             }
@@ -138,9 +138,8 @@ class ProxyHealthService(
             proxyPoolService.recordResult(proxy.id, "health_check", healthy, latency, res.statusCode, if (healthy) null else ProxyErrorClassify.fromStatus(res.statusCode), true)
             HealthCheckResult(healthy, latency, res.statusCode, request = reqCtx)
         } catch (e: Exception) {
-            e.printStackTrace()
             val latency = (System.currentTimeMillis() - start).toInt()
-            log.warn("代理 {} ({}) 健康检查失败 [{}ms]: {}", proxy.name, proxy.url, latency, e.message)
+            log.warn("代理 {} ({}) 健康检查失败 [{}ms]: {}", proxy.name, proxy.url, latency, e.message, e)
             proxyPoolService.recordResult(proxy.id, "health_check", false, latency, null, ProxyErrorClassify.fromError(null, e), true)
             HealthCheckResult(false, latency, error = e.message, request = reqCtx)
         }

@@ -100,7 +100,7 @@ public sealed class ProxyService
         {
             const string release = "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) else return 0 end";
             try { await Redis.ScriptEvaluateAsync(release, new RedisKey[] { ProxyKeys.GroupWriteLock }, new RedisValue[] { token }); }
-            catch (Exception e) { Console.Error.WriteLine(e); }
+            catch (Exception e) { Serilog.Log.ForContext<ProxyService>().Warning(e, "释放分组写锁失败"); }
         }
     }
 

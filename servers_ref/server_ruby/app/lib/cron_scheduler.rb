@@ -11,7 +11,7 @@ class CronScheduler
         sleep 60
       end
     end
-    puts '[cron] 定时任务调度已启动'
+    Rails.logger.info('cron') { '定时任务调度已启动' }
   end
 
   private

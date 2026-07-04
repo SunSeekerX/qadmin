@@ -24,7 +24,7 @@ final class JobService: @unchecked Sendable {
     private init() {
         // 内置 demo handler（移植 NestJS JobService demo，纯演示无副作用）
         handlers["demo"] = {
-            print("demo 定时任务执行 \(utcNowString())")
+            Logger(label: "Job").info("demo 定时任务执行 \(utcNowString())")
             try await Task.sleep(nanoseconds: 10 * 1_000_000_000)
         }
     }
@@ -302,7 +302,7 @@ final class JobService: @unchecked Sendable {
                     \(bind: status), \(bind: exceptionInfo), \(bind: now))
             """
         do { _ = try await sql.raw(insert).all() }
-        catch { print("[Job] 写调度日志失败: \(error)") }
+        catch { Logger(label: "Job").error("写调度日志失败: \(error)") }
     }
 
     static func logList(_ sql: SQLDatabase, _ dto: ReqMonJobLogList) async throws -> (rows: [MonJobLogVO], total: Int) {

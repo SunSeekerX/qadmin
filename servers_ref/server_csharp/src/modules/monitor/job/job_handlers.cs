@@ -9,7 +9,7 @@ public static class JobHandlers
     {
         ["demo"] = async () =>
         {
-            Console.WriteLine($"demo 定时任务执行 {DateTime.UtcNow:O}");
+            Serilog.Log.ForContext(typeof(JobHandlers)).Information("demo 定时任务执行 {Time:O}", DateTime.UtcNow);
             await Task.Delay(TimeSpan.FromSeconds(10));
         },
     };

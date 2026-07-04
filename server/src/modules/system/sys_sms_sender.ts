@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common'
 import { createHash, createHmac, randomUUID } from 'crypto'
 
 import { loggedFetch } from 'src/common/http_logger'
@@ -32,9 +33,11 @@ const percentCode = (str: string): string =>
 
 // ========== 内置渠道 ==========
 
+const smsLogger = new Logger('SmsSender')
+
 class DebugSender implements SmsSender {
   async send(_channel: SysSmsChannel, mobile: string, content: string): Promise<SmsSendResult> {
-    console.debug(`[SMS-DEBUG] -> ${mobile}: ${content}`)
+    smsLogger.debug(`[SMS-DEBUG] -> ${mobile}: ${content}`)
     return { success: true }
   }
 }

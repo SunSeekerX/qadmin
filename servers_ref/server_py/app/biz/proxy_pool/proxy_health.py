@@ -4,7 +4,6 @@
 # socks5+tls 为非标准协议 httpx 不支持，探测时按"协议不支持"失败处理（note 注明）
 import asyncio
 import json
-import traceback
 
 import httpx
 from sqlalchemy import select
@@ -12,8 +11,11 @@ from sqlalchemy import select
 from app.core.redis_keys import ProxyPoolKeys, ProxyPoolKeyLimits, ProxyPoolKeyTTL
 from app.infra.redis import redis
 from app.libs import utc_now
+from app.log import get_logger
 
 from app.biz.proxy_pool import proxy_core
+
+logger = get_logger("proxy_pool")
 from app.biz.proxy_pool import proxy_stats_buffer
 from app.biz.proxy_pool.proxy_entities import PROXY_STATUS_ENABLED, Proxy, ProxyConfig
 
@@ -102,7 +104,7 @@ async def _probe(proxy_url: str) -> dict:
             healthy = 200 <= resp.status_code < 400
             return {"healthy": healthy, "latencyMs": latency_ms, "statusCode": resp.status_code}
     except Exception as e:
-        traceback.print_exc()
+        logger.warning(f"代理探测失败: {e}")
         latency_ms = int((utc_now().timestamp() - start) * 1000)
         return {"healthy": False, "latencyMs": latency_ms, "error": str(e)}
 
@@ -170,9 +172,8 @@ async def _check_all(db) -> None:
             _record_health_to_ch(row.id, result)
             try:
                 await record_health_check(row.id, result)
-            except Exception as e:
-                traceback.print_exc()
-                print(f"[proxy_pool] 记录健康检查历史失败: {e}")
+            except Exception:
+                logger.exception("记录健康检查历史失败")
 
     await asyncio.gather(*[_one(r) for r in rows])
 
@@ -217,8 +218,8 @@ async def get_health_history(proxy_id: int) -> list[dict]:
             parsed = json.loads(item)
             if parsed.get("time"):
                 out.append(parsed)
-        except Exception as e:
-            print(f"[proxy_pool] 健康历史反序列化失败: {e}")
+        except Exception:
+            logger.exception("健康历史反序列化失败")
     return out
 
 
@@ -296,7 +297,7 @@ async def _quality_target(target: str, coro) -> dict:
         result = await coro
         return {"target": target, **result}
     except Exception as e:
-        traceback.print_exc()
+        logger.warning(f"质量检测项失败 target={target}: {e}")
         return {"target": target, "status": "fail", "latencyMs": int((utc_now().timestamp() - start) * 1000), "message": str(e)[:200]}
 
 

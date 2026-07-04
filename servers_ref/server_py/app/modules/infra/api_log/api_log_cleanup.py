@@ -1,7 +1,6 @@
 # API 日志定时清理：对齐 NestJS api_log_cleanup.job（@Cron + 分布式锁）
 # 按保留天数删过期访问/错误日志；多 worker 用 lock:job:apiLogCleanup 互斥，只一个执行
 import asyncio
-import traceback
 from datetime import timedelta
 
 from sqlalchemy import delete
@@ -11,7 +10,10 @@ from app.core.redis_keys import JobLockKeys, JobLockTTL
 from app.db.session import SessionFactory
 from app.infra.redis import redis
 from app.libs import utc_now
+from app.log import get_logger
 from app.modules.infra.api_log.api_log_entities import ApiAccessLog, ApiErrorLog
+
+logger = get_logger("api_log_cleanup")
 
 _CHECK_INTERVAL = 60  # 每分钟检查一次，对齐 NestJS 每天 18:00 UTC 这一分钟触发
 _task: asyncio.Task | None = None
@@ -40,9 +42,8 @@ async def _loop() -> None:
         await asyncio.sleep(_CHECK_INTERVAL)
         try:
             await _run_once()
-        except Exception as e:
-            traceback.print_exc()
-            print(f"[api_log_cleanup] 清理失败: {e}")
+        except Exception:
+            logger.exception("清理失败")
 
 
 async def start() -> None:

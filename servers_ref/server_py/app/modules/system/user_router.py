@@ -17,6 +17,7 @@ from app.core.response import ApiException, ok, ok_data, ok_page
 from app.db.session import get_db
 from app.infra.redis import redis
 from app.libs import utc_now
+from app.log import get_logger
 from app.modules.system import config_service, sys_ui_pref_service, user_service
 from app.modules.system.user_dto import (
     ChangeStatusDto,
@@ -26,6 +27,8 @@ from app.modules.system.user_dto import (
     UpdateSelfPwdDto,
     UserSaveDto,
 )
+
+logger = get_logger("UserRouter")
 
 # 用户导入模板表头 -> dto 字段映射（中文表头映回字段名，对齐导出/模板列）
 _IMPORT_HEADER_MAP = {
@@ -50,8 +53,8 @@ def _parse_page_sizes(config_value: str) -> list[int] | None:
 
     try:
         parsed = json.loads(config_value)
-    except Exception as e:
-        print(e)
+    except Exception:
+        logger.exception("分页挡位配置解析失败")
         return None
     if isinstance(parsed, list) and len(parsed) > 0 and all(isinstance(x, int) and x > 0 for x in parsed):
         return parsed

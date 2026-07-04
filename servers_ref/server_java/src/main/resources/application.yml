@@ -74,4 +74,6 @@ mybatis-plus:
 logging:
   level:
     root: info
-    com.qadmin: debug
+    # 受 LOG_LEVEL 控制（对齐 Kotlin 端与主力端日志合同）；缺省 debug 仅利本地开发，
+    # 生产由 --env-file 注入 LOG_LEVEL=info 关掉业务 debug 噪音（与 NestJS/Go/Rust prod=info 一致）
+    com.qadmin: ${LOG_LEVEL:debug}

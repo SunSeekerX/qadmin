@@ -49,7 +49,7 @@ class DistributedLock
                     $timerId = null;
                 }
             } catch (\Throwable $e) {
-                echo $e->getTraceAsString() . "\n[lock] 续租失败: {$e->getMessage()}\n";
+                Logger::error('lock', "续租失败: {$e->getMessage()}\n" . $e->getTraceAsString());
                 if ($timerId !== null) {
                     Timer::del($timerId);
                     $timerId = null;

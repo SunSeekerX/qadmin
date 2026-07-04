@@ -1,7 +1,7 @@
 /*
 https://docs.nestjs.com/providers#services
 */
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Repository } from 'typeorm'
 
@@ -15,13 +15,17 @@ export const parsePageSizes = (configValue: string): number[] | null => {
     if (Array.isArray(parsed) && parsed.length > 0 && parsed.every((item) => Number.isInteger(item) && item > 0)) return parsed
     return null
   } catch (e) {
-    console.error(e)
+    uiPrefLog.warn(e instanceof Error ? (e.stack || e.message) : String(e))
     return null
   }
 }
 
+const uiPrefLog = new Logger('SysUiPrefService')
+
 @Injectable()
 export class SysUiPrefService {
+  private readonly logger = uiPrefLog
+
   constructor(
     @InjectRepository(SysUiPref)
     private readonly uiPrefRepository: Repository<SysUiPref>,
@@ -34,7 +38,7 @@ export class SysUiPrefService {
     try {
       return JSON.parse(row.pagination)
     } catch (e) {
-      console.error(e)
+      this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
       return {}
     }
   }
@@ -50,7 +54,7 @@ export class SysUiPrefService {
     try {
       map = JSON.parse(row.pagination || '{}')
     } catch (e) {
-      console.error(e)
+      this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
       map = {}
     }
     map[key] = size

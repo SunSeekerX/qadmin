@@ -5,7 +5,10 @@
 from collections import defaultdict
 from typing import Callable
 
+from app.log import get_logger
+
 _handlers: dict[str, list[Callable[[dict], None]]] = defaultdict(list)
+logger = get_logger("app_events")
 
 
 # 注册事件处理器（订阅方启用时调用）
@@ -18,8 +21,5 @@ def emit(event: str, payload: dict) -> None:
     for handler in _handlers.get(event, []):
         try:
             handler(payload)
-        except Exception as e:
-            import traceback
-
-            traceback.print_exc()
-            print(f"[app_events] 处理器异常 event={event}: {e}")
+        except Exception:
+            logger.exception(f"处理器异常 event={event}")

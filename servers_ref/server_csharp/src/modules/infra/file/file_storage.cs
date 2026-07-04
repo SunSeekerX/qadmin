@@ -60,7 +60,7 @@ public sealed class LocalStorage : IFileStorage
     {
         // 对齐 NestJS：删除失败仅打印堆栈，不抛
         try { File.Delete(Path.Combine(_root, storagePath)); }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { Serilog.Log.ForContext<LocalStorage>().Warning(e, "文件删除失败"); }
         return Task.CompletedTask;
     }
 

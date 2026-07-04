@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"server_go/internal/biz/sms/model"
+	"server_go/pkg/logger"
 )
 
 // 短信发送器，等价芋道 SmsClient / 对齐 NestJS sms_sender.ts
@@ -34,6 +35,7 @@ type Sender interface {
 }
 
 var smsHTTPClient = &http.Client{Timeout: 10 * time.Second}
+var smsLog = logger.Named("SmsSender")
 
 func sha256Hex(data string) string {
 	sum := sha256.Sum256([]byte(data))
@@ -60,7 +62,7 @@ func percentCode(s string) string {
 type debugSender struct{}
 
 func (debugSender) Send(_ *model.SmsChannel, mobile, content, _ string, _ map[string]any) SendResult {
-	fmt.Printf("[SMS-DEBUG] -> %s: %s\n", mobile, content)
+	smsLog.Debugf("[SMS-DEBUG] -> %s: %s", mobile, content)
 	return SendResult{Success: true}
 }
 

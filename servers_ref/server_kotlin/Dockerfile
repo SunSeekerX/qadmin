@@ -19,7 +19,8 @@ RUN apt-get update -qq \
     && useradd -r -u 10001 -m app
 WORKDIR /app
 COPY --from=build /app/build/libs/qadmin_kotlin.jar app.jar
-RUN mkdir -p /app/data/uploads && chown -R app:app /app
+COPY docker-entrypoint.sh ./docker-entrypoint.sh
+RUN chmod +x docker-entrypoint.sh && mkdir -p /app/data/uploads && chown -R app:app /app
 USER app
 
 # TZ=UTC：服务器进程恒 UTC（业务时区仅显示边界，见根 CLAUDE.md），修正原 Dockerfile 的 Asia/Shanghai
@@ -32,4 +33,5 @@ EXPOSE 9312
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
     CMD curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${SERVER_PORT:-9312}/" | grep -qE '^(2|3|4)' || exit 1
 
-ENTRYPOINT ["tini", "--", "sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]
+# entrypoint 负责日志落盘（tee 双写 app.log/err.log）+ copytruncate 轮转（50MB×5 gz），java $JAVA_OPTS -jar app.jar 内嵌其中，对齐 server_go/docker-entrypoint.sh
+ENTRYPOINT ["tini", "--", "./docker-entrypoint.sh"]

@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +10,7 @@ import (
 
 	basemodel "server_go/internal/base/model"
 	"server_go/internal/base/rediskey"
+	"server_go/pkg/logger"
 	rds "server_go/pkg/redis"
 )
 
@@ -28,6 +28,8 @@ func derefStr(s *string) string {
 type MenuService struct {
 	DB *gorm.DB
 }
+
+var menuLog = logger.Named("MenuService")
 
 func NewMenuService(db *gorm.DB) *MenuService {
 	return &MenuService{DB: db}
@@ -439,7 +441,7 @@ func (s *MenuService) clearPermissionCacheForUsers(userIDs []int) {
 		pipe.Del(ctx, rediskey.AdminRoles(uid))
 	}
 	if _, err := pipe.Exec(ctx); err != nil {
-		fmt.Printf("[MenuService] clear permission cache failed users=%d: %v\n", len(userIDs), err)
+		menuLog.Warnf("clear permission cache failed users=%d: %v", len(userIDs), err)
 	}
 }
 

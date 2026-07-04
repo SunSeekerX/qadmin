@@ -36,7 +36,7 @@ public static class MailSender
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
+            Serilog.Log.ForContext(typeof(MailSender)).Error(e, "邮件发送失败");
             return new MailSendResult { Success = false, Error = e.Message };
         }
     }

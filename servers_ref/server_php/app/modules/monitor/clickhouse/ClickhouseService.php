@@ -5,6 +5,7 @@ namespace app\modules\monitor\clickhouse;
 use app\common\ApiException;
 use app\common\ClickHouse;
 use app\common\Env;
+use app\common\Logger;
 
 // ClickHouse 管理服务（逐行对齐 NestJS mon_clickhouse.service.ts）
 // 全部走 CH HTTP 客户端；CH 不可用时客户端抛 ClickHouseUnavailableException（filter 映射 503）
@@ -129,7 +130,7 @@ class ClickhouseService
                 'topTables' => array_map(fn ($p) => ['tableName' => (string) $p['tableName'], 'rows' => (int) $p['rows'], 'bytes' => (int) $p['bytes']], array_slice($parts, 0, 5)),
             ];
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[clickhouse] getOverview 降级: {$e->getMessage()}\n";
+            Logger::error('clickhouse', "getOverview 降级: {$e->getMessage()}\n" . $e->getTraceAsString());
             return ['connected' => false, 'version' => '', 'database' => '', 'uptime' => '', 'tableCount' => 0, 'totalRows' => 0, 'totalBytes' => 0, 'topTables' => []];
         }
     }
@@ -240,7 +241,7 @@ class ClickhouseService
         $ddlPath = rtrim(Env::clickhouseDdlDir(), '/') . '/clickhouse_ddl.sql';
         $raw = @file_get_contents($ddlPath);
         if ($raw === false) {
-            echo "[clickhouse] DDL 文件不存在: $ddlPath\n";
+            Logger::warning('clickhouse', "DDL 文件不存在: $ddlPath");
             throw new ApiException('clickhouse_ddl.sql 文件不存在');
         }
         // DDL 用 __DB__ 占位模板，按当前库名替换
@@ -301,7 +302,7 @@ class ClickhouseService
                         ClickHouse::command($rewritten);
                         $results['executed']++;
                     } catch (\Throwable $e) {
-                        echo $e->getTraceAsString() . "\n[clickhouse] DDL 克隆失败: {$e->getMessage()}\n";
+                        Logger::error('clickhouse', "DDL 克隆失败: {$e->getMessage()}\n" . $e->getTraceAsString());
                         $results['errors'][] = ['sql' => strlen($rewritten) > 200 ? substr($rewritten, 0, 200) . '...' : $rewritten, 'error' => $e->getMessage()];
                         $skippedCloneTables[] = $fullTarget;
                     }
@@ -317,7 +318,7 @@ class ClickhouseService
                 ClickHouse::command($stmt);
                 $results['executed']++;
             } catch (\Throwable $e) {
-                echo $e->getTraceAsString() . "\n[clickhouse] DDL 执行失败: {$e->getMessage()}\n";
+                Logger::error('clickhouse', "DDL 执行失败: {$e->getMessage()}\n" . $e->getTraceAsString());
                 $results['errors'][] = ['sql' => strlen($stmt) > 200 ? substr($stmt, 0, 200) . '...' : $stmt, 'error' => $e->getMessage()];
             }
         }
@@ -336,7 +337,7 @@ class ClickhouseService
                     ClickHouse::command($alterSql);
                     $results['executed']++;
                 } catch (\Throwable $e) {
-                    echo $e->getTraceAsString() . "\n[clickhouse] 补列失败: {$e->getMessage()}\n";
+                    Logger::error('clickhouse', "补列失败: {$e->getMessage()}\n" . $e->getTraceAsString());
                     $results['errors'][] = ['sql' => $alterSql, 'error' => $e->getMessage()];
                 }
             }
@@ -382,7 +383,7 @@ class ClickhouseService
             $results['warnings'][] = 'DDL 外的额外物化视图: ' . implode(', ', $diff['unexpectedMvs']) . '(不自动删除)';
         }
 
-        echo "[clickhouse] DDL 执行完成: executed={$results['executed']}, skipped={$results['skipped']}, warnings=" . count($results['warnings']) . ', errors=' . count($results['errors']) . "\n";
+        Logger::info('clickhouse', "DDL 执行完成: executed={$results['executed']}, skipped={$results['skipped']}, warnings=" . count($results['warnings']) . ', errors=' . count($results['errors']));
         return $results;
     }
 

@@ -134,6 +134,7 @@ docker run -d \
     --restart=unless-stopped \
     --memory=2g \
     --stop-signal SIGTERM \
+    --log-opt max-size=50m --log-opt max-file=3 \
     --env APP_ENV="${DEPLOY_ENV}" \
     --env TZ=UTC \
     -v "${DIR}/config:/app/config:ro" \

@@ -2,6 +2,7 @@ package com.qadmin.modules.system.mail
 
 import jakarta.mail.internet.InternetAddress
 import jakarta.mail.internet.MimeMessage
+import org.slf4j.LoggerFactory
 import org.springframework.mail.javamail.JavaMailSenderImpl
 import org.springframework.mail.javamail.MimeMessageHelper
 import java.nio.charset.StandardCharsets
@@ -12,6 +13,8 @@ data class MailSendResult(val success: Boolean, val error: String? = null)
 // 按账号动态构造 JavaMailSenderImpl 发送 HTML 邮件（对齐 NestJS mail_sender.ts）。
 // 发送失败不抛出，返回 error 供上层落日志。
 object MailSender {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     fun send(account: MailAccountEntity, to: String, subject: String, html: String, nickname: String?): MailSendResult {
         try {
@@ -45,8 +48,7 @@ object MailSender {
             return MailSendResult(true)
         } catch (e: Exception) {
             // 发送失败打印完整堆栈，错误信息回传上层落 mail_log
-            println("[mail] send failed to=$to host=${account.host}")
-            e.printStackTrace()
+            log.error("send failed to=$to host=${account.host}", e)
             return MailSendResult(false, e.message ?: e.toString())
         }
     }

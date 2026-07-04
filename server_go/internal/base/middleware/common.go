@@ -11,6 +11,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"server_go/internal/base/rediskey"
+	"server_go/pkg/logger"
 	rds "server_go/pkg/redis"
 )
 
@@ -19,6 +20,7 @@ import (
 var ReloadPermissionsFn func(userID int) error
 
 var reloadGroup singleflight.Group
+var middlewareLog = logger.Named("AuthMiddleware")
 
 // getWithReload 从 Redis 读 key，缓存缺失时通过 singleflight 去重调用 ReloadPermissionsFn 重建后重试
 func getWithReload(ctx context.Context, key string, uid int) (string, error) {
@@ -34,7 +36,7 @@ func getWithReload(ctx context.Context, key string, uid int) (string, error) {
 		return nil, ReloadPermissionsFn(uid)
 	})
 	if reloadErr != nil {
-		fmt.Printf("[middleware] reload permissions failed uid=%d: %v\n", uid, reloadErr)
+		middlewareLog.Warnf("reload permissions failed uid=%d: %v", uid, reloadErr)
 		return "", reloadErr
 	}
 	return rds.Client.Get(ctx, key).Result()

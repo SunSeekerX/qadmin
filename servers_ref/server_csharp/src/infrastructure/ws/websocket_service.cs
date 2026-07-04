@@ -29,7 +29,7 @@ public sealed class WebSocketService
                 if (r.MessageType == WebSocketMessageType.Close) break;
             }
         }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { Serilog.Log.ForContext<WebSocketService>().Warning(e, "WebSocket 接收循环异常"); }
         finally
         {
             set.TryRemove(connId, out _);
@@ -47,7 +47,7 @@ public sealed class WebSocketService
         foreach (var s in set.Values)
             if (s.State == WebSocketState.Open)
                 try { await s.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None); }
-                catch (Exception e) { Console.Error.WriteLine(e); }
+                catch (Exception e) { Serilog.Log.ForContext<WebSocketService>().Warning(e, "WebSocket 推送失败"); }
     }
 
     // 广播给所有连接
@@ -58,6 +58,6 @@ public sealed class WebSocketService
             foreach (var s in set.Values)
                 if (s.State == WebSocketState.Open)
                     try { await s.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None); }
-                    catch (Exception e) { Console.Error.WriteLine(e); }
+                    catch (Exception e) { Serilog.Log.ForContext<WebSocketService>().Warning(e, "WebSocket 广播失败"); }
     }
 }

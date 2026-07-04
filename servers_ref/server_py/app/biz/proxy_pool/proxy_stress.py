@@ -9,16 +9,18 @@ import json
 import math
 import secrets
 import time
-import traceback
 
 import httpx
 from sqlalchemy import select
 
 from app.core.redis_keys import ProxyStressKeys, ProxyStressKeyLimits, ProxyStressKeyTTL
 from app.infra.redis import redis
+from app.log import get_logger
 
 from app.biz.proxy_pool import proxy_core
 from app.biz.proxy_pool.proxy_entities import Proxy
+
+logger = get_logger("proxy_pool")
 
 # 预设压测目标（对齐 NestJS PRESET_TARGETS）
 PRESET_TARGETS = [
@@ -302,7 +304,7 @@ async def _run_and_finalize(task_id: str, ticket: str, req: dict, proxy: dict, c
         await redis.expire(ProxyStressKeys.task(task_id), ProxyStressKeyTTL.TASK)
         await _safe_publish(ProxyStressKeys.progress_channel(task_id), json.dumps({"type": status, "data": result}))
     except Exception as e:
-        traceback.print_exc()
+        logger.exception(f"压测任务执行失败 taskId={task_id}")
         if _local_tasks.get(task_id, {}).get("shutdown"):
             _cleanup_local(task_id)
             return
@@ -323,8 +325,8 @@ def _cleanup_local(task_id: str) -> None:
 async def _safe_publish(channel: str, message: str) -> None:
     try:
         await redis.publish(channel, message)
-    except Exception as e:
-        print(f"[proxy_pool] 压测进度广播失败: {e}")
+    except Exception:
+        logger.exception("压测进度广播失败")
 
 
 async def stop_task(task_id: str) -> str | None:
@@ -378,9 +380,8 @@ async def _stop_subscribe_loop() -> None:
                 local["cancel"].set()
     except asyncio.CancelledError:
         pass
-    except Exception as e:
-        traceback.print_exc()
-        print(f"[proxy_pool] stop 订阅异常: {e}")
+    except Exception:
+        logger.exception("stop 订阅异常")
 
 
 # ========== SSE 流式推送（任何 worker 都能 serve）==========
@@ -640,8 +641,8 @@ async def _measure_ip_rotation(client: httpx.AsyncClient, req: dict, cancel: asy
             if data.get("query"):
                 ip_dist[data["query"]] = ip_dist.get(data["query"], 0) + 1
                 samples += 1
-        except Exception as e:
-            print(f"[proxy_pool] IP 轮转检测请求失败: {e}")
+        except Exception:
+            logger.exception("IP 轮转检测请求失败")
         await asyncio.sleep(0.2)
     unique = list(ip_dist.keys())
     return {"uniqueIps": unique, "ipCount": len(unique), "ipDist": ip_dist, "samples": samples}
@@ -664,8 +665,8 @@ async def _measure_reuse(proxy_url: str, req: dict, cancel: asyncio.Event) -> di
             await c.head("https://www.google.com", timeout=timeout)
             new_total += (time.monotonic() - s) * 1000
             new_samples += 1
-        except Exception as e:
-            print(f"[proxy_pool] 连接复用(新建)失败: {e}")
+        except Exception:
+            logger.exception("连接复用(新建)失败")
         await c.aclose()
     # 复用连接（同一 client）
     reuse_total = 0.0
@@ -680,8 +681,8 @@ async def _measure_reuse(proxy_url: str, req: dict, cancel: asyncio.Event) -> di
                 await reuse_client.head("https://www.google.com", timeout=timeout)
                 reuse_total += (time.monotonic() - s) * 1000
                 reuse_samples += 1
-            except Exception as e:
-                print(f"[proxy_pool] 连接复用(复用)失败: {e}")
+            except Exception:
+                logger.exception("连接复用(复用)失败")
         await reuse_client.aclose()
     new_avg = round(new_total / new_samples) if new_samples else 0
     reuse_avg = round(reuse_total / reuse_samples) if reuse_samples else 0
@@ -704,6 +705,6 @@ async def shutdown() -> None:
             await redis.expire(ProxyStressKeys.task(task_id), ProxyStressKeyTTL.TASK)
             await redis.publish(ProxyStressKeys.progress_channel(task_id), json.dumps({"type": "stopped", "data": {"error": "服务器正在重启，任务被终止"}}))
             await redis.decr(ProxyStressKeys.active_count)
-        except Exception as e:
-            print(f"[proxy_pool] 压测任务关停清理失败: {e}")
+        except Exception:
+            logger.exception("压测任务关停清理失败")
     _local_tasks.clear()

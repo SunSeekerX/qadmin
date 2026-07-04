@@ -8,7 +8,6 @@ import os
 import pstats
 import secrets
 import time
-import traceback
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,8 +17,11 @@ from app.core.response import ApiException
 from app.infra.redis import redis
 from app.infra.worker import WORKER_ID
 from app.libs import utc_now
+from app.log import get_logger
 from app.modules.monitor import mon_server_service
 from app.modules.system.config_entities import SysConfig
+
+logger = get_logger("diagnostics")
 
 # diag-key 的 sys_config 键名（跨后端契约逐字一致）
 _DIAG_KEY_CONFIG = "mon_diag_api_key"
@@ -159,9 +161,8 @@ async def get_redis_slow_log(count: int) -> list[dict]:
                 "command": " ".join(str(c) for c in command) if isinstance(command, (list, tuple)) else str(command),
             })
         return result
-    except Exception as e:
-        traceback.print_exc()
-        print(f"[diagnostics] Redis SLOWLOG 获取失败: {e}")
+    except Exception:
+        logger.exception("Redis SLOWLOG 获取失败")
         return []
 
 
@@ -210,7 +211,7 @@ async def regenerate_diag_key(db: AsyncSession) -> str:
             update_time=now,
         ))
     await db.flush()
-    print(f"[diagnostics] AI 诊断 Key 已{'重置' if row else '生成'}")
+    logger.info(f"AI 诊断 Key 已{'重置' if row else '生成'}")
     return key
 
 

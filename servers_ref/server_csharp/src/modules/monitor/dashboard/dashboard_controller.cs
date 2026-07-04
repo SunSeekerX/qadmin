@@ -52,7 +52,6 @@ public sealed class DashboardController : ControllerBase
         catch (Exception e)
         {
             _logger.LogError(e, "[dashboard] {Label} 采集失败", label);
-            Console.Error.WriteLine(e);
             return fallback;
         }
     }

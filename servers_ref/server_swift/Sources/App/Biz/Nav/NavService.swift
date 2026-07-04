@@ -174,7 +174,7 @@ enum NavService {
             let res = try await req.client.send(headReq)
             return res.status.code >= 200 && res.status.code < 400
         } catch {
-            print(error)
+            req.logger.report(error: error)
             return false
         }
     }

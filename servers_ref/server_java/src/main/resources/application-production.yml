@@ -33,4 +33,4 @@ qadmin:
 logging:
   level:
     root: info
-    com.qadmin: info
+    com.qadmin: ${LOG_LEVEL:info}

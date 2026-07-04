@@ -57,7 +57,7 @@ class ProxyStressService(
 
     @PreDestroy
     fun shutdown() {
-        runCatching { stopContainer?.stop(); stopContainer?.destroy() }.onFailure { it.printStackTrace() }
+        runCatching { stopContainer?.stop(); stopContainer?.destroy() }.onFailure { log.warn("停止压测监听容器失败", it) }
         for ((taskId, task) in localTasks) {
             task.shutdownStopped = true
             task.abort.set(true)
@@ -66,7 +66,7 @@ class ProxyStressService(
                 redis.expire(ProxyPoolKeys.stressTask(taskId), ProxyPoolKeys.STRESS_TASK_TTL)
                 redis.convertAndSend(ProxyPoolKeys.stressProgressChannel(taskId), mapper.writeValueAsString(mapOf("type" to "stopped", "data" to mapOf("error" to "服务器正在重启，任务被终止"))))
                 redis.opsForValue().decrement(ProxyPoolKeys.STRESS_ACTIVE_COUNT)
-            }.onFailure { it.printStackTrace() }
+            }.onFailure { log.warn("压测任务终止清理失败", it) }
         }
         localTasks.clear()
     }
@@ -134,7 +134,7 @@ class ProxyStressService(
                 redis.expire(ProxyPoolKeys.stressTask(taskId), ProxyPoolKeys.STRESS_TASK_TTL)
                 redis.convertAndSend(ProxyPoolKeys.stressProgressChannel(taskId), mapper.writeValueAsString(mapOf("type" to status, "data" to result)))
             } catch (e: Exception) {
-                e.printStackTrace()
+                log.warn("压测任务执行失败", e)
                 if (localTasks[taskId]?.shutdownStopped == true) return@Thread
                 redis.opsForHash<String, String>().putAll(ProxyPoolKeys.stressTask(taskId), mapOf("status" to "error", "error" to (e.message ?: "压测失败")))
                 redis.expire(ProxyPoolKeys.stressTask(taskId), ProxyPoolKeys.STRESS_TASK_TTL)
@@ -197,7 +197,7 @@ class ProxyStressService(
                 val node = mapper.readTree(json)
                 if (!closed.get()) emitter.send(SseEmitter.event().data(json))
                 if (node.get("type")?.asText() in terminal) close()
-            }.onFailure { it.printStackTrace() }
+            }.onFailure { log.warn("SSE 转发压测进度失败", it) }
         }
         container.addMessageListener(listener, org.springframework.data.redis.listener.ChannelTopic(ProxyPoolKeys.stressProgressChannel(taskId)))
 
@@ -216,7 +216,7 @@ class ProxyStressService(
     }
 
     private fun sendSse(emitter: SseEmitter, payload: Map<String, Any?>) {
-        runCatching { emitter.send(SseEmitter.event().data(mapper.writeValueAsString(payload))) }.onFailure { it.printStackTrace() }
+        runCatching { emitter.send(SseEmitter.event().data(mapper.writeValueAsString(payload))) }.onFailure { log.warn("SSE 发送失败", it) }
     }
 
     // ========== 输入校验 ==========

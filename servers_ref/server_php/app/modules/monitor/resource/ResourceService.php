@@ -4,6 +4,7 @@ namespace app\modules\monitor\resource;
 
 use support\Db;
 use support\Redis;
+use app\common\Logger;
 use app\common\RedisKeys;
 
 // 资源监控服务（逐行对齐 Go monitor_service.go 的 resource 段）
@@ -43,7 +44,7 @@ class ResourceService
                 }
             }
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[resource] 查询最新表大小快照失败: {$e->getMessage()}\n";
+            Logger::error('resource', "查询最新表大小快照失败: {$e->getMessage()}\n" . $e->getTraceAsString());
         }
 
         // 回退：实时 information_schema，按 DATA_LENGTH 降序，不带 snapshotAt
@@ -55,7 +56,7 @@ class ResourceService
                  ORDER BY DATA_LENGTH DESC, TABLE_NAME ASC'
             );
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[resource] 实时表大小回退失败: {$e->getMessage()}\n";
+            Logger::error('resource', "实时表大小回退失败: {$e->getMessage()}\n" . $e->getTraceAsString());
             return [];
         }
         return array_map(fn ($r) => [
@@ -83,7 +84,7 @@ class ResourceService
                 [$tableName, $cutoff]
             );
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[resource] 查询表大小趋势失败 table={$tableName}: {$e->getMessage()}\n";
+            Logger::error('resource', "查询表大小趋势失败 table={$tableName}: {$e->getMessage()}\n" . $e->getTraceAsString());
             return [];
         }
         return array_map(fn ($r) => [
@@ -118,7 +119,7 @@ class ResourceService
         // 清理 30 天前快照
         $cutoff = gmdate('Y-m-d H:i:s', time() - 30 * 86400);
         Db::table('sys_table_size_snapshot')->where('snapshot_at', '<', $cutoff)->delete();
-        echo "[resource] 采集 " . count($records) . " 张表大小\n";
+        Logger::info('resource', "采集 " . count($records) . " 张表大小");
     }
 
     // ========== Redis 内存快照 ==========
@@ -129,7 +130,7 @@ class ResourceService
         try {
             $raw = Redis::lindex(RedisKeys::SYS_MEM_SNAPSHOT, 0);
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[resource] 读取 redis 内存快照失败: {$e->getMessage()}\n";
+            Logger::error('resource', "读取 redis 内存快照失败: {$e->getMessage()}\n" . $e->getTraceAsString());
             return null;
         }
         if ($raw === null || $raw === false || $raw === '') {
@@ -148,7 +149,7 @@ class ResourceService
         try {
             $items = Redis::lrange(RedisKeys::SYS_MEM_SNAPSHOT, 0, $limit - 1) ?: [];
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[resource] 读取 redis 内存历史失败: {$e->getMessage()}\n";
+            Logger::error('resource', "读取 redis 内存历史失败: {$e->getMessage()}\n" . $e->getTraceAsString());
             return [];
         }
         $result = [];
@@ -171,7 +172,7 @@ class ResourceService
             try {
                 self::sampleRedisMemorySnapshot();
             } catch (\Throwable $e) {
-                echo $e->getTraceAsString() . "\n[resource] 冷启动采集 redis 内存快照失败: {$e->getMessage()}\n";
+                Logger::error('resource', "冷启动采集 redis 内存快照失败: {$e->getMessage()}\n" . $e->getTraceAsString());
             }
         }
     }
@@ -260,7 +261,7 @@ class ResourceService
             $res = Redis::executeRaw(['MEMORY', 'USAGE', $key]);
             return (int) $res;
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[resource] MEMORY USAGE 失败 key={$key}: {$e->getMessage()}\n";
+            Logger::error('resource', "MEMORY USAGE 失败 key={$key}: {$e->getMessage()}\n" . $e->getTraceAsString());
             return 0;
         }
     }

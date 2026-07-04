@@ -40,30 +40,39 @@ export class LogInterceptor implements NestInterceptor {
     )
   }
 
+  // 行格式对齐 llysc：status | METHOD url | Controller.handler | ms | ip
   private logNext(body: any, context: ExecutionContext, startTime: number): void {
     const req: Request = context.switchToHttp().getRequest<Request>()
     const res: Response = context.switchToHttp().getResponse<Response>()
     const { method, originalUrl, ip } = req
     const { statusCode } = res
-    const duration = (performance.now() - startTime).toFixed(2)
+    const ms = (performance.now() - startTime).toFixed(1)
+    const controller = context.getClass().name
+    const handler = context.getHandler().name
 
-    this.logger.log(`code: ${statusCode} | method: ${method} | path: ${originalUrl} | ip: ${ip} | ${duration}ms`)
+    this.logger.log(`${statusCode} | ${method} ${originalUrl} | ${controller}.${handler} | ${ms}ms | ${ip}`)
   }
 
   private logError(error: Error, context: ExecutionContext, startTime: number): void {
     const req: Request = context.switchToHttp().getRequest<Request>()
     const { method, originalUrl, ip } = req
-    const duration = (performance.now() - startTime).toFixed(2)
+    const ms = (performance.now() - startTime).toFixed(1)
+    const route = `${context.getClass().name}.${context.getHandler().name}`
 
     if (error instanceof HttpException) {
       const statusCode: number = error.getStatus()
       if (statusCode >= HttpStatus.INTERNAL_SERVER_ERROR) {
-        this.logger.error(`code: ${statusCode} | method: ${method} | path: ${originalUrl} | ip: ${ip} | ${duration}ms`)
+        this.logger.error(`${statusCode} | ${method} ${originalUrl} | ${route} | ${ms}ms | ${ip}`)
       } else {
-        this.logger.warn(`code: ${statusCode} | method: ${method} | path: ${originalUrl} | ip: ${ip} | ${duration}ms`)
+        this.logger.warn(`${statusCode} | ${method} ${originalUrl} | ${route} | ${ms}ms | ${ip}`)
       }
     } else {
-      this.logger.error(`code: ${error.message} | method: ${method} | path: ${originalUrl} | ip: ${ip} | ${duration}ms`)
+      const errStatus = Number((error as { status?: number; statusCode?: number }).status ?? (error as { statusCode?: number }).statusCode)
+      if (errStatus >= HttpStatus.BAD_REQUEST && errStatus < HttpStatus.INTERNAL_SERVER_ERROR) {
+        this.logger.warn(`${errStatus} | ${method} ${originalUrl} | ${route} | ${ms}ms | ${ip}`)
+      } else {
+        this.logger.error(`500 | ${method} ${originalUrl} | ${route} | ${ms}ms | ${ip} | ${error.message}`)
+      }
     }
   }
 }

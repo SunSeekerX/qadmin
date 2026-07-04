@@ -1,6 +1,7 @@
 package com.qadmin.common
 
 import com.qadmin.config.AppProps
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -14,6 +15,7 @@ import javax.crypto.spec.SecretKeySpec
 // 本项目私有、管理后台允许显示完整凭据，业务模块密钥默认明文存储；本工具供需要时使用。
 @Component
 class FieldCrypto(appProps: AppProps) {
+    private val log = LoggerFactory.getLogger(javaClass)
     private val key = SecretKeySpec(MessageDigest.getInstance("SHA-256").digest(appProps.fieldEncryptKey.toByteArray(Charsets.UTF_8)), "AES")
     private val random = SecureRandom()
     private val IV_LEN = 12
@@ -39,7 +41,7 @@ class FieldCrypto(appProps: AppProps) {
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_LEN * 8, iv))
             String(cipher.doFinal(ct + tag), Charsets.UTF_8) // 还原 Java 期望的 [ct][tag]
         } catch (e: Exception) {
-            e.printStackTrace()
+            log.warn("字段解密失败", e)
             encoded // 历史明文或换密钥：原样返回
         }
     }

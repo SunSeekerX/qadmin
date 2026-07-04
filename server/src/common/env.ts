@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common'
 import { Between, FindOperator, LessThanOrEqual, MoreThanOrEqual } from 'typeorm'
 
 import { DateTime, luxonFrom } from './libs'
@@ -22,6 +23,8 @@ export const env = {
   isOpenDoc: process.env.IS_OPEN_DOC === 'true',
   tokenPeriod: parseInt(process.env.TOKEN_PERIOD || '86400', 10),
   httpLogStyle: process.env.HTTP_LOG_STYLE as 'httpie' | 'bordered' | 'off' | undefined,
+  // 日志级别（LOG_LEVEL 有值就只开该级别，否则默认 log/warn/error，对齐 llysc）
+  logLevel: process.env.LOG_LEVEL || '',
   // 全局请求追踪（诊断用，REQUEST_TRACE=true 启用）
   requestTrace: process.env.REQUEST_TRACE === 'true',
   // WebSocket 网关开关（WEBSOCKET_ENABLE=true 启用）
@@ -87,15 +90,16 @@ export const env = {
 // dbPassword 允许空字符串（开发环境常见）
 const requiredNonEmpty = ['dbHost', 'dbUser', 'dbDatabase', 'redisHost', 'jwtSecret'] as const
 const requiredNumeric = ['dbPort', 'redisPort'] as const
+const envLogger = new Logger('Env')
 for (const key of requiredNonEmpty) {
   if (!env[key]) {
-    console.error(`[env] 缺少必需配置: ${key}`)
+    envLogger.error(`[env] 缺少必需配置: ${key}`)
     process.exit(1)
   }
 }
 for (const key of requiredNumeric) {
   if (isNaN(env[key])) {
-    console.error(`[env] 配置无效(需要数字): ${key}`)
+    envLogger.error(`[env] 配置无效(需要数字): ${key}`)
     process.exit(1)
   }
 }

@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 	"server_go/internal/base/dto"
 	basemodel "server_go/internal/base/model"
 	"server_go/internal/base/rediskey"
+	"server_go/pkg/logger"
 	rds "server_go/pkg/redis"
 	"server_go/pkg/types"
 	"server_go/pkg/utils"
@@ -20,6 +20,8 @@ import (
 type UserService struct {
 	DB *gorm.DB
 }
+
+var userLog = logger.Named("UserService")
 
 func NewUserService(db *gorm.DB) *UserService {
 	return &UserService{DB: db}
@@ -304,7 +306,7 @@ func (s *UserService) UpdateWithRelations(req *dto.UpdateUserReq) error {
 				pipe.Set(ctx, rediskey.AdminNickName(userId), req.User.NickName, nameTTL)
 			}
 			if _, err := pipe.Exec(ctx); err != nil {
-				fmt.Printf("[UserService] refresh display cache failed user=%d: %v\n", userId, err)
+				userLog.Warnf("refresh display cache failed user=%d: %v", userId, err)
 			}
 		}
 	}

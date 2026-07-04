@@ -2,6 +2,7 @@
 #include "worker/worker.h"
 #include "common/redis.h"
 #include "common/redis_keys.h"
+#include "common/log.h"
 
 #include <cjson/cJSON.h>
 #include <pthread.h>
@@ -118,12 +119,12 @@ void worker_start(void) {
   g_start_time = time(NULL);
 
   worker_register();
-  printf("[worker] 注册完成: %s\n", g_worker_id);
+  log_info("worker", "注册完成: %s", g_worker_id);
 
   pthread_t tid;
   if (pthread_create(&tid, NULL, heartbeat_loop, NULL) == 0) {
     pthread_detach(tid);
   } else {
-    fprintf(stderr, "[worker] 心跳线程创建失败\n");
+    log_error("worker", "心跳线程创建失败");
   }
 }

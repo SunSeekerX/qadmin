@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 统一日志行格式（对齐 llysc/NestJS 与 server_go nest_encoder.go / server_rust pretty_log.rs）：
+     [Java] PID  - YYYY/MM/DD HH:mm:ss  LEVEL [logger] message
+     时间为业务时区墙钟（BIZ_TIMEZONE，默认 Asia/Shanghai）；INFO 映射 "  LOG"（NestLevelConverter）；
+     WARN 及以上走 stderr（容器 entrypoint tee: stdout→app.log / stderr→err.log 并轮转）；
+     级别开关仍由 application*.yml 的 logging.level 控制 -->
+<configuration>
+    <conversionRule conversionWord="nestLevel" converterClass="com.qadmin.common.NestLevelConverter"/>
+    <property name="NEST_PATTERN" value="[Java] ${PID:- }  - %d{yyyy/MM/dd HH:mm:ss, ${BIZ_TIMEZONE:-Asia/Shanghai}}  %nestLevel [%logger{0}] %msg%n"/>
+
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <!-- WARN/ERROR 交给 STDERR appender，此处 DENY 避免双写 -->
+        <filter class="ch.qos.logback.classic.filter.LevelFilter">
+            <level>WARN</level>
+            <onMatch>DENY</onMatch>
+        </filter>
+        <filter class="ch.qos.logback.classic.filter.LevelFilter">
+            <level>ERROR</level>
+            <onMatch>DENY</onMatch>
+        </filter>
+        <encoder>
+            <pattern>${NEST_PATTERN}</pattern>
+        </encoder>
+    </appender>
+
+    <appender name="STDERR" class="ch.qos.logback.core.ConsoleAppender">
+        <target>System.err</target>
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>WARN</level>
+        </filter>
+        <encoder>
+            <pattern>${NEST_PATTERN}</pattern>
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="STDOUT"/>
+        <appender-ref ref="STDERR"/>
+    </root>
+</configuration>

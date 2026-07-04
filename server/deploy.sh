@@ -129,6 +129,7 @@ docker run -d \
     --restart=unless-stopped \
     --memory=6g \
     --stop-signal SIGTERM \
+    --log-opt max-size=50m --log-opt max-file=3 \
     --env-file "$ENV_FILE" \
     --env NODE_ENV=production \
     --env APP_ENV="${DEPLOY_ENV}" \

@@ -5,6 +5,7 @@ namespace app\process;
 use Workerman\Worker;
 use Workerman\Timer;
 use app\biz\proxy_pool\ProxyStatsChService;
+use app\common\Logger;
 
 // 代理统计 ClickHouse flush 常驻进程（独立于健康检查 cron）
 // 为什么独立：CH 写入 buffer 是 PHP 自己的 Redis key（qadmin:proxy:ch_*_buffer，他端不会帮排空），
@@ -21,10 +22,10 @@ class ProxyStatsFlush
             try {
                 ProxyStatsChService::flushToClickHouse();
             } catch (\Throwable $e) {
-                echo $e->getTraceAsString() . "\n[proxy] CH flush 调度异常: {$e->getMessage()}\n";
+                Logger::error('proxy', "CH flush 调度异常: {$e->getMessage()}\n" . $e->getTraceAsString());
             }
         });
-        echo "[proxy] 代理统计 CH flush 进程启动\n";
+        Logger::info('proxy', '代理统计 CH flush 进程启动');
     }
 
     // 关停尽量 drain：再 flush 一次把残余 buffer 写 CH（buffer 在 Redis，即便丢这次下个实例也会接着 flush）
@@ -33,7 +34,7 @@ class ProxyStatsFlush
         try {
             ProxyStatsChService::flushToClickHouse();
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[proxy] 关停 CH flush 异常: {$e->getMessage()}\n";
+            Logger::error('proxy', "关停 CH flush 异常: {$e->getMessage()}\n" . $e->getTraceAsString());
         }
     }
 }

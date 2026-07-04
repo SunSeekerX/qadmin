@@ -4,6 +4,7 @@ namespace app\modules\monitor\cache;
 
 use support\Redis;
 use app\common\ApiException;
+use app\common\Logger;
 use app\modules\system\i18n\BizErrors;
 
 // 缓存监控服务（对齐 NestJS mon_cache.service.ts + mon_cache.constant.ts）
@@ -144,7 +145,7 @@ class CacheService
         try {
             $type = (string) Redis::type($cacheKey);
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[cache] TYPE 失败: {$e->getMessage()}\n";
+            Logger::error('cache', "TYPE 失败: {$e->getMessage()}\n" . $e->getTraceAsString());
             throw new ApiException('读取缓存失败');
         }
         // predis 的 type 返回 Status 对象，转字符串后为 string/hash/list/set/zset/none
@@ -162,7 +163,7 @@ class CacheService
                 default => $type,
             };
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[cache] 读取值失败: {$e->getMessage()}\n";
+            Logger::error('cache', "读取值失败: {$e->getMessage()}\n" . $e->getTraceAsString());
             throw new ApiException('读取缓存失败');
         }
 
@@ -207,7 +208,7 @@ class CacheService
         try {
             Redis::del($cacheKey);
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[cache] 清理单 key 失败: {$e->getMessage()}\n";
+            Logger::error('cache', "清理单 key 失败: {$e->getMessage()}\n" . $e->getTraceAsString());
             throw new ApiException('清理缓存失败');
         }
     }
@@ -233,7 +234,7 @@ class CacheService
                 }
             } while ((string) $cursor !== '0');
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[cache] SCAN/DEL 失败: {$e->getMessage()}\n";
+            Logger::error('cache', "SCAN/DEL 失败: {$e->getMessage()}\n" . $e->getTraceAsString());
             throw new ApiException('清理缓存失败');
         }
     }

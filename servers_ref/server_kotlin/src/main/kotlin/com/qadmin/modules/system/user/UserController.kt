@@ -16,6 +16,7 @@ import jakarta.servlet.http.HttpServletResponse
 import jakarta.validation.Valid
 import org.apache.poi.ss.usermodel.Workbook
 import org.apache.poi.xssf.usermodel.XSSFWorkbook
+import org.slf4j.LoggerFactory
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.ModelAttribute
@@ -43,6 +44,8 @@ class UserController(
     private val userService: UserService,
     private val appProps: AppProps,
 ) {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     // 用户列表（数据权限 dept/user2）
     @GetMapping("/list")
@@ -252,8 +255,7 @@ class UserController(
         try {
             file.transferTo(File(dir, storedName))
         } catch (e: Exception) {
-            System.err.println("[user] 保存头像失败 name=$storedName")
-            e.printStackTrace()
+            log.error("保存头像失败 name=$storedName", e)
             throw ApiException("保存文件失败")
         }
         return "/upload/$dateDir/$storedName"
@@ -265,7 +267,7 @@ class UserController(
         val workbook: Workbook = try {
             XSSFWorkbook(file.inputStream)
         } catch (e: Exception) {
-            e.printStackTrace()
+            log.error("解析导入用户 Excel 失败", e)
             throw ApiException("文件格式错误")
         }
         try {

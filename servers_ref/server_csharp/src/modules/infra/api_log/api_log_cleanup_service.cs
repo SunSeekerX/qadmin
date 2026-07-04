@@ -48,8 +48,7 @@ public sealed class ApiLogCleanupService : BackgroundService
             try { await HandleAsync(); }
             catch (Exception e)
             {
-                Console.Error.WriteLine(e);
-                _logger.LogError("[apiLogCleanup] 清理失败");
+                _logger.LogError(e, "[apiLogCleanup] 清理失败");
             }
         }
     }

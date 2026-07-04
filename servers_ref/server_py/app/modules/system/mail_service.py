@@ -11,7 +11,10 @@ from sqlalchemy import delete, func, insert, select, update
 
 from app.core.response import ApiException
 from app.libs import utc_now
+from app.log import get_logger
 from app.modules.system.mail_entities import MailAccount, MailLog, MailTemplate
+
+logger = get_logger("mail")
 
 
 # 模板渲染：把 {param} 替换为 params[param]，缺失的占位符原样保留（对齐 NestJS render）
@@ -53,9 +56,7 @@ def _send_sync(account: MailAccount, to: str, subject: str, html: str, nickname:
         return True, ""
     except Exception as e:
         # 打印完整堆栈（对齐日志规则），返回失败原因
-        import traceback
-
-        traceback.print_exc()
+        logger.exception("邮件发送失败")
         return False, str(e)
 
 

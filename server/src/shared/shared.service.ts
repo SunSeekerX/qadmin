@@ -98,7 +98,7 @@ export class SharedService {
       const data = JSON.parse(iconv.decode(buf, 'gbk'))
       return data.pro + ' ' + data.city
     } catch (error) {
-      console.error(error)
+      this.logger.warn(error instanceof Error ? (error.stack || error.message) : String(error))
       return '未知'
     }
   }

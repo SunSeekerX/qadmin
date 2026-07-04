@@ -21,6 +21,8 @@ import com.qadmin.modules.system.social.entity.SocialUserBind;
 import com.qadmin.modules.system.social.mapper.SocialClientMapper;
 import com.qadmin.modules.system.social.mapper.SocialUserBindMapper;
 import com.qadmin.modules.system.social.mapper.SocialUserMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 // 社交登录领域服务（对齐 NestJS social.service.ts）。通用 OAuth2 流程：授权跳转 → 授权码换 token → 取用户信息 upsert 社交用户 → 解析绑定后台用户
@@ -28,6 +30,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class SocialService {
 
+  private static final Logger log = LoggerFactory.getLogger(SocialService.class);
   private final SocialClientMapper clientMapper;
   private final SocialUserMapper socialUserMapper;
   private final SocialUserBindMapper bindMapper;
@@ -246,7 +249,7 @@ public class SocialService {
     try {
       return mapper.readValue(body, Map.class);
     } catch (Exception e) {
-      e.printStackTrace();
+      log.error("parse OAuth2 response failed", e);
       return Map.of();
     }
   }
@@ -256,7 +259,7 @@ public class SocialService {
     try {
       return mapper.writeValueAsString(obj);
     } catch (Exception e) {
-      e.printStackTrace();
+      log.error("serialize social raw info failed", e);
       return "";
     }
   }

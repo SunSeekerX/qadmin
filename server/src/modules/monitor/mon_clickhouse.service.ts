@@ -140,7 +140,7 @@ export class MonClickHouseService {
         topTables: parts.slice(0, 5).map(p => ({ tableName: p.tableName, rows: Number(p.rows), bytes: Number(p.bytes) })),
       }
     } catch (e) {
-      console.error(e)
+      this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
       return { connected: false, version: '', database: '', uptime: '', tableCount: 0, totalRows: 0, totalBytes: 0, topTables: [] }
     }
   }
@@ -247,7 +247,7 @@ export class MonClickHouseService {
       // DDL 用 __DB__ 占位模板，按当前库名替换
       return raw.replace(/__DB__/g, env.clickhouseDatabase)
     } catch (e) {
-      console.error(e)
+      this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
       throw new ApiException('clickhouse_ddl.sql 文件不存在')
     }
   }
@@ -302,7 +302,7 @@ export class MonClickHouseService {
             results.executed++
             continue
           } catch (e) {
-            console.error(e)
+            this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
             results.errors.push({
               sql: rewritten.length > 200 ? rewritten.slice(0, 200) + '...' : rewritten,
               error: e.message,
@@ -321,7 +321,7 @@ export class MonClickHouseService {
         await this.clickhouse.command(stmt)
         results.executed++
       } catch (e) {
-        console.error(e)
+        this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
         results.errors.push({
           sql: stmt.length > 200 ? stmt.slice(0, 200) + '...' : stmt,
           error: e.message,
@@ -341,7 +341,7 @@ export class MonClickHouseService {
           await this.clickhouse.command(alterSql)
           results.executed++
         } catch (e) {
-          console.error(e)
+          this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
           results.errors.push({ sql: alterSql, error: e.message })
         }
       }

@@ -240,7 +240,7 @@ public sealed class NavService
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
+            Serilog.Log.ForContext<NavService>().Warning(e, "URL 检测失败");
             return false;
         }
     }
@@ -271,7 +271,7 @@ public sealed class NavService
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
+            Serilog.Log.ForContext<NavService>().Warning(e, "获取网站图标失败");
             return "";
         }
     }

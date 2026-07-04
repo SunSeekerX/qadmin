@@ -3,6 +3,7 @@
 namespace app\modules\monitor\dashboard;
 
 use support\Db;
+use app\common\Logger;
 use app\modules\monitor\cache\CacheService;
 use app\modules\monitor\server\ServerService;
 use app\modules\monitor\worker\WorkerService;
@@ -46,7 +47,7 @@ class DashboardService
         try {
             return $fn();
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[dashboard] {$label} 采集失败: {$e->getMessage()}\n";
+            Logger::error('dashboard', "{$label} 采集失败: {$e->getMessage()}\n" . $e->getTraceAsString());
             return $fallback;
         }
     }

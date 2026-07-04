@@ -4,15 +4,13 @@ return [
     'default' => [
         'handlers' => [
             [
-                'class' => Monolog\Handler\RotatingFileHandler::class,
-                'constructor' => [
-                    runtime_path() . '/logs/app.log',
-                    7,
-                    Monolog\Logger::DEBUG,
-                ],
+                // stdout/stderr 分流（WARNING 及以上走 stderr）：容器 entrypoint tee 落盘 app.log/err.log 并轮转（50MB×5 gz）
+                // 行格式统一 [PHP] PID  - YYYY/MM/DD HH:mm:ss  LEVEL [ctx] message（对齐 llysc/NestJS，见 NestLogFormatter）
+                'class' => app\common\NestSplitStreamHandler::class,
+                'constructor' => [Monolog\Logger::DEBUG],
                 'formatter' => [
-                    'class' => Monolog\Formatter\LineFormatter::class,
-                    'constructor' => ["%datetime% %channel%.%level_name%: %message% %context% %extra%\n", 'Y-m-d H:i:s', true],
+                    'class' => app\common\NestLogFormatter::class,
+                    'constructor' => [],
                 ],
             ],
         ],

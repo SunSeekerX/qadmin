@@ -6,6 +6,7 @@ use support\Db;
 use support\Redis;
 use Workerman\Timer;
 use app\common\ApiException;
+use app\common\Logger;
 use app\common\RedisKeys;
 
 // 代理压测服务，对齐 NestJS proxy_stress.service.ts
@@ -105,7 +106,7 @@ class ProxyStressService
             try {
                 self::runStressTest($taskId, $proxy, $req);
             } catch (\Throwable $e) {
-                echo $e->getTraceAsString() . "\n[proxy-stress] 任务 {$taskId} 异常: {$e->getMessage()}\n";
+                Logger::error('proxy-stress', "任务 {$taskId} 异常: {$e->getMessage()}\n" . $e->getTraceAsString());
                 self::finishTask($taskId, 'error', null, $e->getMessage());
             }
         }, [], false);
@@ -185,7 +186,7 @@ class ProxyStressService
 
     private static function runStressTest(string $taskId, object $proxy, array $req): void
     {
-        echo "[proxy-stress] 开始压测 代理={$proxy->name} mode={$req['mode']} concurrency={$req['concurrency']} target={$req['targetUrl']}\n";
+        Logger::info('proxy-stress', "开始压测 代理={$proxy->name} mode={$req['mode']} concurrency={$req['concurrency']} target={$req['targetUrl']}");
         $result = match ($req['mode']) {
             'step' => self::runStepMode($taskId, $proxy, $req),
             'duration' => self::runDurationMode($taskId, $proxy, $req),
@@ -203,7 +204,7 @@ class ProxyStressService
 
         $stopped = self::isStopped($taskId);
         self::finishTask($taskId, $stopped ? 'stopped' : 'done', $result, null);
-        echo "[proxy-stress] 压测完成 代理={$proxy->name} total={$result['totalRequests']} success={$result['successCount']} fail={$result['failCount']}\n";
+        Logger::info('proxy-stress', "压测完成 代理={$proxy->name} total={$result['totalRequests']} success={$result['successCount']} fail={$result['failCount']}");
     }
 
     // 定量：跑 totalCount 次请求，curl_multi 维持 concurrency 个在飞

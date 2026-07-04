@@ -22,7 +22,7 @@ func InitBizTimezone(tzName string) {
 	}
 	loc, err := time.LoadLocation(tzName)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[logger] 无法加载时区 %s: %v，回退 UTC+8\n", tzName, err)
+		stderrBootstrapf("logger", "无法加载时区 %s: %v，回退 UTC+8", tzName, err)
 		return
 	}
 	bizZone = loc
@@ -94,6 +94,20 @@ func parseLevel(level string) zapcore.Level {
 	}
 }
 
+func Bootstrapf(ctx string, level string, format string, args ...interface{}) {
+	msg := fmt.Sprintf(format, args...)
+	t := time.Now().In(bizZone).Format("2006/01/02 15:04:05")
+	stream := os.Stdout
+	if level == " WARN" || level == "ERROR" || level == "FATAL" {
+		stream = os.Stderr
+	}
+	fmt.Fprintf(stream, "[Go] %d  - %s  %s [%s] %s\n", os.Getpid(), t, level, ctx, msg)
+}
+
+func stderrBootstrapf(ctx string, format string, args ...interface{}) {
+	Bootstrapf(ctx, "ERROR", format, args...)
+}
+
 // devLogger: NestJS 风格彩色输出 + stdout/stderr 分流，并按需分级落盘 shared/logs/go/（对齐 NestJS dev:log）
 func devLogger(level zapcore.Level) *zap.Logger {
 	enc := newNestEncoder()
@@ -121,7 +135,7 @@ func devLogFileCores(enc zapcore.Encoder, minLevel zapcore.Level) []zapcore.Core
 	}
 	logDir := "../server_data/shared/logs/go"
 	if err := os.MkdirAll(logDir, 0777); err != nil {
-		fmt.Fprintf(os.Stderr, "[dev_log] mkdir %s failed: %v\n", logDir, err)
+		stderrBootstrapf("dev_log", "mkdir %s failed: %v", logDir, err)
 		return nil
 	}
 	stamp := time.Now().In(bizZone).Format("2006-01-02T15:04:05.000-07:00")
@@ -139,7 +153,7 @@ func devLogFileCores(enc zapcore.Encoder, minLevel zapcore.Level) []zapcore.Core
 	for _, spec := range specs {
 		file, err := os.OpenFile(spec.file, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0666)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "[dev_log] open %s failed: %v\n", spec.file, err)
+			stderrBootstrapf("dev_log", "open %s failed: %v", spec.file, err)
 			continue
 		}
 		file.WriteString("[dev_log] session_start " + stamp + "\n")
@@ -164,28 +178,16 @@ func (s ansiStripSyncer) Write(p []byte) (int, error) {
 
 func (s ansiStripSyncer) Sync() error { return s.inner.Sync() }
 
-// prodLogger: JSON 格式，适配 ELK/Loki/Datadog + stdout/stderr 分流
+// prodLogger: 与 dev 同款 Nest 风格文本行（SetDev(false) 已关颜色），格式对齐 llysc + stdout/stderr 分流；落盘轮转由容器 entrypoint 负责
 func prodLogger(level zapcore.Level) *zap.Logger {
-	enc := zapcore.EncoderConfig{
-		TimeKey:       "ts",
-		LevelKey:      "level",
-		NameKey:       "logger",
-		MessageKey:    "msg",
-		StacktraceKey: "stacktrace",
-		LineEnding:    zapcore.DefaultLineEnding,
-		EncodeLevel:   zapcore.LowercaseLevelEncoder,
-		EncodeTime:    bizTimeEncoder,
-		EncodeCaller:  zapcore.ShortCallerEncoder,
-	}
+	enc := newNestEncoder()
 
-	jsonEnc := zapcore.NewJSONEncoder(enc)
-
-	stdoutCore := zapcore.NewCore(jsonEnc, zapcore.AddSync(os.Stdout),
+	stdoutCore := zapcore.NewCore(enc, zapcore.AddSync(os.Stdout),
 		zap.LevelEnablerFunc(func(l zapcore.Level) bool { return l >= level && l < zapcore.WarnLevel }))
 
-	stderrCore := zapcore.NewCore(jsonEnc, zapcore.AddSync(os.Stderr),
+	stderrCore := zapcore.NewCore(enc, zapcore.AddSync(os.Stderr),
 		zap.LevelEnablerFunc(func(l zapcore.Level) bool { return l >= zapcore.WarnLevel }))
 
 	core := zapcore.NewTee(stdoutCore, stderrCore)
-	return zap.New(core, zap.AddCaller(), zap.AddStacktrace(zapcore.ErrorLevel))
+	return zap.New(core, zap.AddStacktrace(zapcore.ErrorLevel))
 }

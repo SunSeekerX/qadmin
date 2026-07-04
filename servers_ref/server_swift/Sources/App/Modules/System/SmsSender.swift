@@ -21,7 +21,7 @@ enum SmsSender {
 
     // ===== debug：仅打印 =====
     private static func debugSend(mobile: String, content: String) -> SendResult {
-        print("[SMS-DEBUG] -> \(mobile): \(content)")
+        Logger(label: "SmsSender").debug("[SMS-DEBUG] -> \(mobile): \(content)")
         return SendResult(success: true, error: nil)
     }
 
@@ -39,7 +39,7 @@ enum SmsSender {
             if res.status.code >= 200 && res.status.code < 300 { return SendResult(success: true, error: nil) }
             return SendResult(success: false, error: "网关返回 \(res.status.code)")
         } catch {
-            print(error)
+            req.logger.report(error: error)
             return SendResult(success: false, error: String(describing: error))
         }
     }
@@ -99,7 +99,7 @@ enum SmsSender {
             let message = (json["Message"] as? String) ?? "阿里云短信发送失败"
             return SendResult(success: false, error: "\(code): \(message)")
         } catch {
-            print(error)
+            req.logger.report(error: error)
             return SendResult(success: false, error: String(describing: error))
         }
     }
@@ -168,7 +168,7 @@ enum SmsSender {
             }
             return SendResult(success: false, error: "腾讯云短信发送失败")
         } catch {
-            print(error)
+            req.logger.report(error: error)
             return SendResult(success: false, error: String(describing: error))
         }
     }

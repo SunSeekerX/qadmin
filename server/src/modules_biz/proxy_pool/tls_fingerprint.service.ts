@@ -119,10 +119,10 @@ export class TlsFingerprintService extends AbstractTlsFingerprintService impleme
   private subscribeChanges() {
     const sub = this.redis.duplicate()
     attachRedisConnLog(sub, 'tlsFingerprint')
-    sub.subscribe(TlsFingerprintKeys.changedChannel).catch(e => console.error(e))
+    sub.subscribe(TlsFingerprintKeys.changedChannel).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     sub.on('message', (channel) => {
       if (channel === TlsFingerprintKeys.changedChannel) {
-        this.reloadCache().catch(e => console.error(e))
+        this.reloadCache().catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
       }
     })
   }

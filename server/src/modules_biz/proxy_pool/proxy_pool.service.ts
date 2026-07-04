@@ -96,7 +96,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     this.logger.log(`收到 ${signal} 信号，执行最后一次统计同步...`)
     await this.syncStatsToRedis()
     await this.drainClickHouseSync()
-    await this.flushMysqlDelta().catch(e => console.error(e))
+    await this.flushMysqlDelta().catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     this.invalidateAllAgents()
     this.subRedis?.disconnect()
     this.logger.log('统计同步完成')
@@ -212,7 +212,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
             try {
               const s = proxyPoolCore.ProxyRuntimeState.deserialize(proxyId, contextKey, json)
               if (now - s.lastActive <= 120_000) activeStates.push(s)
-            } catch (e) { console.error(e) }
+            } catch (e) { this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)) }
           }
           if (activeStates.length === 0) continue
           // 取最近分片为基础，聚合所有分片的全局视图
@@ -235,12 +235,11 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
               newest.weight = proxyPoolCore.computeDynamicWeight(config.baseWeight, newest, aggregated)
             }
           }
-          this.redis.expire(key, 120).catch(e => console.error(e))
+          this.redis.expire(key, 120).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
           this.proxyStates.set(`${proxyId}:${contextKey}`, newest)
           restored++
         } catch (e) {
-          console.error(e)
-          this.logger.warn(`恢复运行态失败 ${key}: ${e.message}`)
+          this.logger.warn(e instanceof Error ? `恢复运行态失败 ${key}: ${e.message}\n${e.stack || e.message}` : String(e))
         }
       }
     } while (cursor !== '0')
@@ -254,14 +253,12 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     this.subRedis = this.redis.duplicate()
     attachRedisConnLog(this.subRedis, 'proxyPool')
     this.subRedis.subscribe(proxyRedisKeys.ProxyPoolKeys.configChangedChannel).catch(e => {
-      console.error(e)
-      this.logger.error(`Pub/Sub 订阅失败: ${e.message}`)
+      this.logger.error(e instanceof Error ? `Pub/Sub 订阅失败: ${e.message}\n${e.stack || e.message}` : String(e))
     })
     this.subRedis.on('message', (_channel, _message) => {
       this.logger.debug('收到配置变更通知，重建路由表...')
       this.handleConfigChanged().catch(e => {
-        console.error(e)
-        this.logger.error(`处理配置变更失败: ${e.message}`)
+        this.logger.error(e instanceof Error ? `处理配置变更失败: ${e.message}\n${e.stack || e.message}` : String(e))
       })
     })
   }
@@ -275,7 +272,9 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     this.rebuildAllRouteTables()
     this.localVersion = remoteVersion
     this.logger.log(`路由表已重建, version=${this.localVersion}`)
-    for (const cb of this.configChangedCallbacks) { try { cb() } catch (e) { console.error(e) } }
+    for (const cb of this.configChangedCallbacks) {
+      try { cb() } catch (e) { this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)) }
+    }
   }
 
   // 从 Redis 重新加载配置到 L1
@@ -292,7 +291,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
         const config: proxyPool.ProxyStaticConfig = JSON.parse(json)
         this.proxyConfigs.set(Number(id), config)
         if (config.transportConfig) this.proxyTransportConfigs.set(Number(id), config.transportConfig)
-      } catch (e) { console.error(e) }
+      } catch (e) { this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)) }
     }
 
     this.groupConfigs.clear()
@@ -302,7 +301,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
         const parsed = JSON.parse(json)
         this.groupConfigs.set(Number(id), parsed)
         if (parsed.transportConfig) this.groupTransportConfigs.set(Number(id), parsed.transportConfig)
-      } catch (e) { console.error(e) }
+      } catch (e) { this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)) }
     }
 
     // 重建 groupProxyIds
@@ -636,7 +635,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     try {
       acquired = await this.redis.set(probeKey, SHARD_ID, 'EX', 120, 'NX')
     } catch (e) {
-      console.error(e)
+      this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
       // Redis 异常，回滚本地状态防止死锁
       state.circuitBreaker.probeInFlight = false
       return false
@@ -707,7 +706,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
       // half_open 探测时仍需释放 Redis probe 锁
       if (oldCircuitState === 'half_open') {
         const probeKey = `${proxyRedisKeys.ProxyPoolKeys.stats(proxyId, contextKey)}:probe`
-        this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, probeKey, SHARD_ID).catch(e => console.error(e))
+        this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, probeKey, SHARD_ID).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
       }
       return
     }
@@ -731,7 +730,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     // half_open 探测完成（无论成功失败），清理 Redis probe 锁（仅删自己的）
     if (oldCircuitState === 'half_open') {
       const probeKey = `${proxyRedisKeys.ProxyPoolKeys.stats(proxyId, contextKey)}:probe`
-      this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, probeKey, SHARD_ID).catch(e => console.error(e))
+      this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, probeKey, SHARD_ID).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }
 
     // half_open 试探成功 → closed + 启动慢启动（文档要求平滑恢复）
@@ -779,7 +778,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     if (cb.state === 'half_open' && cb.probeInFlight) {
       cb.probeInFlight = false
       const probeKey = `${proxyRedisKeys.ProxyPoolKeys.stats(proxyId, contextKey)}:probe`
-      this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, probeKey, SHARD_ID).catch(e => console.error(e))
+      this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, probeKey, SHARD_ID).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
       this.writeThroughState(stateKey, state)
     }
   }
@@ -789,7 +788,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     const state = this.proxyStates.get(`${proxyId}:${contextKey}`)
     if (!state?.circuitBreaker.probeInFlight) return
     const probeKey = `${proxyRedisKeys.ProxyPoolKeys.stats(proxyId, contextKey)}:probe`
-    this.redis.eval(proxyRedisKeys.RENEW_LOCK_LUA, 1, probeKey, SHARD_ID, '120').catch(e => console.error(e))
+    this.redis.eval(proxyRedisKeys.RENEW_LOCK_LUA, 1, probeKey, SHARD_ID, '120').catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
   }
 
   // ========== 对外接口：静态配置查询（不涉及 per-context） ==========
@@ -1092,8 +1091,8 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     const proxyId = Number(stateKey.slice(0, colonIdx))
     const contextKey = stateKey.slice(colonIdx + 1)
     const statsKey = proxyRedisKeys.ProxyPoolKeys.stats(proxyId, contextKey)
-    this.redis.hset(statsKey, SHARD_ID, state.serialize()).catch(e => console.error(e))
-    this.redis.expire(statsKey, 120).catch(e => console.error(e))
+    this.redis.hset(statsKey, SHARD_ID, state.serialize()).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
+    this.redis.expire(statsKey, 120).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
   }
 
   // 5s → Redis (L2) Worker 分片写入 + 读回所有分片聚合
@@ -1162,12 +1161,12 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
                 const s = proxyPoolCore.ProxyRuntimeState.deserialize(proxyId, contextKey, json)
                 if (now - s.lastActive <= 30_000) activeStates.push(s)
                 else staleFields.push(field)
-              } catch (e) { console.error(e); staleFields.push(field) }
+              } catch (e) { this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)); staleFields.push(field) }
             }
             // 清理死 worker 分片（field 级，不影响活跃 worker）
             if (staleFields.length > 0) {
               const statsKey = proxyRedisKeys.ProxyPoolKeys.stats(proxyId, contextKey)
-              this.redis.hdel(statsKey, ...staleFields).catch(e => console.error(e))
+              this.redis.hdel(statsKey, ...staleFields).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
             }
             if (activeStates.length === 0) {
               // 所有分片 >30s 无活跃：只清本地，Redis key 由 TTL 自然过期
@@ -1224,7 +1223,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
               this.rebuildProxyRouteEntries(proxyId, contextKey)
               merged++
             }
-          } catch (e) { console.error(e) }
+          } catch (e) { this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)) }
         }
       } while (cursor !== '0')
 
@@ -1306,11 +1305,11 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   private closeUndiciDispatcher(dispatcher: UndiciProxyAgent | UndiciAgent): void {
     const closable = dispatcher as (UndiciProxyAgent | UndiciAgent) & { close?: () => Promise<unknown>; destroy?: () => void }
     if (typeof closable.close === 'function') {
-      closable.close().catch(e => console.error(e))
+      closable.close().catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
       return
     }
     if (typeof closable.destroy === 'function') {
-      try { closable.destroy() } catch (e) { console.error(e) }
+      try { closable.destroy() } catch (e) { this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)) }
     }
   }
 
@@ -1359,7 +1358,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
             cb(null, socket)
           }
         } catch (err) {
-          console.error(err)
+          this.logger.warn(err instanceof Error ? (err.stack || err.message) : String(err))
           cb(err, null)
         }
       },
@@ -1510,7 +1509,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     try {
       return await fn()
     } finally {
-      await this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, lockKey, lockToken).catch(e => console.error(e))
+      await this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, lockKey, lockToken).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }
   }
 
@@ -1665,7 +1664,6 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
         try {
           await this.proxyStatsChService.insertRequestLogs(requestBatch)
         } catch (e: any) {
-          console.error(e)
           this.logger.warn(`代理请求日志 CH flush 失败，回填 ${requestBatch.length} 条: ${e.message}`)
           this.requestLogRing = [...requestBatch, ...this.requestLogRing].slice(0, this.REQUEST_LOG_RING_LIMIT)
         }
@@ -1674,7 +1672,6 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
         try {
           await this.proxyStatsChService.insertSwitchLogs(switchBatch)
         } catch (e: any) {
-          console.error(e)
           this.logger.warn(`切换日志 CH flush 失败，回填 ${switchBatch.length} 条: ${e.message}`)
           this.switchLogBuffer = [...switchBatch, ...this.switchLogBuffer].slice(0, this.SWITCH_LOG_BUFFER_LIMIT)
         }
@@ -1707,7 +1704,6 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
           [delta.requests, delta.successes, sampleAvg, sampleAvg, proxyId],
         )
       } catch (e: any) {
-        console.error(e)
         this.logger.warn(`代理 ${proxyId} MySQL 回写失败，回填增量: ${e.message}`)
         const cur = this.mysqlDelta.get(proxyId)
         if (cur) { cur.requests += delta.requests; cur.successes += delta.successes; cur.totalLatencyMs += delta.totalLatencyMs }
@@ -1726,7 +1722,6 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
       try {
         await this.proxyStatsChService.insertRequestLogsSync(requestBatch)
       } catch (e: any) {
-        console.error(e)
         this.logger.error(`shutdown 请求日志落盘失败 (${requestBatch.length} 条丢失): ${e.message}`)
       }
     }
@@ -1734,7 +1729,6 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
       try {
         await this.proxyStatsChService.insertSwitchLogsSync(switchBatch)
       } catch (e: any) {
-        console.error(e)
         this.logger.error(`shutdown 切换日志落盘失败 (${switchBatch.length} 条丢失): ${e.message}`)
       }
     }

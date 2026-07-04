@@ -110,7 +110,7 @@ public sealed class ProxyTlsService
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
+            Serilog.Log.ForContext<ProxyTlsService>().Warning(e, "TLS 握手检测失败");
             return new { protocol = "error", cipher = "error", authorized = false, error = e.Message };
         }
     }

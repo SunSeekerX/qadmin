@@ -116,7 +116,7 @@ export class MonDiagnosticsService {
         command: Array.isArray(entry[3]) ? entry[3].join(' ') : String(entry[3]),
       }))
     } catch (e: any) {
-      console.error(e)
+      this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
       this.logger.warn(`Redis SLOWLOG 获取失败: ${e.message}`)
       return []
     }

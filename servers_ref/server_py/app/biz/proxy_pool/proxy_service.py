@@ -3,7 +3,6 @@
 # py 不承载数据面选路；route-stats / context-stats 读共享 Redis 运行态（数据面 NestJS/Go 写入）做展示
 # 程序关联无外键，批量 WHERE IN，时间显式 UTC
 import json
-import traceback
 from datetime import timezone
 
 from sqlalchemy import delete, func, insert, select
@@ -12,8 +11,11 @@ from app.core.redis_keys import ProxyPoolKeys
 from app.infra.redis import redis
 from app.infra.worker import WORKER_ID
 from app.libs import parse_time_string, utc_now
+from app.log import get_logger
 
 from app.biz.proxy_pool import proxy_core
+
+logger = get_logger("proxy_pool")
 from app.biz.proxy_pool.proxy_entities import (
     Proxy,
     ProxyConfig,
@@ -107,9 +109,8 @@ async def _publish_config_changed() -> None:
     try:
         version = await redis.incr(ProxyPoolKeys.route_version)
         await redis.publish(ProxyPoolKeys.config_changed_channel, str(version))
-    except Exception as e:
-        traceback.print_exc()
-        print(f"[proxy_pool] 配置变更广播失败: {e}")
+    except Exception:
+        logger.exception("配置变更广播失败")
 
 
 # 同步单个代理静态配置到 Redis configs hash
@@ -308,9 +309,8 @@ async def get_route_stats() -> dict:
                 continue
             proxy_states_size += 1
             context_keys.add(suffix[idx + 1:])
-    except Exception as e:
-        traceback.print_exc()
-        print(f"[proxy_pool] route-stats 读取失败: {e}")
+    except Exception:
+        logger.exception("route-stats 读取失败")
     return {
         "workerId": WORKER_ID,
         "version": version,
@@ -343,9 +343,8 @@ async def get_proxy_context_stats(proxy_id: int) -> dict:
                 continue
             agg["contextKey"] = context_key
             stats.append(agg)
-    except Exception as e:
-        traceback.print_exc()
-        print(f"[proxy_pool] context-stats 读取失败: {e}")
+    except Exception:
+        logger.exception("context-stats 读取失败")
     return {"workerId": WORKER_ID, "stats": stats}
 
 

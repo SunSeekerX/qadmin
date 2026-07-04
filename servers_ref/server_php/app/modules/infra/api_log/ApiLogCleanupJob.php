@@ -8,6 +8,7 @@ use Workerman\Timer;
 use app\common\Env;
 use app\common\RedisKeys;
 use app\common\DistributedLock;
+use app\common\Logger;
 
 // API 日志定时清理（对齐 NestJS ApiLogCleanupJob 的 @Cron('0 0 2 * * *', timeZone=BIZ_TIMEZONE)）
 // 每天业务时区 02:00 按保留天数删除过期访问/错误日志；
@@ -46,21 +47,21 @@ class ApiLogCleanupJob implements Bootstrap
                 function () {
                     $accessDays = (int) (getenv('API_ACCESS_LOG_RETENTION_DAYS') !== false ? getenv('API_ACCESS_LOG_RETENTION_DAYS') : 7);
                     $errorDays = (int) (getenv('API_ERROR_LOG_RETENTION_DAYS') !== false ? getenv('API_ERROR_LOG_RETENTION_DAYS') : 30);
-                    echo "[apiLogCleanup] start accessDays=$accessDays errorDays=$errorDays\n";
+                    Logger::info('apiLogCleanup', "start accessDays=$accessDays errorDays=$errorDays");
                     // 保留天数为 0 时关闭对应清理
                     if ($accessDays > 0) {
                         $deleted = ApiLogService::cleanAccessBefore(self::daysAgo($accessDays));
-                        echo "[apiLogCleanup] access deleted=$deleted\n";
+                        Logger::info('apiLogCleanup', "access deleted=$deleted");
                     }
                     if ($errorDays > 0) {
                         $deleted = ApiLogService::cleanErrorBefore(self::daysAgo($errorDays));
-                        echo "[apiLogCleanup] error deleted=$deleted\n";
+                        Logger::info('apiLogCleanup', "error deleted=$deleted");
                     }
                 },
                 RedisKeys::TTL_API_LOG_CLEANUP_MS,
             );
         } catch (\Throwable $e) {
-            echo (string) $e . "\n[apiLogCleanup] 清理失败\n";
+            Logger::error('apiLogCleanup', "清理失败\n" . (string) $e);
         }
     }
 

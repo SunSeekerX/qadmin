@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common'
 import * as kleur from 'kleur'
 
 import { env } from 'src/common/env'
@@ -31,6 +32,7 @@ const getActiveStyle = (): LogStyle | null => {
 }
 
 export const isHttpLogEnabled = (): boolean => getActiveStyle() !== null
+const httpLog = new Logger('HTTP')
 
 // ========== Header 工具 ==========
 
@@ -222,7 +224,7 @@ export const logHttpExchange = (
   const formatted = options.compact
     ? formatCompact(label, req, res)
     : style === 'httpie' ? formatHttpie(label, req, res) : formatBordered(label, req, res)
-  console.debug(formatted)
+  httpLog.debug(formatted)
 }
 
 export const loggedFetch = async (

@@ -1,6 +1,7 @@
 package com.qadmin.modules.infra.websocket
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.web.socket.CloseStatus
 import org.springframework.web.socket.TextMessage
@@ -13,6 +14,8 @@ import java.util.concurrent.ConcurrentHashMap
 // 局限：userSockets 为单实例内存态，多实例定向推送需自行接 Redis 广播（与 NestJS 同等局限）。
 @Service
 class WebsocketService(private val objectMapper: ObjectMapper) : TextWebSocketHandler() {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     // userId -> 该用户的所有活跃连接（一个用户可多端登录）
     private val userSockets = ConcurrentHashMap<Int, MutableSet<WebSocketSession>>()
@@ -57,8 +60,7 @@ class WebsocketService(private val objectMapper: ObjectMapper) : TextWebSocketHa
         try {
             synchronized(session) { session.sendMessage(message) }
         } catch (e: Exception) {
-            System.err.println("[Websocket] send failed: ${e.message}")
-            e.printStackTrace()
+            log.warn("send failed", e)
         }
     }
 

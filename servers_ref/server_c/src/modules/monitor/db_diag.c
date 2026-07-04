@@ -2,6 +2,7 @@
 // 与 db.c 共用同一连接 + 锁（db_internal.h）；config_key 为程序常量，cu_by 走 db_escape 防注入
 #include "modules/monitor/db_diag.h"
 #include "common/db_internal.h"
+#include "common/log.h"
 
 #include <mysql/mysql.h>
 #include <stdio.h>
@@ -15,7 +16,7 @@
 static MYSQL_RES *q(const char *sql) {
   MYSQL *c = db_conn();
   if (mysql_query(c, sql) != 0) {
-    fprintf(stderr, "[db_diag] 查询失败: %s\nSQL: %s\n", mysql_error(c), sql);
+    log_error("db_diag", "查询失败: %s\nSQL: %s", mysql_error(c), sql);
     return NULL;
   }
   return mysql_store_result(c);
@@ -25,7 +26,7 @@ static MYSQL_RES *q(const char *sql) {
 static int exec_sql(const char *sql) {
   MYSQL *c = db_conn();
   if (mysql_query(c, sql) != 0) {
-    fprintf(stderr, "[db_diag] 执行失败: %s\nSQL: %s\n", mysql_error(c), sql);
+    log_error("db_diag", "执行失败: %s\nSQL: %s", mysql_error(c), sql);
     return -1;
   }
   return (int)mysql_affected_rows(c);

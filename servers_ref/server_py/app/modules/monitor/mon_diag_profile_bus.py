@@ -5,13 +5,15 @@
 import asyncio
 import json
 import secrets
-import traceback
 
 from app.core.redis_keys import DiagProfileKeyTTL, DiagProfileKeys
 from app.infra.redis import redis
 from app.infra.worker import WORKER_ID
+from app.log import get_logger
 from app.modules.monitor import mon_diagnostics_service
 from app.modules.monitor import mon_worker_service
+
+logger = get_logger("diagnostics")
 
 # 支持 CPU 采样的语言（py 用 cProfile / nestjs 用 V8 inspector / go pprof / rust）；其余 worker 返回"暂不支持"
 _PROFILEABLE_LANGS = {"python", "nestjs", "go", "rust"}
@@ -26,7 +28,7 @@ async def _profile_local_safe(seconds: int, top: int, raw: bool) -> dict:
     try:
         return await mon_diagnostics_service.run_cpu_profile(seconds, top, raw)
     except Exception as e:
-        traceback.print_exc()
+        logger.exception("CPU 采样失败")
         return {"workerId": WORKER_ID, "lang": "python", "error": str(e) or "采样失败"}
 
 
@@ -45,9 +47,8 @@ async def _handle_command(message: str) -> None:
             json.dumps(result),
             ex=DiagProfileKeyTTL.RESULT,
         )
-    except Exception as e:
-        traceback.print_exc()
-        print(f"[diagnostics] 采样结果写回失败: {e}")
+    except Exception:
+        logger.exception("采样结果写回失败")
 
 
 # 订阅循环：收到 cmd channel 消息就异步处理（.catch 防 unhandled）
@@ -64,7 +65,7 @@ async def _run_handler(data: str) -> None:
     try:
         await _handle_command(data)
     except Exception:
-        traceback.print_exc()
+        logger.exception("采样指令处理失败")
 
 
 # lifespan 启动：duplicate 一条订阅连接订阅 cmd channel
@@ -73,7 +74,7 @@ async def start() -> None:
     _pubsub = redis.pubsub()
     await _pubsub.subscribe(DiagProfileKeys.cmd_channel)
     _listen_task = asyncio.create_task(_listen())
-    print("[diagnostics] CPU 采样指令总线已订阅")
+    logger.info("CPU 采样指令总线已订阅")
 
 
 # lifespan 关闭：取消监听 + 退订
@@ -87,9 +88,9 @@ async def stop() -> None:
             await _pubsub.unsubscribe(DiagProfileKeys.cmd_channel)
             await _pubsub.aclose()
         except Exception:
-            traceback.print_exc()
+            logger.exception("退订 CPU 采样指令总线失败")
         _pubsub = None
-    print("[diagnostics] CPU 采样指令总线已退订")
+    logger.info("CPU 采样指令总线已退订")
 
 
 # 在线 worker 列表（供采样目标选择，复用 mon_worker_service）

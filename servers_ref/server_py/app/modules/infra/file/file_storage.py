@@ -4,6 +4,9 @@ import os
 from typing import Protocol
 
 from app.core.response import ApiException
+from app.log import get_logger
+
+logger = get_logger("FileStorage")
 
 
 # 存储策略协议（对齐 FileStorage 接口）
@@ -58,9 +61,9 @@ class LocalStorage:
             os.unlink(self._full(storage_path))
         except FileNotFoundError:
             pass
-        except Exception as exc:
+        except Exception:
             # 删存储失败不阻断删记录（对齐 NestJS .catch(console.error)）
-            print(exc)
+            logger.exception("删除存储文件失败")
 
     async def get_content(self, storage_path: str) -> bytes:
         with open(self._full(storage_path), "rb") as fp:

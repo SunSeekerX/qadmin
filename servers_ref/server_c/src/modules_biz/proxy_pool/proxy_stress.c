@@ -24,6 +24,7 @@
 #include "common/redis_keys.h"
 #include "common/env.h"
 #include "common/http.h"
+#include "common/log.h"
 
 #include <microhttpd.h>
 #include <cjson/cJSON.h>
@@ -687,14 +688,14 @@ static void *stress_stop_loop(void *arg) {
   for (;;) {
     redisContext *c = stress_sub_connect();
     if (c == NULL) {
-      fprintf(stderr, "[stress-stop] 订阅连接失败，5s 后重试\n");
+      log_warn("stress-stop", "订阅连接失败，5s 后重试");
       sleep(5);
       continue;
     }
     redisReply *sub = redisCommand(c, "PSUBSCRIBE %s", pattern);
     if (sub == NULL) { redisFree(c); sleep(5); continue; }
     freeReplyObject(sub);
-    printf("[stress-stop] 压测停止信号总线已订阅\n");
+    log_info("stress-stop", "压测停止信号总线已订阅");
 
     // 阻塞读 ["pmessage", pattern, channel, payload]
     redisReply *reply = NULL;
@@ -710,7 +711,7 @@ static void *stress_stop_loop(void *arg) {
       freeReplyObject(reply);
       reply = NULL;
     }
-    fprintf(stderr, "[stress-stop] 订阅连接断开，重连\n");
+    log_warn("stress-stop", "订阅连接断开，重连");
     redisFree(c);
     sleep(2);
   }
@@ -722,6 +723,6 @@ void proxy_stress_start(void) {
   if (pthread_create(&tid, NULL, stress_stop_loop, NULL) == 0) {
     pthread_detach(tid);
   } else {
-    fprintf(stderr, "[stress-stop] 订阅线程创建失败\n");
+    log_error("stress-stop", "订阅线程创建失败");
   }
 }

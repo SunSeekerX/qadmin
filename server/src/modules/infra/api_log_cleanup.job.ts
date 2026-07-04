@@ -36,8 +36,7 @@ export class ApiLogCleanupJob implements OnModuleInit {
         }
       }, JobLockTTL.API_LOG_CLEANUP_MS)
     } catch (e) {
-      console.error(e)
-      this.logger.error('[apiLogCleanup] 清理失败')
+      this.logger.error(e instanceof Error ? `[apiLogCleanup] 清理失败\n${e.stack || e.message}` : '[apiLogCleanup] 清理失败')
     }
   }
 }

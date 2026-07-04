@@ -147,7 +147,7 @@ public sealed class ApiAccessLogMiddleware
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
+            Serilog.Log.ForContext<ApiAccessLogMiddleware>().Warning(e, "API 错误日志写入失败");
         }
     }
 

@@ -1,6 +1,5 @@
 # 登录服务：发令牌 / getInfo / 构路由 / 登出 / 登录日志（对齐 NestJS LoginService + LogService.addLogininfor）
 import json
-import traceback
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -13,9 +12,12 @@ from app.core.redis_keys import AdminKeys, CaptchaKeys, SysRedisKeyTTL
 from app.core.security import generate_token, parse_token
 from app.infra.redis import redis
 from app.libs import utc_now
+from app.log import get_logger
 from app.modules.monitor.entities import Logininfor
 from app.modules.system import auth_service, menu_service, user_service
 from app.modules.system.entities import Dept
+
+logger = get_logger("login")
 
 # 版本号原子写：SET NX + GET，保证首次写 1、后续读不覆盖
 _VERSION_LUA = "redis.call('SET', KEYS[1], ARGV[1], 'NX'); return redis.call('GET', KEYS[1])"
@@ -105,7 +107,7 @@ async def logout(token: str) -> None:
     try:
         payload = parse_token(token)
     except Exception:
-        traceback.print_exc()
+        logger.warning("登出时解析 token 失败，忽略")
         return
     user_id = payload["userId"]
     removed = await redis.srem(AdminKeys.tokens(user_id), token)
@@ -122,7 +124,7 @@ async def logout(token: str) -> None:
                 await redis.delete(key)
                 break
         except Exception:
-            traceback.print_exc()
+            logger.exception("解析在线会话失败")
     await redis.delete(AdminKeys.online(user_id))
 
 

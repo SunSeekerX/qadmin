@@ -8,6 +8,9 @@ import re
 from app.core.config import settings
 from app.core.response import ApiException
 from app.infra import clickhouse
+from app.log import get_logger
+
+logger = get_logger("clickhouse")
 
 _LIMIT = 500
 
@@ -186,8 +189,7 @@ def _read_ddl_file() -> str:
         # DDL 用 __DB__ 占位模板，按当前库名替换
         return raw.replace("__DB__", settings.clickhouse_database)
     except OSError:
-        import traceback
-        traceback.print_exc()
+        logger.exception("读取 clickhouse_ddl.sql 失败")
         raise ApiException("clickhouse_ddl.sql 文件不存在")
 
 
@@ -400,8 +402,7 @@ async def execute_ddl() -> dict:
                     await clickhouse.command(rewritten)
                     results["executed"] += 1
                 except Exception as e:
-                    import traceback
-                    traceback.print_exc()
+                    logger.exception("执行 CH 克隆建表失败")
                     results["errors"].append({"sql": rewritten[:200] + "..." if len(rewritten) > 200 else rewritten, "error": str(e)})
                     skipped_clone_tables.add(full_target)
                 continue
@@ -414,8 +415,7 @@ async def execute_ddl() -> dict:
             await clickhouse.command(stmt)
             results["executed"] += 1
         except Exception as e:
-            import traceback
-            traceback.print_exc()
+            logger.exception("执行 CH DDL 语句失败")
             results["errors"].append({"sql": stmt[:200] + "..." if len(stmt) > 200 else stmt, "error": str(e)})
 
     # 自动补列 + drift 告警
@@ -431,8 +431,7 @@ async def execute_ddl() -> dict:
                 await clickhouse.command(alter_sql)
                 results["executed"] += 1
             except Exception as e:
-                import traceback
-                traceback.print_exc()
+                logger.exception("执行 CH 补列 DDL 失败")
                 results["errors"].append({"sql": alter_sql, "error": str(e)})
         for tc in table_diff["typeChanges"]:
             results["warnings"].append(f"{table_diff['tableName']}.{tc['name']} 类型不一致(期望 {tc['expected']}, 实际 {tc['actual']}), 需手动 MODIFY COLUMN")
@@ -462,7 +461,7 @@ async def execute_ddl() -> dict:
     if diff["unexpectedMvs"]:
         results["warnings"].append(f"DDL 外的额外物化视图: {', '.join(diff['unexpectedMvs'])}(不自动删除)")
 
-    print(f"[clickhouse] DDL executed={results['executed']} skipped={results['skipped']} warnings={len(results['warnings'])} errors={len(results['errors'])}")
+    logger.info(f"DDL executed={results['executed']} skipped={results['skipped']} warnings={len(results['warnings'])} errors={len(results['errors'])}")
     return results
 
 

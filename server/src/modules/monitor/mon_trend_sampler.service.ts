@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import { Interval } from '@nestjs/schedule'
 import { InjectRedis } from '@nestjs-modules/ioredis'
 import Redis from 'ioredis'
@@ -25,6 +25,7 @@ const SNAPSHOT_EVERY = 3 // 每 3 次采样 (30s) 写一次 Redis 快照
 
 @Injectable()
 export class MonTrendSamplerService {
+  private readonly logger = new Logger(MonTrendSamplerService.name)
   private eventLoopHistory: EventLoopSample[] = []
   private memoryHistory: MemorySample[] = []
   private mysqlPoolHistory: MysqlPoolSample[] = []
@@ -54,7 +55,8 @@ export class MonTrendSamplerService {
     if (this.mysqlPoolHistory.length > MAX_SAMPLES) this.mysqlPoolHistory.shift()
 
     if (++this.sampleCount % SNAPSHOT_EVERY === 0) {
-      this.redis.set(WorkerKeys.snapshot(WORKER_ID, 'trends'), JSON.stringify(this.getTrends()), 'EX', WorkerTTL.SNAPSHOT_SEC).catch(e => console.error(e))
+      this.redis.set(WorkerKeys.snapshot(WORKER_ID, 'trends'), JSON.stringify(this.getTrends()), 'EX', WorkerTTL.SNAPSHOT_SEC)
+        .catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }
   }
 
@@ -75,7 +77,7 @@ export class MonTrendSamplerService {
     for (let i = 0; i < workerIds.length; i++) {
       const json = results[i]?.[1] as string | null
       if (json) {
-        try { trends[workerIds[i]] = JSON.parse(json) } catch (e) { console.error(`worker 趋势快照 JSON 损坏 ${workerIds[i]}:`, e) }
+        try { trends[workerIds[i]] = JSON.parse(json) } catch (e) { this.logger.warn(`worker 趋势快照 JSON 损坏 ${workerIds[i]}: ${e instanceof Error ? (e.stack || e.message) : String(e)}`) }
       }
     }
     return trends

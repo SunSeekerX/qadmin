@@ -113,8 +113,7 @@ class OperationLogAspect(
     private fun safeJson(value: Any?): String = try {
         mapper.writeValueAsString(value)
     } catch (e: Exception) {
-        log.warn("[OperationLog] 序列化失败")
-        e.printStackTrace()
+        log.warn("[OperationLog] 序列化失败", e)
         "{}"
     }
 

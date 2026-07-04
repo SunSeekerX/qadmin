@@ -22,6 +22,7 @@
 #include "common/redis_keys.h"
 #include "common/http.h"
 #include "common/env.h"
+#include "common/log.h"
 #include "worker/worker.h"
 #include "modules/monitor/db_diag.h"
 
@@ -334,7 +335,7 @@ static cJSON *redis_slowlog(int count) {
   struct timeval tv = { 2, 0 };
   redisContext *c = redisConnectWithTimeout(g_env.redis_host, g_env.redis_port, tv);
   if (c == NULL || c->err) {
-    fprintf(stderr, "[diag] SLOWLOG 连接失败: %s\n", c ? c->errstr : "alloc 失败");
+    log_warn("diag", "SLOWLOG 连接失败: %s", c ? c->errstr : "alloc 失败");
     if (c) redisFree(c);
     return arr;
   }
@@ -604,7 +605,7 @@ static void *bus_loop(void *arg) {
     struct timeval tv = { 2, 0 };
     redisContext *c = redisConnectWithTimeout(g_env.redis_host, g_env.redis_port, tv);
     if (c == NULL || c->err) {
-      fprintf(stderr, "[diag-bus] 订阅连接失败，5s 后重试\n");
+      log_warn("diag-bus", "订阅连接失败，5s 后重试");
       if (c) redisFree(c);
       sleep(5);
       continue;
@@ -618,7 +619,7 @@ static void *bus_loop(void *arg) {
     redisReply *sub = redisCommand(c, "SUBSCRIBE %s", RK_DIAG_PROFILE_CMD_CHANNEL);
     if (sub == NULL) { redisFree(c); sleep(5); continue; }
     freeReplyObject(sub);
-    printf("[diag-bus] CPU 采样指令总线已订阅\n");
+    log_info("diag-bus", "CPU 采样指令总线已订阅");
 
     // 阻塞读消息：["message", channel, payload]
     redisReply *reply = NULL;
@@ -632,7 +633,7 @@ static void *bus_loop(void *arg) {
       reply = NULL;
     }
     // 断线：清理重连
-    fprintf(stderr, "[diag-bus] 订阅连接断开，重连\n");
+    log_warn("diag-bus", "订阅连接断开，重连");
     redisFree(c);
     sleep(2);
   }
@@ -644,7 +645,7 @@ void diag_bus_start(void) {
   if (pthread_create(&tid, NULL, bus_loop, NULL) == 0) {
     pthread_detach(tid);
   } else {
-    fprintf(stderr, "[diag-bus] 订阅线程创建失败\n");
+    log_error("diag-bus", "订阅线程创建失败");
   }
 }
 

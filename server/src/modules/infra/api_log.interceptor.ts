@@ -1,4 +1,4 @@
-import { Injectable, NestInterceptor, ExecutionContext, CallHandler } from '@nestjs/common'
+import { Injectable, Logger, NestInterceptor, ExecutionContext, CallHandler } from '@nestjs/common'
 import { Observable } from 'rxjs'
 import { tap } from 'rxjs/operators'
 import { performance } from 'node:perf_hooks'
@@ -14,6 +14,8 @@ import { InfraApiAccessLog, InfraApiErrorLog } from './infra.entities'
 // 热路径，写入一律 fire-and-forget；可用 API_ACCESS_LOG_ENABLE=false 关闭
 @Injectable()
 export class ApiAccessLogInterceptor implements NestInterceptor {
+  private readonly logger = new Logger(ApiAccessLogInterceptor.name)
+
   constructor(
     private readonly apiLogService: ApiLogService,
     private readonly sharedService: SharedService,
@@ -55,7 +57,7 @@ export class ApiAccessLogInterceptor implements NestInterceptor {
         access.resultCode = data?.code ?? 200
         access.resultMsg = String(data?.msg ?? '').slice(0, 512)
       }
-      this.apiLogService.addAccessLog(access).catch((e) => console.error(e))
+      this.apiLogService.addAccessLog(access).catch((e) => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
 
       // 仅服务端异常写错误日志（业务 ApiException 属预期，不算错误）
       if (err && access.status >= 500) {
@@ -71,10 +73,10 @@ export class ApiAccessLogInterceptor implements NestInterceptor {
         error.exceptionStackTrace = String(err?.stack ?? '').slice(0, 60000)
         error.processStatus = '0'
         error.createTime = new Date()
-        this.apiLogService.addErrorLog(error).catch((e) => console.error(e))
+        this.apiLogService.addErrorLog(error).catch((e) => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
       }
     } catch (e) {
-      console.error(e)
+      this.logger.error(e instanceof Error ? (e.stack || e.message) : String(e))
     }
   }
 }

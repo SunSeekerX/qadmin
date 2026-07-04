@@ -44,16 +44,16 @@ class TlsFingerprintService(
                 afterPropertiesSet(); start()
                 addMessageListener(this@TlsFingerprintService, ChannelTopic(ProxyPoolKeys.TLS_FP_CHANGED_CHANNEL))
             }
-        }.onFailure { it.printStackTrace() }
+        }.onFailure { log.error("TLS 指纹服务初始化失败", it) }
     }
 
     @PreDestroy
     fun shutdown() {
-        runCatching { container?.stop(); container?.destroy() }.onFailure { it.printStackTrace() }
+        runCatching { container?.stop(); container?.destroy() }.onFailure { log.warn("停止 TLS 指纹监听容器失败", it) }
     }
 
     override fun onMessage(message: Message, pattern: ByteArray?) {
-        runCatching { reloadCache() }.onFailure { it.printStackTrace() }
+        runCatching { reloadCache() }.onFailure { log.error("重载 TLS 指纹缓存失败", it) }
     }
 
     @Scheduled(fixedRate = 60_000)
@@ -61,7 +61,7 @@ class TlsFingerprintService(
         runCatching {
             val v = (redis.opsForValue().get(ProxyPoolKeys.TLS_FP_VERSION) ?: "0").toLongOrNull() ?: 0
             if (v > localVersion) reloadCache()
-        }.onFailure { it.printStackTrace() }
+        }.onFailure { log.warn("同步 TLS 指纹版本失败", it) }
     }
 
     private fun reloadCache() {

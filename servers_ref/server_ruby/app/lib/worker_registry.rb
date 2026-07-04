@@ -24,7 +24,7 @@ class WorkerRegistry
       end
     end
     at_exit { safe { deregister } }
-    puts "[worker] 注册完成: #{@worker_id}"
+    Rails.logger.info('worker') { "注册完成: #{@worker_id}" }
   end
 
   private

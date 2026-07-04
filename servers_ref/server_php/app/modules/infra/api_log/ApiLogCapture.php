@@ -5,6 +5,7 @@ namespace app\modules\infra\api_log;
 use Webman\Http\Request;
 
 use app\common\LogScrub;
+use app\common\Logger;
 
 // API 访问日志采集：把单次请求落库到 api_access_log（+5xx 时 api_error_log）
 // 对齐 NestJS ApiAccessLogInterceptor.record。由 AccessLogMiddleware 在响应产出后调用
@@ -58,7 +59,7 @@ class ApiLogCapture
             try {
                 ApiLogService::addAccessLog($access);
             } catch (\Throwable $e) {
-                error_log((string) $e);
+                Logger::error('api_log', (string) $e);
             }
 
             // 仅服务端异常（HTTP >=500）写错误日志；业务 ApiException（HTTP 200）属预期不记
@@ -79,12 +80,12 @@ class ApiLogCapture
                 try {
                     ApiLogService::addErrorLog($error);
                 } catch (\Throwable $e) {
-                    error_log((string) $e);
+                    Logger::error('api_log', (string) $e);
                 }
             }
         } catch (\Throwable $e) {
             // 采集自身异常绝不能冒泡到请求
-            error_log((string) $e);
+            Logger::error('api_log', (string) $e);
         }
     }
 

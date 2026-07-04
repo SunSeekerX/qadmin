@@ -355,7 +355,7 @@ public sealed class UserService
         var row = await _db.Queryable<SysUiPref>().Where(p => p.UserId == userId).FirstAsync();
         if (row?.Pagination == null) return new();
         try { return JsonSerializer.Deserialize<Dictionary<string, int>>(row.Pagination) ?? new(); }
-        catch (Exception e) { Console.Error.WriteLine(e); return new(); }
+        catch (Exception e) { Serilog.Log.ForContext<UserService>().Warning(e, "解析分页偏好失败"); return new(); }
     }
 
     public async Task SetPaginationAsync(int userId, string key, int size)

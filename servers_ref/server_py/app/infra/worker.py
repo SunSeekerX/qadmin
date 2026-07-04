@@ -18,6 +18,9 @@ from app.core.redis_keys import (
 from app.db.session import engine
 from app.infra.redis import redis
 from app.libs import utc_now
+from app.log import get_logger
+
+logger = get_logger("worker")
 
 # 心跳/采样节奏（对齐 Rust 常量）
 _HEARTBEAT_INTERVAL = 10
@@ -202,11 +205,8 @@ async def _loop(interval: int, fn) -> None:
         _loop_lag_ms = max(0.0, (time.monotonic() - start - interval) * 1000.0)
         try:
             await fn()
-        except Exception as e:
-            import traceback
-
-            traceback.print_exc()
-            print(f"[worker] 后台任务异常: {e}")
+        except Exception:
+            logger.exception("后台任务异常")
 
 
 _tasks: list[asyncio.Task] = []
@@ -219,7 +219,7 @@ async def start() -> None:
     _tasks.append(asyncio.create_task(_loop(_HEARTBEAT_INTERVAL, _heartbeat)))
     _tasks.append(asyncio.create_task(_loop(_ZOMBIE_INTERVAL, _cleanup_zombies)))
     _tasks.append(asyncio.create_task(_loop(_SAMPLE_INTERVAL, _sample)))
-    print(f"[worker] 注册完成: {WORKER_ID}")
+    logger.info(f"注册完成: {WORKER_ID}")
 
 
 # 优雅关闭：取消后台任务 + 注销
@@ -227,4 +227,4 @@ async def stop() -> None:
     for t in _tasks:
         t.cancel()
     await deregister()
-    print(f"[worker] 注销完成: {WORKER_ID}")
+    logger.info(f"注销完成: {WORKER_ID}")

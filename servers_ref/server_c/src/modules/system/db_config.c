@@ -3,6 +3,7 @@
 // 列名/逻辑逐字对齐 NestJS sys_config.service.ts；config 无软删（硬删），无租户列
 #include "modules/system/db_config.h"
 #include "common/db_internal.h"
+#include "common/log.h"
 
 #include <mysql/mysql.h>
 #include <cjson/cJSON.h>
@@ -15,7 +16,7 @@
 static MYSQL_RES *q(const char *sql) {
   MYSQL *c = db_conn();
   if (mysql_query(c, sql) != 0) {
-    fprintf(stderr, "[db_config] 查询失败: %s\nSQL: %s\n", mysql_error(c), sql);
+    log_error("db_config", "查询失败: %s\nSQL: %s", mysql_error(c), sql);
     return NULL;
   }
   return mysql_store_result(c);
@@ -25,7 +26,7 @@ static MYSQL_RES *q(const char *sql) {
 static int exec_sql(const char *sql) {
   MYSQL *c = db_conn();
   if (mysql_query(c, sql) != 0) {
-    fprintf(stderr, "[db_config] 执行失败: %s\nSQL: %s\n", mysql_error(c), sql);
+    log_error("db_config", "执行失败: %s\nSQL: %s", mysql_error(c), sql);
     return -1;
   }
   return (int)mysql_affected_rows(c);

@@ -1,6 +1,7 @@
 package com.qadmin.modules.system.sms
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import org.slf4j.LoggerFactory
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
@@ -16,13 +17,14 @@ data class SmsSendResult(val success: Boolean, val error: String? = null)
 @Component
 class SmsSender(private val objectMapper: ObjectMapper) {
 
+    private val log = LoggerFactory.getLogger(javaClass)
     private val restClient = RestClient.create()
 
     // 按渠道编码分发发送（content 已渲染好占位符）
     fun send(channel: SmsChannelEntity, mobile: String, content: String, apiTemplateId: String, params: Map<String, Any?>): SmsSendResult =
         when (channel.code) {
             "debug" -> {
-                println("[SMS-DEBUG] -> $mobile: $content")
+                log.debug("[SMS-DEBUG] -> $mobile: $content")
                 SmsSendResult(true)
             }
             "http" -> sendHttp(channel, mobile, content, apiTemplateId, params)
@@ -51,7 +53,7 @@ class SmsSender(private val objectMapper: ObjectMapper) {
             else SmsSendResult(false, "网关返回 ${response.statusCode.value()}")
         } catch (e: Exception) {
             // 外部 API 调用，边界处捕获并落库（错误日志打印完整堆栈）
-            e.printStackTrace()
+            log.warn("短信 HTTP 网关发送失败", e)
             SmsSendResult(false, (e.message ?: e.toString()))
         }
     }

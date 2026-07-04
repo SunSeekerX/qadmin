@@ -31,8 +31,9 @@ COPY --from=builder /usr/local/bundle /usr/local/bundle
 
 WORKDIR /app
 COPY . .
+COPY docker-entrypoint.sh ./docker-entrypoint.sh
 
-RUN mkdir -p /app/data/uploads /app/data/logs /app/log /app/tmp/pids && chown -R app:app /app
+RUN chmod +x docker-entrypoint.sh && mkdir -p /app/data/uploads /app/data/logs /app/log /app/tmp/pids && chown -R app:app /app
 USER app
 
 # SERVER_PORT 同时驱动 puma 监听端口与健康检查；默认 10012，可被 env-file 覆盖。
@@ -46,5 +47,5 @@ EXPOSE 10012
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${SERVER_PORT:-10012}/" | grep -qE '^(2|3|4)' || exit 1
 
-ENTRYPOINT ["tini", "--"]
-CMD ["bundle", "exec", "puma", "-C", "config/puma.rb"]
+# entrypoint 负责日志落盘（tee 双写 app.log/err.log）+ copytruncate 轮转（50MB×5 gz），bundle exec puma 启动内嵌其中，对齐 server_go/docker-entrypoint.sh
+ENTRYPOINT ["tini", "--", "./docker-entrypoint.sh"]

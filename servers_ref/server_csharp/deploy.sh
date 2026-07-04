@@ -112,6 +112,7 @@ trap 'rollback; exit 1' ERR
 echo "clean logs..."
 rm -rf "${DIR}/logs"
 mkdir -p "${DIR}/logs"
+chmod 777 "${DIR}/logs"  # 容器内非 root(uid 10001)需可写挂载目录
 
 # ==================== 3. start new container ====================
 
@@ -126,6 +127,7 @@ docker run -d \
     --restart=unless-stopped \
     --memory=2g \
     --stop-signal SIGTERM \
+    --log-opt max-size=50m --log-opt max-file=3 \
     --env APP_ENV="$(printf '%s' "${DEPLOY_ENV:0:1}" | tr '[:lower:]' '[:upper:]')${DEPLOY_ENV:1}" \
     --env App__Port="${DEPLOY_PORT}" \
     --env App__UploadPath=/app/data/uploads \

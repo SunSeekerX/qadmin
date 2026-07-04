@@ -3,6 +3,7 @@
 // 过滤/排序的「值」一律 db_escape 转义；动态列用 mysql_fetch_fields 读取
 #include "modules/monitor/db_database.h"
 #include "common/db_internal.h"
+#include "common/log.h"
 
 #include <mysql/mysql.h>
 #include <cjson/cJSON.h>
@@ -17,7 +18,7 @@
 static MYSQL_RES *q(const char *sql) {
   MYSQL *c = db_conn();
   if (mysql_query(c, sql) != 0) {
-    fprintf(stderr, "[db_database] 查询失败: %s\nSQL: %s\n", mysql_error(c), sql);
+    log_error("db_database", "查询失败: %s\nSQL: %s", mysql_error(c), sql);
     return NULL;
   }
   return mysql_store_result(c);

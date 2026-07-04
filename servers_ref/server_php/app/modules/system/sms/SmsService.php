@@ -4,6 +4,7 @@ namespace app\modules\system\sms;
 
 use support\Db;
 use app\common\ApiException;
+use app\common\Logger;
 
 // 短信服务：静态方法 + query builder，关联在代码里拼，无 ORM 关系。逐行对齐 NestJS SmsService
 // 无前缀表 sms_channel / sms_template / sms_log。channel<->template 程序关联（无 FK）
@@ -42,7 +43,7 @@ class SmsService
             $result = SmsSender::create((string) $channel->code)->send(self::channelToArray($channel), $mobile, $content, (string) $template->api_template_id, $params ?? []);
         } catch (\Throwable $e) {
             // 热路径外的管理操作，但 provider 异常不上抛：转成 {success:false,error}，仍落日志
-            error_log((string) $e);
+            Logger::error('sms', (string) $e);
             $result = ['success' => false, 'error' => $e->getMessage()];
         }
 

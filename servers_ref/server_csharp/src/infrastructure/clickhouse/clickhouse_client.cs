@@ -61,7 +61,6 @@ public sealed class ClickHouseClient : BackgroundService
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
             _logger.LogError(e, "ClickHouse 探活失败");
         }
     }
@@ -80,7 +79,6 @@ public sealed class ClickHouseClient : BackgroundService
         catch (ClickHouseUnavailableException) { throw; }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
             _logger.LogError(e, "ClickHouse 查询失败: {Sql}", sql.Length > 200 ? sql[..200] : sql);
             throw new ClickHouseUnavailableException();
         }
@@ -110,7 +108,6 @@ public sealed class ClickHouseClient : BackgroundService
         catch (ClickHouseUnavailableException) { throw; }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
             _logger.LogError(e, "ClickHouse 写入失败: {Table} ({Count} 行)", table, rows.Count);
             throw new ClickHouseUnavailableException();
         }

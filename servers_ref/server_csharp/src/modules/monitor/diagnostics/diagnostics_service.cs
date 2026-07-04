@@ -75,7 +75,7 @@ public sealed class DiagnosticsService
         finally
         {
             Interlocked.Exchange(ref _cpuProfileRunning, 0);
-            try { if (File.Exists(nettrace)) File.Delete(nettrace); } catch (Exception e) { Console.Error.WriteLine(e); }
+            try { if (File.Exists(nettrace)) File.Delete(nettrace); } catch (Exception e) { _logger.LogWarning(e, "删除临时采样文件失败"); }
         }
     }
 
@@ -139,7 +139,7 @@ public sealed class DiagnosticsService
         }
         finally
         {
-            try { if (File.Exists(etlx)) File.Delete(etlx); } catch (Exception e) { Console.Error.WriteLine(e); }
+            try { if (File.Exists(etlx)) File.Delete(etlx); } catch (Exception e) { _logger.LogWarning(e, "删除临时采样文件失败"); }
         }
     }
 
@@ -203,8 +203,7 @@ public sealed class DiagnosticsService
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
-            _logger.LogWarning("Redis SLOWLOG 获取失败: {Msg}", e.Message);
+            _logger.LogWarning(e, "Redis SLOWLOG 获取失败: {Msg}", e.Message);
             return new List<object>();
         }
     }

@@ -117,11 +117,14 @@ async fn main() {
         .with(qadmin_infra::slow_query::SlowQueryLayer)
         .init();
     } else {
+      // prod 同样用 NestFormatter（colors::init(false) 已关颜色，输出纯文本），格式对齐 llysc；落盘轮转由容器 entrypoint 负责
       let stdout_layer = tracing_subscriber::fmt::layer()
+        .event_format(qadmin_core::pretty_log::NestFormatter::new())
         .with_writer(std::io::stdout)
         .with_filter(tracing_subscriber::filter::filter_fn(|meta| !is_warn_or_error(meta)));
 
       let stderr_layer = tracing_subscriber::fmt::layer()
+        .event_format(qadmin_core::pretty_log::NestFormatter::new())
         .with_writer(std::io::stderr)
         .with_filter(tracing_subscriber::filter::filter_fn(is_warn_or_error));
 

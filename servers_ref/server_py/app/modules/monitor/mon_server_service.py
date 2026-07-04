@@ -8,7 +8,6 @@ import platform
 import shutil
 import socket
 import time
-import traceback
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +19,9 @@ from app.core.redis_keys import (
 )
 from app.infra import worker
 from app.infra.redis import redis
+from app.log import get_logger
+
+logger = get_logger("monitor")
 
 # 进程启动时间（uptime 计算）
 _PROCESS_START_TS = time.time()
@@ -334,7 +336,7 @@ async def get_mysql_status(db: AsyncSession) -> dict:
         if row:
             result["version"] = row[0]
     except Exception:
-        traceback.print_exc()
+        logger.exception("查询 MySQL 版本失败")
 
     try:
         status_rows = (await db.execute(text(
@@ -358,14 +360,14 @@ async def get_mysql_status(db: AsyncSession) -> dict:
             elif name == "Slow_queries":
                 result["slowQueries"] = val
     except Exception:
-        traceback.print_exc()
+        logger.exception("查询 MySQL 全局状态失败")
 
     try:
         row = (await db.execute(text("SHOW VARIABLES LIKE 'max_connections'"))).first()
         if row and str(row[1]).isdigit():
             result["maxConnections"] = int(row[1])
     except Exception:
-        traceback.print_exc()
+        logger.exception("查询 MySQL max_connections 失败")
 
     try:
         row = (await db.execute(text(
@@ -374,7 +376,7 @@ async def get_mysql_status(db: AsyncSession) -> dict:
         if row:
             result["tableCount"] = int(row[0])
     except Exception:
-        traceback.print_exc()
+        logger.exception("查询 MySQL 表数量失败")
 
     return result
 
@@ -405,7 +407,7 @@ async def get_redis_info() -> dict:
     try:
         result["dbSize"] = await redis.dbsize()
     except Exception:
-        traceback.print_exc()
+        logger.exception("查询 Redis dbSize 失败")
 
     try:
         info_str = await redis.info()
@@ -415,7 +417,7 @@ async def get_redis_info() -> dict:
         else:
             info_map = _parse_redis_info(info_str)
     except Exception:
-        traceback.print_exc()
+        logger.exception("查询 Redis INFO 失败")
         return result
 
     hits = int(info_map["keyspace_hits"]) if str(info_map.get("keyspace_hits", "")).isdigit() else 0
@@ -488,7 +490,7 @@ async def _list_online_workers() -> list[dict]:
         try:
             info = json.loads(raw)
         except Exception:
-            traceback.print_exc()
+            logger.exception("解析 worker 注册信息失败")
             continue
         workers.append({
             "id": worker_id,
@@ -515,13 +517,13 @@ async def get_all_worker_metrics() -> dict:
             try:
                 metrics[worker_id] = json.loads(raw)
             except Exception:
-                traceback.print_exc()
+                logger.exception("解析 worker 进程快照失败")
         slots_raw = await redis.get(worker_snapshot_key(worker_id, "slots"))
         if slots_raw:
             try:
                 slot_data = json.loads(slots_raw)
             except Exception:
-                traceback.print_exc()
+                logger.exception("解析 worker 并发槽快照失败")
                 continue
             # 兼容两种格式：Go 版 {totalConcurrent,totalWaiting}；NestJS 版 {slots:[{k,c}],waiting:[{k,w}]}
             if "totalConcurrent" in slot_data:

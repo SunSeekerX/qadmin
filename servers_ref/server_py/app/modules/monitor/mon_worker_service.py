@@ -7,11 +7,13 @@
 #   qadmin:worker:{id}:snapshot:slots       并发槽快照 JSON（Python 端不写，远端 worker 可能有）
 # 本进程自身也注册在 qadmin:workers 且向 Redis 写快照，故统一从 Redis 聚合即天然含自身
 import json
-import traceback
 
 from app.core.redis_keys import WORKERS_KEY, worker_heartbeat_key, worker_snapshot_key
 from app.infra.redis import redis
 from app.infra.worker import WORKER_ID
+from app.log import get_logger
+
+logger = get_logger("worker")
 
 
 # 获取所有在线 worker（HGETALL workers，按心跳存活过滤，惰性清理无心跳的僵尸 + 其快照）
@@ -28,7 +30,7 @@ async def _get_online_workers() -> list[dict]:
         try:
             info = json.loads(info_json)
         except Exception:
-            traceback.print_exc()
+            logger.exception("解析 worker 注册信息失败")
             continue
         result.append(
             {
@@ -66,14 +68,14 @@ async def get_all_worker_metrics() -> dict:
                 metrics[worker_id] = json.loads(process_raw)
                 has_metrics = True
             except Exception:
-                traceback.print_exc()
+                logger.exception("解析 worker 进程快照失败")
 
         has_slots = False
         if slots_raw:
             try:
                 slot_data = json.loads(slots_raw)
             except Exception:
-                traceback.print_exc()
+                logger.exception("解析 worker 并发槽快照失败")
                 slot_data = None
             if slot_data is not None:
                 has_slots = True
@@ -114,7 +116,7 @@ async def _read_trends(worker_id: str) -> dict | None:
     try:
         return json.loads(raw)
     except Exception:
-        traceback.print_exc()
+        logger.exception("解析 worker 趋势快照失败")
         return None
 
 

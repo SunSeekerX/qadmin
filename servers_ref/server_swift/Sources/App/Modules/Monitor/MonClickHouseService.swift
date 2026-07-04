@@ -83,7 +83,7 @@ final class MonClickHouseService: @unchecked Sendable {
                 tableCount: parts.count, totalRows: totalRows, totalBytes: totalBytes, topTables: Array(topTables)
             )
         } catch {
-            print("[clickhouse] 概览采集失败: \(error)")
+            Logger(label: "clickhouse").warning("概览采集失败: \(error)")
             return ChOverviewVO.disconnected()
         }
     }

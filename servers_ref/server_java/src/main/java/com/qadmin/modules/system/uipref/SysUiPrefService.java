@@ -12,12 +12,15 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qadmin.modules.system.uipref.entity.SysUiPref;
 import com.qadmin.modules.system.uipref.mapper.SysUiPrefMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 // 后台用户界面偏好服务（对齐 NestJS sys-ui-pref.service.ts）。分页 pageSize 按位置 key 记忆，登录用户存 DB
 @Service
 public class SysUiPrefService {
 
+  private static final Logger log = LoggerFactory.getLogger(SysUiPrefService.class);
   private final SysUiPrefMapper uiPrefMapper;
   private final ObjectMapper mapper;
 
@@ -39,8 +42,7 @@ public class SysUiPrefService {
       return parsed;
     } catch (Exception e) {
       // 配置值非法：打印堆栈后返回 null，前端兜底
-      System.err.println("[SysUiPrefService] parse pageSizes failed configValue=" + configValue);
-      e.printStackTrace();
+      log.error("parse pageSizes failed configValue={}", configValue, e);
       return null;
     }
   }
@@ -53,8 +55,7 @@ public class SysUiPrefService {
       return mapper.readValue(row.getPagination(), new TypeReference<Map<String, Integer>>() {});
     } catch (Exception e) {
       // DB JSON 列是系统边界：解析失败打印堆栈后返回空 map
-      System.err.println("[SysUiPrefService] decode pagination failed userId=" + userId);
-      e.printStackTrace();
+      log.error("decode pagination failed userId={}", userId, e);
       return new LinkedHashMap<>();
     }
   }
@@ -78,8 +79,7 @@ public class SysUiPrefService {
       map = (json == null || json.isEmpty()) ? new LinkedHashMap<>() : mapper.readValue(json, new TypeReference<Map<String, Integer>>() {});
     } catch (Exception e) {
       // 旧 JSON 损坏：打印堆栈后从空 map 重建
-      System.err.println("[SysUiPrefService] decode pagination failed userId=" + userId);
-      e.printStackTrace();
+      log.error("decode pagination failed userId={}", userId, e);
       map = new LinkedHashMap<>();
     }
     map.put(key, size);
@@ -103,7 +103,7 @@ public class SysUiPrefService {
     try {
       return mapper.writeValueAsString(map);
     } catch (Exception e) {
-      e.printStackTrace();
+      log.error("encode pagination failed", e);
       return "{}";
     }
   }

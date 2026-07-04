@@ -115,7 +115,7 @@ enum TlsFingerprintService {
                 "note": "swift 后端经 NIOSSL 完成握手并已应用 ciphers/version/ALPN；协商后的具体 cipher/protocol NIOSSL 公开 API 未暴露",
             ])
         } catch {
-            print(error)
+            req.logger.report(error: error)
             return AnyCodable(["protocol": "error", "cipher": "error", "authorized": false, "error": String(describing: error), "appliedProfile": profileName])
         }
     }

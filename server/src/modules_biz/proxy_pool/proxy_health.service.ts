@@ -64,7 +64,6 @@ const maskProxyUrl = (url: string): string => {
     if (u.password) u.password = '***'
     return u.toString()
   } catch (e) {
-    console.error(e)
     return url
   }
 }
@@ -110,7 +109,7 @@ export class ProxyHealthService implements OnModuleInit {
   async onModuleInit() {
     await this.reloadConfig()
     this.proxyPoolService.onConfigChanged(() => {
-      this.reloadConfig().catch(e => { console.error(e); this.logger.error(`reload health config failed: ${e.message}`) })
+      this.reloadConfig().catch(e => this.logger.error(e instanceof Error ? `reload health config failed: ${e.message}\n${e.stack || e.message}` : String(e)))
     })
   }
 
@@ -157,7 +156,8 @@ export class ProxyHealthService implements OnModuleInit {
     try {
       await this.checkAllProxies()
     } finally {
-      await this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, proxyRedisKeys.ProxyPoolKeys.healthCheckLock, lockToken).catch(e => console.error(e))
+      await this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, proxyRedisKeys.ProxyPoolKeys.healthCheckLock, lockToken)
+        .catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }
   }
 
@@ -173,7 +173,8 @@ export class ProxyHealthService implements OnModuleInit {
       await this.checkAllProxies()
       return true
     } finally {
-      await this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, proxyRedisKeys.ProxyPoolKeys.healthCheckLock, lockToken).catch(e => console.error(e))
+      await this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, proxyRedisKeys.ProxyPoolKeys.healthCheckLock, lockToken)
+        .catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }
   }
 
@@ -186,7 +187,8 @@ export class ProxyHealthService implements OnModuleInit {
     const results = await runConcurrent(proxies, async (proxy) => {
       const result = await this.checkProxy(proxy)
       await this.proxyPoolService.onHealthChanged(proxy.id, result.healthy)
-      await this.recordHealthCheck(proxy.id, result).catch((e) => { console.error(e); this.logger.warn(`记录健康检查历史失败: ${e.message}`) })
+      await this.recordHealthCheck(proxy.id, result)
+        .catch((e) => this.logger.warn(e instanceof Error ? `记录健康检查历史失败: ${e.message}\n${e.stack || e.message}` : String(e)))
       return result
     }, this.concurrency)
 
@@ -214,7 +216,6 @@ export class ProxyHealthService implements OnModuleInit {
       return { healthy, latencyMs, statusCode: response.status, request: requestCtx }
     } catch (error) {
       const latencyMs = Date.now() - start
-      console.error(error)
       this.logger.warn(`代理 ${proxy.name} (${proxy.url}) 健康检查失败 [${latencyMs}ms]: ${error.message}`)
       this.logger.debug(`代理 ${proxy.name} 错误详情:`, error.stack)
       this.proxyPoolService.recordResult(proxy.id, 'health_check', false, latencyMs, undefined, classifyProxyError(undefined, error), true)
@@ -251,7 +252,6 @@ export class ProxyHealthService implements OnModuleInit {
         return { url, healthy, latencyMs }
       } catch (error) {
         const latencyMs = Date.now() - start
-        console.error(error)
         this.logger.debug(`URL ${url} 检查失败 [${latencyMs}ms]: ${error.message}`)
         return { url, healthy: false, latencyMs, error: error.message }
       }
@@ -280,7 +280,16 @@ export class ProxyHealthService implements OnModuleInit {
   async getHealthHistory(proxyId: number): Promise<HealthHistoryEntry[]> {
     const redisKey = proxyRedisKeys.ProxyPoolKeys.healthHistory(proxyId)
     const list = await this.redis.lrange(redisKey, 0, -1)
-    return list.map((item) => { try { return JSON.parse(item) } catch (e) { console.error(e); return null } }).filter((item) => item?.time)
+    return list
+      .map((item) => {
+        try {
+          return JSON.parse(item)
+        } catch (e) {
+          this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
+          return null
+        }
+      })
+      .filter((item) => item?.time)
   }
 
   async clearHealthHistory(proxyId: number): Promise<void> {
@@ -317,7 +326,6 @@ export class ProxyHealthService implements OnModuleInit {
         }
         return { status: 'fail' as const, httpStatus: res.status, latencyMs: latency, message: `意外状态码 ${res.status}` }
       } catch (e) {
-        console.error(e)
         // fallback httpbin
         const start2 = Date.now()
         const res2 = await loggedFetch('https://httpbin.org/ip', { ...fetchOpts, signal: AbortSignal.timeout(8_000) }, { label: 'ProxyQuality' })
@@ -408,7 +416,6 @@ export class ProxyHealthService implements OnModuleInit {
       const result = await fn()
       return { target, ...result }
     } catch (err: any) {
-      console.error(err)
       return { target, status: 'fail', latencyMs: Date.now() - start, message: err.message?.slice(0, 200), _errorType: classifyProxyError(undefined, err) }
     }
   }

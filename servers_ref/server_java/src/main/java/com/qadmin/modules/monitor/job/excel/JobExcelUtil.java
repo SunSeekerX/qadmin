@@ -12,10 +12,14 @@ import com.qadmin.common.ApiException;
 import com.qadmin.modules.monitor.job.entity.Job;
 import com.qadmin.modules.monitor.job.entity.JobLog;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 // 定时任务/调度日志导出工具（显式组装列，规避 Job 继承 BaseEntity 导致父类字段被 easyexcel 默认导出）
 // 列对齐 NestJS @Excel：Job=任务名称/任务组名/调用目标/cron/计划执行错误策略/状态；JobLog=任务名称/任务组名/调用目标/日志信息/执行状态/异常信息/创建时间
 public final class JobExcelUtil {
+
+  private static final Logger log = LoggerFactory.getLogger(JobExcelUtil.class);
 
   private JobExcelUtil() {}
 
@@ -77,7 +81,7 @@ public final class JobExcelUtil {
       EasyExcel.write(response.getOutputStream()).head(head).sheet("表格1").doWrite(data);
     } catch (Exception e) {
       // 导出失败打印完整堆栈
-      e.printStackTrace();
+      log.error("excel export failed", e);
       throw new ApiException("导出失败：" + e.getMessage());
     }
   }

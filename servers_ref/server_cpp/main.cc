@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "common/Env.h"
+#include "common/NestLog.h"
 #include "common/CronUtil.h"
 #include "common/RedisKeys.h"
 #include "common/RedisUtil.h"
@@ -84,7 +85,26 @@ int main() {
   setenv("TZ", "UTC", 1);
   tzset();
 
+  // 统一日志 sink：先于 Env::get() 安装，使 Env 自身的配置错误日志(std::cerr)也走统一格式。
+  // 时间戳先用默认业务时区(Asia/Shanghai)，Env 加载后再 setBizTimezone 切到配置值——
+  // 刻意不在此刻取 Env（Env 构造期若打错误日志会回环 Env::get() 再入）。
+  NestLog::install();
+
   const Env& env = Env::get();
+  NestLog::setBizTimezone(env.bizTimezone.c_str());
+
+  // Drogon/Trantor 框架日志（async 直写 fd，绕过上面的 std::cout/cerr sink）也纳入统一格式：
+  // 包进 [C++] PID - time LEVEL [trantor] <原始行> 信封，按行内级别分流 stdout/stderr
+  trantor::Logger::setOutputFunction(
+      [](const char* msg, const uint64_t len) {
+        bool toStderr = false;
+        const char* level = NestLog::detectTrantorLevel(msg, len, toStderr);
+        NestLog::writeFramework(level, "trantor", msg, len, toStderr);
+      },
+      []() {
+        std::fflush(stdout);
+        std::fflush(stderr);
+      });
 
   // ===== DB 连接（Drogon DbClient，raw SQL）=====
   drogon::app().createDbClient("mysql", env.dbHost, static_cast<unsigned short>(env.dbPort),

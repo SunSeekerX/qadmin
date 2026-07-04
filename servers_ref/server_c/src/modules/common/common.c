@@ -8,6 +8,7 @@
 #include "common/env.h"
 #include "common/time_util.h"
 #include "common/http.h"
+#include "common/log.h"
 
 #include <microhttpd.h>
 #include <cjson/cJSON.h>
@@ -87,10 +88,10 @@ static bool save_upload(const char *storage_path, const char *content, size_t co
   char *slash = strrchr(dircopy, '/');
   if (slash) { *slash = '\0'; mkdir_p(dircopy); }
   FILE *fp = fopen(full, "wb");
-  if (!fp) { fprintf(stderr, "[common] 落盘失败: %s\n", full); return false; }
+  if (!fp) { log_error("common", "落盘失败: %s", full); return false; }
   size_t w = fwrite(content, 1, content_len, fp);
   fclose(fp);
-  if (w != content_len) { fprintf(stderr, "[common] 写入不完整: %s\n", full); return false; }
+  if (w != content_len) { log_error("common", "写入不完整: %s", full); return false; }
   snprintf(out_url, url_size, "/upload/%s", storage_path);
   return true;
 }

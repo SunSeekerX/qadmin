@@ -74,7 +74,7 @@ class ProxyStressService
       rescue StandardError => e
         warn e.full_message
       end
-      puts '[proxy] 压测停止信号总线已订阅'
+      Rails.logger.info('proxy') { '压测停止信号总线已订阅' }
     end
 
     def preset_targets = PRESET_TARGETS

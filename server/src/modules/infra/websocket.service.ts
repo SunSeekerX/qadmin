@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import { WebSocketServer, WebSocket } from 'ws'
 import { Server as HttpServer, IncomingMessage } from 'http'
@@ -12,6 +12,7 @@ import { appEvents } from 'src/common/app_events'
 export class WebsocketService {
   private wss: WebSocketServer | null = null
   private readonly userSockets = new Map<number, Set<WebSocket>>()
+  private readonly logger = new Logger(WebsocketService.name)
 
   constructor(private readonly jwtService: JwtService) {}
 
@@ -42,7 +43,7 @@ export class WebsocketService {
         }
       })
     } catch (e) {
-      console.error(e)
+      this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
       socket.close()
     }
   }

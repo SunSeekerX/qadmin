@@ -24,18 +24,20 @@ export class MonDiagProfileBusService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit() {
     this.subClient = this.redis.duplicate()
-    this.subClient.on('error', e => { console.error(e); this.logger.warn(`采样总线订阅连接错误: ${e.message}`) })
+    this.subClient.on('error', e => this.logger.warn(`采样总线订阅连接错误: ${e.message}\n${e.stack || e.message}`))
     attachRedisConnLog(this.subClient, 'diagProfileBus', { skipError: true })
     await this.subClient.subscribe(DiagProfileKeys.cmdChannel)
     this.subClient.on('message', (channel, message) => {
-      if (channel === DiagProfileKeys.cmdChannel) this.handleCommand(message).catch(e => console.error(e))
+      if (channel === DiagProfileKeys.cmdChannel) {
+        this.handleCommand(message).catch(e => this.logger.error(e instanceof Error ? (e.stack || e.message) : String(e)))
+      }
     })
     this.logger.log('CPU 采样指令总线已订阅')
   }
 
   async onModuleDestroy() {
     if (!this.subClient) return
-    await this.subClient.unsubscribe(DiagProfileKeys.cmdChannel).catch(e => console.error(e))
+    await this.subClient.unsubscribe(DiagProfileKeys.cmdChannel).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     this.subClient.disconnect()
     this.subClient = null
   }
@@ -47,14 +49,14 @@ export class MonDiagProfileBusService implements OnModuleInit, OnModuleDestroy {
     const top = Math.min(200, Math.max(1, Number(cmd.top) || 30))
     const result = await this.profileLocalSafe(seconds, top, !!cmd.raw)
     await this.redis.set(DiagProfileKeys.result(cmd.requestId, WORKER_ID), JSON.stringify(result), 'EX', DiagProfileKeyTTL.RESULT)
-      .catch(e => { console.error(e); this.logger.warn(`采样结果写回失败: ${e.message}`) })
+      .catch(e => this.logger.warn(`采样结果写回失败: ${e.message}\n${e.stack || e.message}`))
   }
 
   private async profileLocalSafe(seconds: number, top: number, raw: boolean) {
     try {
       return await this.diagnostics.runCpuProfile(seconds, top, raw)
     } catch (e: any) {
-      console.error(e)
+      this.logger.error(e instanceof Error ? (e.stack || e.message) : String(e))
       return { workerId: WORKER_ID, lang: WORKER_LANG, pid: process.pid, error: e.message || '采样失败' }
     }
   }
@@ -98,7 +100,7 @@ export class MonDiagProfileBusService implements OnModuleInit, OnModuleDestroy {
     while (Date.now() < deadline) {
       const json = await this.redis.get(key)
       if (json) {
-        await this.redis.del(key).catch(e => console.error(e))
+        await this.redis.del(key).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
         return JSON.parse(json)
       }
       await new Promise(r => setTimeout(r, 250))

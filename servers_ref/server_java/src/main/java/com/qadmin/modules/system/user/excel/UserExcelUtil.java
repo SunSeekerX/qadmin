@@ -14,12 +14,16 @@ import com.qadmin.common.ApiException;
 import com.qadmin.modules.system.dict.entity.DictData;
 import com.qadmin.modules.system.user.entity.User;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.multipart.MultipartFile;
 
 // 用户导入导出工具（对齐 NestJS excel.service + server_go user_handler）
 // 导出列：userId/userName/nickName/phonenumber/status（status 用 sys_normal_disable 字典翻译）
 // 导入/模板列：userName/nickName/phonenumber/password/status，两行表头（第1行 propertyKey，第2行中文名）
 public final class UserExcelUtil {
+
+  private static final Logger log = LoggerFactory.getLogger(UserExcelUtil.class);
 
   private UserExcelUtil() {}
 
@@ -78,7 +82,7 @@ public final class UserExcelUtil {
     try {
       raw = EasyExcel.read(file.getInputStream()).sheet().headRowNumber(0).doReadSync();
     } catch (IOException e) {
-      e.printStackTrace();
+      log.error("excel import parse failed", e);
       throw new ApiException("文件格式错误");
     }
     if (raw == null || raw.size() < 2) throw new ApiException("文件格式错误");
@@ -182,7 +186,7 @@ public final class UserExcelUtil {
       EasyExcel.write(response.getOutputStream()).head(head).sheet("表格1").doWrite(data);
     } catch (Exception e) {
       // 导出失败打印完整堆栈
-      e.printStackTrace();
+      log.error("excel export failed", e);
       throw new ApiException("导出失败：" + e.getMessage());
     }
   }

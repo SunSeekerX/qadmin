@@ -18,6 +18,8 @@ import com.qadmin.common.anno.RequiresPermissions;
 import com.qadmin.modules.infra.file.dto.FileDto;
 import com.qadmin.modules.infra.file.entity.FileRecord;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -35,6 +37,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("infra/file")
 public class FileController {
 
+  private static final Logger log = LoggerFactory.getLogger(FileController.class);
   private final FileService fileService;
 
   public FileController(FileService fileService) {
@@ -70,7 +73,7 @@ public class FileController {
       response.getOutputStream().write(fc.getContent());
       response.getOutputStream().flush();
     } catch (IOException e) {
-      e.printStackTrace();
+      log.error("download file failed id={}", id, e);
       throw new ApiException("下载文件失败");
     }
   }

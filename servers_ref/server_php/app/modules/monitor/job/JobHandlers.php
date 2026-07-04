@@ -4,6 +4,7 @@ namespace app\modules\monitor\job;
 
 use support\Db;
 use app\common\DistributedLock;
+use app\common\Logger;
 use app\modules\system\tenant\TenantContext;
 use app\modules\system\tenant\TenantService;
 use Workerman\Timer;
@@ -86,7 +87,7 @@ class JobHandlers
                         try {
                             $runner();
                         } catch (\Throwable $e) {
-                            echo $e->getTraceAsString() . "\n";
+                            Logger::error('job', $e->getTraceAsString());
                         }
                     });
                 }, [], false);
@@ -98,7 +99,7 @@ class JobHandlers
                             $timerId = null;
                         }
                     } catch (\Throwable $e) {
-                        echo $e->getTraceAsString() . "\n";
+                        Logger::error('job', $e->getTraceAsString());
                         if ($timerId !== null) {
                             Timer::del($timerId);
                             $timerId = null;
@@ -119,7 +120,7 @@ class JobHandlers
             $status = '1';
             $exception = $e->getMessage();
             $message = '执行失败';
-            echo $e->getTraceAsString() . "\n";
+            Logger::error('job', $e->getTraceAsString());
         } finally {
             if ($runLockKey !== null && $runLockToken !== null) {
                 DistributedLock::release($runLockKey, $runLockToken);
@@ -138,7 +139,7 @@ class JobHandlers
                 'create_time' => gmdate('Y-m-d H:i:s'),
             ]);
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n";
+            Logger::error('job', $e->getTraceAsString());
         }
         return ['executed' => true, 'status' => $status, 'message' => $message];
     }

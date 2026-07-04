@@ -13,11 +13,15 @@ import com.qadmin.common.ApiException;
 import com.qadmin.modules.system.dict.entity.DictData;
 import com.qadmin.modules.system.dict.entity.DictType;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 // 字典导出工具（对齐 NestJS excel.service + dict_type/dict_data 实体 @Excel）
 // 显式组装列，规避 DictType/DictData 继承 BaseEntity 导致父类字段被 easyexcel 默认导出
 // status 用 sys_normal_disable 字典翻译为中文标签（对齐 NestJS @Excel dictType: 'sys_normal_disable'）
 public final class DictExcelUtil {
+
+  private static final Logger log = LoggerFactory.getLogger(DictExcelUtil.class);
 
   private DictExcelUtil() {}
 
@@ -86,7 +90,7 @@ public final class DictExcelUtil {
       EasyExcel.write(response.getOutputStream()).head(head).sheet("表格1").doWrite(data);
     } catch (Exception e) {
       // 导出失败打印完整堆栈
-      e.printStackTrace();
+      log.error("excel export failed", e);
       throw new ApiException("导出失败：" + e.getMessage());
     }
   }

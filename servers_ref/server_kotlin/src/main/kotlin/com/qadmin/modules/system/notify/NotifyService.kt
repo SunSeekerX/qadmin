@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.metadata.OrderItem
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page
 import com.qadmin.common.ApiException
 import com.qadmin.modules.infra.websocket.WebsocketService
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -19,6 +20,8 @@ class NotifyService(
     private val messageMapper: NotifyMessageMapper,
     private val websocketService: WebsocketService,
 ) {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     // ========== 模板管理 ==========
 
@@ -89,8 +92,7 @@ class NotifyService(
         try {
             websocketService.sendToUser(userId, "notify", mapOf("content" to message.templateContent))
         } catch (e: Exception) {
-            System.err.println("[Notify] WS push failed userId=$userId")
-            e.printStackTrace()
+            log.warn("WS push failed userId=$userId", e)
         }
     }
 
@@ -129,8 +131,7 @@ class NotifyService(
             try {
                 websocketService.sendToUser(userId, "notify", mapOf("content" to content))
             } catch (e: Exception) {
-                System.err.println("[Notify] WS push failed userId=$userId")
-                e.printStackTrace()
+                log.warn("WS push failed userId=$userId", e)
             }
         }
     }

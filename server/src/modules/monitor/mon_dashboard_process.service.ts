@@ -1,7 +1,7 @@
 import { monitorEventLoopDelay, PerformanceObserver } from 'perf_hooks'
 import * as v8 from 'v8'
 
-import { Injectable, OnModuleDestroy } from '@nestjs/common'
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common'
 import { InjectRedis } from '@nestjs-modules/ioredis'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { DataSource } from 'typeorm'
@@ -35,6 +35,8 @@ export interface SystemProcessMetrics {
 
 @Injectable()
 export class MonProcessMetricsService implements OnModuleDestroy {
+  private readonly logger = new Logger(MonProcessMetricsService.name)
+
   constructor(
     @InjectRedis() private readonly redis: Redis,
     @InjectDataSource() private readonly dataSource: DataSource,
@@ -56,7 +58,7 @@ export class MonProcessMetricsService implements OnModuleDestroy {
         }
       })
       this.gcObserver.observe({ entryTypes: ['gc'] })
-    } catch (e) { console.error(e) }
+    } catch (e) { this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)) }
   }
 
   private eventLoopMonitor: ReturnType<typeof monitorEventLoopDelay>
@@ -106,7 +108,7 @@ export class MonProcessMetricsService implements OnModuleDestroy {
 
     // Node.js 内部 API，无公开替代方案，降级返回 -1
     let handles = -1
-    try { handles = (process as NodeJS.Process & { _getActiveHandles: () => unknown[] })._getActiveHandles().length } catch (e) { console.error(e) }
+    try { handles = (process as NodeJS.Process & { _getActiveHandles: () => unknown[] })._getActiveHandles().length } catch (e) { this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)) }
 
     const result: SystemProcessMetrics = {
       memory: { rss: mem.rss, heapUsed: mem.heapUsed, heapTotal: mem.heapTotal, external: mem.external, arrayBuffers: mem.arrayBuffers, heapSizeLimit: heap.heap_size_limit },
@@ -136,7 +138,7 @@ export class MonProcessMetricsService implements OnModuleDestroy {
         queued: pool._connectionQueue?.length ?? 0,
         limit: pool.config?.connectionLimit ?? 0,
       }
-    } catch (e) { console.error(e); return { total: 0, free: 0, queued: 0, limit: 0 } }
+    } catch (e) { this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)); return { total: 0, free: 0, queued: 0, limit: 0 } }
   }
 
   // ========== MySQL 服务端状态（3 秒缓存）==========
@@ -168,7 +170,7 @@ export class MonProcessMetricsService implements OnModuleDestroy {
       }
       this.mysqlServerCacheAt = now
     } catch (e) {
-      console.error(e)
+      this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
       if (!this.mysqlServerCache) this.mysqlServerCache = empty
     }
     return this.mysqlServerCache
@@ -196,7 +198,7 @@ export class MonProcessMetricsService implements OnModuleDestroy {
       }
       this.redisCacheAt = now
     } catch (e) {
-      console.error(e)
+      this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
       if (!this.redisCache) this.redisCache = empty
     }
     return this.redisCache

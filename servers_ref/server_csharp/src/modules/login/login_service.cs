@@ -141,7 +141,7 @@ public sealed class LoginService
                     break;
                 }
             }
-            catch (Exception e) { Console.Error.WriteLine(e); }
+            catch (Exception e) { Serilog.Log.ForContext<LoginService>().Warning(e, "解析在线会话失败"); }
         }
         // 兼容旧格式单键
         await Redis.KeyDeleteAsync(RedisKeys.AdminOnline(uid));
@@ -192,7 +192,7 @@ public sealed class LoginService
                 Status = "1", Msg = msg, LoginTime = DateTime.UtcNow,
             }).ExecuteCommandAsync();
         }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { Serilog.Log.ForContext<LoginService>().Warning(e, "写登录失败日志失败"); }
     }
 
     private async Task ClearOnlineSessionsAsync(int uid)

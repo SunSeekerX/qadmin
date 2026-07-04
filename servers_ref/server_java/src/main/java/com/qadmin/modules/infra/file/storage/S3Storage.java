@@ -14,12 +14,15 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 import com.qadmin.common.ApiException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 // S3 兼容存储（对齐 NestJS storage/file_storage.ts S3Storage）
 // AWS SDK v2，pathStyleAccessEnabled=true 兼容 MinIO/阿里云 OSS/腾讯云 COS/七牛 等 S3 网关
 // URL = domain（配了则用）或 endpoint/bucket，再 + / + storagePath
 public class S3Storage implements FileStorage {
 
+  private static final Logger log = LoggerFactory.getLogger(S3Storage.class);
   private final StorageConfig config;
   private final S3Client client;
 
@@ -58,7 +61,7 @@ public class S3Storage implements FileStorage {
       GetObjectRequest req = GetObjectRequest.builder().bucket(config.getBucket()).key(storagePath).build();
       return client.getObject(req, ResponseTransformer.toBytes()).asByteArray();
     } catch (RuntimeException e) {
-      e.printStackTrace();
+      log.error("read file failed", e);
       throw new ApiException("读取文件失败");
     }
   }

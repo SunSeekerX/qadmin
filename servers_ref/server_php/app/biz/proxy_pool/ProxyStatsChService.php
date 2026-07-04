@@ -6,6 +6,7 @@ use support\Redis;
 use app\common\ClickHouse;
 use app\common\ClickHouseUnavailableException;
 use app\common\DistributedLock;
+use app\common\Logger;
 use app\common\RedisKeys;
 
 // 代理池 ClickHouse 统计服务（逐行对齐 NestJS proxy_stats_ch.service.ts）
@@ -37,7 +38,7 @@ class ProxyStatsChService
             Redis::lTrim(RedisKeys::PROXY_CH_REQUEST_BUFFER, -RedisKeys::PROXY_CH_REQUEST_BUFFER_MAX, -1);
         } catch (\Throwable $e) {
             // 非热路径补充记录，失败打全堆栈后忽略，不影响探测主流程
-            echo $e->getTraceAsString() . "\n[proxy_stats_ch] 请求日志入 buffer 失败: {$e->getMessage()}\n";
+            Logger::error('proxy_stats_ch', "请求日志入 buffer 失败: {$e->getMessage()}\n" . $e->getTraceAsString());
         }
     }
 
@@ -62,7 +63,7 @@ class ProxyStatsChService
             Redis::rPush(RedisKeys::PROXY_CH_SWITCH_BUFFER, $entry);
             Redis::lTrim(RedisKeys::PROXY_CH_SWITCH_BUFFER, -RedisKeys::PROXY_CH_SWITCH_BUFFER_MAX, -1);
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[proxy_stats_ch] 切换日志入 buffer 失败: {$e->getMessage()}\n";
+            Logger::error('proxy_stats_ch', "切换日志入 buffer 失败: {$e->getMessage()}\n" . $e->getTraceAsString());
         }
     }
 
@@ -148,9 +149,9 @@ class ProxyStatsChService
             // 写成功，移除已处理的头部 count($raw) 条（期间新 RPUSH 在尾部，不受影响）
             Redis::lTrim($key, count($raw), -1);
         } catch (ClickHouseUnavailableException $e) {
-            echo "[proxy_stats_ch] {$label} flush 降级，保留 " . count($raw) . " 条待重试: {$e->getMessage()}\n";
+            Logger::warning('proxy_stats_ch', "{$label} flush 降级，保留 " . count($raw) . " 条待重试: {$e->getMessage()}");
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[proxy_stats_ch] {$label} flush 异常，保留 " . count($raw) . " 条: {$e->getMessage()}\n";
+            Logger::error('proxy_stats_ch', "{$label} flush 异常，保留 " . count($raw) . " 条: {$e->getMessage()}\n" . $e->getTraceAsString());
         }
     }
 
@@ -188,7 +189,7 @@ class ProxyStatsChService
                 'summary' => self::querySummary($interval),
             ];
         } catch (ClickHouseUnavailableException $e) {
-            echo "[proxy_stats_ch] dashboard 降级: {$e->getMessage()}\n";
+            Logger::warning('proxy_stats_ch', "dashboard 降级: {$e->getMessage()}");
             return [
                 'connected' => false,
                 'errorStats' => ['byProxy' => [], 'byContext' => []],
@@ -249,7 +250,7 @@ class ProxyStatsChService
                 $params
             );
         } catch (ClickHouseUnavailableException $e) {
-            echo "[proxy_stats_ch] latency-trend 降级: {$e->getMessage()}\n";
+            Logger::warning('proxy_stats_ch', "latency-trend 降级: {$e->getMessage()}");
             return [];
         }
     }
@@ -264,7 +265,7 @@ class ProxyStatsChService
                 ['proxyId' => $proxyId]
             );
         } catch (ClickHouseUnavailableException $e) {
-            echo "[proxy_stats_ch] context-history 降级: {$e->getMessage()}\n";
+            Logger::warning('proxy_stats_ch', "context-history 降级: {$e->getMessage()}");
             return [];
         }
     }
@@ -295,7 +296,7 @@ class ProxyStatsChService
             $countRows = ClickHouse::query("SELECT count() AS cnt FROM biz_proxy_switch_log WHERE $where", $queryParams);
             return ['connected' => true, 'rows' => $rows, 'total' => (int) ($countRows[0]['cnt'] ?? 0)];
         } catch (ClickHouseUnavailableException $e) {
-            echo "[proxy_stats_ch] switch-logs 降级: {$e->getMessage()}\n";
+            Logger::warning('proxy_stats_ch', "switch-logs 降级: {$e->getMessage()}");
             return ['connected' => false, 'rows' => [], 'total' => 0];
         }
     }

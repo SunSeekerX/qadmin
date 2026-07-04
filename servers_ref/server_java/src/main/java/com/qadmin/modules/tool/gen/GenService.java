@@ -28,6 +28,8 @@ import com.qadmin.modules.tool.gen.entity.GenTable;
 import com.qadmin.modules.tool.gen.entity.GenTableColumn;
 import com.qadmin.modules.tool.gen.mapper.GenTableColumnMapper;
 import com.qadmin.modules.tool.gen.mapper.GenTableMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -36,6 +38,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class GenService {
 
+  private static final Logger log = LoggerFactory.getLogger(GenService.class);
   // 表名合法性：仅字母数字下划线（防注入）
   private static final Pattern NAME_REGEX = Pattern.compile("^[a-zA-Z0-9_]+$");
 
@@ -212,7 +215,7 @@ public class GenService {
         Files.writeString(full, entry.getValue(), StandardCharsets.UTF_8);
       }
     } catch (IOException e) {
-      e.printStackTrace();
+      log.error("gen code to disk failed", e);
       throw new ApiException("生成失败：" + e.getMessage());
     }
     Map<String, String> result = new LinkedHashMap<>();
@@ -255,7 +258,7 @@ public class GenService {
         }
       }
     } catch (IOException e) {
-      e.printStackTrace();
+      log.error("gen code zip failed", e);
       throw new ApiException("打包失败：" + e.getMessage());
     }
     return baos.toByteArray();

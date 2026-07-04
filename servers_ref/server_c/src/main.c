@@ -9,6 +9,7 @@
 #include "handlers.h"
 #include "common/i18n_catalog.h"
 #include "common/http.h"
+#include "common/log.h"
 
 #include <microhttpd.h>
 #include <signal.h>
@@ -162,17 +163,17 @@ int main(void) {
       MHD_OPTION_NOTIFY_COMPLETED, &on_request_completed, NULL,
       MHD_OPTION_END);
   if (daemon == NULL) {
-    fprintf(stderr, "[main] MHD 启动失败，端口 %d\n", g_env.server_port);
+    log_error("main", "MHD 启动失败，端口 %d", g_env.server_port);
     return 1;
   }
-  printf("[main] qadmin server_c 已启动 :%d  prefix=%s\n",
-         g_env.server_port, g_env.api_global_prefix);
+  log_info("main", "qadmin server_c 已启动 :%d  prefix=%s",
+           g_env.server_port, g_env.api_global_prefix);
 
   signal(SIGINT, on_signal);
   signal(SIGTERM, on_signal);
   while (g_running) sleep(1);
 
   MHD_stop_daemon(daemon);
-  printf("[main] 已停止\n");
+  log_info("main", "已停止");
   return 0;
 }

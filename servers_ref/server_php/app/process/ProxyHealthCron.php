@@ -6,6 +6,7 @@ use Workerman\Worker;
 use Workerman\Timer;
 use app\biz\proxy_pool\ProxyHealthService;
 use app\biz\proxy_pool\ProxyPoolService;
+use app\common\Logger;
 
 // 代理健康检查调度（对齐 NestJS ProxyHealthService '0 */2'、Go 120s、Py 偶数分钟）
 // 每分钟 tick，偶数分钟才真正执行；cronEnabled 开启时抢 leader 锁（health_check_lock），
@@ -21,7 +22,7 @@ class ProxyHealthCron
         try {
             ProxyPoolService::ensureRedisStateSeeded();
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[proxy] 启动种子失败: {$e->getMessage()}\n";
+            Logger::error('proxy', "启动种子失败: {$e->getMessage()}\n" . $e->getTraceAsString());
         }
 
         Timer::add(60, function () {
@@ -32,9 +33,9 @@ class ProxyHealthCron
             try {
                 ProxyHealthService::cronCheckAllProxies();
             } catch (\Throwable $e) {
-                echo $e->getTraceAsString() . "\n[proxy] 健康检查调度异常: {$e->getMessage()}\n";
+                Logger::error('proxy', "健康检查调度异常: {$e->getMessage()}\n" . $e->getTraceAsString());
             }
         });
-        echo "[proxy] 健康检查调度启动\n";
+        Logger::info('proxy', '健康检查调度启动');
     }
 }

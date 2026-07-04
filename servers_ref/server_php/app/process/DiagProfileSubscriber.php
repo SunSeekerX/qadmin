@@ -4,6 +4,7 @@ namespace app\process;
 
 use Workerman\Worker;
 use support\Redis;
+use app\common\Logger;
 use app\common\RedisKeys;
 use app\modules\monitor\diagnostics\DiagnosticsService;
 
@@ -25,13 +26,13 @@ class DiagProfileSubscriber
     public function onWorkerStart(Worker $worker): void
     {
         $this->workerId = DiagnosticsService::selfWorkerId();
-        echo "[diag] 采样指令总线订阅进程启动: {$this->workerId}\n";
+        Logger::info('diag', "采样指令总线订阅进程启动: {$this->workerId}");
         // 阻塞订阅循环：异常后退避重连，绝不让进程退出
         while (true) {
             try {
                 $this->loop();
             } catch (\Throwable $e) {
-                echo $e->getTraceAsString() . "\n[diag] 订阅循环异常，3 秒后重连: {$e->getMessage()}\n";
+                Logger::error('diag', "订阅循环异常，3 秒后重连: {$e->getMessage()}\n" . $e->getTraceAsString());
                 sleep(3);
             }
         }
@@ -62,7 +63,7 @@ class DiagProfileSubscriber
         try {
             $this->handleCommand($payload);
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[diag] 指令处理异常: {$e->getMessage()}\n";
+            Logger::error('diag', "指令处理异常: {$e->getMessage()}\n" . $e->getTraceAsString());
         }
     }
 
@@ -80,7 +81,7 @@ class DiagProfileSubscriber
         try {
             Redis::set($key, json_encode($result, JSON_UNESCAPED_UNICODE), 'EX', RedisKeys::TTL_DIAG_PROFILE_RESULT);
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[diag] 采样结果写回失败: {$e->getMessage()}\n";
+            Logger::error('diag', "采样结果写回失败: {$e->getMessage()}\n" . $e->getTraceAsString());
         }
     }
 }

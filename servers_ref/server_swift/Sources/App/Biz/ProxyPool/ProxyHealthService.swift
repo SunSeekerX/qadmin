@@ -139,7 +139,7 @@ enum ProxyHealthService {
             result = HealthCheckResult(healthy: healthy, latencyMs: latencyMs, statusCode: code, request: requestCtx)
         } catch {
             let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
-            print(error)
+            Logger(label: "ProxyHealth").report(error: error)
             result = HealthCheckResult(healthy: false, latencyMs: latencyMs, error: String(describing: error), request: requestCtx)
         }
         try? await client.shutdown()
@@ -226,7 +226,7 @@ enum ProxyHealthService {
             _ = try await redis.send(command: "LTRIM", with: [RESPValue(from: key), RESPValue(from: 0), RESPValue(from: ProxyPoolKeyLimits.healthHistoryMax - 1)]).get()
             _ = try await redis.send(command: "EXPIRE", with: [RESPValue(from: key), RESPValue(from: ProxyPoolKeyTTL.healthHistorySec)]).get()
         } catch {
-            print(error)
+            Logger(label: "ProxyHealth").report(error: error)
         }
     }
 
@@ -279,7 +279,7 @@ enum ProxyHealthService {
                 items.append(["target": "base_connectivity", "status": "fail", "httpStatus": code, "latencyMs": latency, "message": "意外状态码 \(code)"])
             }
         } catch {
-            print(error)
+            Logger(label: "ProxyHealth").report(error: error)
             items.append(["target": "base_connectivity", "status": "fail", "latencyMs": Int(Date().timeIntervalSince(baseStart) * 1000), "message": "无法获取出口 IP"])
         }
 
@@ -299,7 +299,7 @@ enum ProxyHealthService {
                 let res = try await client.execute(r, timeout: .seconds(10))
                 items.append(judgeUpstream(target: us.target, httpStatus: Int(res.status.code), latencyMs: Int(Date().timeIntervalSince(start) * 1000), allowed: us.allowed))
             } catch {
-                print(error)
+                Logger(label: "ProxyHealth").report(error: error)
                 items.append(["target": us.target, "status": "fail", "latencyMs": Int(Date().timeIntervalSince(start) * 1000), "message": String(describing: error).prefix(200).description])
             }
         }

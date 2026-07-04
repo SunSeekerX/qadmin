@@ -7,6 +7,9 @@ from sqlalchemy import text
 
 from app.infra.redis import redis
 from app.libs import utc_now
+from app.log import get_logger
+
+logger = get_logger("monitor")
 
 # Redis 内存快照 List key（与 Nest/Go/Rust 字面量一致）
 SYS_MEM_SNAPSHOT_KEY = "qadmin:sys:mem_snapshot"
@@ -86,12 +89,9 @@ async def get_table_size_trend(db, table_name: str, days: int) -> list[dict]:
     )
     try:
         rows = (await db.execute(sql, {"tableName": table_name, "cutoff": cutoff})).mappings().all()
-    except Exception as e:
+    except Exception:
         # 快照表不存在或查询失败时返回空（对齐 Go 查询失败兜底）
-        import traceback
-
-        traceback.print_exc()
-        print(f"[monitor] 查询表大小趋势失败 table={table_name}: {e}")
+        logger.exception(f"查询表大小趋势失败 table={table_name}")
         return []
     return [
         {

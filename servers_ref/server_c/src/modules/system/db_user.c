@@ -4,6 +4,7 @@
 // 用户输入一律 db_escape 转义；程序数据（id 数组）直接拼。列名/逻辑逐字对齐 NestJS sys_user.service.ts
 #include "common/db_rbac.h"
 #include "common/db_internal.h"
+#include "common/log.h"
 
 #include <mysql/mysql.h>
 #include <cjson/cJSON.h>
@@ -17,7 +18,7 @@
 // 执行 SELECT，返回结果集（调用方 mysql_free_result）。失败打印并返回 NULL
 static MYSQL_RES *q(const char *sql) {
   if (mysql_query(db_conn(), sql) != 0) {
-    fprintf(stderr, "[db_user] 查询失败: %s\nSQL: %s\n", mysql_error(db_conn()), sql);
+    log_error("db_user", "查询失败: %s\nSQL: %s", mysql_error(db_conn()), sql);
     return NULL;
   }
   return mysql_store_result(db_conn());
@@ -26,7 +27,7 @@ static MYSQL_RES *q(const char *sql) {
 // 执行非 SELECT（INSERT/UPDATE/DELETE）。成功返回 true。调用方持锁
 static bool exec(const char *sql) {
   if (mysql_query(db_conn(), sql) != 0) {
-    fprintf(stderr, "[db_user] 执行失败: %s\nSQL: %s\n", mysql_error(db_conn()), sql);
+    log_error("db_user", "执行失败: %s\nSQL: %s", mysql_error(db_conn()), sql);
     return false;
   }
   return true;

@@ -67,8 +67,7 @@ public sealed class ResourceCollectorService : BackgroundService
             }
             catch (Exception e)
             {
-                Console.Error.WriteLine(e);
-                _logger.LogError("[{LockName}] 采集失败", lockName);
+                _logger.LogError(e, "[{LockName}] 采集失败", lockName);
             }
         }
     }
@@ -130,7 +129,7 @@ public sealed class ResourceCollectorService : BackgroundService
                 var usage = await db.ExecuteAsync("MEMORY", "USAGE", keyStr);
                 if (!usage.IsNull) bytes = (long)usage;
             }
-            catch (Exception e) { Console.Error.WriteLine(e); }
+            catch (Exception e) { _logger.LogWarning(e, "Redis MEMORY USAGE 采样失败"); }
             var type = (await db.KeyTypeAsync(key)).ToString().ToLowerInvariant();
             var expiry = await db.KeyTimeToLiveAsync(key);
             var ttl = expiry.HasValue ? (long)expiry.Value.TotalSeconds : -1;

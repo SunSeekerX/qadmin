@@ -14,8 +14,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const response = ctx.getResponse()
     const { status, result } = this.errorResult(exception)
     if (status >= 500) {
-      console.error(exception)
-      AllExceptionsFilter.logger.error(`${status} ${result.msg}`)
+      AllExceptionsFilter.logger.error(exception instanceof Error ? `${status} ${result.msg}\n${exception.stack || exception.message}` : `${status} ${result.msg}`)
     }
     response.header('Content-Type', 'application/json; charset=utf-8')
     response.status(status).json(result)

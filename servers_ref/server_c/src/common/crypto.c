@@ -7,6 +7,7 @@
 // 注：本文件与 mail/sms 模块共用，多任务并行可能重复创建（主控去重，见 openDecisions）
 #include "common/crypto.h"
 #include "common/env.h"
+#include "common/log.h"
 
 #include <openssl/evp.h>
 #include <openssl/sha.h>
@@ -76,7 +77,7 @@ static int b64_decode(const char *in, unsigned char *out, int out_cap) {
 static bool derive_key(unsigned char key[32]) {
   const char *secret = g_env.field_encrypt_key;
   if (!secret || secret[0] == '\0') {
-    fprintf(stderr, "[crypto] 未配置 FIELD_ENCRYPT_KEY，无法使用字段加密\n");
+    log_warn("crypto", "未配置 FIELD_ENCRYPT_KEY，无法使用字段加密");
     return false;
   }
   SHA256((const unsigned char *)secret, strlen(secret), key);
@@ -172,7 +173,7 @@ char *crypto_decrypt_field(const char *stored) {
 
   if (!ok) {
     free(pt);
-    fprintf(stderr, "[crypto] 字段解密失败（历史明文或密钥变更），原样返回\n");
+    log_warn("crypto", "字段解密失败（历史明文或密钥变更），原样返回");
     return strdup(stored);
   }
   pt[ptlen] = '\0';

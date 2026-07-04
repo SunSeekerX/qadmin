@@ -47,7 +47,7 @@ class ClickHouse
             self::$available = true;
         } catch (\Throwable $e) {
             self::$available = false;
-            echo $e->getTraceAsString() . "\n[clickhouse] 探活失败: {$e->getMessage()}\n";
+            Logger::error('clickhouse', "探活失败: {$e->getMessage()}\n" . $e->getTraceAsString());
             throw new ClickHouseUnavailableException();
         }
     }
@@ -71,7 +71,7 @@ class ClickHouse
         } catch (ClickHouseUnavailableException $e) {
             throw $e;
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[clickhouse] 查询失败: " . substr($sql, 0, 200) . " | {$e->getMessage()}\n";
+            Logger::error('clickhouse', "查询失败: " . substr($sql, 0, 200) . " | {$e->getMessage()}\n" . $e->getTraceAsString());
             throw new ClickHouseUnavailableException();
         }
     }
@@ -85,7 +85,7 @@ class ClickHouse
         } catch (ClickHouseUnavailableException $e) {
             throw $e;
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[clickhouse] 命令失败: " . substr($sql, 0, 200) . " | {$e->getMessage()}\n";
+            Logger::error('clickhouse', "命令失败: " . substr($sql, 0, 200) . " | {$e->getMessage()}\n" . $e->getTraceAsString());
             throw new ClickHouseUnavailableException();
         }
     }
@@ -115,7 +115,7 @@ class ClickHouse
         } catch (ClickHouseUnavailableException $e) {
             throw $e;
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[clickhouse] 写入失败: $table | {$e->getMessage()}\n";
+            Logger::error('clickhouse', "写入失败: $table | {$e->getMessage()}\n" . $e->getTraceAsString());
             throw new ClickHouseUnavailableException();
         }
     }

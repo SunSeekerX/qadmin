@@ -48,12 +48,14 @@ where
     let level = meta.level();
 
     // [Rust] PID  - YYYY/MM/DD HH:mm:ss  LEVEL [target] message
+    // 颜色跟随 colors::init 全局开关：prod 关颜色后本 formatter 输出纯文本，可直接落盘
+    let color_on = colors::is_color_enabled();
     let bj_now = chrono::Utc::now().with_timezone(&biz_tz());
     write!(
       writer,
       "{yellow}[Rust]{reset} {pid}  - {time}  {level_colored} {yellow}[{target}]{reset} ",
-      yellow = colors::YELLOW,
-      reset = colors::RESET,
+      yellow = if color_on { colors::YELLOW } else { "" },
+      reset = if color_on { colors::RESET } else { "" },
       pid = self.pid,
       time = bj_now.format("%Y/%m/%d %H:%M:%S"),
       level_colored = color_level(level),
@@ -115,6 +117,9 @@ fn level_str(level: &Level) -> &'static str {
 }
 
 fn color_level(level: &Level) -> String {
+  if !colors::is_color_enabled() {
+    return level_str(level).to_string();
+  }
   let color = match *level {
     Level::TRACE => colors::GRAY,
     Level::DEBUG => colors::CYAN,

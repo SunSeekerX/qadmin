@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common'
 import { optionalRequire } from 'src/common/optional_require'
 import { SysMailAccount } from './system.entities'
 
@@ -7,6 +8,8 @@ export interface MailSendResult {
   success: boolean
   error?: string
 }
+
+const mailLog = new Logger('MailSender')
 
 export const sendMail = async (account: SysMailAccount, to: string, subject: string, html: string, nickname?: string): Promise<MailSendResult> => {
   try {
@@ -21,7 +24,7 @@ export const sendMail = async (account: SysMailAccount, to: string, subject: str
     await transporter.sendMail({ from, to, subject, html })
     return { success: true }
   } catch (e) {
-    console.error(e)
+    mailLog.warn(e instanceof Error ? (e.stack || e.message) : String(e))
     return { success: false, error: String(e?.message ?? e) }
   }
 }

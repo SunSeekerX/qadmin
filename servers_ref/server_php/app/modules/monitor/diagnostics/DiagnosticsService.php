@@ -6,6 +6,7 @@ use support\Db;
 use support\Redis;
 use app\common\Env;
 use app\common\ApiException;
+use app\common\Logger;
 
 // 系统底座级性能诊断（对齐 NestJS MonDiagnosticsService / server_py mon_diagnostics_service）：
 // CPU 采样 / 实时实测指标 / AI 诊断报告 / 诊断 Key 管理。
@@ -101,7 +102,7 @@ class DiagnosticsService
             }
             return $result;
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[diagnostics] Redis SLOWLOG 获取失败: {$e->getMessage()}\n";
+            Logger::error('diagnostics', "Redis SLOWLOG 获取失败: {$e->getMessage()}\n" . $e->getTraceAsString());
             return [];
         }
     }
@@ -168,7 +169,7 @@ class DiagnosticsService
                 'update_time' => $now,
             ]);
         }
-        echo '[diagnostics] AI 诊断 Key 已' . ($existing ? '重置' : '生成') . "\n";
+        Logger::info('diagnostics', 'AI 诊断 Key 已' . ($existing ? '重置' : '生成'));
         return $key;
     }
 
@@ -237,7 +238,7 @@ class DiagnosticsService
             $procUptime = $sysUptime - $startTicks / $clkTck;
             return $procUptime > 0 ? (int) $procUptime : 0;
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[diagnostics] 计算进程 uptime 失败: {$e->getMessage()}\n";
+            Logger::error('diagnostics', "计算进程 uptime 失败: {$e->getMessage()}\n" . $e->getTraceAsString());
             return 0;
         }
     }

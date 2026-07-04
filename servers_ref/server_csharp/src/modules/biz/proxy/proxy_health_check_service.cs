@@ -30,7 +30,7 @@ public sealed class ProxyHealthCheckService : BackgroundService
         while (!stoppingToken.IsCancellationRequested)
         {
             try { await TickAsync(); }
-            catch (Exception e) { Console.Error.WriteLine(e); }
+            catch (Exception e) { _logger.LogError(e, "[proxyHealthCheck] 执行失败"); }
             try { await Task.Delay(TimeSpan.FromMinutes(2), stoppingToken); }
             catch (TaskCanceledException) { break; }
         }

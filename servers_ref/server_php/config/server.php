@@ -19,7 +19,10 @@ return [
     'max_package_size' => 450 * 1024 * 1024,
     'pid_file' => runtime_path() . '/webman.pid',
     'status_file' => runtime_path() . '/webman.status',
-    'stdout_file' => runtime_path() . '/logs/stdout.log',
-    'log_file' => runtime_path() . '/logs/workerman.log',
+    // Workerman 框架日志（stdout 重定向 + 运行时 lifecycle/错误日志）走进程 stdout/stderr，
+    // 由容器 entrypoint tee 落盘 app.log/err.log 并轮转，与应用 Monolog(NestSplitStreamHandler) 同一管道；
+    // 不再写 runtime/logs/*（未挂载、不轮转、游离于统一方案）。dev 本机跑仍照常输出到终端。
+    'stdout_file' => '/dev/stdout',
+    'log_file' => '/dev/stderr',
     'max_request' => 1000000,
 ];

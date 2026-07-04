@@ -6,6 +6,7 @@ use Workerman\Worker;
 use Workerman\Timer;
 use app\common\RedisKeys;
 use app\common\DistributedLock;
+use app\common\Logger;
 
 use app\modules\monitor\resource\ResourceService;
 
@@ -37,7 +38,7 @@ class ResourceCollector
             Timer::add(self::TABLE_SIZE_INTERVAL, fn () => $this->safe(fn () => $this->collectTableSizes()));
         }, [], false);
 
-        echo "[resource] 采集器启动\n";
+        Logger::info('resource', '采集器启动');
     }
 
     // 抢锁采集一条 redis 内存快照；抢不到静默跳过（其他后端正在采集）
@@ -66,7 +67,7 @@ class ResourceCollector
         try {
             $fn();
         } catch (\Throwable $e) {
-            echo $e->getTraceAsString() . "\n[resource] 后台任务异常: {$e->getMessage()}\n";
+            Logger::error('resource', "后台任务异常: {$e->getMessage()}\n" . $e->getTraceAsString());
         }
     }
 }

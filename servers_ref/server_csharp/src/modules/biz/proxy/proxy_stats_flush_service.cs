@@ -29,7 +29,7 @@ public sealed class ProxyStatsFlushService : BackgroundService
             try { await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken); }
             catch (TaskCanceledException) { break; }
             try { await FlushAsync(); }
-            catch (Exception e) { Console.Error.WriteLine(e); }
+            catch (Exception e) { _logger.LogError(e, "代理统计 flush 异常"); }
         }
     }
 
@@ -51,8 +51,7 @@ public sealed class ProxyStatsFlushService : BackgroundService
                 try { await ch.InsertRequestLogsAsync(requestBatch); }
                 catch (Exception e)
                 {
-                    Console.Error.WriteLine(e);
-                    _logger.LogWarning("代理请求日志 CH flush 失败，回填 {Count} 条", requestBatch.Count);
+                    _logger.LogWarning(e, "代理请求日志 CH flush 失败，回填 {Count} 条", requestBatch.Count);
                     _buffer.RequeueRequestLogs(requestBatch);
                 }
             }
@@ -61,8 +60,7 @@ public sealed class ProxyStatsFlushService : BackgroundService
                 try { await ch.InsertSwitchLogsAsync(switchBatch); }
                 catch (Exception e)
                 {
-                    Console.Error.WriteLine(e);
-                    _logger.LogWarning("切换日志 CH flush 失败，回填 {Count} 条", switchBatch.Count);
+                    _logger.LogWarning(e, "切换日志 CH flush 失败，回填 {Count} 条", switchBatch.Count);
                     _buffer.RequeueSwitchLogs(switchBatch);
                 }
             }
@@ -83,14 +81,14 @@ public sealed class ProxyStatsFlushService : BackgroundService
             if (requestBatch.Count > 0)
             {
                 try { await ch.InsertRequestLogsAsync(requestBatch); }
-                catch (Exception e) { Console.Error.WriteLine(e); _logger.LogError("shutdown 请求日志落盘失败 ({Count} 条丢失)", requestBatch.Count); }
+                catch (Exception e) { _logger.LogError(e, "shutdown 请求日志落盘失败 ({Count} 条丢失)", requestBatch.Count); }
             }
             if (switchBatch.Count > 0)
             {
                 try { await ch.InsertSwitchLogsAsync(switchBatch); }
-                catch (Exception e) { Console.Error.WriteLine(e); _logger.LogError("shutdown 切换日志落盘失败 ({Count} 条丢失)", switchBatch.Count); }
+                catch (Exception e) { _logger.LogError(e, "shutdown 切换日志落盘失败 ({Count} 条丢失)", switchBatch.Count); }
             }
         }
-        catch (Exception e) { Console.Error.WriteLine(e); }
+        catch (Exception e) { _logger.LogWarning(e, "shutdown drain 异常"); }
     }
 }

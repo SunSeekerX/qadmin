@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common'
+import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common'
 import { InjectRedis } from '@nestjs-modules/ioredis'
 import Redis from 'ioredis'
 
@@ -11,6 +11,7 @@ import { MonProcessMetricsService } from './mon_dashboard_process.service'
 @Injectable()
 export class MonWorkerRegistryService implements OnModuleInit, OnModuleDestroy {
   private hbTimer: ReturnType<typeof setInterval>
+  private readonly logger = new Logger(MonWorkerRegistryService.name)
 
   constructor(
     @InjectRedis() private readonly redis: Redis,
@@ -27,7 +28,7 @@ export class MonWorkerRegistryService implements OnModuleInit, OnModuleDestroy {
       await this.redis.set(WorkerKeys.heartbeat(WORKER_ID), '1', 'PX', WorkerTTL.HEARTBEAT_MS)
       await this.writeSnapshot()
     } catch (e) {
-      console.error('[worker registry] 初始注册失败(定时器将重试):', e)
+      this.logger.warn(`[worker registry] 初始注册失败(定时器将重试): ${e instanceof Error ? (e.stack || e.message) : String(e)}`)
     }
 
     // 10s 心跳续期：续 heartbeat + 回写 workers 注册项自愈（HSET 幂等）+ 写 process 快照
@@ -36,15 +37,15 @@ export class MonWorkerRegistryService implements OnModuleInit, OnModuleDestroy {
         .set(WorkerKeys.heartbeat(WORKER_ID), '1', 'PX', WorkerTTL.HEARTBEAT_MS)
         .hset(WorkerKeys.workers, WORKER_ID, buildInfo())
         .exec()
-        .catch((e) => console.error(e))
-      this.writeSnapshot().catch((e) => console.error(e))
+        .catch((e) => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
+      this.writeSnapshot().catch((e) => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }, 10_000)
   }
 
   async onModuleDestroy() {
     clearInterval(this.hbTimer)
-    await this.redis.hdel(WorkerKeys.workers, WORKER_ID).catch((e) => console.error(e))
-    await this.redis.del(WorkerKeys.heartbeat(WORKER_ID), WorkerKeys.snapshot(WORKER_ID, 'process')).catch((e) => console.error(e))
+    await this.redis.hdel(WorkerKeys.workers, WORKER_ID).catch((e) => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
+    await this.redis.del(WorkerKeys.heartbeat(WORKER_ID), WorkerKeys.snapshot(WORKER_ID, 'process')).catch((e) => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
   }
 
   // 写本端 process 快照（供 dashboard 集群视图聚合）
@@ -67,7 +68,7 @@ export class MonWorkerRegistryService implements OnModuleInit, OnModuleDestroy {
     const result: string[] = []
     for (let i = 0; i < wids.length; i++) {
       if (res?.[i]?.[1] === 1) result.push(wids[i])
-      else await this.redis.hdel(WorkerKeys.workers, wids[i]).catch((e) => console.error(e)) // 惰性清理
+      else await this.redis.hdel(WorkerKeys.workers, wids[i]).catch((e) => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))) // 惰性清理
     }
     return result
   }
@@ -83,7 +84,7 @@ export class MonWorkerRegistryService implements OnModuleInit, OnModuleDestroy {
           const info = JSON.parse(json)
           return { id, lang: info.lang, pid: info.pid, hostname: info.hostname, startedAt: info.startedAt }
         } catch (e) {
-          console.error(`worker 注册项 JSON 损坏 ${id}:`, e)
+          this.logger.warn(`worker 注册项 JSON 损坏 ${id}: ${e instanceof Error ? (e.stack || e.message) : String(e)}`)
           return null
         }
       })
@@ -112,7 +113,7 @@ export class MonWorkerRegistryService implements OnModuleInit, OnModuleDestroy {
       try {
         parsed = processJson ? JSON.parse(processJson) : null
       } catch (e) {
-        console.error(`worker 快照 JSON 损坏 ${wid}:`, e)
+        this.logger.warn(`worker 快照 JSON 损坏 ${wid}: ${e instanceof Error ? (e.stack || e.message) : String(e)}`)
       }
       metrics[wid] = parsed
       workers.push({ ...rawWorkers[i], hasMetrics: !!parsed, hasSlots: false })

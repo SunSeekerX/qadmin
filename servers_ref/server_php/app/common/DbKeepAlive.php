@@ -17,11 +17,11 @@ class DbKeepAlive implements Bootstrap
             try {
                 Db::select('SELECT 1');
             } catch (\Throwable $e) {
-                error_log('[db-keepalive] ' . $e->getMessage());
+                Logger::warning('db-keepalive', $e->getMessage());
                 try {
                     Db::connection()->reconnect();
                 } catch (\Throwable $e2) {
-                    error_log((string) $e2);
+                    Logger::error('db-keepalive', (string) $e2);
                 }
             }
         });

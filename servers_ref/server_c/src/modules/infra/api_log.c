@@ -21,6 +21,7 @@
 #include "common/env.h"
 #include "common/http.h"
 #include "common/time_util.h"
+#include "common/log.h"
 
 #include <microhttpd.h>
 #include <cjson/cJSON.h>
@@ -280,18 +281,18 @@ static void record_run(const char *name, time_t started, int run_err) {
 static int run_cleanup(void) {
   int access_days = g_env.api_access_log_retention_days;
   int error_days = g_env.api_error_log_retention_days;
-  printf("[apilog-cron] 清理开始 accessDays=%d errorDays=%d\n", access_days, error_days);
+  log_info("apilog-cron", "清理开始 accessDays=%d errorDays=%d", access_days, error_days);
   if (access_days > 0) {
     char cutoff[32];
     days_ago_utc(access_days, cutoff, sizeof(cutoff));
     long n = db_apilog_clean_before("api_access_log", cutoff);
-    printf("[apilog-cron] 访问日志删除 %ld 条\n", n);
+    log_info("apilog-cron", "访问日志删除 %ld 条", n);
   }
   if (error_days > 0) {
     char cutoff[32];
     days_ago_utc(error_days, cutoff, sizeof(cutoff));
     long n = db_apilog_clean_before("api_error_log", cutoff);
-    printf("[apilog-cron] 错误日志删除 %ld 条\n", n);
+    log_info("apilog-cron", "错误日志删除 %ld 条", n);
   }
   return 0;
 }
@@ -333,8 +334,8 @@ void api_log_cron_start(void) {
   pthread_t tid;
   if (pthread_create(&tid, NULL, apilog_cron_loop, NULL) == 0) {
     pthread_detach(tid);
-    printf("[apilog-cron] API 日志清理定时任务已启动（60s tick）\n");
+    log_info("apilog-cron", "API 日志清理定时任务已启动（60s tick）");
   } else {
-    fprintf(stderr, "[apilog-cron] 调度线程创建失败\n");
+    log_error("apilog-cron", "调度线程创建失败");
   }
 }

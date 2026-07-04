@@ -14,8 +14,11 @@ from app.core.redis_keys import AdminKeys
 from app.db.session import SessionFactory
 from app.infra.redis import redis
 from app.libs import utc_now
+from app.log import get_logger
 from app.modules.infra.api_log.api_log_entities import ApiAccessLog, ApiErrorLog
 from app.modules.monitor.entities import OperLog
+
+logger = get_logger("request_log")
 
 
 def _client_ip(request) -> str:
@@ -54,9 +57,8 @@ async def _run(coro) -> None:
     # 非关键审计写入：await 但失败只打印堆栈，不影响主流程
     try:
         await coro
-    except Exception as e:
-        traceback.print_exc()
-        print(f"[request_log] 审计写入失败: {e}")
+    except Exception:
+        logger.exception("审计写入失败")
 
 
 class RequestLogMiddleware(BaseHTTPMiddleware):

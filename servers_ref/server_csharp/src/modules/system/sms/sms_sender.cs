@@ -77,7 +77,7 @@ internal sealed class DebugSender : ISmsSender
 {
     public Task<SmsSendResult> SendAsync(SmsChannel channel, string mobile, string content, string apiTemplateId, Dictionary<string, object> prms)
     {
-        Console.WriteLine($"[SMS-DEBUG] -> {mobile}: {content}");
+        Serilog.Log.ForContext<DebugSender>().Information("-> {Mobile}: {Content}", mobile, content);
         return Task.FromResult(new SmsSendResult { Success = true });
     }
 }

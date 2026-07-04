@@ -4,6 +4,10 @@
 
 import re
 
+from app.log import get_logger
+
+logger = get_logger("proxy_pool")
+
 # 默认传输层配置（对齐 NestJS DEFAULT_TRANSPORT_CONFIG）
 DEFAULT_TRANSPORT_CONFIG: dict = {
     "tcpNoDelay": True,
@@ -69,8 +73,8 @@ def mask_proxy_url(url: str) -> str:
             netloc = f"***:***@{host}"
             return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
         return url
-    except Exception as e:
-        print(f"[proxy_pool] mask_proxy_url 失败: {e}")
+    except Exception:
+        logger.exception("mask_proxy_url 失败")
         return url
 
 

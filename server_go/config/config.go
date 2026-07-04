@@ -79,6 +79,7 @@ type MonitorConfig struct {
 }
 
 var C Config
+var configFileUsed string
 
 // Load 加载配置文件
 //
@@ -124,8 +125,10 @@ func Load() {
 		panic("jwt_secret 仍为占位值，生产环境拒绝启动：请覆盖为随机密钥")
 	}
 
-	fmt.Printf("config loaded: %s (env=%s)\n", viper.ConfigFileUsed(), env)
+	configFileUsed = viper.ConfigFileUsed()
 }
+
+func ConfigFileUsed() string { return configFileUsed }
 
 // isPlaceholderSecret 判断 jwt_secret 是否仍是提交在仓库里的公开占位值
 func isPlaceholderSecret(secret string) bool {

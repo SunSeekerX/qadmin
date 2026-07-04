@@ -6,8 +6,11 @@ from sqlalchemy import delete, func, select
 
 from app.core.response import ApiException
 from app.libs import utc_now
+from app.log import get_logger
 from app.modules.system.sms_entities import SmsChannel, SmsLog, SmsTemplate
 from app.modules.system.sms_sender import create_sms_sender
+
+logger = get_logger("sms")
 
 
 # 渲染模板内容：{param} 占位替换，缺失的参数原样保留（对齐 NestJS render）
@@ -101,9 +104,7 @@ async def send_sms(db, mobile: str, template_code: str, params: dict | None) -> 
         success = result.success
         error = result.error
     except Exception as e:
-        import traceback
-
-        traceback.print_exc()
+        logger.exception("短信发送失败")
         success = False
         error = str(e)
     # 落日志（日志表只有 create_time，显式控制）

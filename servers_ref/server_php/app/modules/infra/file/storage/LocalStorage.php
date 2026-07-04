@@ -4,6 +4,7 @@ namespace app\modules\infra\file\storage;
 
 use app\common\Env;
 use app\common\ApiException;
+use app\common\Logger;
 
 // 本地磁盘存储（默认）。WSL 多端共享卷：mkdir 0777 + chmod 0777，让 NestJS/Go/Rust/其他 PHP worker 都能读写
 // basePath 缺省时落 Env::uploadPath()（共享上传目录），保证多端读写同一物理目录（对齐项目共享卷约定）
@@ -37,7 +38,7 @@ class LocalStorage implements Storage
     {
         $full = self::joinLocal($this->basePath, $storagePath);
         if (is_file($full) && !@unlink($full)) {
-            error_log("[infra/file] local delete failed: $full");
+            Logger::warning('infra/file', "local delete failed: $full");
         }
     }
 

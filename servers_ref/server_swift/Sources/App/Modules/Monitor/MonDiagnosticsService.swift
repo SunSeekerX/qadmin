@@ -68,7 +68,7 @@ enum MonDiagnosticsService {
                 )
             }
         } catch {
-            print("[diag] Redis SLOWLOG 获取失败: \(error)")
+            Logger(label: "diag").warning("Redis SLOWLOG 获取失败: \(error)")
             return []
         }
     }

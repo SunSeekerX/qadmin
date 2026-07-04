@@ -3,6 +3,7 @@
 namespace app\modules\system\sms;
 
 use app\common\Env;
+use app\common\Logger;
 
 // 短信发送器，逐行对齐 NestJS sms_sender.ts
 // 内置渠道：debug（仅打印，开发用）/ http（通用 HTTP 网关）/ aliyun / tencent
@@ -38,7 +39,7 @@ class SmsSender
     private static function sendDebug(string $mobile, string $content): array
     {
         if (Env::isDev()) {
-            error_log("[SMS-DEBUG] -> $mobile: $content");
+            Logger::debug('sms', "-> $mobile: $content");
         }
         return ['success' => true];
     }
@@ -260,7 +261,7 @@ class SmsSender
         }
         if (Env::isDev()) {
             $ms = (int) ((microtime(true) - $start) * 1000);
-            error_log("[$label] $method $url -> $status (${ms}ms)" . ($curlErr ? " curlErr=$curlErr" : '') . " req=$body resp=$respBody");
+            Logger::debug($label, "$method $url -> $status (${ms}ms)" . ($curlErr ? " curlErr=$curlErr" : '') . " req=$body resp=$respBody");
         }
         // 网络层失败（status=0）按非 2xx 处理，body 为空 -> 上层 json_decode 得 []，走 provider 失败兜底
         return [$status, (string) $respBody];

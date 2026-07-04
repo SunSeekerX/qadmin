@@ -1,5 +1,6 @@
 import Crypto
 import Foundation
+import Logging
 
 // 字段级 AES-256-GCM 加密 —— 逐字对齐跨后端契约 server/src/common/crypto.ts。
 // 算法 aes-256-gcm；密钥 = SHA256(FIELD_ENCRYPT_KEY) 取 32 字节。
@@ -30,7 +31,7 @@ enum CryptoUtil {
             out.append(sealed.ciphertext)            // 密文
             return out.base64EncodedString()
         } catch {
-            print(error)
+            Logger(label: "CryptoUtil").error("\(error)")
             return plain
         }
     }
@@ -47,7 +48,7 @@ enum CryptoUtil {
             let decrypted = try AES.GCM.open(box, using: deriveKey())
             return String(decoding: decrypted, as: UTF8.self)
         } catch {
-            print(error)
+            Logger(label: "CryptoUtil").error("\(error)")
             return stored
         }
     }

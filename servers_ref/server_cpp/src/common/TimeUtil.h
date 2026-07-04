@@ -20,16 +20,22 @@ inline std::mutex& tzMutex() {
   return m;
 }
 
-// UTC time_t → 业务时区墙钟 std::tm（cron 日界判定用）
-inline std::tm utcToBizTm(std::time_t utc) {
+// UTC time_t → 指定业务时区墙钟 std::tm（tz 显式传入，不经 Env::get()）。
+// 供日志 sink 在 Env 就绪前也能用（避免「Env 构造期打日志 → sink → Env::get()」再入）。
+inline std::tm utcToBizTmZone(std::time_t utc, const char* tz) {
   std::lock_guard<std::mutex> lock(tzMutex());
-  setenv("TZ", Env::get().bizTimezone.c_str(), 1);
+  setenv("TZ", tz, 1);
   tzset();
   std::tm tm{};
   localtime_r(&utc, &tm);
   setenv("TZ", "UTC", 1);
   tzset();
   return tm;
+}
+
+// UTC time_t → 业务时区墙钟 std::tm（cron 日界判定用；tz 取 Env）
+inline std::tm utcToBizTm(std::time_t utc) {
+  return utcToBizTmZone(utc, Env::get().bizTimezone.c_str());
 }
 
 // 业务时区墙钟 std::tm → UTC time_t（mktime 按当前 TZ=bizTz 解释，DST 由 tm_isdst=-1 自动判定）

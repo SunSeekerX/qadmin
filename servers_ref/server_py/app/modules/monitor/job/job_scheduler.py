@@ -5,7 +5,6 @@
 import asyncio
 import re
 import time
-import traceback
 
 from croniter import croniter
 
@@ -14,8 +13,11 @@ from app.core.redis_keys import JobLockKeys, JobLockTTL
 from app.db.session import SessionFactory
 from app.infra.redis import redis
 from app.libs import utc_now
+from app.log import get_logger
 from app.modules.monitor.job.job_entities import Job, JobLog
 from app.modules.system import tenant_service
+
+logger = get_logger("job")
 
 # tick 节奏：每 60 秒扫描一次
 _TICK_INTERVAL = 60
@@ -30,7 +32,7 @@ _LANG = "python"
 
 # 内置 demo handler（移植旧 JobService.ceshi，纯演示无副作用）
 async def _demo(*args) -> None:
-    print(f"[job] demo 定时任务执行 args={args} {utc_now()}")
+    logger.info(f"demo 定时任务执行 args={args} {utc_now()}")
 
 
 _JOB_REGISTRY: dict = {
@@ -99,9 +101,8 @@ def _is_due_at(expr5: str, minute_bucket: int) -> bool:
         itr = croniter(expr5, base)
         prev_ts = itr.get_prev(float) - biz_offset
         return prev_ts >= start_of_minute
-    except Exception as e:
-        traceback.print_exc()
-        print(f"[job] cron 解析失败 expr={expr5} err={e}")
+    except Exception:
+        logger.exception(f"cron 解析失败 expr={expr5}")
         return False
 
 
@@ -122,13 +123,13 @@ async def _run_handler_for_job(db, job: dict) -> tuple[str, str, str]:
                 try:
                     await handler(*args)
                 except Exception:
-                    traceback.print_exc()
+                    logger.exception("后台定时任务执行失败")
             asyncio.create_task(bg())
         else:
             await handler(*args)
         return "0", "执行成功", ""
     except Exception as e:
-        traceback.print_exc()
+        logger.exception("定时任务执行失败")
         return "1", "执行失败了", str(e)
 
 
@@ -221,20 +222,19 @@ async def _loop() -> None:
         await asyncio.sleep(_TICK_INTERVAL)
         try:
             await _tick()
-        except Exception as e:
-            traceback.print_exc()
-            print(f"[job] 调度 tick 异常: {e}")
+        except Exception:
+            logger.exception("调度 tick 异常")
 
 
 # 启动调度器后台任务（主控在 lifespan 调用）
 async def start() -> None:
     global _task
     _task = asyncio.create_task(_loop())
-    print("[job] 调度器启动")
+    logger.info("调度器启动")
 
 
 # 优雅停止
 async def stop() -> None:
     if _task:
         _task.cancel()
-    print("[job] 调度器停止")
+    logger.info("调度器停止")

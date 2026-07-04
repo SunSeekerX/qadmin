@@ -5,12 +5,14 @@
 # 运行中瞬时失败不回翻 available（HTTP 每请求独立，CH 恢复后自动通，已有 8s 读超时降级）
 import asyncio
 import json
-import traceback
 
 import httpx
 
 from app.core.config import settings
 from app.core.response import ClickHouseUnavailable
+from app.log import get_logger
+
+logger = get_logger("clickhouse")
 
 # 统计读查询超时(8s)：CH 仅用于分析(可丢)，故障/过载时快速失败降级，不被长超时拖垮请求
 _READ_TIMEOUT = 8.0
@@ -43,10 +45,9 @@ async def _probe() -> None:
             )
             res.raise_for_status()
         _available = True
-        print("[clickhouse] connected database=" + settings.clickhouse_database)
-    except Exception as e:
-        traceback.print_exc()
-        print(f"[clickhouse] probe failed err={e}")
+        logger.info("connected database=" + settings.clickhouse_database)
+    except Exception:
+        logger.exception("probe failed")
 
 
 # 后台重试循环：探活成功即退出
@@ -61,7 +62,7 @@ async def start() -> None:
     global _probe_task
     await _probe()
     if not _available:
-        print("[clickhouse] unavailable on startup, service continues, retry every 30s")
+        logger.warning("unavailable on startup, service continues, retry every 30s")
         _probe_task = asyncio.create_task(_retry_loop())
 
 
@@ -84,9 +85,8 @@ async def query(sql: str, params: dict | None = None) -> list[dict]:
             res = await http.post(settings.clickhouse_url, params=req_params, headers=_AUTH_HEADERS, content=sql)
             res.raise_for_status()
         return [json.loads(line) for line in res.text.splitlines() if line.strip()]
-    except Exception as e:
-        traceback.print_exc()
-        print(f"[clickhouse] query failed sql={sql[:200]} err={e}")
+    except Exception:
+        logger.exception(f"query failed sql={sql[:200]}")
         raise ClickHouseUnavailable()
 
 
@@ -103,9 +103,8 @@ async def insert(table: str, rows: list[dict]) -> None:
     try:
         async with httpx.AsyncClient(timeout=_READ_TIMEOUT) as http:
             res = await http.post(settings.clickhouse_url, params={"database": settings.clickhouse_database}, headers=_AUTH_HEADERS, content=sql)
-    except Exception as e:
-        traceback.print_exc()
-        print(f"[clickhouse] insert connect failed table={table} rows={len(rows)} err={e}")
+    except Exception:
+        logger.exception(f"insert connect failed table={table} rows={len(rows)}")
         raise ClickHouseUnavailable()
     if res.status_code >= 400:
         raise RuntimeError(res.text.strip())
@@ -118,9 +117,8 @@ async def command(sql: str) -> None:
     try:
         async with httpx.AsyncClient(timeout=_READ_TIMEOUT) as http:
             res = await http.post(settings.clickhouse_url, params={"database": settings.clickhouse_database}, headers=_AUTH_HEADERS, content=sql)
-    except Exception as e:
-        traceback.print_exc()
-        print(f"[clickhouse] command connect failed err={e}")
+    except Exception:
+        logger.exception("command connect failed")
         raise ClickHouseUnavailable()
     if res.status_code >= 400:
         # CH 返回的 SQL/DDL 错误：抛 RuntimeError，executeDdl 捕获后记进 errors（不视为 CH 不可用）

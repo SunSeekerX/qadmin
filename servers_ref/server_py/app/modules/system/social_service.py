@@ -3,7 +3,6 @@
 # social_client/social_user/social_user_bind 均为全局表（继承 BaseEntity，无租户隔离）
 import json
 import re
-import traceback
 from urllib.parse import urlencode
 
 import httpx
@@ -11,7 +10,10 @@ from sqlalchemy import delete, func, select
 
 from app.core.response import ApiException
 from app.libs import utc_now
+from app.log import get_logger
 from app.modules.system.social_entities import SocialClient, SocialUser, SocialUserBind
+
+logger = get_logger("social")
 
 
 # 凭据出参打码：clientSecret 命中 @Sensitive(password) 掩码（对齐 NestJS SensitiveInterceptor），有值即固定 ****** 不回吐明文
@@ -144,7 +146,7 @@ def _safe_json(res: httpx.Response) -> dict:
         data = res.json()
         return data if isinstance(data, dict) else {}
     except Exception:
-        traceback.print_exc()
+        logger.warning("解析社交平台响应 JSON 失败")
         return {}
 
 

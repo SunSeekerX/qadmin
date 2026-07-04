@@ -1,5 +1,7 @@
 #include "modules/system/SmsSender.h"
 
+#include "common/NestLog.h"
+
 #include <drogon/HttpClient.h>
 #include <drogon/drogon.h>
 #include <openssl/hmac.h>
@@ -156,7 +158,8 @@ Json::Value parseJson(const std::string& body) {
 // ===== 渠道实现 =====
 
 SmsSendResult sendDebug(const SmsChannelRow&, const std::string& mobile, const std::string& content) {
-  std::cout << "[SMS-DEBUG] -> " << mobile << ": " << content << '\n';
+  // 显式 DEBUG 级别（sink 按流会误标成 LOG）：直写统一格式行，级别语义正确
+  NestLog::writeLine("DEBUG", "sms", "-> " + mobile + ": " + content, false);
   return {true, ""};
 }
 

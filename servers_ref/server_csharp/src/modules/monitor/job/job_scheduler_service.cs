@@ -38,7 +38,7 @@ public sealed class JobSchedulerService : BackgroundService
         while (!stoppingToken.IsCancellationRequested)
         {
             try { await TickAsync(); }
-            catch (Exception e) { Console.Error.WriteLine(e); }
+            catch (Exception e) { _logger.LogError(e, "定时任务 tick 失败"); }
             try { await Task.Delay(TimeSpan.FromSeconds(60), stoppingToken); }
             catch (TaskCanceledException) { break; }
         }
@@ -94,7 +94,7 @@ public sealed class JobSchedulerService : BackgroundService
                 _ = Task.Run(async () =>
                 {
                     try { await QAdmin.Infrastructure.Tenant.TenantContext.RunIgnoreAsync(handler); }
-                    catch (Exception e) { Console.Error.WriteLine(e); }
+                    catch (Exception e) { _logger.LogError(e, "定时任务并发执行失败"); }
                 });
             }
             else
@@ -123,7 +123,7 @@ public sealed class JobSchedulerService : BackgroundService
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
+            _logger.LogError(e, "定时任务执行失败 jobId={JobId}", job.JobId);
             await svc.WriteLogAsync(job, "1", "执行失败了", e.ToString());
             return true;
         }

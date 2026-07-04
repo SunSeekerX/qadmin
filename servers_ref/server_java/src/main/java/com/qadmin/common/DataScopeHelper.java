@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qadmin.modules.system.role.entity.Role;
 import com.qadmin.shared.RedisService;
 import com.qadmin.shared.SysRedisKeys;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 // 数据权限助手（对齐 NestJS interceptors.ts DataScopeInterceptor.setDataScope）
@@ -16,6 +18,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class DataScopeHelper {
 
+  private static final Logger log = LoggerFactory.getLogger(DataScopeHelper.class);
   private final RedisService redis;
   private final ObjectMapper mapper;
 
@@ -98,7 +101,7 @@ public class DataScopeHelper {
     try {
       return mapper.readValue(json, Role[].class);
     } catch (Exception e) {
-      e.printStackTrace();
+      log.error("read admin roles failed userId={}", userId, e);
       return null;
     }
   }

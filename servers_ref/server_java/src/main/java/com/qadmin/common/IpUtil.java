@@ -74,8 +74,7 @@ public final class IpUtil {
       String city = node.path("city").asText("");
       return pro + " " + city;
     } catch (Exception e) {
-      log.warn("[ip] 获取地理位置失败 ip={}", ip);
-      System.err.println(stack(e));
+      log.warn("[ip] 获取地理位置失败 ip={}", ip, e);
       return "未知";
     }
   }
@@ -134,12 +133,5 @@ public final class IpUtil {
       case "5.1", "5.2" -> "XP";
       default -> nt;
     };
-  }
-
-  // 完整异常堆栈字符串（catch 必须打印完整堆栈）
-  private static String stack(Throwable e) {
-    java.io.StringWriter sw = new java.io.StringWriter();
-    e.printStackTrace(new java.io.PrintWriter(sw));
-    return sw.toString();
   }
 }

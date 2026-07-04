@@ -6,11 +6,14 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 
 import com.qadmin.common.ApiException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 // 本地磁盘存储（对齐 NestJS storage/file_storage.ts LocalStorage）
 // 落盘到 basePath/storagePath，URL = domain/storagePath（统一正斜杠）
 public class LocalStorage implements FileStorage {
 
+  private static final Logger log = LoggerFactory.getLogger(LocalStorage.class);
   private final StorageConfig config;
 
   public LocalStorage(StorageConfig config) {
@@ -25,7 +28,7 @@ public class LocalStorage implements FileStorage {
       Files.write(full, content);
     } catch (IOException e) {
       // 落盘失败必须打印完整堆栈
-      e.printStackTrace();
+      log.error("save file failed", e);
       throw new ApiException("保存文件失败");
     }
     return buildUrl(storagePath);
@@ -37,7 +40,7 @@ public class LocalStorage implements FileStorage {
       Files.deleteIfExists(resolve(storagePath));
     } catch (IOException e) {
       // 删除失败仅记录，不影响记录删除（对齐 NestJS delete().catch）
-      e.printStackTrace();
+      log.warn("delete file failed", e);
     }
   }
 
@@ -46,7 +49,7 @@ public class LocalStorage implements FileStorage {
     try {
       return Files.readAllBytes(resolve(storagePath));
     } catch (IOException e) {
-      e.printStackTrace();
+      log.error("read file failed", e);
       throw new ApiException("读取文件失败");
     }
   }

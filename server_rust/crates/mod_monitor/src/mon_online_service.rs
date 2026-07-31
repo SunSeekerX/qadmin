@@ -24,7 +24,11 @@ impl OnlineService {
     let mut users = Vec::new();
     for key_str in &scanned_keys {
       // 直接 GET 每个扫到的 key（不管是旧单键还是 session 粒度 key）
-      let raw: Option<String> = state.redis.get::<Option<String>, _>(key_str).await.cache_err()?;
+      // 同一 pipeline 里追加 TTL 取会话剩余有效期，不另开一轮 Redis 往返
+      let pipe = state.redis.next().pipeline();
+      let _: Result<(), _> = pipe.get(key_str).await;
+      let _: Result<(), _> = pipe.ttl(key_str).await;
+      let (raw, ttl) = pipe.all::<(Option<String>, i64)>().await.cache_err()?;
       let Some(json_str) = raw else { continue };
       let Ok(val) = serde_json::from_str::<serde_json::Value>(&json_str) else { continue };
 
@@ -42,6 +46,15 @@ impl OnlineService {
       // tokenId 优先从 JSON 取（新格式写入时已设），回退到 key 本身
       let token_id = val.get("tokenId").and_then(|v| v.as_str()).unwrap_or(key_str).to_string();
 
+      // TTL 负值两种：-1 无过期时间、-2 恰在 GET 与 TTL 之间过期；后者 GET 既已拿到值，按 0 表达"即将失效"
+      let expire_sec = if ttl == -2 { 0 } else { ttl };
+      // 格式对齐同记录的 loginTime（UTC 裸串，前端按 UTC 解析后转业务时区）
+      let expire_time = if expire_sec >= 0 {
+        (qadmin_core::time_utils::now_utc() + chrono::Duration::seconds(expire_sec)).format("%Y-%m-%dT%H:%M:%S").to_string()
+      } else {
+        String::new()
+      };
+
       users.push(OnlineUser {
         token_id,
         user_name,
@@ -51,6 +64,8 @@ impl OnlineService {
         browser: val.get("browser").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         os: val.get("os").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         login_time: val.get("loginTime").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        expire_sec,
+        expire_time,
       });
     }
 

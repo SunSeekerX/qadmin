@@ -6,7 +6,7 @@
           v-model="queryParams.noticeTitle"
           placeholder="请输入公告标题"
           clearable
-          style="width: 200px"
+          style="width: calc(200px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -15,12 +15,12 @@
           v-model="queryParams.createBy"
           placeholder="请输入操作人员"
           clearable
-          style="width: 200px"
+          style="width: calc(200px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
       <el-form-item label="类型" prop="noticeType">
-        <el-select v-model="queryParams.noticeType" placeholder="公告类型" clearable style="width: 200px">
+        <el-select v-model="queryParams.noticeType" placeholder="公告类型" clearable style="width: calc(200px * var(--admin-field-scale))">
           <el-option v-for="dict in sys_notice_type" :key="dict.value" :label="dict.label" :value="dict.value" />
         </el-select>
       </el-form-item>
@@ -81,8 +81,8 @@
       </el-table-column>
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="primary" size="small" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:notice:edit'])">修改</el-button>
-          <el-button type="danger" size="small" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:notice:remove'])">删除</el-button>
+          <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:notice:edit'])">修改</el-button>
+          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:notice:remove'])">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

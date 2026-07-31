@@ -2,10 +2,10 @@
   <div class="app-container">
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
       <el-form-item label="请求地址" prop="requestUrl">
-        <el-input v-model="queryParams.requestUrl" placeholder="请输入请求地址" clearable style="width: 220px" @keyup.enter="handleQuery" />
+        <el-input v-model="queryParams.requestUrl" placeholder="请输入请求地址" clearable style="width: calc(220px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
       </el-form-item>
       <el-form-item label="用户编号" prop="userId">
-        <el-input v-model="queryParams.userId" placeholder="用户编号" clearable style="width: 140px" @keyup.enter="handleQuery" />
+        <el-input v-model="queryParams.userId" placeholder="用户编号" clearable style="width: calc(140px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
       </el-form-item>
       <el-form-item label="时间">
         <el-date-picker v-model="dateRange" value-format="YYYY-MM-DD HH:mm:ss" type="daterange" range-separator="-" start-placeholder="开始" end-placeholder="结束" :default-time="[new Date(2000, 1, 1, 0, 0, 0), new Date(2000, 1, 1, 23, 59, 59)]" />

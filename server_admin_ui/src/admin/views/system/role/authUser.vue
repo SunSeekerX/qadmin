@@ -6,7 +6,7 @@
           v-model="queryParams.userName"
           placeholder="请输入用户名称"
           clearable
-          style="width: 240px"
+          style="width: calc(240px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -15,7 +15,7 @@
           v-model="queryParams.phonenumber"
           placeholder="请输入手机号码"
           clearable
-          style="width: 240px"
+          style="width: calc(240px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -65,7 +65,7 @@
       </el-table-column>
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="danger" size="small" icon="CircleClose" @click="cancelAuthUser(scope.row)" v-if="hasPermiOr(['system:role:remove'])">取消授权</el-button>
+          <el-button type="danger" icon="CircleClose" @click="cancelAuthUser(scope.row)" v-if="hasPermiOr(['system:role:remove'])">取消授权</el-button>
         </template>
       </el-table-column>
     </el-table>

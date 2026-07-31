@@ -6,7 +6,7 @@
           v-model="queryParams.configName"
           placeholder="请输入参数名称"
           clearable
-          style="width: 240px"
+          style="width: calc(240px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -15,7 +15,7 @@
           v-model="queryParams.configKey"
           placeholder="请输入参数键名"
           clearable
-          style="width: 240px"
+          style="width: calc(240px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -82,25 +82,25 @@
 
     <el-table ref="tableRef" v-loading="loading" :data="configList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange">
       <el-table-column type="selection" width="55" align="center" />
-      <el-table-column label="参数主键" align="center" prop="configId" />
-      <el-table-column label="参数名称" align="center" prop="configName" :show-overflow-tooltip="true" />
-      <el-table-column label="参数键名" align="center" prop="configKey" :show-overflow-tooltip="true" />
-      <el-table-column label="参数键值" align="center" prop="configValue" :show-overflow-tooltip="true" />
-      <el-table-column label="系统内置" align="center" prop="configType">
+      <el-table-column width="100" label="参数主键" align="center" prop="configId" />
+      <el-table-column width="160" label="参数名称" align="center" prop="configName" :show-overflow-tooltip="true" />
+      <el-table-column width="160" label="参数键名" align="center" prop="configKey" :show-overflow-tooltip="true" />
+      <el-table-column width="200" label="参数键值" align="center" prop="configValue" :show-overflow-tooltip="true" />
+      <el-table-column width="110" label="系统内置" align="center" prop="configType">
         <template #default="scope">
           <dict-tag :options="sys_yes_no" :value="scope.row.configType" />
         </template>
       </el-table-column>
-      <el-table-column label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
+      <el-table-column width="200" label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
       <el-table-column label="创建时间" align="center" prop="createTime" width="210">
         <template #default="scope">
           <span>{{ formatDateTime(scope.row.createTime) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+      <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="primary" size="small" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:config:edit'])">修改</el-button>
-          <el-button type="danger" size="small" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:config:remove'])">删除</el-button>
+          <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:config:edit'])">修改</el-button>
+          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:config:remove'])">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

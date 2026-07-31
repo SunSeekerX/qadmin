@@ -52,6 +52,16 @@ export default defineConfig({
       },
     },
   },
+  rules: [
+    // 控件宽度随「组件尺寸」档位等比缩放 —— 与 w-N 同一刻度(1 单位 = 0.25rem = 4px), 仅多乘一个缩放系数
+    // 为什么需要: Element Plus 换档不只变高, 横向 padding(select 16→24→32px)与字号(12→14px)一起长,
+    // 硬上限 w-N 在 default/large 档会截断占位符与选项文本。系数与推导见 tokens/_base.scss 的 --admin-field-scale
+    // 用在会随档位变形的交互控件上(el-input/el-select/el-input-number/el-date-picker 等), 纯展示容器仍用 w-N
+    [/^field-w-(\d+)$/, ([, n]) => ({ width: `calc(${Number(n) * 0.25}rem * var(--admin-field-scale))` })],
+    // 任意值形态: field-w-[200px] / field-w-[18.8rem] —— 单位不限死(px/rem/em/ch 都收),
+    // 否则现场写了 rem 会静默不生成类, 宽度直接丢失
+    [/^field-w-\[([^\]]+)\]$/, ([, v]) => ({ width: `calc(${v} * var(--admin-field-scale))` })],
+  ],
   // 模板/JS 里的静态图标 class(lucide / tabler 系列)由 unocss 自动提取
   // 后端动态菜单图标走 @iconify/vue <Icon> 运行时渲染, 无需 safelist
   // 仅当出现运行时拼接的 class(模板字符串)时才需在此声明

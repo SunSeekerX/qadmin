@@ -7,7 +7,7 @@
           v-model="queryParams.userName"
           placeholder="请输入用户名称"
           clearable
-          style="width: 200px"
+          style="width: calc(200px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -16,7 +16,7 @@
           v-model="queryParams.phonenumber"
           placeholder="请输入手机号码"
           clearable
-          style="width: 200px"
+          style="width: calc(200px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>

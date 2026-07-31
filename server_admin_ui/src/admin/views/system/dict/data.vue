@@ -2,7 +2,7 @@
   <div class="app-container">
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
       <el-form-item label="字典名称" prop="dictType">
-        <el-select v-model="queryParams.dictType" style="width: 200px">
+        <el-select v-model="queryParams.dictType" style="width: calc(200px * var(--admin-field-scale))">
           <el-option v-for="item in typeOptions" :key="item.dictId" :label="item.dictName" :value="item.dictType" />
         </el-select>
       </el-form-item>
@@ -11,12 +11,12 @@
           v-model="queryParams.dictLabel"
           placeholder="请输入字典标签"
           clearable
-          style="width: 200px"
+          style="width: calc(200px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
       <el-form-item label="状态" prop="status">
-        <el-select v-model="queryParams.status" placeholder="数据状态" clearable style="width: 200px">
+        <el-select v-model="queryParams.status" placeholder="数据状态" clearable style="width: calc(200px * var(--admin-field-scale))">
           <el-option v-for="dict in sys_normal_disable" :key="dict.value" :label="dict.label" :value="dict.value" />
         </el-select>
       </el-form-item>
@@ -63,8 +63,8 @@
 
     <el-table ref="tableRef" v-loading="loading" :data="dataList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange">
       <el-table-column type="selection" width="55" align="center" />
-      <el-table-column label="字典编码" align="center" prop="dictCode" />
-      <el-table-column label="字典标签" align="center" prop="dictLabel">
+      <el-table-column width="120" label="字典编码" align="center" prop="dictCode" />
+      <el-table-column width="150" label="字典标签" align="center" prop="dictLabel">
         <template #default="scope">
           <span v-if="!scope.row.listClass || scope.row.listClass == 'default'">{{ scope.row.dictLabel }}</span>
           <el-tag v-else :type="scope.row.listClass == 'primary' ? 'primary' : scope.row.listClass">{{
@@ -72,23 +72,23 @@
           }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="字典键值" align="center" prop="dictValue" />
-      <el-table-column label="字典排序" align="center" prop="dictSort" />
-      <el-table-column label="状态" align="center" prop="status">
+      <el-table-column width="200" label="字典键值" align="center" prop="dictValue" />
+      <el-table-column width="110" label="字典排序" align="center" prop="dictSort" />
+      <el-table-column width="110" label="状态" align="center" prop="status">
         <template #default="scope">
           <dict-tag :options="sys_normal_disable" :value="scope.row.status" />
         </template>
       </el-table-column>
-      <el-table-column label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
+      <el-table-column width="200" label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
       <el-table-column label="创建时间" align="center" prop="createTime" width="210">
         <template #default="scope">
           <span>{{ formatDateTime(scope.row.createTime) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+      <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="primary" size="small" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:dict:edit'])">修改</el-button>
-          <el-button type="danger" size="small" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:dict:remove'])">删除</el-button>
+          <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:dict:edit'])">修改</el-button>
+          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:dict:remove'])">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

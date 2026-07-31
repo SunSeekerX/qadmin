@@ -8,6 +8,20 @@
   --admin-text-shadow: 0px 0px 1px #acacac;
 }
 
+// ========== 控件宽度缩放（跟随「组件尺寸」档位）==========
+// Element Plus 换档不只变高: 横向 padding 与字号同时长, 所以宽度必须一起缩放, 否则占位符/选项文本被截断
+//   el-select   padding 横向 16 / 24 / 32px   字号 12 / 14 / 14px
+//   el-input    padding 横向 14 / 22 / 30px   字号 12 / 14 / 14px
+// 紧配合最坏情况所需宽度 = 新 padding + 旧文字区 × 字宽比(14/12 = 1.167)
+// 代入 w-28(112px) 得 default 需 136px(比 1.21)、w-16(64px) 需 80px(比 1.25)、240px 宽只需 1.19
+// 故取满足最窄档的 1.25 / 1.35, 宽控件略宽 ≤5%(工具栏 flex-wrap 会换行, 不溢出)
+// 消费方: uno.config.ts 的 field-w-N 规则; 档位属性由 App.vue 跟随 appStore.size 写在 html 上
+// 兜底放最前: 属性还没写上时(样式先于 JS 生效)宽度不塌成 0; 下面带属性的选择器特异性更高会盖住它
+:root { --admin-field-scale: 1; }
+html[data-admin-size='small'] { --admin-field-scale: 1; }
+html[data-admin-size='default'] { --admin-field-scale: 1.25; }
+html[data-admin-size='large'] { --admin-field-scale: 1.35; }
+
 :root[data-admin-theme] {
   // ========== 全局常量（不随主题变化）==========
   --t-radius-full: 9999px;

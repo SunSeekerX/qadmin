@@ -8,7 +8,7 @@
         <el-tab-pane name="cluster">
           <template #label>
             集群
-            <el-tag size="small" type="success" class="ml-1">{{ onlineWorkers.length }}</el-tag>
+            <el-tag type="success" class="ml-1">{{ onlineWorkers.length }}</el-tag>
           </template>
         </el-tab-pane>
         <el-tab-pane v-for="w in onlineWorkers" :key="w.id" :name="w.id">
@@ -26,7 +26,7 @@
             <div class="flex items-center gap-2 font-medium">
               <el-icon><Cpu /></el-icon>
               <span>CPU / 内存</span>
-              <el-tag v-if="server.mem?.scope" size="small" :type="server.mem.scope === 'container' ? 'success' : 'info'">{{ server.mem.scope === 'container' ? '容器' : '整机' }}</el-tag>
+              <el-tag v-if="server.mem?.scope" :type="server.mem.scope === 'container' ? 'success' : 'info'">{{ server.mem.scope === 'container' ? '容器' : '整机' }}</el-tag>
             </div>
           </template>
           <div class="flex justify-between px-4">
@@ -54,8 +54,8 @@
             <div class="flex items-center gap-2 font-medium">
               <el-icon><DataLine /></el-icon>
               <span>NestJS 进程</span>
-              <el-tag v-if="activeWorkerTab === 'cluster'" size="small" type="info">{{ nestjsWorkerCount }} workers</el-tag>
-              <el-tag v-else size="small">{{ currentWorkerLabel }}</el-tag>
+              <el-tag v-if="activeWorkerTab === 'cluster'" type="info">{{ nestjsWorkerCount }} workers</el-tag>
+              <el-tag v-else>{{ currentWorkerLabel }}</el-tag>
             </div>
           </template>
           <div class="flex justify-between px-4">
@@ -202,7 +202,7 @@
             <div class="flex items-center gap-2 font-medium">
               <el-icon><DataLine /></el-icon>
               <span>ClickHouse</span>
-              <el-tag v-if="clickhouse.connected === false" size="small" type="danger">不可用</el-tag>
+              <el-tag v-if="clickhouse.connected === false" type="danger">不可用</el-tag>
             </div>
           </template>
           <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -269,7 +269,7 @@
               <span>磁盘状态</span>
             </div>
           </template>
-          <el-table :data="server.sysFiles" stripe size="small">
+          <el-table :data="server.sysFiles" stripe>
             <el-table-column prop="dirName" label="盘符路径" />
             <el-table-column prop="sysTypeName" label="文件系统" />
             <el-table-column prop="typeName" label="盘符类型" />

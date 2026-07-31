@@ -39,7 +39,7 @@
         </template>
         <div class="flex items-center justify-between mb-2">
           <span class="text-sm font-medium">站内信</span>
-          <el-button v-if="unreadCount > 0" link type="primary" size="small" @click="handleReadAll">全部已读</el-button>
+          <el-button v-if="unreadCount > 0" link type="primary" @click="handleReadAll">全部已读</el-button>
         </div>
         <el-empty v-if="!recentList.length" description="暂无消息" :image-size="50" />
         <div v-else class="max-h-72 overflow-auto">
@@ -53,12 +53,12 @@
           </div>
         </div>
         <div class="mt-2 text-center">
-          <el-button link type="primary" size="small" @click="goNotify">查看全部</el-button>
+          <el-button link type="primary" @click="goNotify">查看全部</el-button>
         </div>
       </el-popover>
       <!-- 桌面端：租户下拉选择 -->
       <div class="flex items-center mx-2" v-if="tenantEnable && isSuperAdmin && appStore.device !== 'mobile'">
-        <el-select v-model="currentTenantId" size="small" class="w-[130px]" placeholder="切换租户" @change="handleTenantSwitch">
+        <el-select v-model="currentTenantId" class="field-w-[130px]" placeholder="切换租户" @change="handleTenantSwitch">
           <el-option v-for="item in tenantOptions" :key="item.tenantId" :label="item.name" :value="item.tenantId" />
         </el-select>
       </div>
@@ -110,9 +110,9 @@
                   站内信
                   <el-badge v-if="unreadCount > 0" :value="unreadCount" :max="99" class="ml-2" />
                 </el-dropdown-item>
-                <el-dropdown-item command="size:large" :disabled="appStore.size === 'large'">布局：较大</el-dropdown-item>
-                <el-dropdown-item command="size:default" :disabled="appStore.size === 'default'">布局：默认</el-dropdown-item>
-                <el-dropdown-item command="size:small" :disabled="appStore.size === 'small'">布局：稍小</el-dropdown-item>
+                <el-dropdown-item command="size:small" :disabled="appStore.size === 'small'">布局：紧凑</el-dropdown-item>
+                <el-dropdown-item command="size:default" :disabled="appStore.size === 'default'">布局：标准</el-dropdown-item>
+                <el-dropdown-item command="size:large" :disabled="appStore.size === 'large'">布局：宽松</el-dropdown-item>
               </template>
 
               <el-dropdown-item divided command="setLayout" v-if="settingsStore.showSettings">
@@ -230,10 +230,8 @@ function toggleSideBar() {
 // 移动端顶栏放不下的工具收纳进头像下拉菜单
 const { isFullscreen, toggle: toggleFullscreen } = useFullscreen()
 
-function setSize(size) {
-  appStore.setSize(size)
-  location.reload()
-}
+// main.js 的 app.use(ElementPlus, computed) 响应式读 appStore.size, 改完即时重渲染, 不刷新页面
+const setSize = (size) => appStore.setSize(size)
 
 function handleCommand(command) {
   // 个人中心等未传 command 的项点击会回传 undefined，先挡掉非字符串，避免 startsWith 抛错

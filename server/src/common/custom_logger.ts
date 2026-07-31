@@ -2,10 +2,10 @@ import { ConsoleLogger, LogLevel } from '@nestjs/common'
 
 import { env } from './env'
 
-// locale 锁定 zh-CN + 24 小时制：输出恒为 2026/07/03 21:25:42；不锁定时容器默认 en-US 会渲染成 07/03/2026, 4:07:00 PM
-const bizTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
+// locale 锁定 sv-SE + 24 小时制：输出恒为 2026-07-03 21:25:42（与 Go/Rust 端日志时间格式对齐）；不锁定时容器默认 en-US 会渲染成 07/03/2026, 4:07:00 PM
+const bizTimeFormatter = new Intl.DateTimeFormat('sv-SE', {
   year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: 'numeric', minute: 'numeric', second: 'numeric',
+  hour: '2-digit', minute: '2-digit', second: '2-digit',
   hour12: false,
   timeZone: env.bizTimezone,
 })

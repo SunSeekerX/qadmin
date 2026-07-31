@@ -104,6 +104,8 @@ export class ResMonOnlineDto {
   @ApiProperty({ description: '主机' }) ipaddr: string
   @ApiProperty({ description: '登录时间' }) loginTime: string
   @ApiProperty({ description: '操作系统' }) os: string
+  @ApiProperty({ description: '会话剩余秒数，-1=无过期时间' }) expireSec: number
+  @ApiProperty({ description: '会话过期时刻（UTC，expireSec<0 时为空串）' }) expireTime: string
 }
 
 // ========== MonTableSizeTrendDto ==========

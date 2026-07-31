@@ -6,7 +6,7 @@
           v-model="queryParams.title"
           placeholder="请输入系统模块"
           clearable
-          style="width: 240px"
+          style="width: calc(240px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -15,17 +15,17 @@
           v-model="queryParams.operName"
           placeholder="请输入操作人员"
           clearable
-          style="width: 240px"
+          style="width: calc(240px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
       <el-form-item label="类型" prop="businessType">
-        <el-select v-model="queryParams.businessType" placeholder="操作类型" clearable style="width: 240px">
+        <el-select v-model="queryParams.businessType" placeholder="操作类型" clearable style="width: calc(240px * var(--admin-field-scale))">
           <el-option v-for="dict in sys_oper_type" :key="dict.value" :label="dict.label" :value="dict.value" />
         </el-select>
       </el-form-item>
       <el-form-item label="状态" prop="status">
-        <el-select v-model="queryParams.status" placeholder="操作状态" clearable style="width: 240px">
+        <el-select v-model="queryParams.status" placeholder="操作状态" clearable style="width: calc(240px * var(--admin-field-scale))">
           <el-option v-for="dict in sys_common_status" :key="dict.value" :label="dict.label" :value="dict.value" />
         </el-select>
       </el-form-item>
@@ -80,9 +80,9 @@
       @sort-change="handleSortChange"
     >
       <el-table-column type="selection" width="50" align="center" />
-      <el-table-column label="日志编号" align="center" prop="operId" />
-      <el-table-column label="系统模块" align="center" prop="title" :show-overflow-tooltip="true" />
-      <el-table-column label="操作类型" align="center" prop="businessType">
+      <el-table-column width="100" label="日志编号" align="center" prop="operId" />
+      <el-table-column width="140" label="系统模块" align="center" prop="title" :show-overflow-tooltip="true" />
+      <el-table-column width="110" label="操作类型" align="center" prop="businessType">
         <template #default="scope">
           <dict-tag :options="sys_oper_type" :value="scope.row.businessType" />
         </template>
@@ -97,7 +97,7 @@
         :sort-orders="['descending', 'ascending']"
       />
       <el-table-column label="主机" align="center" prop="operIp" width="130" :show-overflow-tooltip="true" />
-      <el-table-column label="操作状态" align="center" prop="status">
+      <el-table-column width="110" label="操作状态" align="center" prop="status">
         <template #default="scope">
           <dict-tag :options="sys_common_status" :value="scope.row.status" />
         </template>
@@ -127,9 +127,9 @@
           <span>{{ scope.row.costTime }}毫秒</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+      <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="info" size="small" icon="View" @click="handleView(scope.row, scope.index)" v-if="hasPermiOr(['monitor:operlog:query'])">详细</el-button>
+          <el-button type="info" icon="View" @click="handleView(scope.row, scope.index)" v-if="hasPermiOr(['monitor:operlog:query'])">详细</el-button>
         </template>
       </el-table-column>
     </el-table>

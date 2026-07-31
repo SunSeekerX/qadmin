@@ -32,6 +32,17 @@ public sealed class OnlineService
             if (o == null) continue;
             var uName = o["userName"]?.ToString();
             if (string.IsNullOrEmpty(uName)) continue;
+            // jwtToken 是别人会话的活 bearer token（登录时随 online JSON 落 Redis 供精确强退用），原样回吐
+            // 等于任何持 monitor:online:query 的账号都能拿走他人登录态形成会话劫持，读取侧必须剔除
+            o.Remove("jwtToken");
+            // 跟随本方法逐 key 的既有风格，紧随 GET 再补一条 TTL 取会话剩余有效期。
+            // 用裸 TTL 而非 KeyTimeToLiveAsync：后者返回 TimeSpan?，null 把「无过期时间(-1)」和「key 不存在(-2)」压成同一值，语义丢失。
+            // TTL 负值两种：-1 无过期时间、-2 恰在 GET 与 TTL 之间过期；后者 GET 既已拿到值，按 0 表达"即将失效"
+            var ttl = (long)await Db.ExecuteAsync("TTL", key.ToString());
+            var expireSec = ttl == -2 ? 0 : ttl;
+            o["expireSec"] = expireSec;
+            // 格式对齐同记录的 loginTime（UTC 裸串，前端按 UTC 解析后转业务时区）
+            o["expireTime"] = expireSec >= 0 ? DateTime.UtcNow.AddSeconds(expireSec).ToString("yyyy-MM-ddTHH:mm:ss") : "";
             all.Add(o);
         }
         // 对齐 NestJS filter：item.ipaddr?.includes(ipaddr) && item.userName?.includes(userName)

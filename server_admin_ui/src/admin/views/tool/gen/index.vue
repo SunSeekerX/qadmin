@@ -6,7 +6,7 @@
           v-model="queryParams.tableName"
           placeholder="请输入表名称"
           clearable
-          style="width: 200px"
+          style="width: calc(200px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -15,7 +15,7 @@
           v-model="queryParams.tableComment"
           placeholder="请输入表描述"
           clearable
-          style="width: 200px"
+          style="width: calc(200px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -76,22 +76,22 @@
           <span>{{ (queryParams.pageNum - 1) * queryParams.pageSize + scope.$index + 1 }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="表名称" align="center" prop="tableName" :show-overflow-tooltip="true" />
-      <el-table-column label="表描述" align="center" prop="tableComment" :show-overflow-tooltip="true" />
-      <el-table-column label="实体" align="center" prop="className" :show-overflow-tooltip="true" />
+      <el-table-column width="160" label="表名称" align="center" prop="tableName" :show-overflow-tooltip="true" />
+      <el-table-column width="200" label="表描述" align="center" prop="tableComment" :show-overflow-tooltip="true" />
+      <el-table-column width="150" label="实体" align="center" prop="className" :show-overflow-tooltip="true" />
       <el-table-column label="创建时间" align="center" prop="createTime" width="210">
         <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
       </el-table-column>
       <el-table-column label="更新时间" align="center" prop="updateTime" width="210">
         <template #default="scope"><span>{{ formatDateTime(scope.row.updateTime) }}</span></template>
       </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+      <el-table-column width="280" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="info" size="small" icon="View" @click="handlePreview(scope.row)" v-if="hasPermiOr(['tool:gen:preview'])">预览</el-button>
-          <el-button type="primary" size="small" icon="Edit" @click="handleEditTable(scope.row)" v-if="hasPermiOr(['tool:gen:edit'])">编辑</el-button>
-          <el-button type="danger" size="small" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['tool:gen:remove'])">删除</el-button>
-          <el-button type="info" size="small" icon="Refresh" @click="handleSynchDb(scope.row)" v-if="hasPermiOr(['tool:gen:edit'])">同步</el-button>
-          <el-button type="info" size="small" icon="Download" @click="handleGenTable(scope.row)" v-if="hasPermiOr(['tool:gen:code'])">生成代码</el-button>
+          <el-button type="info" icon="View" @click="handlePreview(scope.row)" v-if="hasPermiOr(['tool:gen:preview'])">预览</el-button>
+          <el-button type="primary" icon="Edit" @click="handleEditTable(scope.row)" v-if="hasPermiOr(['tool:gen:edit'])">编辑</el-button>
+          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['tool:gen:remove'])">删除</el-button>
+          <el-button type="info" icon="Refresh" @click="handleSynchDb(scope.row)" v-if="hasPermiOr(['tool:gen:edit'])">同步</el-button>
+          <el-button type="info" icon="Download" @click="handleGenTable(scope.row)" v-if="hasPermiOr(['tool:gen:code'])">生成代码</el-button>
         </template>
       </el-table-column>
     </el-table>

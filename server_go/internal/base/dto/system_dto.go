@@ -280,6 +280,8 @@ type ResOnlineUser struct {
 	LoginTime     string `json:"loginTime"`
 	OS            string `json:"os"`
 	LoginLocation string `json:"loginLocation"`
+	ExpireSec     int64  `json:"expireSec"`  // 会话剩余秒数，-1=无过期时间
+	ExpireTime    string `json:"expireTime"` // 会话过期时刻（UTC 裸串，expireSec<0 时为空串）
 }
 
 // OnlineListResult 在线用户列表结果

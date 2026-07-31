@@ -44,7 +44,7 @@ func (e *nestEncoder) EncodeEntry(entry zapcore.Entry, fields []zapcore.Field) (
 		t = time.Now()
 	}
 	buf.AppendString("  - ")
-	buf.AppendString(t.In(bizZone).Format("2006/01/02 15:04:05"))
+	buf.AppendString(t.In(bizZone).Format("2006-01-02 15:04:05"))
 
 	// 级别
 	buf.AppendString("  ")

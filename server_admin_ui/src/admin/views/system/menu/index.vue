@@ -6,12 +6,12 @@
           v-model="queryParams.menuName"
           placeholder="请输入菜单名称"
           clearable
-          style="width: 200px"
+          style="width: calc(200px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
       <el-form-item label="状态" prop="status">
-        <el-select v-model="queryParams.status" placeholder="菜单状态" clearable style="width: 200px">
+        <el-select v-model="queryParams.status" placeholder="菜单状态" clearable style="width: calc(200px * var(--admin-field-scale))">
           <el-option v-for="dict in sys_normal_disable" :key="dict.value" :label="dict.label" :value="dict.value" />
         </el-select>
       </el-form-item>
@@ -60,9 +60,9 @@
       </el-table-column>
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width">
         <template #default="scope">
-          <el-button type="primary" size="small" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:menu:edit'])">修改</el-button>
-          <el-button type="primary" size="small" icon="Plus" @click="handleAdd(scope.row)" v-if="hasPermiOr(['system:menu:add'])">新增</el-button>
-          <el-button type="danger" size="small" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:menu:remove'])">删除</el-button>
+          <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:menu:edit'])">修改</el-button>
+          <el-button type="primary" icon="Plus" @click="handleAdd(scope.row)" v-if="hasPermiOr(['system:menu:add'])">新增</el-button>
+          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:menu:remove'])">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

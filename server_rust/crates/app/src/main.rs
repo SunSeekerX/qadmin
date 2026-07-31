@@ -232,13 +232,13 @@ async fn main() {
   let pid = std::process::id();
   let prefix = &config.app.api_prefix;
   let now_utc = chrono::Utc::now();
-  let china_time = qadmin_core::time_utils::format_biz_time(&now_utc.naive_utc());
+  let biz_time = qadmin_core::time_utils::format_biz_time(&now_utc.naive_utc());
   println!(
     "\n     \x1b[36m[PID {pid}] App running at:\x1b[0m\
      \n     - APP_ENV:  \x1b[32m{env}\x1b[0m\
      \n     - Worker:  \x1b[32msingle-process {worker_id}\x1b[0m\
      \n     - Locale:  \x1b[32m{locale}\x1b[0m\
-     \n     - 中国时间: \x1b[33m{china_time}\x1b[0m\
+     \n     - 业务时区: \x1b[33m{biz_time}\x1b[0m\
      \n     - Local:   \x1b[32mhttp://localhost:{port}{prefix}/\x1b[0m\
      \n     - Network: \x1b[32mhttp://{local_ip}:{port}{prefix}/\x1b[0m\n",
     env = config.app.env,

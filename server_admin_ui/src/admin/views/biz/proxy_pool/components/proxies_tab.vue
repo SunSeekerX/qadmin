@@ -9,16 +9,16 @@
         <el-button @click="handleCheckAll" :loading="checkingAll" v-if="hasPermiOr(['biz:proxy:edit'])">全量健康检查</el-button>
       </div>
       <div class="flex flex-wrap gap-2">
-        <el-input v-model="keyword" placeholder="搜索名称/URL" clearable style="width: 200px" />
-        <el-select v-model="filterGroup" placeholder="分组" clearable style="width: 120px">
+        <el-input v-model="keyword" placeholder="搜索名称/URL" clearable style="width: calc(200px * var(--admin-field-scale))" />
+        <el-select v-model="filterGroup" placeholder="分组" clearable style="width: calc(120px * var(--admin-field-scale))">
           <el-option v-for="g in store.groups" :key="g.id" :label="g.name" :value="g.id" />
         </el-select>
-        <el-select v-model="filterStatus" placeholder="状态" clearable style="width: 100px">
+        <el-select v-model="filterStatus" placeholder="状态" clearable style="width: calc(100px * var(--admin-field-scale))">
           <el-option label="启用" :value="1" />
           <el-option label="禁用" :value="2" />
           <el-option label="故障" :value="3" />
         </el-select>
-        <el-select v-model="filterHealth" placeholder="健康" clearable style="width: 100px">
+        <el-select v-model="filterHealth" placeholder="健康" clearable style="width: calc(100px * var(--admin-field-scale))">
           <el-option label="健康" :value="1" />
           <el-option label="不健康" :value="0" />
         </el-select>
@@ -28,7 +28,7 @@
     </div>
 
     <!-- 表格 -->
-    <el-table ref="tableRef" :data="filteredList" :row-key="row => row.id" v-loading="store.initLoading" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" border>
+    <el-table :fit="false" ref="tableRef" :data="filteredList" :row-key="row => row.id" v-loading="store.initLoading" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" border>
       <el-table-column type="selection" width="50" />
       <el-table-column type="expand">
         <template #default="{ row }">
@@ -39,7 +39,7 @@
                 <span v-if="row._contextWorkerId" class="text-sm text-t-muted font-normal ml-2">Worker: {{ row._contextWorkerId }}</span>
               </div>
               <el-alert v-if="row._contextUnavailable" type="warning" :closable="false" title="Per-Context 统计暂不可用（运行态快照获取失败）" />
-              <el-table :data="row._contextStats" border size="small" v-else-if="row._contextStats.length">
+              <el-table :data="row._contextStats" border v-else-if="row._contextStats.length">
                 <el-table-column prop="contextKey" label="Context" width="120" />
                 <el-table-column label="动态权重" width="100">
                   <template #default="{ row: s }">{{ s.weight }}</template>
@@ -55,7 +55,7 @@
                 </el-table-column>
                 <el-table-column label="熔断" width="100">
                   <template #default="{ row: s }">
-                    <el-tag :type="tools.CircuitStateMap[s.circuitState]?.type" size="small">{{ tools.CircuitStateMap[s.circuitState]?.label }}</el-tag>
+                    <el-tag :type="tools.CircuitStateMap[s.circuitState]?.type">{{ tools.CircuitStateMap[s.circuitState]?.label }}</el-tag>
                   </template>
                 </el-table-column>
               </el-table>
@@ -64,14 +64,14 @@
               <div class="mt-4 border-t pt-3">
                 <div class="flex items-center justify-between mb-2">
                   <div class="font-medium text-sm">历史统计 (ClickHouse)</div>
-                  <el-radio-group v-model="row._chTimeRange" size="small" @change="loadContextHistory(row)">
+                  <el-radio-group v-model="row._chTimeRange" @change="loadContextHistory(row)">
                     <el-radio-button value="1h">1小时</el-radio-button>
                     <el-radio-button value="24h">24小时</el-radio-button>
                     <el-radio-button value="7d">7天</el-radio-button>
                   </el-radio-group>
                 </div>
                 <el-alert v-if="row._chUnavailable" type="warning" :closable="false" title="历史统计暂不可用（ClickHouse）" />
-                <el-table v-else-if="row._contextHistory" :data="row._contextHistory" size="small" border v-loading="row._chLoading">
+                <el-table v-else-if="row._contextHistory" :data="row._contextHistory" border v-loading="row._chLoading">
                   <el-table-column prop="context_key" label="Context" width="120" />
                   <el-table-column label="请求数" width="100">
                     <template #default="{ row: s }">{{ tools.formatNumber(Number(s.requests)) }}</template>
@@ -86,11 +86,11 @@
                     <template #default="{ row: s }">{{ Number(s.errors) }}</template>
                   </el-table-column>
                 </el-table>
-                <el-button v-else size="small" @click="loadContextHistory(row)" :loading="row._chLoading">加载历史</el-button>
+                <el-button v-else @click="loadContextHistory(row)" :loading="row._chLoading">加载历史</el-button>
               </div>
             </div>
             <div v-else class="text-t-muted">
-              <el-button size="small" @click="loadContextStats(row)" :loading="row._contextLoading">加载统计</el-button>
+              <el-button @click="loadContextStats(row)" :loading="row._contextLoading">加载统计</el-button>
             </div>
           </div>
         </template>
@@ -103,7 +103,7 @@
       </el-table-column>
       <el-table-column label="等级" width="80">
         <template #default="{ row }">
-          <el-tag :type="tools.TierMap[row.tier]?.type" size="small">{{ tools.TierMap[row.tier]?.label ?? 'T' + row.tier }}</el-tag>
+          <el-tag :type="tools.TierMap[row.tier]?.type">{{ tools.TierMap[row.tier]?.label ?? 'T' + row.tier }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="权重" width="70">
@@ -111,7 +111,7 @@
       </el-table-column>
       <el-table-column label="分组" width="150">
         <template #default="{ row }">
-          <el-tag v-for="gid in (store.proxyGroupsMap.get(row.id) || [])" :key="gid" size="small" class="mr-1">{{ store.groupsMap.get(gid)?.name }}</el-tag>
+          <el-tag v-for="gid in (store.proxyGroupsMap.get(row.id) || [])" :key="gid" class="mr-1">{{ store.groupsMap.get(gid)?.name }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="状态" width="80">
@@ -120,8 +120,8 @@
             :model-value="row.status === 1"
             :loading="row._statusLoading"
             @change="(val) => handleToggleStatus(row, val)" />
-          <el-tag v-else-if="row.status !== 3" :type="row.status === 1 ? 'success' : 'info'" size="small">{{ row.status === 1 ? '启用' : '禁用' }}</el-tag>
-          <el-tag v-else type="danger" size="small">故障</el-tag>
+          <el-tag v-else-if="row.status !== 3" :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '启用' : '禁用' }}</el-tag>
+          <el-tag v-else type="danger">故障</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="健康" width="80">
@@ -142,17 +142,17 @@
         <template #default="{ row }">
           <div class="action-btns space-y-1">
             <div class="flex flex-wrap gap-1">
-              <el-button type="primary" size="small" @click="openDialog(row)" v-if="hasPermiOr(['biz:proxy:edit'])">编辑</el-button>
-              <el-button size="small" @click="handleCheckOne(row)" :loading="row._checking" v-if="hasPermiOr(['biz:proxy:edit'])">检查</el-button>
-              <el-button size="small" type="warning" @click="handleQualityCheck(row)" v-if="hasPermiOr(['biz:proxy:edit'])">质量检测</el-button>
+              <el-button type="primary" @click="openDialog(row)" v-if="hasPermiOr(['biz:proxy:edit'])">编辑</el-button>
+              <el-button @click="handleCheckOne(row)" :loading="row._checking" v-if="hasPermiOr(['biz:proxy:edit'])">检查</el-button>
+              <el-button type="warning" @click="handleQualityCheck(row)" v-if="hasPermiOr(['biz:proxy:edit'])">质量检测</el-button>
             </div>
             <div class="flex flex-wrap gap-1">
-              <el-button size="small" plain type="primary" @click="openStatsDialog(row)">统计</el-button>
-              <el-button size="small" plain type="success" @click="openStressDialog(row)" v-if="hasPermiOr(['biz:proxy:edit'])">压测</el-button>
-              <el-button size="small" plain @click="showHealthHistory(row)">健康历史</el-button>
-              <el-button v-if="row.status === 3 && hasPermiOr(['biz:proxy:edit'])" size="small" type="success" plain @click="handleRecoverProxy(row)">恢复</el-button>
+              <el-button plain type="primary" @click="openStatsDialog(row)">统计</el-button>
+              <el-button plain type="success" @click="openStressDialog(row)" v-if="hasPermiOr(['biz:proxy:edit'])">压测</el-button>
+              <el-button plain @click="showHealthHistory(row)">健康历史</el-button>
+              <el-button v-if="row.status === 3 && hasPermiOr(['biz:proxy:edit'])" type="success" plain @click="handleRecoverProxy(row)">恢复</el-button>
               <el-popconfirm title="确定删除？" @confirm="handleDelete(row.id)" v-if="hasPermiOr(['biz:proxy:remove'])">
-                <template #reference><el-button type="danger" size="small" plain>删除</el-button></template>
+                <template #reference><el-button type="danger" plain>删除</el-button></template>
               </el-popconfirm>
             </div>
           </div>
@@ -182,16 +182,16 @@
       <div v-if="parsedProxies.length" class="mt-4">
         <div class="mb-2 flex justify-between items-center">
           <span class="text-sm">解析结果：{{ parsedProxies.length }} 个代理，健康 {{ healthyCount }} 个</span>
-          <el-button size="small" type="primary" @click="handleBatchCheck" :loading="batchChecking" :disabled="!parsedProxies.length" v-if="hasPermiOr(['biz:proxy:edit'])">一键检查</el-button>
+          <el-button type="primary" @click="handleBatchCheck" :loading="batchChecking" :disabled="!parsedProxies.length" v-if="hasPermiOr(['biz:proxy:edit'])">一键检查</el-button>
         </div>
-        <el-table :data="parsedProxies" max-height="300" border size="small" @selection-change="handleImportSelectionChange" ref="importTableRef">
+        <el-table :data="parsedProxies" max-height="300" border @selection-change="handleImportSelectionChange" ref="importTableRef">
           <el-table-column type="selection" width="40" />
           <el-table-column prop="name" label="名称" width="150" />
           <el-table-column prop="url" label="URL" show-overflow-tooltip />
           <el-table-column label="健康" width="100">
             <template #default="{ row }">
-              <el-tag v-if="row._healthy === true" type="success" size="small">健康 {{ row._latencyMs }}ms</el-tag>
-              <el-tag v-else-if="row._healthy === false" type="danger" size="small">异常</el-tag>
+              <el-tag v-if="row._healthy === true" type="success">健康 {{ row._latencyMs }}ms</el-tag>
+              <el-tag v-else-if="row._healthy === false" type="danger">异常</el-tag>
               <span v-else class="text-t-muted text-sm">未检查</span>
             </template>
           </el-table-column>
@@ -285,7 +285,7 @@
       <template #header>
         <div class="flex items-center justify-between pr-8">
           <span>健康检查历史 - {{ healthHistoryProxyName }}</span>
-          <el-button v-if="healthHistoryList.length && hasPermiOr(['biz:proxy:remove'])" size="small" type="danger" plain @click="handleClearHealthHistory">清除历史</el-button>
+          <el-button v-if="healthHistoryList.length && hasPermiOr(['biz:proxy:remove'])" type="danger" plain @click="handleClearHealthHistory">清除历史</el-button>
         </div>
       </template>
       <div class="max-h-[70vh] overflow-y-auto">
@@ -297,9 +297,9 @@
         <el-timeline v-else>
           <el-timeline-item v-for="(item, idx) in healthHistoryList" :key="idx" :timestamp="formatTime(item.time)" placement="top" :type="item.healthy ? 'success' : 'danger'">
             <div class="flex items-center gap-2">
-              <el-tag :type="item.healthy ? 'success' : 'danger'" size="small">{{ item.healthy ? '健康' : '异常' }}</el-tag>
+              <el-tag :type="item.healthy ? 'success' : 'danger'">{{ item.healthy ? '健康' : '异常' }}</el-tag>
               <span v-if="item.latencyMs" class="text-sm text-t-secondary">{{ item.latencyMs }}ms</span>
-              <el-tag v-if="item.statusCode" size="small" type="info">{{ item.statusCode }}</el-tag>
+              <el-tag v-if="item.statusCode" type="info">{{ item.statusCode }}</el-tag>
             </div>
             <div v-if="item.error" class="text-sm text-red-500 mt-1">{{ item.error }}</div>
             <div v-if="item.request" class="text-sm text-t-muted mt-1">{{ item.request.method }} {{ item.request.url }} via {{ item.request.proxy }}</div>
@@ -336,13 +336,13 @@
           </div>
         </div>
         <!-- 检测项表格 -->
-        <el-table :data="qualityResult.items" border size="small">
+        <el-table :data="qualityResult.items" border>
           <el-table-column prop="target" label="检测项" width="160">
             <template #default="{ row }">{{ qualityTargetLabels[row.target] }}</template>
           </el-table-column>
           <el-table-column label="状态" width="100">
             <template #default="{ row }">
-              <el-tag :type="qualityStatusType[row.status]" size="small">{{ qualityStatusLabel[row.status] }}</el-tag>
+              <el-tag :type="qualityStatusType[row.status]">{{ qualityStatusLabel[row.status] }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column label="HTTP" width="80">
@@ -366,13 +366,13 @@
     <el-dialog v-model="statsDialogVisible" :title="`代理统计 - ${statsProxyName}`" width="min(900px, 95vw)" destroy-on-close>
       <div class="mb-4 flex items-center gap-2">
         <span class="text-sm text-t-secondary">时间范围:</span>
-        <el-radio-group v-model="statsTimeRange" size="small" @change="loadProxyStats">
+        <el-radio-group v-model="statsTimeRange" @change="loadProxyStats">
           <el-radio-button value="1h">1小时</el-radio-button>
           <el-radio-button value="6h">6小时</el-radio-button>
           <el-radio-button value="24h">24小时</el-radio-button>
           <el-radio-button value="7d">7天</el-radio-button>
         </el-radio-group>
-        <el-button size="small" :icon="Refresh" :loading="statsLoading" @click="loadProxyStats">刷新</el-button>
+        <el-button :icon="Refresh" :loading="statsLoading" @click="loadProxyStats">刷新</el-button>
       </div>
       <!-- 统计不可用提示（ClickHouse 不可用等）：避免空图表伪装成无数据 -->
       <el-alert
@@ -397,7 +397,7 @@
       <!-- Context 维度统计 -->
       <div class="bg-t-surface border rounded-lg p-4">
         <h4 class="text-base font-medium mb-2">Context 维度</h4>
-        <el-table :data="statsContextData" size="small" border v-loading="statsLoading">
+        <el-table :data="statsContextData" border v-loading="statsLoading">
           <el-table-column prop="context_key" label="Context" width="160">
             <template #default="{ row }"><span class="cursor-pointer" @click="copy(row.context_key)" title="点击复制">{{ row.context_key }}</span></template>
           </el-table-column>

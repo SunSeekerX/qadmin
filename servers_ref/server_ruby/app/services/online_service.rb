@@ -15,13 +15,20 @@ class OnlineService
       loop do
         cursor, keys = redis.scan(cursor, match: RedisKeys::ADMIN_ONLINE_ALL_PATTERN, count: 100)
         unless keys.empty?
-          vals = redis.pipelined { |p| keys.each { |k| p.get(k) } }
-          vals.each do |val|
+          # 同批 pipeline 里 GET 记录 + TTL 取会话剩余有效期，结果按 [get, ttl] 成对排列
+          vals = redis.pipelined do |p|
+            keys.each do |k|
+              p.get(k)
+              p.ttl(k)
+            end
+          end
+          keys.each_index do |i|
+            val = vals[i * 2]
             next if val.nil? || val.empty?
 
             begin
               data = JSON.parse(val)
-              all << present(data) if data['userName'] && !data['userName'].to_s.empty?
+              all << present(data, vals[i * 2 + 1]) if data['userName'] && !data['userName'].to_s.empty?
             rescue JSON::ParserError => e
               warn e.full_message
             end
@@ -60,11 +67,15 @@ class OnlineService
     private
 
     # 在线行（对齐 ResMonOnlineDto 字段）
-    def present(data)
+    # ttl 负值两种：-1 无过期时间、-2 恰在 GET 与 TTL 之间过期；后者 GET 既已拿到值，按 0 表达"即将失效"
+    def present(data, ttl)
+      expire_sec = ttl.to_i == -2 ? 0 : ttl.to_i
       {
         'tokenId' => data['tokenId'], 'userName' => data['userName'], 'browser' => data['browser'],
         'deptName' => data['deptName'], 'ipaddr' => data['ipaddr'], 'loginTime' => data['loginTime'],
-        'os' => data['os']
+        'os' => data['os'], 'expireSec' => expire_sec,
+        # 格式对齐同记录的 loginTime（UTC 裸串，前端按 UTC 解析后转业务时区）
+        'expireTime' => expire_sec >= 0 ? (Time.now.utc + expire_sec).strftime('%Y-%m-%dT%H:%M:%S') : ''
       }
     end
   end

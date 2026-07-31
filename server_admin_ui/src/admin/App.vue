@@ -1,8 +1,18 @@
 <script setup>
+import useAppStore from '@/admin/store/modules/app.js'
 import useSettingsStore from '@/admin/store/modules/settings.js'
 import { isDark } from '@/admin/libs/dark_mode.js'
 import { applyTheme } from '@/admin/libs/theme_tokens.js'
 import VersionBadge from '@/admin/components/VersionBadge/index.vue'
+
+// 组件尺寸的 Element Plus 侧收口在 main.js(app.use 传 computed), 覆盖组件树 + 函数式服务;
+// 这里只负责 CSS 侧: 把挡位写到 html 属性上驱动控件宽度缩放
+const appStore = useAppStore()
+
+// 档位同时驱动 CSS 侧的控件宽度缩放(html[data-admin-size] → --admin-field-scale → field-w-N)
+// 换档时 EP 的横向 padding 与字号一起长, 宽度不跟着放大会截断文本; 推导见 tokens/_base.scss
+// 写 html 而非 #app: 弹层 teleport 到 body 外, 挂在 #app 上变量取不到
+watch(() => appStore.size, (size) => document.documentElement.setAttribute('data-admin-size', size), { immediate: true })
 
 onMounted(() => {
   nextTick(() => {

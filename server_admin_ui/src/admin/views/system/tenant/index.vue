@@ -3,10 +3,10 @@
     <!-- 搜索栏 -->
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
       <el-form-item label="租户名" prop="name">
-        <el-input v-model="queryParams.name" placeholder="请输入租户名" clearable style="width: 200px" @keyup.enter="handleQuery" />
+        <el-input v-model="queryParams.name" placeholder="请输入租户名" clearable style="width: calc(200px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
       </el-form-item>
       <el-form-item label="状态" prop="status">
-        <el-select v-model="queryParams.status" placeholder="租户状态" clearable style="width: 200px">
+        <el-select v-model="queryParams.status" placeholder="租户状态" clearable style="width: calc(200px * var(--admin-field-scale))">
           <el-option label="正常" value="0" />
           <el-option label="停用" value="1" />
         </el-select>
@@ -28,10 +28,10 @@
     <!-- 表格 -->
     <el-table ref="tableRef" v-loading="loading" :data="tenantList" :max-height="tableMaxHeight">
       <el-table-column label="租户编号" align="center" prop="tenantId" width="100" />
-      <el-table-column label="租户名" align="center" prop="name" :show-overflow-tooltip="true" />
-      <el-table-column label="联系人" align="center" prop="contactName" />
-      <el-table-column label="联系手机" align="center" prop="contactMobile" />
-      <el-table-column label="绑定域名" align="center" prop="website" :show-overflow-tooltip="true" />
+      <el-table-column width="160" label="租户名" align="center" prop="name" :show-overflow-tooltip="true" />
+      <el-table-column width="150" label="联系人" align="center" prop="contactName" />
+      <el-table-column width="130" label="联系手机" align="center" prop="contactMobile" />
+      <el-table-column width="180" label="绑定域名" align="center" prop="website" :show-overflow-tooltip="true" />
       <el-table-column label="账号数量" align="center" prop="accountCount" width="90" />
       <el-table-column label="过期时间" align="center" prop="expireTime" width="210">
         <template #default="scope">
@@ -45,10 +45,10 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+      <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="primary" size="small" icon="Edit" @click="handleUpdate(scope.row)" v-if="(scope.row.tenantId !== 0) && hasPermiOr(['system:tenant:edit'])">修改</el-button>
-          <el-button type="danger" size="small" icon="Delete" @click="handleDelete(scope.row)" v-if="(scope.row.tenantId !== 0) && hasPermiOr(['system:tenant:remove'])">删除</el-button>
+          <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="(scope.row.tenantId !== 0) && hasPermiOr(['system:tenant:edit'])">修改</el-button>
+          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="(scope.row.tenantId !== 0) && hasPermiOr(['system:tenant:remove'])">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

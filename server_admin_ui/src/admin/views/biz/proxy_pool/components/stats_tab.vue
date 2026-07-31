@@ -3,7 +3,7 @@
     <!-- 工具栏 -->
     <div class="mb-4 flex flex-wrap items-center gap-2">
       <span class="text-sm text-t-secondary">时间范围:</span>
-      <el-radio-group v-model="timeRange" size="small" @change="loadAll()">
+      <el-radio-group v-model="timeRange" @change="loadAll()">
         <el-radio-button value="1h">1小时</el-radio-button>
         <el-radio-button value="6h">6小时</el-radio-button>
         <el-radio-button value="24h">24小时</el-radio-button>
@@ -12,7 +12,7 @@
       <el-divider direction="vertical" />
       <span class="text-sm text-t-secondary">自动刷新</span>
       <el-switch v-model="autoRefresh" @change="toggleAutoRefresh" />
-      <el-button size="small" :icon="Refresh" :loading="loading" @click="loadAll()">刷新</el-button>
+      <el-button :icon="Refresh" :loading="loading" @click="loadAll()">刷新</el-button>
       <el-button type="primary" @click="handleCheckAll" :loading="checkingAll" v-if="hasPermiOr(['biz:proxy:edit'])">触发全量健康检查</el-button>
     </div>
 
@@ -20,7 +20,7 @@
     <div class="bg-t-surface border rounded-lg p-4 mb-6">
       <div class="flex items-center justify-between mb-4">
         <h3 class="text-lg font-medium">路由表状态</h3>
-        <el-button size="small" @click="loadRouteStats()" :loading="routeStatsLoading">刷新</el-button>
+        <el-button @click="loadRouteStats()" :loading="routeStatsLoading">刷新</el-button>
       </div>
       <div v-if="routeStats" class="grid grid-cols-2 sm:grid-cols-5 gap-4">
         <div>
@@ -47,7 +47,7 @@
       <el-alert v-else-if="routeStatsUnavailable" type="warning" :closable="false" title="路由表状态暂不可用（运行态快照获取失败）" />
       <div v-if="routeStats?.contextKeys?.length" class="mt-3">
         <span class="text-sm text-t-secondary mr-2">已知 Context:</span>
-        <el-tag v-for="ctx in routeStats.contextKeys" :key="ctx" size="small" class="mr-1 cursor-pointer" @click="copy(ctx)" title="点击复制">{{ ctx }}</el-tag>
+        <el-tag v-for="ctx in routeStats.contextKeys" :key="ctx" class="mr-1 cursor-pointer" @click="copy(ctx)" title="点击复制">{{ ctx }}</el-tag>
       </div>
     </div>
 

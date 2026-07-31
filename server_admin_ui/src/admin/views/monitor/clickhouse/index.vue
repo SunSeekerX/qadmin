@@ -2,24 +2,24 @@
   <div class="app-container">
     <!-- 工具栏 -->
     <div class="mb-4 flex flex-wrap gap-2 items-center">
-      <el-radio-group v-model="viewMode" size="small">
+      <el-radio-group v-model="viewMode">
         <el-radio-button value="tables">表概览</el-radio-button>
         <el-radio-button value="ddl">DDL 管理</el-radio-button>
       </el-radio-group>
-      <el-button size="small" @click="refresh" :loading="loading">刷新</el-button>
+      <el-button @click="refresh" :loading="loading">刷新</el-button>
     </div>
 
     <!-- 表概览 -->
     <template v-if="viewMode === 'tables'">
       <div class="mb-2 flex flex-wrap gap-2 items-center">
-        <el-input v-model="searchText" placeholder="搜索表名" clearable prefix-icon="Search" style="width: 240px" />
+        <el-input v-model="searchText" placeholder="搜索表名" clearable prefix-icon="Search" style="width: calc(240px * var(--admin-field-scale))" />
         <el-button icon="CopyDocument" @click="copyAllTables">复制全部表信息</el-button>
       </div>
       <div v-if="tables.length" class="mb-2 text-sm text-gray-500">
         共 {{ tables.length }} 张表，磁盘总量 {{ formatSize(tables.reduce((s, t) => s + (t.diskBytes || 0), 0)) }}
       </div>
 
-      <el-table ref="tableRef" :data="filteredTables" v-loading="tableLoading" border @row-click="openDetail"
+      <el-table :fit="false" ref="tableRef" :data="filteredTables" v-loading="tableLoading" border @row-click="openDetail"
         highlight-current-row class="cursor-pointer"
         :max-height="tableMaxHeight" row-key="tableName"
         :default-sort="{ prop: 'tableName', order: 'ascending' }">
@@ -45,8 +45,8 @@
         </div>
         <el-tabs v-model="activeTab" @tab-change="onTabChange">
           <el-tab-pane label="列信息" name="columns">
-            <el-button class="mb-2" size="small" icon="CopyDocument" @click="copyColumns">复制列信息</el-button>
-            <el-table v-loading="columnsLoading" :data="chColumns" size="small">
+            <el-button class="mb-2" icon="CopyDocument" @click="copyColumns">复制列信息</el-button>
+            <el-table v-loading="columnsLoading" :data="chColumns">
               <el-table-column label="列名" prop="columnName" width="200" />
               <el-table-column label="类型" prop="columnType" width="220" />
               <el-table-column label="默认类型" prop="defaultKind" width="100" />
@@ -65,20 +65,20 @@
 
           <el-tab-pane label="数据" name="data">
             <div class="mb-2 flex items-center gap-2 flex-wrap">
-              <el-select v-model="dataQuery.filterColumn" placeholder="选择列" clearable size="small"
-                style="width: 160px" @change="onFilterColumnChange" filterable>
+              <el-select v-model="dataQuery.filterColumn" placeholder="选择列" clearable
+                style="width: calc(160px * var(--admin-field-scale))" @change="onFilterColumnChange" filterable>
                 <el-option v-for="col in tableData.columns" :key="col" :label="col" :value="col" />
               </el-select>
-              <el-input v-model="dataQuery.filterValue" placeholder="模糊匹配" clearable size="small"
-                style="width: 200px" @keyup.enter="handleDataQuery" :disabled="!dataQuery.filterColumn" />
-              <el-button size="small" type="primary" icon="Search" @click="handleDataQuery"
+              <el-input v-model="dataQuery.filterValue" placeholder="模糊匹配" clearable
+                style="width: calc(200px * var(--admin-field-scale))" @keyup.enter="handleDataQuery" :disabled="!dataQuery.filterColumn" />
+              <el-button type="primary" icon="Search" @click="handleDataQuery"
                 :disabled="!dataQuery.filterColumn">搜索</el-button>
-              <el-button size="small" icon="Refresh" @click="handleDataReset">重置</el-button>
+              <el-button icon="Refresh" @click="handleDataReset">重置</el-button>
               <div class="flex-1" />
               <span v-if="tableData.total" class="text-sm text-gray-400">共 {{ tableData.total }} 行</span>
-              <el-button size="small" icon="CopyDocument" @click="copyData">复制</el-button>
-              <el-dropdown size="small" @command="handleExport">
-                <el-button size="small">导出 <el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
+              <el-button icon="CopyDocument" @click="copyData">复制</el-button>
+              <el-dropdown @command="handleExport">
+                <el-button>导出 <el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item command="json">JSON</el-dropdown-item>
@@ -88,7 +88,7 @@
               </el-dropdown>
             </div>
 
-            <el-table ref="dataTableRef" v-loading="dataLoading" :data="tableData.rows" size="small" max-height="500"
+            <el-table ref="dataTableRef" v-loading="dataLoading" :data="tableData.rows" max-height="500"
               style="width: 100%" @sort-change="handleDataSortChange" @row-click="openRowDetail"
               highlight-current-row class="cursor-pointer">
               <el-table-column type="index" label="#" width="60" align="center"
@@ -110,7 +110,7 @@
           </el-tab-pane>
 
           <el-tab-pane label="建表语句" name="createSql">
-            <el-button class="mb-2" size="small" icon="CopyDocument" @click="copyCreateSql">复制建表语句</el-button>
+            <el-button class="mb-2" icon="CopyDocument" @click="copyCreateSql">复制建表语句</el-button>
             <pre class="bg-gray-50 dark:bg-gray-800 p-4 rounded text-sm overflow-auto max-h-600px whitespace-pre-wrap">{{ createSql }}</pre>
           </el-tab-pane>
         </el-tabs>
@@ -119,13 +119,13 @@
         <el-dialog v-model="cellPreviewVisible" :title="cellPreviewTitle" :width="isMobile ? '95%' : '700px'" append-to-body>
           <pre class="bg-gray-50 dark:bg-gray-800 p-4 rounded text-sm overflow-auto max-h-500px whitespace-pre-wrap break-all">{{ cellPreviewContent }}</pre>
           <template #footer>
-            <el-button size="small" icon="CopyDocument" @click="copyToClipboard(cellPreviewContent)">复制</el-button>
+            <el-button icon="CopyDocument" @click="copyToClipboard(cellPreviewContent)">复制</el-button>
           </template>
         </el-dialog>
 
         <!-- 行详情 -->
         <el-dialog v-model="rowDetailVisible" title="行详情" :width="isMobile ? '95%' : '650px'" append-to-body>
-          <el-table :data="rowDetailData" size="small" max-height="500">
+          <el-table :data="rowDetailData" max-height="500">
             <el-table-column label="列名" prop="column" width="200" />
             <el-table-column label="值" min-width="350">
               <template #default="{ row }">
@@ -167,7 +167,7 @@
       <template v-if="ddlSubView === 'diff' && schemaDiff">
         <div class="mb-2 flex items-center gap-2">
           <span class="text-sm text-gray-500">{{ schemaDiff.database }} 库 Schema 检查结果</span>
-          <el-button size="small" @click="ddlSubView = ''">关闭</el-button>
+          <el-button @click="ddlSubView = ''">关闭</el-button>
         </div>
         <div v-if="diffSummary.missing === 0 && diffSummary.drift === 0 && mvSummary.missing === 0 && mvSummary.drift === 0 && schemaDiff.unexpectedTables.length === 0 && !schemaDiff.unexpectedMvs?.length"
           class="mb-3 p-3 bg-green-50 dark:bg-green-900/20 rounded text-sm text-green-700 dark:text-green-400">
@@ -180,7 +180,7 @@
           <span v-if="schemaDiff.unexpectedMvs?.length">&nbsp;| DDL 外的视图: {{ schemaDiff.unexpectedMvs.join(', ') }}</span>
         </div>
 
-        <el-table ref="diffTableRef" :data="schemaDiff.diffs" border row-key="tableName" size="small" :max-height="diffTableMaxHeight">
+        <el-table ref="diffTableRef" :data="schemaDiff.diffs" border row-key="tableName" :max-height="diffTableMaxHeight">
           <el-table-column type="expand">
             <template #default="{ row }">
               <div class="p-4" v-if="row.status !== 'ok'">
@@ -229,7 +229,7 @@
           <el-table-column label="表名" prop="tableName" min-width="280" show-overflow-tooltip />
           <el-table-column label="状态" width="100" align="center">
             <template #default="{ row }">
-              <el-tag :type="row.status === 'ok' ? 'success' : row.status === 'missing' ? 'danger' : 'warning'" size="small">
+              <el-tag :type="row.status === 'ok' ? 'success' : row.status === 'missing' ? 'danger' : 'warning'">
                 {{ row.status === 'ok' ? '一致' : row.status === 'missing' ? '缺失' : '漂移' }}
               </el-tag>
             </template>
@@ -251,11 +251,11 @@
         <!-- 物化视图 diff -->
         <template v-if="schemaDiff.mvDiffs?.length">
           <h4 class="text-sm font-semibold mt-4 mb-2">物化视图</h4>
-          <el-table :data="schemaDiff.mvDiffs" border size="small">
+          <el-table :data="schemaDiff.mvDiffs" border>
             <el-table-column label="视图名" prop="name" min-width="280" />
             <el-table-column label="状态" width="100" align="center">
               <template #default="{ row }">
-                <el-tag :type="row.status === 'ok' ? 'success' : row.status === 'missing' ? 'danger' : 'warning'" size="small">
+                <el-tag :type="row.status === 'ok' ? 'success' : row.status === 'missing' ? 'danger' : 'warning'">
                   {{ row.status === 'ok' ? '一致' : row.status === 'missing' ? '缺失' : '漂移' }}
                 </el-tag>
               </template>
@@ -278,15 +278,15 @@
       <template v-if="ddlSubView === 'snapshot' && schemaSnapshot">
         <div class="mb-2 flex items-center gap-2">
           <span class="text-sm text-gray-500">{{ schemaSnapshot.database }} 库, 共 {{ schemaSnapshot.tables.length }} 张表</span>
-          <el-button size="small" icon="CopyDocument" @click="copyAllSchema">复制全部 Schema</el-button>
-          <el-button size="small" @click="ddlSubView = ''">关闭</el-button>
+          <el-button icon="CopyDocument" @click="copyAllSchema">复制全部 Schema</el-button>
+          <el-button @click="ddlSubView = ''">关闭</el-button>
         </div>
-        <el-table ref="snapshotTableRef" :data="schemaSnapshot.tables" border row-key="tableName" size="small" :max-height="snapshotTableMaxHeight">
+        <el-table :fit="false" ref="snapshotTableRef" :data="schemaSnapshot.tables" border row-key="tableName" :max-height="snapshotTableMaxHeight">
           <el-table-column type="expand">
             <template #default="{ row }">
               <div class="p-4">
                 <h4 class="text-sm font-semibold mb-2">列信息 ({{ row.columns.length }} 列)</h4>
-                <el-table :data="row.columns" size="small" border class="mb-4">
+                <el-table :data="row.columns" border class="mb-4">
                   <el-table-column label="列名" prop="name" width="200" />
                   <el-table-column label="类型" prop="type" width="220" />
                   <el-table-column label="默认类型" prop="defaultKind" width="100" />
@@ -294,7 +294,7 @@
                 </el-table>
                 <h4 class="text-sm font-semibold mb-2">建表语句</h4>
                 <pre class="bg-gray-50 dark:bg-gray-800 p-3 rounded text-sm overflow-auto max-h-400px whitespace-pre-wrap">{{ row.createTableSql }}</pre>
-                <el-button class="mt-2" size="small" icon="CopyDocument" @click="copySchemaTable(row)">复制该表信息</el-button>
+                <el-button class="mt-2" icon="CopyDocument" @click="copySchemaTable(row)">复制该表信息</el-button>
               </div>
             </template>
           </el-table-column>
@@ -313,7 +313,7 @@
       <template v-if="!ddlSubView && ddlContent">
         <div class="mb-2 flex items-center gap-2">
           <h4 class="text-sm font-semibold">clickhouse_ddl.sql</h4>
-          <el-button size="small" icon="CopyDocument" @click="copyDdlContent">复制</el-button>
+          <el-button icon="CopyDocument" @click="copyDdlContent">复制</el-button>
         </div>
         <pre class="bg-gray-50 dark:bg-gray-800 p-4 rounded text-sm overflow-auto max-h-600px whitespace-pre-wrap">{{ ddlContent }}</pre>
       </template>

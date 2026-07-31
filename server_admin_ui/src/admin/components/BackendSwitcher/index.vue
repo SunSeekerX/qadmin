@@ -28,12 +28,11 @@
               <el-input
                 v-model="urlInput"
                 placeholder="http://ip:port/api"
-                size="small"
                 clearable
                 @keyup.enter="applyCustomUrl"
                 @clear="clearCustomUrl"
               />
-              <el-button size="small" type="primary" @click="applyCustomUrl">确定</el-button>
+              <el-button type="primary" @click="applyCustomUrl">确定</el-button>
             </div>
             <div v-if="customUrl" class="flex items-center justify-between text-sm mt-1">
               <span class="text-green-600 truncate">当前: {{ customUrl }}</span>

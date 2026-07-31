@@ -2,7 +2,7 @@
   <div class="app-container">
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
       <el-form-item label="文件名" prop="name">
-        <el-input v-model="queryParams.name" placeholder="请输入文件名" clearable style="width: 220px" @keyup.enter="handleQuery" />
+        <el-input v-model="queryParams.name" placeholder="请输入文件名" clearable style="width: calc(220px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
       </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="Search" @click="handleQuery">搜索</el-button>
@@ -41,8 +41,8 @@
       </el-table-column>
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="info" size="small" icon="Download" @click="handleDownload(scope.row)">下载</el-button>
-          <el-button type="danger" size="small" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['infra:file:remove'])">删除</el-button>
+          <el-button type="info" icon="Download" @click="handleDownload(scope.row)">下载</el-button>
+          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['infra:file:remove'])">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

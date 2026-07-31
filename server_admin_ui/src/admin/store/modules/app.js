@@ -8,7 +8,8 @@ const useAppStore = defineStore('app', {
       hide: false,
     },
     device: 'desktop',
-    size: storage.get(SysKeys.size, 'default'),
+    // 组件尺寸: main.js 的 app.use(ElementPlus, computed) 读它驱动全站 EP 组件与函数式弹层, 见该处注释
+    size: storage.get(SysKeys.size, 'small'),
   }),
   actions: {
     toggleSideBar(withoutAnimation) {

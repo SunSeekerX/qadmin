@@ -7,6 +7,10 @@ import org.slf4j.LoggerFactory
 import org.springframework.data.redis.core.ScanOptions
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Service
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.TimeUnit
 
 // 在线用户服务（对齐 NestJS online.service.ts、Go online_service.go）
 // 在线记录存于 Redis key RedisKeys.adminOnlineSession(uid, sessionId)，value 为登录时写入的 JSON。
@@ -16,6 +20,9 @@ class OnlineService(
     private val mapper: ObjectMapper,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+
+    // expireTime 输出格式（UTC 裸串，对齐同记录 loginTime 的 T 分隔写法）
+    private val expireTimeFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
 
     // 查询在线用户：SCAN 全部 online key，逐个 GET 解析 JSON，按 ipaddr/userName 模糊过滤
     fun list(ipaddr: String, userName: String): Pair<List<Map<String, Any?>>, Long> {
@@ -35,7 +42,19 @@ class OnlineService(
             val ip = data["ipaddr"]?.toString() ?: ""
             if (ipaddr.isNotEmpty() && !ip.contains(ipaddr)) continue
             if (userName.isNotEmpty() && !name.contains(userName)) continue
-            rows.add(data)
+            val row = data.toMutableMap()
+            // jwtToken 是别人会话的活 bearer token（登录时随 online JSON 落 Redis 供精确强退用），原样回吐
+            // 等于任何持 monitor:online:query 的账号都能拿走他人登录态形成会话劫持，读取侧必须剔除
+            row.remove("jwtToken")
+            // 跟随本方法逐 key 的既有风格，紧随 GET 再补一条 TTL 取会话剩余有效期
+            // TTL 负值两种：-1 无过期时间、-2 恰在 GET 与 TTL 之间过期；后者 GET 既已拿到值，按 0 表达"即将失效"
+            val ttl = redis.getExpire(key, TimeUnit.SECONDS) ?: -1L
+            val expireSec = if (ttl == -2L) 0L else ttl
+            row["expireSec"] = expireSec
+            // 格式对齐同记录的 loginTime（UTC 裸串，前端按 UTC 解析后转业务时区）
+            row["expireTime"] =
+                if (expireSec >= 0L) LocalDateTime.now(ZoneOffset.UTC).plusSeconds(expireSec).format(expireTimeFmt) else ""
+            rows.add(row)
         }
         return rows to rows.size.toLong()
     }

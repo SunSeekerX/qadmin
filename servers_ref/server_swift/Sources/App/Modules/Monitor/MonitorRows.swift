@@ -113,6 +113,10 @@ struct MonOnlineVO: Content {
     var ipaddr: String
     var loginTime: String
     var os: String
+    // 会话剩余秒数，-1=无过期时间
+    var expireSec: Int
+    // 会话过期时刻（UTC 裸串，expireSec<0 时为空串）
+    var expireTime: String
 }
 
 // ========== Worker 列表 / 指标聚合出参 ==========

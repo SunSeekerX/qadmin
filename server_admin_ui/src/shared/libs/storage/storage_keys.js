@@ -27,8 +27,10 @@ export const SysKeys = {
   sidebarOpened: { name: 'sys:sidebar_opened' },
   // boolean: 侧栏折叠状态(app store)
   sidebarStatus: { name: 'sys:sidebar_status' },
-  // string: 组件尺寸 large/default/small
-  size: { name: 'sys:size' },
+  // string: 组件尺寸 large/default/small(app store 读写 + main.js 的 app.use(ElementPlus, computed) 消费)
+  // version 1 = 默认挡位从 default 改 small: 后台设计语言是紧凑档(写死的 239 处几乎全是 small),
+  // 存量显式存下的 default 会让老用户仍看到宽松档, 失效回落新默认 small, 用户可再手动切回
+  size: { name: 'sys:size', version: 1 },
   // string: dashboard worker tab(dashboard.vue)
   dashboardWorkerTab: { name: 'sys:dashboard_worker_tab' },
   // string|number: 多租户当前 tenantId

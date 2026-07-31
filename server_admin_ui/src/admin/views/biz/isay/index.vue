@@ -17,8 +17,8 @@
               <span v-if="item.status === '1'" class="text-sm text-orange-400">[隐藏]</span>
             </div>
             <div class="isay-actions flex gap-1">
-              <el-button v-if="hasPermiOr(['biz:isay:edit'])" type="primary" size="small" @click="handleEdit(item)">编辑</el-button>
-              <el-button v-if="hasPermiOr(['biz:isay:remove'])" type="danger" size="small" @click="handleDelete(item)">删除</el-button>
+              <el-button v-if="hasPermiOr(['biz:isay:edit'])" type="primary" @click="handleEdit(item)">编辑</el-button>
+              <el-button v-if="hasPermiOr(['biz:isay:remove'])" type="danger" @click="handleDelete(item)">删除</el-button>
             </div>
           </div>
           <div class="isay-content markdown-body" v-html="renderMarkdown(item.content)"></div>

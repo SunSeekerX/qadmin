@@ -6,7 +6,7 @@
           v-model="queryParams.ipaddr"
           placeholder="请输入登录地址"
           clearable
-          style="width: 240px"
+          style="width: calc(240px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -15,12 +15,12 @@
           v-model="queryParams.userName"
           placeholder="请输入用户名称"
           clearable
-          style="width: 240px"
+          style="width: calc(240px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
       <el-form-item label="状态" prop="status">
-        <el-select v-model="queryParams.status" placeholder="登录状态" clearable style="width: 240px">
+        <el-select v-model="queryParams.status" placeholder="登录状态" clearable style="width: calc(240px * var(--admin-field-scale))">
           <el-option v-for="dict in sys_common_status" :key="dict.value" :label="dict.label" :value="dict.value" />
         </el-select>
       </el-form-item>
@@ -75,8 +75,8 @@
       @sort-change="handleSortChange"
     >
       <el-table-column type="selection" width="55" align="center" />
-      <el-table-column label="访问编号" align="center" prop="infoId" />
-      <el-table-column
+      <el-table-column width="100" label="访问编号" align="center" prop="infoId" />
+      <el-table-column width="160"
         label="用户名称"
         align="center"
         prop="userName"
@@ -84,16 +84,16 @@
         sortable="custom"
         :sort-orders="['descending', 'ascending']"
       />
-      <el-table-column label="地址" align="center" prop="ipaddr" :show-overflow-tooltip="true" />
-      <el-table-column label="登录地点" align="center" prop="loginLocation" :show-overflow-tooltip="true" />
-      <el-table-column label="操作系统" align="center" prop="os" :show-overflow-tooltip="true" />
-      <el-table-column label="浏览器" align="center" prop="browser" :show-overflow-tooltip="true" />
-      <el-table-column label="登录状态" align="center" prop="status">
+      <el-table-column width="180" label="地址" align="center" prop="ipaddr" :show-overflow-tooltip="true" />
+      <el-table-column width="140" label="登录地点" align="center" prop="loginLocation" :show-overflow-tooltip="true" />
+      <el-table-column width="140" label="操作系统" align="center" prop="os" :show-overflow-tooltip="true" />
+      <el-table-column width="140" label="浏览器" align="center" prop="browser" :show-overflow-tooltip="true" />
+      <el-table-column width="110" label="登录状态" align="center" prop="status">
         <template #default="scope">
           <dict-tag :options="sys_common_status" :value="scope.row.status" />
         </template>
       </el-table-column>
-      <el-table-column label="描述" align="center" prop="msg" :show-overflow-tooltip="true" />
+      <el-table-column width="200" label="描述" align="center" prop="msg" :show-overflow-tooltip="true" />
       <el-table-column
         label="访问时间"
         align="center"

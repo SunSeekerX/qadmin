@@ -1,6 +1,6 @@
 // [人工决策-2026-06-21 14:13:59] 入口文件:副作用导入顺序敏感(theme_boot 必须最先防闪屏、CSS 层叠、virtual:svg-icons-register),不适用导入分组规范,保持现状
 import '@/admin/libs/theme_boot.js' // 必须最先：mount 前同步落地主题，消除刷新闪烁
-import { createApp } from 'vue'
+import { createApp, computed } from 'vue'
 import ElementPlus from 'element-plus'
 import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
 import { addCollection, Icon } from '@iconify/vue'
@@ -16,7 +16,6 @@ import SvgIcon from '@/admin/components/SvgIcon/index.vue'
 import MenuIcon from '@/admin/components/MenuIcon/index.vue'
 import elementIcons from '@/admin/components/SvgIcon/svgicon.js'
 import { useDict } from '@/admin/libs/dict.js'
-import { storage, SysKeys } from '@/shared/libs/storage/index.js'
 import * as utils from '@/admin/libs/utils.js'
 import { startVersionCheck } from '@/shared/libs/version_check.js'
 // 分页组件
@@ -37,6 +36,7 @@ import TreeSelect from '@/admin/components/TreeSelect/index.vue'
 import DictTag from '@/admin/components/DictTag/index.vue'
 import App from './App.vue'
 import store from './store/index.js'
+import useAppStore from './store/modules/app.js'
 import router from './router/index.js'
 import directive from './directive/index.js' // directive
 // 注册指令
@@ -79,12 +79,15 @@ app.component('Icon', Icon)
 
 directive(app)
 
-// 使用element-plus 并且设置全局的大小
-app.use(ElementPlus, {
-  locale: zhCn,
-  // 支持 large、default、small
-  size: storage.get(SysKeys.size, 'default'),
-})
+// 组件尺寸唯一收口: 传 computed 而非普通对象 —— provideGlobalConfig 内部是 unref(config),
+// 所以 app 级 provide 跟着响应式, 切挡位后「组件树」与「函数式服务」一起变。
+// 必须在这里(而不是 App.vue 的 el-config-provider): ElMessage/ElMessageBox/ElNotification/ElLoading
+// 这四个是函数式服务, install 时把 _context = app._context 一次性固定, 渲染时 appContext 走的是
+// app 级 provides, 组件树里再套 el-config-provider 它们看不见 —— 曾因此切挡位后弹窗尺寸不跟随。
+// (这四个走 useGlobalComponentSettings 读 configProviderContextKey, 其余 26 个组件走 SIZE_INJECTION_KEY, 两者都由这一处 provide)
+// 默认 small = 后台紧凑设计语言(见 storage_keys size version 1)
+const appStore = useAppStore()
+app.use(ElementPlus, computed(() => ({ locale: zhCn, size: appStore.size })))
 
 app.mount('#app')
 

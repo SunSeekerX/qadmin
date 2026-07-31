@@ -1,5 +1,8 @@
 package com.qadmin.modules.monitor.online;
 
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +21,8 @@ import org.springframework.stereotype.Service;
 public class OnlineService {
 
   private static final Logger log = LoggerFactory.getLogger(OnlineService.class);
+  // expireTime 格式对齐 loginTime：yyyy-MM-dd'T'HH:mm:ss（无毫秒无时区）
+  private static final DateTimeFormatter EXPIRE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
 
   private final RedisService redis;
   private final ObjectMapper mapper;
@@ -43,7 +48,18 @@ public class OnlineService {
         if (row.getUserName() == null || row.getUserName().isEmpty()) continue;
         boolean ipMatch = row.getIpaddr() != null && row.getIpaddr().contains(ipaddr);
         boolean nameMatch = row.getUserName().contains(userName);
-        if (ipMatch && nameMatch) rows.add(row);
+        if (ipMatch && nameMatch) {
+          // 会话剩余有效期：跟随本端逐 key 取值风格再补一条 TTL（写入侧 TTL 与 JWT exp 同源）
+          // TTL 负值两种：-1 无过期时间；-2 恰在 GET 与 TTL 之间过期，GET 既已拿到值，按 0 表达"即将失效"
+          Long ttl = redis.getExpireSeconds(key);
+          long expireSec = ttl == null ? -1L : ttl;
+          row.setExpireSec(expireSec == -2L ? 0L : expireSec);
+          // 格式对齐同记录的 loginTime（UTC 裸串，前端按 UTC 解析后转业务时区）
+          row.setExpireTime(row.getExpireSec() >= 0
+              ? LocalDateTime.now(ZoneOffset.UTC).plusSeconds(row.getExpireSec()).format(EXPIRE_TIME_FMT)
+              : "");
+          rows.add(row);
+        }
       } catch (Exception e) {
         log.error("[online] 解析 session 失败 key={}", key, e);
       }

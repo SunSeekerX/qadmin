@@ -6,7 +6,7 @@
           v-model="queryParams.ipaddr"
           placeholder="请输入登录地址"
           clearable
-          style="width: 200px"
+          style="width: calc(200px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -15,7 +15,7 @@
           v-model="queryParams.userName"
           placeholder="请输入用户名称"
           clearable
-          style="width: 200px"
+          style="width: calc(200px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -36,21 +36,31 @@
           <span>{{ (pageNum - 1) * pageSize + scope.$index + 1 }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="会话编号" align="center" prop="tokenId" :show-overflow-tooltip="true" />
-      <el-table-column label="登录名称" align="center" prop="userName" :show-overflow-tooltip="true" />
-      <el-table-column label="所属部门" align="center" prop="deptName" :show-overflow-tooltip="true" />
-      <el-table-column label="主机" align="center" prop="ipaddr" :show-overflow-tooltip="true" />
-      <el-table-column label="登录地点" align="center" prop="loginLocation" :show-overflow-tooltip="true" />
-      <el-table-column label="操作系统" align="center" prop="os" :show-overflow-tooltip="true" />
-      <el-table-column label="浏览器" align="center" prop="browser" :show-overflow-tooltip="true" />
+      <el-table-column width="180" label="会话编号" align="center" prop="tokenId" :show-overflow-tooltip="true" />
+      <el-table-column width="160" label="登录名称" align="center" prop="userName" :show-overflow-tooltip="true" />
+      <el-table-column width="140" label="所属部门" align="center" prop="deptName" :show-overflow-tooltip="true" />
+      <el-table-column width="180" label="主机" align="center" prop="ipaddr" :show-overflow-tooltip="true" />
+      <el-table-column width="140" label="登录地点" align="center" prop="loginLocation" :show-overflow-tooltip="true" />
+      <el-table-column width="140" label="操作系统" align="center" prop="os" :show-overflow-tooltip="true" />
+      <el-table-column width="140" label="浏览器" align="center" prop="browser" :show-overflow-tooltip="true" />
       <el-table-column label="登录时间" align="center" prop="loginTime" width="210">
         <template #default="scope">
           <span>{{ formatDateTime(scope.row.loginTime) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+      <el-table-column label="剩余有效期" align="center" prop="expireSec" width="120">
         <template #default="scope">
-          <el-button type="danger" size="small" icon="Delete" @click="handleForceLogout(scope.row)" v-if="hasPermiOr(['monitor:online:forceLogout'])">强退</el-button>
+          <span>{{ formatRemain(scope.row.expireSec) }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="过期时间" align="center" prop="expireTime" width="210">
+        <template #default="scope">
+          <span>{{ scope.row.expireTime ? formatDateTime(scope.row.expireTime) : '-' }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+        <template #default="scope">
+          <el-button type="danger" icon="Delete" @click="handleForceLogout(scope.row)" v-if="hasPermiOr(['monitor:online:forceLogout'])">强退</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -84,6 +94,18 @@ const queryParams = ref({
   ipaddr: undefined,
   userName: undefined,
 })
+
+// 会话剩余有效期：-1=后端未设过期(理论不出现,写入侧恒带 TTL), 0=即将失效
+const formatRemain = (sec) => {
+  if (sec === undefined || sec === null || sec < 0) return '永久'
+  if (sec === 0) return '即将失效'
+  const d = Math.floor(sec / 86400)
+  const h = Math.floor((sec % 86400) / 3600)
+  const m = Math.floor((sec % 3600) / 60)
+  if (d > 0) return `${d}天${h}小时`
+  if (h > 0) return `${h}小时${m}分`
+  return `${m}分`
+}
 
 /** 查询登录日志列表 */
 const getList = async () => {

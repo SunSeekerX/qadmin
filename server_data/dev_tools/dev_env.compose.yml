@@ -4,7 +4,15 @@ services:
   mysql:
     image: mysql:8.0
     restart: unless-stopped
+    # [人工决策-2026-07-25 11:31:56] dev MySQL 内存封顶，与 llysc/pi_node_manager 同源同配。
+    # 根因是 glibc malloc arena 碎片累积（容器可见 16 核 → 默认可开 128 个 arena，每个按 64MB 增长且不还给 OS），
+    # 非 buffer pool/TempTable；WSL2 全部发行版与容器共用同一 32GB 虚拟机，单容器涨到 18GB 会把整机拖到 available 7GB。
+    # memswap_limit 必须与 mem_limit 相等，否则 Docker 默认给 2 倍 swap 使兜底失效（判例同上）。
+    # 判例与实测数据见 llysc/server_data/dev_tools/dev_env.compose.yml 同位注释。
+    mem_limit: 3g
+    memswap_limit: 3g
     environment:
+      MALLOC_ARENA_MAX: '2'
       MYSQL_ROOT_PASSWORD: ''
       MYSQL_DATABASE: qadmin_dev
       MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'

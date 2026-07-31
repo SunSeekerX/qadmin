@@ -31,6 +31,9 @@ public final class OnlineDto {
     private String loginLocation;
     private String loginTime;
     private String os;
+    // 会话剩余秒数（-1=无过期时间）与过期时刻（UTC 裸串，expireSec<0 时为空串），由服务端按 TTL 补齐，非 session JSON 字段
+    private long expireSec;
+    private String expireTime;
 
     public String getTokenId() { return tokenId; }
     public void setTokenId(String v) { this.tokenId = v; }
@@ -55,5 +58,11 @@ public final class OnlineDto {
 
     public String getOs() { return os; }
     public void setOs(String v) { this.os = v; }
+
+    public long getExpireSec() { return expireSec; }
+    public void setExpireSec(long v) { this.expireSec = v; }
+
+    public String getExpireTime() { return expireTime; }
+    public void setExpireTime(String v) { this.expireTime = v; }
   }
 }

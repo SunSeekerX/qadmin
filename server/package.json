@@ -59,6 +59,7 @@
     "archiver": "^8.0.0",
     "basic-ftp": "^6.0.1",
     "bcryptjs": "^3.0.3",
+    "bs58": "^6.0.0",
     "cache-manager": "^7.2.8",
     "cache-manager-redis-store": "^3.0.1",
     "class-transformer": "^0.5.1",
@@ -91,9 +92,11 @@
     "ssh2-sftp-client": "^12.1.1",
     "svg-captcha": "^1.4.0",
     "systeminformation": "^5.31.7",
+    "tweetnacl": "^1.0.3",
     "typeorm": "^1.0.0",
     "ua-parser-js": "^2.0.10",
     "undici": "^8.4.1",
+    "viem": "^2.55.2",
     "whatwg-mimetype": "^5.0.0"
   },
   "devDependencies": {

@@ -126,4 +126,8 @@ pub struct OnlineUser {
   pub browser: String,
   pub os: String,
   pub login_time: String,
+  // 会话剩余秒数，-1=无过期时间
+  pub expire_sec: i64,
+  // 会话过期时刻（UTC 裸串，expire_sec<0 时为空串）
+  pub expire_time: String,
 }

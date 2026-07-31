@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-redis/redis/v8"
 
 	"server_go/internal/base/dto"
 	"server_go/internal/base/rediskey"
 	"server_go/pkg/logger"
+	"server_go/pkg/utils"
 )
 
 var onlineLog = logger.Named("OnlineService")
@@ -36,17 +38,20 @@ func (s *OnlineService) ListOnline(ipaddr, userName string) (*dto.OnlineListResu
 		return &dto.OnlineListResult{Rows: []dto.ResOnlineUser{}, Total: 0}, nil
 	}
 
+	// 同批 pipeline 里 GET 记录 + TTL 取会话剩余有效期，不另开一轮 Redis 往返
 	pipe := s.Redis.Pipeline()
 	cmds := make([]*redis.StringCmd, 0, len(onlineKeys))
+	ttlCmds := make([]*redis.DurationCmd, 0, len(onlineKeys))
 	for _, key := range onlineKeys {
 		cmds = append(cmds, pipe.Get(ctx, key))
+		ttlCmds = append(ttlCmds, pipe.TTL(ctx, key))
 	}
 	if _, err := pipe.Exec(ctx); err != nil && err != redis.Nil {
 		return nil, err
 	}
 
 	var rows []dto.ResOnlineUser
-	for _, cmd := range cmds {
+	for i, cmd := range cmds {
 		val, err := cmd.Result()
 		if err != nil {
 			if err != redis.Nil {
@@ -65,6 +70,21 @@ func (s *OnlineService) ListOnline(ipaddr, userName string) (*dto.OnlineListResu
 		}
 		if userName != "" && !strings.Contains(user.UserName, userName) {
 			continue
+		}
+		// TTL 负值两种：-1 无过期时间、-2 恰在 GET 与 TTL 之间过期；后者 GET 既已拿到值，按 0 表达"即将失效"
+		// go-redis 把 -1/-2 原样塞进 time.Duration（即 -1ns/-2ns，不是秒），故先判负值再换算秒
+		ttl, ttlErr := ttlCmds[i].Result()
+		switch {
+		case ttlErr != nil || ttl == time.Duration(-1):
+			user.ExpireSec = -1
+		case ttl == time.Duration(-2):
+			user.ExpireSec = 0
+		default:
+			user.ExpireSec = int64(ttl / time.Second)
+		}
+		// 格式对齐同记录的 loginTime（UTC 裸串，前端按 UTC 解析后转业务时区）
+		if user.ExpireSec >= 0 {
+			user.ExpireTime = utils.NowUTC().Add(time.Duration(user.ExpireSec) * time.Second).Format("2006-01-02T15:04:05")
 		}
 		rows = append(rows, user)
 	}

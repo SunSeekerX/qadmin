@@ -2,7 +2,7 @@
   <div class="app-container">
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
       <el-form-item label="状态" prop="readStatus">
-        <el-select v-model="queryParams.readStatus" placeholder="是否已读" clearable style="width: 160px">
+        <el-select v-model="queryParams.readStatus" placeholder="是否已读" clearable style="width: calc(160px * var(--admin-field-scale))">
           <el-option label="未读" value="0" />
           <el-option label="已读" value="1" />
         </el-select>
@@ -38,8 +38,8 @@
       </el-table-column>
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button v-if="scope.row.readStatus === '0'" type="info" size="small" @click="handleRead(scope.row)">标记已读</el-button>
-          <el-button type="danger" size="small" icon="Delete" @click="handleDelete(scope.row)">删除</el-button>
+          <el-button v-if="scope.row.readStatus === '0'" type="info" @click="handleRead(scope.row)">标记已读</el-button>
+          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

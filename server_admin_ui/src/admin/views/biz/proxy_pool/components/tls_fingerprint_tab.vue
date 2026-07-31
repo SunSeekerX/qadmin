@@ -18,7 +18,7 @@
       </el-dropdown>
     </div>
 
-    <el-table ref="tableRef" :data="profiles" v-loading="loading" border size="small" :max-height="tableMaxHeight" @selection-change="onSelectionChange">
+    <el-table ref="tableRef" :data="profiles" v-loading="loading" border :max-height="tableMaxHeight" @selection-change="onSelectionChange">
       <el-table-column type="selection" width="45" />
       <el-table-column prop="id" label="ID" width="80">
         <template #default="{ row }"><span class="cursor-pointer" @click="copy(row.id)">{{ row.id }}</span></template>
@@ -43,11 +43,11 @@
         <template #default="{ row }">
           <div class="action-btns space-y-1">
             <div class="flex flex-wrap gap-1">
-              <el-button type="primary" size="small" @click="openDialog(row)" v-if="hasPermiOr(['biz:proxy:edit'])">编辑</el-button>
-              <el-button size="small" plain @click="openTestDialog(row)" v-if="hasPermiOr(['biz:proxy:edit'])">测试</el-button>
+              <el-button type="primary" @click="openDialog(row)" v-if="hasPermiOr(['biz:proxy:edit'])">编辑</el-button>
+              <el-button plain @click="openTestDialog(row)" v-if="hasPermiOr(['biz:proxy:edit'])">测试</el-button>
               <el-popconfirm title="确定删除？" @confirm="handleDelete(row.id)" v-if="hasPermiOr(['biz:proxy:remove'])">
                 <template #reference>
-                  <el-button type="danger" size="small" plain>删除</el-button>
+                  <el-button type="danger" plain>删除</el-button>
                 </template>
               </el-popconfirm>
             </div>
@@ -141,7 +141,7 @@
         <div class="text-sm font-medium mb-2">测试结果</div>
         <div class="text-sm space-y-1">
           <div><span class="text-t-secondary">状态: </span>
-            <el-tag :type="testResult.success ? 'success' : 'danger'" size="small">{{ testResult.success ? '成功' : '失败' }}</el-tag>
+            <el-tag :type="testResult.success ? 'success' : 'danger'">{{ testResult.success ? '成功' : '失败' }}</el-tag>
           </div>
           <div v-if="testResult.negotiatedCipher"><span class="text-t-secondary">协商密码套件: </span><span class="font-mono cursor-pointer" @click="copy(testResult.negotiatedCipher)" title="点击复制">{{ testResult.negotiatedCipher }}</span></div>
           <div v-if="testResult.negotiatedProtocol"><span class="text-t-secondary">协商协议: </span><span class="font-mono cursor-pointer" @click="copy(testResult.negotiatedProtocol)" title="点击复制">{{ testResult.negotiatedProtocol }}</span></div>

@@ -34,7 +34,7 @@
               v-model="queryParams.userName"
               placeholder="请输入用户名称"
               clearable
-              style="width: 240px"
+              style="width: calc(240px * var(--admin-field-scale))"
               @keyup.enter="handleQuery"
             />
           </el-form-item>
@@ -43,12 +43,12 @@
               v-model="queryParams.phonenumber"
               placeholder="请输入手机号码"
               clearable
-              style="width: 240px"
+              style="width: calc(240px * var(--admin-field-scale))"
               @keyup.enter="handleQuery"
             />
           </el-form-item>
           <el-form-item label="状态" prop="status">
-            <el-select v-model="queryParams.status" placeholder="用户状态" clearable style="width: 240px">
+            <el-select v-model="queryParams.status" placeholder="用户状态" clearable style="width: calc(240px * var(--admin-field-scale))">
               <el-option v-for="dict in sys_normal_disable" :key="dict.value" :label="dict.label" :value="dict.value" />
             </el-select>
           </el-form-item>
@@ -110,8 +110,8 @@
 
         <el-table ref="tableRef" v-loading="loading" :data="userList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange">
           <el-table-column type="selection" width="50" align="center" />
-          <el-table-column label="用户编号" align="center" key="userId" prop="userId" v-if="columns[0].visible" />
-          <el-table-column
+          <el-table-column width="100" label="用户编号" align="center" key="userId" prop="userId" v-if="columns[0].visible" />
+          <el-table-column width="160"
             label="用户名称"
             align="center"
             key="userName"
@@ -119,7 +119,7 @@
             v-if="columns[1].visible"
             :show-overflow-tooltip="true"
           />
-          <el-table-column
+          <el-table-column width="160"
             label="用户昵称"
             align="center"
             key="nickName"
@@ -127,7 +127,7 @@
             v-if="columns[2].visible"
             :show-overflow-tooltip="true"
           />
-          <el-table-column
+          <el-table-column width="140"
             label="部门"
             align="center"
             key="deptName"
@@ -143,7 +143,7 @@
             v-if="columns[4].visible"
             width="130"
           />
-          <el-table-column label="状态" align="center" key="status" v-if="columns[5].visible">
+          <el-table-column width="110" label="状态" align="center" key="status" v-if="columns[5].visible">
             <template #default="scope">
               <el-switch
                 v-model="scope.row.status"
@@ -158,12 +158,12 @@
               <span>{{ formatDateTime(scope.row.createTime) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+          <el-table-column width="250" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
             <template #default="scope">
-              <el-button type="primary" size="small" icon="Edit" @click="handleUpdate(scope.row)" v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:edit'])">修改</el-button>
-              <el-button type="danger" size="small" icon="Delete" @click="handleDelete(scope.row)" v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:remove'])">删除</el-button>
-              <el-button type="info" size="small" icon="Key" @click="handleResetPwd(scope.row)" v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:resetPwd'])">重置密码</el-button>
-              <el-button type="info" size="small" icon="CircleCheck" @click="handleAuthRole(scope.row)" v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:edit'])">分配角色</el-button>
+              <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:edit'])">修改</el-button>
+              <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:remove'])">删除</el-button>
+              <el-button type="info" icon="Key" @click="handleResetPwd(scope.row)" v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:resetPwd'])">重置密码</el-button>
+              <el-button type="info" icon="CircleCheck" @click="handleAuthRole(scope.row)" v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:edit'])">分配角色</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -317,7 +317,7 @@
           <div class="el-upload__tip text-center">
             <div class="el-upload__tip"> <el-checkbox v-model="upload.updateSupport" />是否更新已经存在的用户数据 </div>
             <span>仅允许导入xls、xlsx格式文件。</span>
-            <el-button type="primary" size="small" :loading="templateLoading" @click="importTemplate">下载模板</el-button>
+            <el-button type="primary" :loading="templateLoading" @click="importTemplate">下载模板</el-button>
           </div>
         </template>
       </el-upload>

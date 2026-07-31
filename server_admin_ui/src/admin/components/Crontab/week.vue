@@ -1,5 +1,5 @@
 <template>
-  <el-form size="small">
+  <el-form>
     <el-form-item>
       <el-radio v-model="radioValue" :value="1"> 周，允许的通配符[, - * ? / L #] </el-radio>
     </el-form-item>

@@ -6,7 +6,7 @@
           <template #header>
             <Collection style="width: 1em; height: 1em; vertical-align: middle" />
             <span style="vertical-align: middle">缓存列表</span>
-            <el-button style="float: right" type="info" size="small" icon="Refresh" @click="refreshCacheNames()">刷新</el-button>
+            <el-button style="float: right" type="info" icon="Refresh" @click="refreshCacheNames()">刷新</el-button>
           </template>
           <el-table
             ref="nameTableRef"
@@ -30,7 +30,7 @@
             <el-table-column label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
             <el-table-column label="操作" align="center" class-name="small-padding fixed-width">
               <template #default="scope">
-                <el-button v-if="hasPermiOr(['monitor:cache:remove'])" type="danger" size="small" icon="Delete" @click="handleClearCacheName(scope.row)">删除</el-button>
+                <el-button v-if="hasPermiOr(['monitor:cache:remove'])" type="danger" icon="Delete" @click="handleClearCacheName(scope.row)">删除</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -42,7 +42,7 @@
           <template #header>
             <Key style="width: 1em; height: 1em; vertical-align: middle" />
             <span style="vertical-align: middle">键名列表</span>
-            <el-button style="float: right" type="info" size="small" icon="Refresh" @click="refreshCacheKeys()">刷新</el-button>
+            <el-button style="float: right" type="info" icon="Refresh" @click="refreshCacheKeys()">刷新</el-button>
           </template>
           <el-table
             ref="keyTableRef"
@@ -58,7 +58,7 @@
             </el-table-column>
             <el-table-column label="操作" align="center" class-name="small-padding fixed-width">
               <template #default="scope">
-                <el-button v-if="hasPermiOr(['monitor:cache:remove'])" type="danger" size="small" icon="Delete" @click="handleClearCacheKey(scope.row)">删除</el-button>
+                <el-button v-if="hasPermiOr(['monitor:cache:remove'])" type="danger" icon="Delete" @click="handleClearCacheKey(scope.row)">删除</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -70,7 +70,7 @@
           <template #header>
             <Document style="width: 1em; height: 1em; vertical-align: middle" />
             <span style="vertical-align: middle">缓存内容</span>
-            <el-button style="float: right" type="danger" size="small" icon="Refresh" v-if="hasPermiOr(['monitor:cache:remove'])" @click="handleClearCacheAll()">清理全部</el-button>
+            <el-button style="float: right" type="danger" icon="Refresh" v-if="hasPermiOr(['monitor:cache:remove'])" @click="handleClearCacheAll()">清理全部</el-button>
           </template>
           <el-form :model="cacheForm">
             <el-row :gutter="32">

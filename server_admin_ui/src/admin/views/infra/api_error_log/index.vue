@@ -2,10 +2,10 @@
   <div class="app-container">
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
       <el-form-item label="请求地址" prop="requestUrl">
-        <el-input v-model="queryParams.requestUrl" placeholder="请输入请求地址" clearable style="width: 220px" @keyup.enter="handleQuery" />
+        <el-input v-model="queryParams.requestUrl" placeholder="请输入请求地址" clearable style="width: calc(220px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
       </el-form-item>
       <el-form-item label="处理状态" prop="processStatus">
-        <el-select v-model="queryParams.processStatus" placeholder="处理状态" clearable style="width: 160px">
+        <el-select v-model="queryParams.processStatus" placeholder="处理状态" clearable style="width: calc(160px * var(--admin-field-scale))">
           <el-option label="未处理" value="0" />
           <el-option label="已处理" value="1" />
           <el-option label="已忽略" value="2" />
@@ -33,9 +33,9 @@
       </el-table-column>
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="info" size="small" icon="View" @click="handleView(scope.row)">详情</el-button>
-          <el-button type="info" size="small" @click="handleProcess(scope.row, '1')" v-if="hasPermiOr(['infra:api-error-log:edit'])">已处理</el-button>
-          <el-button type="info" size="small" @click="handleProcess(scope.row, '2')" v-if="hasPermiOr(['infra:api-error-log:edit'])">忽略</el-button>
+          <el-button type="info" icon="View" @click="handleView(scope.row)">详情</el-button>
+          <el-button type="info" @click="handleProcess(scope.row, '1')" v-if="hasPermiOr(['infra:api-error-log:edit'])">已处理</el-button>
+          <el-button type="info" @click="handleProcess(scope.row, '2')" v-if="hasPermiOr(['infra:api-error-log:edit'])">忽略</el-button>
         </template>
       </el-table-column>
     </el-table>

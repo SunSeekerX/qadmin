@@ -2,7 +2,7 @@
   <div class="app-container">
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
       <el-form-item label="配置名" prop="name">
-        <el-input v-model="queryParams.name" placeholder="请输入配置名" clearable style="width: 220px" @keyup.enter="handleQuery" />
+        <el-input v-model="queryParams.name" placeholder="请输入配置名" clearable style="width: calc(220px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
       </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="Search" @click="handleQuery">搜索</el-button>
@@ -29,7 +29,7 @@
         <template #default="scope">
           <el-tag v-if="scope.row.master === '1'" type="success">主</el-tag>
           <template v-else>
-            <el-button v-if="hasPermiOr(['infra:file-config:edit'])" type="primary" size="small" @click="handleSetMaster(scope.row)">设为主</el-button>
+            <el-button v-if="hasPermiOr(['infra:file-config:edit'])" type="primary" @click="handleSetMaster(scope.row)">设为主</el-button>
           </template>
         </template>
       </el-table-column>
@@ -38,8 +38,8 @@
       </el-table-column>
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="primary" size="small" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['infra:file-config:edit'])">修改</el-button>
-          <el-button type="danger" size="small" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['infra:file-config:remove'])">删除</el-button>
+          <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['infra:file-config:edit'])">修改</el-button>
+          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['infra:file-config:remove'])">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

@@ -28,6 +28,9 @@ long redis_decr(const char *key);
 // EXPIRE key ttl_sec
 void redis_expire(const char *key, int ttl_sec);
 
+// TTL key。返回剩余秒数（-1 无过期时间 / -2 key 不存在，原样返回）；命令失败返回 -1
+long redis_ttl(const char *key);
+
 // SADD key member
 void redis_sadd(const char *key, const char *member);
 

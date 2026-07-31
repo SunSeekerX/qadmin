@@ -2,9 +2,11 @@
 # 读侧严格读 login_service 写的在线会话 key：qadmin:admin:online:{uid}:{sid}（JSON camelCase）
 # 强退按 tokenKey 删该 online key，并撤销其 jwtToken 登录态（单/多会话 token 一并移除）
 import json
+from datetime import timedelta
 
 from app.core.redis_keys import AdminKeys
 from app.infra.redis import redis
+from app.libs import utc_now
 from app.log import get_logger
 
 logger = get_logger("online")
@@ -33,6 +35,19 @@ async def list_online(ipaddr: str = "", user_name: str = "") -> tuple[list[dict]
             continue
         if user_name and user_name not in (data.get("userName") or ""):
             continue
+        # jwtToken 是别人会话的活 bearer token（登录时随 online JSON 落 Redis 供精确强退用），原样回吐
+        # 等于任何持 monitor:online:query 的账号都能拿走他人登录态形成会话劫持，读取侧必须剔除
+        data.pop("jwtToken", None)
+        # 会话剩余有效期：跟随本端逐 key 取值风格补一条 TTL（写入侧 TTL 与 JWT exp 同源）
+        # TTL 负值两种：-1 无过期时间；-2 恰在 GET 与 TTL 之间过期，GET 既已拿到值，按 0 表达"即将失效"
+        ttl = await redis.ttl(key)
+        data["expireSec"] = 0 if ttl == -2 else ttl
+        # 格式对齐同记录的 loginTime（UTC 裸串，前端按 UTC 解析后转业务时区）
+        data["expireTime"] = (
+            (utc_now() + timedelta(seconds=data["expireSec"])).strftime("%Y-%m-%dT%H:%M:%S")
+            if data["expireSec"] >= 0
+            else ""
+        )
         rows.append(data)
     return rows, len(rows)
 

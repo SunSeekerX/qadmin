@@ -5,18 +5,18 @@
       <div class="text-sm font-medium mb-2">运行中任务 ({{ activeTasks.length }})</div>
       <div v-for="task in activeTasks" :key="task.taskId" class="flex items-center justify-between px-3 py-2 bg-gray-50 dark:bg-gray-800 rounded mb-1">
         <div class="text-sm">
-          <el-tag :type="task.status === 'running' ? 'warning' : 'info'" size="small">{{ task.status }}</el-tag>
+          <el-tag :type="task.status === 'running' ? 'warning' : 'info'">{{ task.status }}</el-tag>
           <span class="ml-2">{{ getProxyName(task.proxyId) }}</span>
           <span class="text-t-muted ml-2">{{ modeLabels[task.mode] || task.mode }}</span>
           <span class="text-t-muted ml-2">{{ formatTaskTime(task.createdAt) }}</span>
         </div>
-        <el-button v-if="task.status === 'running'" size="small" type="danger" plain @click="handleStopTask(task.taskId)">停止</el-button>
+        <el-button v-if="task.status === 'running'" type="danger" plain @click="handleStopTask(task.taskId)">停止</el-button>
       </div>
     </div>
 
     <!-- 配置表单 -->
     <div v-if="phase === 'config'">
-      <el-form :model="form" label-width="auto" size="default">
+      <el-form :model="form" label-width="auto">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-x-4">
           <el-form-item label="测试模式">
             <el-select v-model="form.mode" style="width: 100%">
@@ -90,7 +90,7 @@
           <el-icon class="is-loading"><Refresh /></el-icon>
           <span class="text-sm font-medium">{{ progressPhase || '压测进行中...' }}</span>
         </div>
-        <el-button size="small" type="danger" plain @click="handleStop">停止</el-button>
+        <el-button type="danger" plain @click="handleStop">停止</el-button>
       </div>
       <!-- 进度条 -->
       <div>
@@ -128,8 +128,8 @@
     <!-- 结果 -->
     <div v-if="phase === 'done'" class="space-y-4">
       <div class="flex items-center gap-2">
-        <el-button size="small" @click="phase = 'config'">重新配置</el-button>
-        <el-tag v-if="result._stopped" type="warning" size="small">手动停止（数据不完整）</el-tag>
+        <el-button @click="phase = 'config'">重新配置</el-button>
+        <el-tag v-if="result._stopped" type="warning">手动停止（数据不完整）</el-tag>
       </div>
       <!-- 概览 -->
       <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
@@ -194,19 +194,19 @@
           <div class="font-medium mb-2 text-sm">IP 轮转 ({{ result.socksDiag.ipRotation.samples }} 次请求)</div>
           <div class="text-sm">出口 IP 数量: <span class="font-bold">{{ result.socksDiag.ipRotation.ipCount }}</span></div>
           <div class="flex flex-wrap gap-2 mt-2">
-            <el-tag v-for="(count, ip) in result.socksDiag.ipRotation.ipDist" :key="ip" size="small">{{ ip }} ({{ count }}次)</el-tag>
+            <el-tag v-for="(count, ip) in result.socksDiag.ipRotation.ipDist" :key="ip">{{ ip }} ({{ count }}次)</el-tag>
           </div>
         </div>
         <div v-if="result.socksDiag.dnsLeak" class="bg-t-surface border rounded-lg p-4">
           <div class="font-medium mb-2 text-sm">DNS 泄漏检测</div>
-          <el-tag :type="result.socksDiag.dnsLeak.leakDetected ? 'danger' : 'success'" size="small">
+          <el-tag :type="result.socksDiag.dnsLeak.leakDetected ? 'danger' : 'success'">
             {{ result.socksDiag.dnsLeak.leakDetected ? '检测到泄漏' : '无泄漏' }}
           </el-tag>
           <div class="text-sm text-t-muted mt-1">{{ result.socksDiag.dnsLeak.explanation }}</div>
         </div>
         <div v-if="result.socksDiag.keepAlive" class="bg-t-surface border rounded-lg p-4">
           <div class="font-medium mb-2 text-sm">长连接稳定性 ({{ result.socksDiag.keepAlive.durationSec }}s)</div>
-          <el-tag :type="result.socksDiag.keepAlive.disconnected ? 'danger' : 'success'" size="small">
+          <el-tag :type="result.socksDiag.keepAlive.disconnected ? 'danger' : 'success'">
             {{ result.socksDiag.keepAlive.disconnected ? `断开于 ${result.socksDiag.keepAlive.disconnectAtMs}ms` : '连接稳定' }}
           </el-tag>
           <span class="text-sm text-t-muted ml-2">发送 {{ result.socksDiag.keepAlive.requestsSent }} 次，成功 {{ result.socksDiag.keepAlive.requestsOk }} 次</span>
@@ -225,13 +225,13 @@
       <div v-if="Object.keys(result.errorBreakdown || {}).length" class="bg-t-surface border rounded-lg p-4">
         <div class="font-medium mb-2 text-sm">错误分类</div>
         <div class="flex flex-wrap gap-2">
-          <el-tag v-for="(count, errType) in result.errorBreakdown" :key="errType" type="danger" size="small">{{ errorTypeLabels[errType] || errType }}: {{ count }}</el-tag>
+          <el-tag v-for="(count, errType) in result.errorBreakdown" :key="errType" type="danger">{{ errorTypeLabels[errType] || errType }}: {{ count }}</el-tag>
         </div>
       </div>
       <!-- 阶梯/探索结果表 -->
       <div v-if="result.steps?.length" class="bg-t-surface border rounded-lg p-4">
         <div class="font-medium mb-2 text-sm">各级结果</div>
-        <el-table :data="result.steps" border size="small">
+        <el-table :data="result.steps" border>
           <el-table-column prop="concurrency" label="并发" width="70" />
           <el-table-column label="请求" width="70"><template #default="{ row }">{{ row.totalRequests }}</template></el-table-column>
           <el-table-column label="错误率" width="75"><template #default="{ row }"><span :class="row.errorRate > 10 ? 'text-red-500' : ''">{{ row.errorRate }}%</span></template></el-table-column>

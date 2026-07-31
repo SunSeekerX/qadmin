@@ -111,6 +111,15 @@ void redis_expire(const char *key, int ttl_sec) {
   pthread_mutex_unlock(&g_lock);
 }
 
+long redis_ttl(const char *key) {
+  pthread_mutex_lock(&g_lock);
+  redisReply *r = exec("TTL %s", key);
+  long v = (r && r->type == REDIS_REPLY_INTEGER) ? r->integer : -1;
+  if (r) freeReplyObject(r);
+  pthread_mutex_unlock(&g_lock);
+  return v;
+}
+
 void redis_sadd(const char *key, const char *member) {
   pthread_mutex_lock(&g_lock);
   redisReply *r = exec("SADD %s %s", key, member);

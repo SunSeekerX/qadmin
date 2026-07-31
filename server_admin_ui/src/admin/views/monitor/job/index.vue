@@ -6,17 +6,17 @@
           v-model="queryParams.jobName"
           placeholder="请输入任务名称"
           clearable
-          style="width: 200px"
+          style="width: calc(200px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
       <el-form-item label="任务组名" prop="jobGroup">
-        <el-select v-model="queryParams.jobGroup" placeholder="请选择任务组名" clearable style="width: 200px">
+        <el-select v-model="queryParams.jobGroup" placeholder="请选择任务组名" clearable style="width: calc(200px * var(--admin-field-scale))">
           <el-option v-for="dict in sys_job_group" :key="dict.value" :label="dict.label" :value="dict.value" />
         </el-select>
       </el-form-item>
       <el-form-item label="任务状态" prop="status">
-        <el-select v-model="queryParams.status" placeholder="请选择任务状态" clearable style="width: 200px">
+        <el-select v-model="queryParams.status" placeholder="请选择任务状态" clearable style="width: calc(200px * var(--admin-field-scale))">
           <el-option v-for="dict in sys_job_status" :key="dict.value" :label="dict.label" :value="dict.value" />
         </el-select>
       </el-form-item>
@@ -66,15 +66,15 @@
     <el-table ref="tableRef" v-loading="loading" :data="jobList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange">
       <el-table-column type="selection" width="55" align="center" />
       <el-table-column label="任务编号" width="100" align="center" prop="jobId" />
-      <el-table-column label="任务名称" align="center" prop="jobName" :show-overflow-tooltip="true" />
-      <el-table-column label="任务组名" align="center" prop="jobGroup">
+      <el-table-column width="160" label="任务名称" align="center" prop="jobName" :show-overflow-tooltip="true" />
+      <el-table-column width="160" label="任务组名" align="center" prop="jobGroup">
         <template #default="scope">
           <dict-tag :options="sys_job_group" :value="scope.row.jobGroup" />
         </template>
       </el-table-column>
-      <el-table-column label="调用目标字符串" align="center" prop="invokeTarget" :show-overflow-tooltip="true" />
-      <el-table-column label="cron执行表达式" align="center" prop="cronExpression" :show-overflow-tooltip="true" />
-      <el-table-column label="状态" align="center">
+      <el-table-column width="200" label="调用目标字符串" align="center" prop="invokeTarget" :show-overflow-tooltip="true" />
+      <el-table-column width="180" label="cron执行表达式" align="center" prop="cronExpression" :show-overflow-tooltip="true" />
+      <el-table-column width="110" label="状态" align="center">
         <template #default="scope">
           <el-switch
             v-model="scope.row.status"
@@ -84,13 +84,13 @@
           ></el-switch>
         </template>
       </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+      <el-table-column width="280" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="primary" size="small" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['monitor:job:edit'])">修改</el-button>
-          <el-button type="danger" size="small" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['monitor:job:remove'])">删除</el-button>
-          <el-button type="info" size="small" icon="CaretRight" @click="handleRun(scope.row)" v-if="hasPermiOr(['monitor:job:edit'])">执行一次</el-button>
-          <el-button type="info" size="small" icon="View" @click="handleView(scope.row)" v-if="hasPermiOr(['monitor:job:query'])">任务详细</el-button>
-          <el-button type="info" size="small" icon="Operation" @click="handleJobLog(scope.row)" v-if="hasPermiOr(['monitor:job:query'])">调度日志</el-button>
+          <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['monitor:job:edit'])">修改</el-button>
+          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['monitor:job:remove'])">删除</el-button>
+          <el-button type="info" icon="CaretRight" @click="handleRun(scope.row)" v-if="hasPermiOr(['monitor:job:edit'])">执行一次</el-button>
+          <el-button type="info" icon="View" @click="handleView(scope.row)" v-if="hasPermiOr(['monitor:job:query'])">任务详细</el-button>
+          <el-button type="info" icon="Operation" @click="handleJobLog(scope.row)" v-if="hasPermiOr(['monitor:job:query'])">调度日志</el-button>
         </template>
       </el-table-column>
     </el-table>

@@ -25,6 +25,17 @@ class OnlineService
                 $data = json_decode($val, true);
                 // JSON 解析失败或缺 userName 静默跳过（对齐 NestJS try/catch + push 守卫）
                 if (is_array($data) && !empty($data['userName'])) {
+                    // jwtToken 是别人会话的活 bearer token（登录时随 online JSON 落 Redis 供精确强退用），原样回吐
+                    // 等于任何持 monitor:online:query 的账号都能拿走他人登录态形成会话劫持，读取侧必须剔除
+                    unset($data['jwtToken']);
+                    // 会话剩余有效期：沿用本端逐 key 取值风格再补一条 TTL（写入侧 TTL 与 JWT exp 同源）
+                    // TTL 负值两种：-1 无过期时间；-2 恰在 GET 与 TTL 之间过期，GET 既已拿到值，按 0 表达“即将失效”
+                    $ttl = (int) Redis::ttl($key);
+                    $data['expireSec'] = $ttl === -2 ? 0 : $ttl;
+                    // 格式对齐同记录的 loginTime（UTC 裸串，前端按 UTC 解析后转业务时区）
+                    $data['expireTime'] = $data['expireSec'] >= 0
+                        ? gmdate('Y-m-d\TH:i:s', time() + $data['expireSec'])
+                        : '';
                     $allOnline[] = $data;
                 }
             }

@@ -26,7 +26,7 @@
           <span class="text-sm text-t-secondary">定时健康检查</span>
           <el-switch v-model="store.healthCheckCronEnabled" @change="store.toggleHealthCheckCron" />
           <el-divider direction="vertical" />
-          <el-button size="small" @click="openTransportDialog">传输配置</el-button>
+          <el-button @click="openTransportDialog">传输配置</el-button>
         </div>
       </div>
     </template>

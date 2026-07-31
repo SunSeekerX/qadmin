@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 // online key 前缀（对齐 NestJS AdminKeyPrefix.online，强退时据此从 key 解析 userId）
 #define ONLINE_PREFIX "qadmin:admin:online:"
@@ -28,6 +29,14 @@ static bool contains(const char *hay, const char *needle) {
   if (!needle || !needle[0]) return true;
   if (!hay) return false;
   return strstr(hay, needle) != NULL;
+}
+
+// 当前 UTC + expire_sec 秒 → yyyy-MM-dd'T'HH:mm:ss（格式对齐同记录的 loginTime，见 login.c；gmtime 不用 localtime）
+static void expire_time_utc(char *out, int size, long expire_sec) {
+  time_t t = time(NULL) + (time_t)expire_sec;
+  struct tm g;
+  gmtime_r(&t, &g);
+  strftime(out, size, "%Y-%m-%dT%H:%M:%S", &g);
 }
 
 // GET /monitor/online/list 查询在线用户
@@ -65,6 +74,18 @@ static enum MHD_Result do_online_list(struct MHD_Connection *conn, http_ctx_t *c
     // 投影：剔除 jwtToken/sessionId（不回吐登录凭证）
     cJSON_DeleteItemFromObject(obj, "jwtToken");
     cJSON_DeleteItemFromObject(obj, "sessionId");
+    // TTL 取会话剩余有效期（写入侧 TTL = token_period，与 JWT exp 同源）
+    // 负值两种：-1 无过期时间、-2 恰在 GET 与 TTL 之间过期；后者 GET 既已拿到值，按 0 表达"即将失效"
+    long ttl = redis_ttl(keys[i]);
+    long expire_sec = (ttl == -2) ? 0 : ttl;
+    cJSON_AddNumberToObject(obj, "expireSec", (double)expire_sec);
+    if (expire_sec >= 0) {
+      char expire_time[24];
+      expire_time_utc(expire_time, sizeof(expire_time), expire_sec);
+      cJSON_AddStringToObject(obj, "expireTime", expire_time);
+    } else {
+      cJSON_AddStringToObject(obj, "expireTime", "");
+    }
     cJSON_AddItemToArray(rows, obj);
   }
   redis_free_array(keys, key_count);

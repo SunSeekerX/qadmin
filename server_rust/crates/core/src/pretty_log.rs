@@ -47,7 +47,7 @@ where
     let meta = event.metadata();
     let level = meta.level();
 
-    // [Rust] PID  - YYYY/MM/DD HH:mm:ss  LEVEL [target] message
+    // [Rust] PID  - YYYY-MM-DD HH:mm:ss  LEVEL [target] message（与 NestJS/Go 日志时间格式对齐）
     // 颜色跟随 colors::init 全局开关：prod 关颜色后本 formatter 输出纯文本，可直接落盘
     let color_on = colors::is_color_enabled();
     let bj_now = chrono::Utc::now().with_timezone(&biz_tz());
@@ -57,7 +57,7 @@ where
       yellow = if color_on { colors::YELLOW } else { "" },
       reset = if color_on { colors::RESET } else { "" },
       pid = self.pid,
-      time = bj_now.format("%Y/%m/%d %H:%M:%S"),
+      time = bj_now.format("%Y-%m-%d %H:%M:%S"),
       level_colored = color_level(level),
       target = short_target(meta.target()),
     )?;

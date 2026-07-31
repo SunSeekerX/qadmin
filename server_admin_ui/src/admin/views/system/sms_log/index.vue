@@ -2,10 +2,10 @@
   <div class="app-container">
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
       <el-form-item label="手机号" prop="mobile">
-        <el-input v-model="queryParams.mobile" placeholder="请输入手机号" clearable style="width: 200px" @keyup.enter="handleQuery" />
+        <el-input v-model="queryParams.mobile" placeholder="请输入手机号" clearable style="width: calc(200px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
       </el-form-item>
       <el-form-item label="发送状态" prop="sendStatus">
-        <el-select v-model="queryParams.sendStatus" placeholder="状态" clearable style="width: 140px">
+        <el-select v-model="queryParams.sendStatus" placeholder="状态" clearable style="width: calc(140px * var(--admin-field-scale))">
           <el-option label="待发" value="0" />
           <el-option label="成功" value="1" />
           <el-option label="失败" value="2" />

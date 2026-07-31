@@ -1,13 +1,13 @@
 <template>
   <div>
     <div class="mb-4 flex flex-wrap gap-2 items-center">
-      <el-button type="primary" size="small" @click="openDialog()" v-if="hasPermiOr(['biz:proxy:add'])">新增分组</el-button>
+      <el-button type="primary" @click="openDialog()" v-if="hasPermiOr(['biz:proxy:add'])">新增分组</el-button>
       <el-popconfirm v-if="selectedIds.length && hasPermiOr(['biz:proxy:remove'])" :title="`确定删除选中的 ${selectedIds.length} 个分组?`" @confirm="handleBatchDelete">
-        <template #reference><el-button size="small" type="danger" plain>批量删除({{ selectedIds.length }})</el-button></template>
+        <template #reference><el-button type="danger" plain>批量删除({{ selectedIds.length }})</el-button></template>
       </el-popconfirm>
     </div>
 
-    <el-table ref="tableRef" :data="store.groups" v-loading="store.initLoading" border size="small" :max-height="tableMaxHeight" @selection-change="handleSelectionChange">
+    <el-table ref="tableRef" :data="store.groups" v-loading="store.initLoading" border :max-height="tableMaxHeight" @selection-change="handleSelectionChange">
       <el-table-column type="selection" width="40" />
       <el-table-column prop="id" label="ID" width="80">
         <template #default="{ row }"><span class="cursor-pointer" @click="copy(row.id)">{{ row.id }}</span></template>
@@ -25,9 +25,9 @@
       <el-table-column label="操作" width="150" :fixed="isMobile ? false : 'right'">
         <template #default="{ row }">
           <div class="flex flex-wrap gap-1">
-            <el-button type="primary" size="small" @click="openDialog(row)" v-if="hasPermiOr(['biz:proxy:edit'])">编辑</el-button>
+            <el-button type="primary" @click="openDialog(row)" v-if="hasPermiOr(['biz:proxy:edit'])">编辑</el-button>
             <el-popconfirm title="确定删除？" @confirm="handleDelete(row.id)" v-if="hasPermiOr(['biz:proxy:remove'])">
-              <template #reference><el-button type="danger" size="small" plain>删除</el-button></template>
+              <template #reference><el-button type="danger" plain>删除</el-button></template>
             </el-popconfirm>
           </div>
         </template>

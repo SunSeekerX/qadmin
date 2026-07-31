@@ -6,7 +6,7 @@
           v-model="queryParams.dictName"
           placeholder="请输入字典名称"
           clearable
-          style="width: 240px"
+          style="width: calc(240px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -15,7 +15,7 @@
           v-model="queryParams.dictType"
           placeholder="请输入字典类型"
           clearable
-          style="width: 240px"
+          style="width: calc(240px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -75,10 +75,10 @@
 
     <el-table ref="tableRef" v-loading="loading" :data="dataList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange">
       <el-table-column type="selection" width="55" align="center" />
-      <el-table-column label="id" align="center" prop="id" :show-overflow-tooltip="true" />
-      <el-table-column label="分类名称" align="center" prop="name" :show-overflow-tooltip="true" />
+      <el-table-column width="100" label="id" align="center" prop="id" :show-overflow-tooltip="true" />
+      <el-table-column width="160" label="分类名称" align="center" prop="name" :show-overflow-tooltip="true" />
       <el-table-column prop="sort" label="排序" width="200"></el-table-column>
-      <el-table-column label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
+      <el-table-column width="200" label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
       <el-table-column label="创建时间" align="center" prop="createTime" width="210">
         <template #default="scope">
           <span>{{ formatDateTime(scope.row.createTime) }}</span>
@@ -89,11 +89,11 @@
           <span>{{ formatDateTime(scope.row.updateTime) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+      <el-table-column width="200" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="info" size="small" icon="Search" @click="() => { router.push(`/biz/nav/websites/index/${scope.row.id}`) }">查看网址</el-button>
-          <el-button type="primary" size="small" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['biz:nav:edit'])">修改</el-button>
-          <el-button type="danger" size="small" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['biz:nav:remove'])">删除</el-button>
+          <el-button type="info" icon="Search" @click="() => { router.push(`/biz/nav/websites/index/${scope.row.id}`) }">查看网址</el-button>
+          <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['biz:nav:edit'])">修改</el-button>
+          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['biz:nav:remove'])">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

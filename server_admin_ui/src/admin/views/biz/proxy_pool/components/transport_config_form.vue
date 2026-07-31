@@ -8,15 +8,15 @@
       <div class="grid grid-cols-2 gap-x-6 gap-y-2">
         <div class="flex items-center justify-between">
           <span class="text-sm">最大连接数</span>
-          <el-input-number v-model="local.connections" :min="1" :placeholder="String(inherited.connections ?? 240)" size="small" class="w-32" controls-position="right" @change="emit" />
+          <el-input-number v-model="local.connections" :min="1" :placeholder="String(inherited.connections ?? 240)" class="field-w-32" controls-position="right" @change="emit" />
         </div>
         <div class="flex items-center justify-between">
           <span class="text-sm">管线化深度</span>
-          <el-input-number v-model="local.pipelining" :min="1" :placeholder="String(inherited.pipelining ?? 1)" size="small" class="w-32" controls-position="right" @change="emit" />
+          <el-input-number v-model="local.pipelining" :min="1" :placeholder="String(inherited.pipelining ?? 1)" class="field-w-32" controls-position="right" @change="emit" />
         </div>
         <div class="flex items-center justify-between">
           <span class="text-sm">启用 HTTP/2</span>
-          <el-select :model-value="local.allowH2 ?? ''" size="small" class="w-28" @change="v => { local.allowH2 = v === '' ? undefined : v; emit() }">
+          <el-select :model-value="local.allowH2 ?? ''" class="field-w-28" @change="v => { local.allowH2 = v === '' ? undefined : v; emit() }">
             <el-option label="默认" value="" />
             <el-option label="开" :value="true" />
             <el-option label="关" :value="false" />
@@ -24,11 +24,11 @@
         </div>
         <div class="flex items-center justify-between">
           <span class="text-sm">空闲超时 (s)</span>
-          <el-input-number v-model="local.keepAliveTimeout" :min="0" :placeholder="String((inherited.keepAliveTimeout ?? 90000) / 1000)" size="small" class="w-32" controls-position="right" @change="emit" />
+          <el-input-number v-model="local.keepAliveTimeout" :min="0" :placeholder="String((inherited.keepAliveTimeout ?? 90000) / 1000)" class="field-w-32" controls-position="right" @change="emit" />
         </div>
         <div class="flex items-center justify-between">
           <span class="text-sm">最大生存 (s)</span>
-          <el-input-number v-model="local.keepAliveMaxTimeout" :min="0" :placeholder="String((inherited.keepAliveMaxTimeout ?? 600000) / 1000)" size="small" class="w-32" controls-position="right" @change="emit" />
+          <el-input-number v-model="local.keepAliveMaxTimeout" :min="0" :placeholder="String((inherited.keepAliveMaxTimeout ?? 600000) / 1000)" class="field-w-32" controls-position="right" @change="emit" />
         </div>
       </div>
     </div>
@@ -39,15 +39,15 @@
       <div class="grid grid-cols-2 gap-x-6 gap-y-2">
         <div class="flex items-center justify-between">
           <span class="text-sm">响应头超时 (s)</span>
-          <el-input-number v-model="local.headersTimeout" :min="0" :placeholder="String((inherited.headersTimeout ?? 120000) / 1000)" size="small" class="w-32" controls-position="right" @change="emit" />
+          <el-input-number v-model="local.headersTimeout" :min="0" :placeholder="String((inherited.headersTimeout ?? 120000) / 1000)" class="field-w-32" controls-position="right" @change="emit" />
         </div>
         <div class="flex items-center justify-between">
           <span class="text-sm">响应体超时 (s)</span>
-          <el-input-number v-model="local.bodyTimeout" :min="0" :placeholder="String((inherited.bodyTimeout ?? 600000) / 1000)" size="small" class="w-32" controls-position="right" @change="emit" />
+          <el-input-number v-model="local.bodyTimeout" :min="0" :placeholder="String((inherited.bodyTimeout ?? 600000) / 1000)" class="field-w-32" controls-position="right" @change="emit" />
         </div>
         <div class="flex items-center justify-between">
-          <span class="text-sm">SOCKS 握手超时 (s) <el-tag size="small" type="info" class="ml-1">SOCKS</el-tag></span>
-          <el-input-number v-model="local.socksTimeout" :min="0" :placeholder="String((inherited.socksTimeout ?? 10000) / 1000)" size="small" class="w-32" controls-position="right" @change="emit" />
+          <span class="text-sm">SOCKS 握手超时 (s) <el-tag type="info" class="ml-1">SOCKS</el-tag></span>
+          <el-input-number v-model="local.socksTimeout" :min="0" :placeholder="String((inherited.socksTimeout ?? 10000) / 1000)" class="field-w-32" controls-position="right" @change="emit" />
         </div>
       </div>
     </div>
@@ -58,7 +58,7 @@
       <div class="grid grid-cols-2 gap-x-6 gap-y-2">
         <div class="flex items-center justify-between">
           <span class="text-sm">禁用 Nagle (NoDelay)</span>
-          <el-select :model-value="local.tcpNoDelay ?? ''" size="small" class="w-28" @change="v => { local.tcpNoDelay = v === '' ? undefined : v; emit() }">
+          <el-select :model-value="local.tcpNoDelay ?? ''" class="field-w-28" @change="v => { local.tcpNoDelay = v === '' ? undefined : v; emit() }">
             <el-option label="默认" value="" />
             <el-option label="开" :value="true" />
             <el-option label="关" :value="false" />
@@ -66,7 +66,7 @@
         </div>
         <div class="flex items-center justify-between">
           <span class="text-sm">TCP KeepAlive</span>
-          <el-select :model-value="local.tcpKeepAlive ?? ''" size="small" class="w-28" @change="v => { local.tcpKeepAlive = v === '' ? undefined : v; emit() }">
+          <el-select :model-value="local.tcpKeepAlive ?? ''" class="field-w-28" @change="v => { local.tcpKeepAlive = v === '' ? undefined : v; emit() }">
             <el-option label="默认" value="" />
             <el-option label="开" :value="true" />
             <el-option label="关" :value="false" />
@@ -74,7 +74,7 @@
         </div>
         <div class="flex items-center justify-between">
           <span class="text-sm">KeepAlive 延迟 (s)</span>
-          <el-input-number v-model="local.tcpKeepAliveInitialDelay" :min="0" :placeholder="String((inherited.tcpKeepAliveInitialDelay ?? 30000) / 1000)" size="small" class="w-32" controls-position="right" @change="emit" />
+          <el-input-number v-model="local.tcpKeepAliveInitialDelay" :min="0" :placeholder="String((inherited.tcpKeepAliveInitialDelay ?? 30000) / 1000)" class="field-w-32" controls-position="right" @change="emit" />
         </div>
       </div>
     </div>
@@ -85,11 +85,11 @@
       <div class="grid grid-cols-2 gap-x-6 gap-y-2">
         <div class="flex items-center justify-between">
           <span class="text-sm">Session 缓存数</span>
-          <el-input-number v-model="local.maxCachedSessions" :min="0" :placeholder="String(inherited.maxCachedSessions ?? 100)" size="small" class="w-32" controls-position="right" @change="emit" />
+          <el-input-number v-model="local.maxCachedSessions" :min="0" :placeholder="String(inherited.maxCachedSessions ?? 100)" class="field-w-32" controls-position="right" @change="emit" />
         </div>
         <div class="flex items-center justify-between">
           <span class="text-sm">TLS 指纹</span>
-          <el-select v-model="local.tlsFingerprintProfileId" placeholder="不启用" clearable size="small" class="w-48" :disabled="tlsProfilesUnavailable" @change="emit">
+          <el-select v-model="local.tlsFingerprintProfileId" placeholder="不启用" clearable class="field-w-48" :disabled="tlsProfilesUnavailable" @change="emit">
             <el-option :value="0" label="不启用" />
             <el-option :value="-1" label="随机 (每次创建连接池时随机选)" />
             <el-option v-for="p in tlsProfiles" :key="p.id" :value="p.id" :label="p.name" />
@@ -99,8 +99,8 @@
           TLS 指纹列表暂不可用，当前仅可选择“不启用”或保留已有值
         </div>
         <div class="flex items-center justify-between">
-          <span class="text-sm">SOCKS5+TLS 证书校验 <el-tag size="small" type="info" class="ml-1">SOCKS+TLS</el-tag></span>
-          <el-select :model-value="local.socksTlsVerify ?? ''" size="small" class="w-28" @change="v => { local.socksTlsVerify = v === '' ? undefined : v; emit() }">
+          <span class="text-sm">SOCKS5+TLS 证书校验 <el-tag type="info" class="ml-1">SOCKS+TLS</el-tag></span>
+          <el-select :model-value="local.socksTlsVerify ?? ''" class="field-w-28" @change="v => { local.socksTlsVerify = v === '' ? undefined : v; emit() }">
             <el-option label="默认" value="" />
             <el-option label="开" :value="true" />
             <el-option label="关" :value="false" />

@@ -22,21 +22,16 @@
 
 <script setup>
 import useAppStore from '@/admin/store/modules/app.js'
-import * as modal from '@/admin/libs/modal.js'
 
 const appStore = useAppStore()
 const size = computed(() => appStore.size)
-const route = useRoute()
-const router = useRouter()
+// 紧凑(small)是后台默认设计语言, 排最前; 另两档供临时放大看清用
 const sizeOptions = ref([
-  { label: '较大', value: 'large' },
-  { label: '默认', value: 'default' },
-  { label: '稍小', value: 'small' },
+  { label: '紧凑', value: 'small' },
+  { label: '标准', value: 'default' },
+  { label: '宽松', value: 'large' },
 ])
 
-function handleSetSize(size) {
-  modal.loading('正在设置布局大小，请稍候...')
-  appStore.setSize(size)
-  setTimeout('window.location.reload()', 1000)
-}
+// main.js 的 app.use(ElementPlus, computed) 响应式读 appStore.size, 改完即时重渲染, 不刷新页面
+const handleSetSize = (value) => appStore.setSize(value)
 </script>

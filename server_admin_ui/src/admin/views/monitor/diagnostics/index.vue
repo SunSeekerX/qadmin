@@ -9,7 +9,7 @@
       <template #header>
         <div class="flex items-center gap-2">
           <span>实时指标（1 秒窗口实测）</span>
-          <el-button size="small" @click="loadRealtime" :loading="realtimeLoading" :disabled="!supportsRealtime">刷新</el-button>
+          <el-button @click="loadRealtime" :loading="realtimeLoading" :disabled="!supportsRealtime">刷新</el-button>
           <span v-if="realtime" class="text-sm text-gray-500">worker: {{ realtime.workerId }} (pid {{ realtime.pid }}) · 运行 {{ fmtUptime(realtime.uptimeSec) }}</span>
         </div>
       </template>
@@ -39,16 +39,16 @@
       <template #header>
         <div class="flex items-center gap-2 flex-wrap">
           <span>CPU 采样（V8 profiler，函数级热点）</span>
-          <el-select v-model="profileWorker" size="small" class="!w-40" placeholder="目标 Worker" clearable @focus="loadWorkers">
+          <el-select v-model="profileWorker" class="!field-w-40" placeholder="目标 Worker" clearable @focus="loadWorkers">
             <el-option label="当前进程" value="" />
             <el-option label="全部 Worker" value="all" />
             <el-option v-for="w in workerList" :key="w.id" :label="`${w.id} (${w.lang})`" :value="w.id" />
           </el-select>
-          <el-select v-model="profileSeconds" size="small" class="!w-28">
+          <el-select v-model="profileSeconds" class="!field-w-28">
             <el-option v-for="s in [5, 10, 30, 60]" :key="s" :label="`${s} 秒`" :value="s" />
           </el-select>
-          <el-button type="primary" size="small" @click="runProfile(false)" :loading="profileLoading" :disabled="!supportsCpuProfile">开始采样</el-button>
-          <el-button size="small" @click="runProfile(true)" :loading="profileLoading" :disabled="!supportsCpuProfile">采样并下载 .cpuprofile</el-button>
+          <el-button type="primary" @click="runProfile(false)" :loading="profileLoading" :disabled="!supportsCpuProfile">开始采样</el-button>
+          <el-button @click="runProfile(true)" :loading="profileLoading" :disabled="!supportsCpuProfile">采样并下载 .cpuprofile</el-button>
         </div>
       </template>
       <div v-if="profileLoading" class="text-sm text-gray-500 mb-2">采样中，将阻塞 {{ profileSeconds }} 秒后返回...</div>
@@ -58,7 +58,7 @@
             <template v-if="pr.error"><span class="text-red-500">{{ pr.workerId || 'unknown' }}: {{ pr.error }}</span></template>
             <template v-else>worker: {{ pr.workerId }} · 样本 {{ pr.totalSamples }} · GC {{ pr.special?.gcPct }}% · 空闲 {{ pr.special?.idlePct }}%</template>
           </div>
-          <el-table v-if="pr.hot" :data="pr.hot" border size="small" max-height="500">
+          <el-table v-if="pr.hot" :data="pr.hot" border max-height="500">
             <el-table-column label="自身占比" width="160" align="left">
               <template #default="{ row }">
                 <el-progress :percentage="Math.min(100, row.pct)" :stroke-width="14" :format="() => row.pct + '%'" :status="row.pct > 30 ? 'exception' : row.pct > 10 ? 'warning' : ''" />
@@ -84,9 +84,9 @@
       <template #header>
         <div class="flex items-center gap-2">
           <span>AI 诊断接入</span>
-          <el-button size="small" @click="loadKey" :disabled="!supportsDiagKey">读取 Key</el-button>
-          <el-button v-if="!diagKey" type="primary" size="small" @click="regenerateKey" :loading="keyLoading" :disabled="!supportsDiagKey">生成 Key</el-button>
-          <el-button v-else type="danger" plain size="small" @click="regenerateKey" :loading="keyLoading" :disabled="!supportsDiagKey">重置 Key</el-button>
+          <el-button @click="loadKey" :disabled="!supportsDiagKey">读取 Key</el-button>
+          <el-button v-if="!diagKey" type="primary" @click="regenerateKey" :loading="keyLoading" :disabled="!supportsDiagKey">生成 Key</el-button>
+          <el-button v-else type="danger" plain @click="regenerateKey" :loading="keyLoading" :disabled="!supportsDiagKey">重置 Key</el-button>
         </div>
       </template>
       <el-alert type="warning" :closable="false" show-icon class="mb-3">
@@ -96,13 +96,13 @@
         <div class="mb-3 flex items-center gap-2">
           <span class="text-sm text-gray-500">诊断 Key:</span>
           <span class="font-mono text-sm">{{ keyVisible ? diagKey : diagKey.slice(0, 10) + '****' }}</span>
-          <el-button size="small" text @click="keyVisible = !keyVisible">{{ keyVisible ? '隐藏' : '显示' }}</el-button>
-          <el-button size="small" text @click="copyText(diagKey)">复制</el-button>
+          <el-button text @click="keyVisible = !keyVisible">{{ keyVisible ? '隐藏' : '显示' }}</el-button>
+          <el-button text @click="copyText(diagKey)">复制</el-button>
         </div>
         <template v-if="supportsDiagPrompt">
           <div class="mb-2 text-sm text-gray-500">把下面这段话发给 AI（含入口 URL 和 Key），它就能自助拉取数据分析性能问题：</div>
           <el-input type="textarea" :rows="6" :model-value="aiPrompt" readonly class="font-mono" />
-          <el-button size="small" class="mt-2" @click="copyText(aiPrompt)">复制提示词</el-button>
+          <el-button class="mt-2" @click="copyText(aiPrompt)">复制提示词</el-button>
         </template>
       </template>
       <el-empty v-else description="未配置 Key，AI 诊断接口处于关闭状态" :image-size="60" />

@@ -6,7 +6,7 @@
           v-model="queryParams.roleName"
           placeholder="请输入角色名称"
           clearable
-          style="width: 240px"
+          style="width: calc(240px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -15,12 +15,12 @@
           v-model="queryParams.roleKey"
           placeholder="请输入权限字符"
           clearable
-          style="width: 240px"
+          style="width: calc(240px * var(--admin-field-scale))"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
       <el-form-item label="状态" prop="status">
-        <el-select v-model="queryParams.status" placeholder="角色状态" clearable style="width: 240px">
+        <el-select v-model="queryParams.status" placeholder="角色状态" clearable style="width: calc(240px * var(--admin-field-scale))">
           <el-option v-for="dict in sys_normal_disable" :key="dict.value" :label="dict.label" :value="dict.value" />
         </el-select>
       </el-form-item>
@@ -96,10 +96,10 @@
       </el-table-column>
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="primary" size="small" icon="Edit" @click="handleUpdate(scope.row)" v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])">修改</el-button>
-          <el-button type="danger" size="small" icon="Delete" @click="handleDelete(scope.row)" v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:remove'])">删除</el-button>
-          <el-button type="info" size="small" icon="CircleCheck" @click="handleDataScope(scope.row)" v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])">数据权限</el-button>
-          <el-button type="info" size="small" icon="User" @click="handleAuthUser(scope.row)" v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])">分配用户</el-button>
+          <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])">修改</el-button>
+          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:remove'])">删除</el-button>
+          <el-button type="info" icon="CircleCheck" @click="handleDataScope(scope.row)" v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])">数据权限</el-button>
+          <el-button type="info" icon="User" @click="handleAuthUser(scope.row)" v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])">分配用户</el-button>
         </template>
       </el-table-column>
     </el-table>

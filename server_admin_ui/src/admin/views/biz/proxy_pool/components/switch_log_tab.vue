@@ -2,17 +2,17 @@
   <div>
     <!-- 筛选 -->
     <div class="mb-4 flex flex-wrap gap-2">
-      <el-select v-model="filterContext" placeholder="Context" clearable style="width: 130px" size="small">
+      <el-select v-model="filterContext" placeholder="Context" clearable style="width: calc(130px * var(--admin-field-scale))">
         <el-option v-for="ctx in contextKeys" :key="ctx" :label="ctx" :value="ctx" />
       </el-select>
-      <el-select v-model="filterSource" placeholder="来源" clearable style="width: 130px" size="small">
+      <el-select v-model="filterSource" placeholder="来源" clearable style="width: calc(130px * var(--admin-field-scale))">
         <el-option v-for="(val, key) in SwitchSourceMap" :key="key" :label="val.label" :value="key" />
       </el-select>
-      <el-select v-model="filterProxy" placeholder="代理" clearable style="width: 160px" size="small">
+      <el-select v-model="filterProxy" placeholder="代理" clearable style="width: calc(160px * var(--admin-field-scale))">
         <el-option v-for="p in store.proxies" :key="p.id" :label="p.name" :value="p.id" />
       </el-select>
-      <el-button type="primary" size="small" :icon="Search" @click="handleSearch">搜索</el-button>
-      <el-button size="small" :icon="Refresh" @click="handleReset">重置</el-button>
+      <el-button type="primary" :icon="Search" @click="handleSearch">搜索</el-button>
+      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
     </div>
 
     <!-- 时间线 -->
@@ -25,12 +25,12 @@
           :type="getLogType(log.reason)"
         >
           <div class="flex items-center gap-2 flex-wrap">
-            <el-tag size="small" :type="SwitchSourceMap[log.switch_source]?.type">{{ SwitchSourceMap[log.switch_source]?.label || log.switch_source }}</el-tag>
-            <el-tag size="small">{{ log.context_key }}</el-tag>
+            <el-tag :type="SwitchSourceMap[log.switch_source]?.type">{{ SwitchSourceMap[log.switch_source]?.label || log.switch_source }}</el-tag>
+            <el-tag>{{ log.context_key }}</el-tag>
             <span class="font-mono text-sm">{{ proxyName(log.proxy_id_from) }}</span>
             <span class="text-t-muted">-></span>
             <span class="font-mono text-sm text-green-600">{{ proxyName(log.proxy_id_to) }}</span>
-            <el-tag :type="reasonType(log.reason)" size="small">{{ log.reason }}</el-tag>
+            <el-tag :type="reasonType(log.reason)">{{ log.reason }}</el-tag>
           </div>
           <div v-if="log.detail" class="text-sm text-t-muted mt-1">{{ log.detail }}</div>
         </el-timeline-item>

@@ -2,13 +2,13 @@
   <div class="app-container">
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
       <el-form-item label="模板名" prop="name">
-        <el-input v-model="queryParams.name" placeholder="请输入模板名" clearable style="width: 200px" @keyup.enter="handleQuery" />
+        <el-input v-model="queryParams.name" placeholder="请输入模板名" clearable style="width: calc(200px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
       </el-form-item>
       <el-form-item label="编码" prop="code">
-        <el-input v-model="queryParams.code" placeholder="请输入编码" clearable style="width: 200px" @keyup.enter="handleQuery" />
+        <el-input v-model="queryParams.code" placeholder="请输入编码" clearable style="width: calc(200px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
       </el-form-item>
       <el-form-item label="状态" prop="status">
-        <el-select v-model="queryParams.status" placeholder="状态" clearable style="width: 140px">
+        <el-select v-model="queryParams.status" placeholder="状态" clearable style="width: calc(140px * var(--admin-field-scale))">
           <el-option label="正常" value="0" />
           <el-option label="停用" value="1" />
         </el-select>
@@ -39,9 +39,9 @@
       </el-table-column>
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="info" size="small" icon="Position" @click="handleSend(scope.row)" v-if="hasPermiOr(['system:notify-template:edit'])">发送</el-button>
-          <el-button type="primary" size="small" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:notify-template:edit'])">修改</el-button>
-          <el-button type="danger" size="small" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:notify-template:remove'])">删除</el-button>
+          <el-button type="info" icon="Position" @click="handleSend(scope.row)" v-if="hasPermiOr(['system:notify-template:edit'])">发送</el-button>
+          <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:notify-template:edit'])">修改</el-button>
+          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:notify-template:remove'])">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

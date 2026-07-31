@@ -3,17 +3,17 @@
   <div class="app-container">
     <!-- 工具栏 -->
     <div class="mb-4 flex flex-wrap gap-2 items-center">
-      <el-radio-group v-model="viewMode" size="small">
+      <el-radio-group v-model="viewMode">
         <el-radio-button value="tables">数据库</el-radio-button>
         <el-radio-button value="redis">Redis 内存</el-radio-button>
       </el-radio-group>
-      <el-button size="small" @click="refresh" :loading="loading">刷新</el-button>
+      <el-button @click="refresh" :loading="loading">刷新</el-button>
     </div>
 
     <!-- 数据库视图 -->
     <template v-if="viewMode === 'tables'">
       <div class="mb-2 flex flex-wrap gap-2 items-center">
-        <el-input v-model="searchText" placeholder="搜索表名/注释" clearable prefix-icon="Search" style="width: 240px" />
+        <el-input v-model="searchText" placeholder="搜索表名/注释" clearable prefix-icon="Search" style="width: calc(240px * var(--admin-field-scale))" />
         <el-button icon="CopyDocument" @click="copyAllTables">复制全部表信息</el-button>
       </div>
       <div v-if="tables.length" class="mb-2 text-sm text-gray-500">
@@ -39,7 +39,7 @@
         <el-table-column label="注释" prop="tableComment" min-width="200" />
         <el-table-column label="操作" width="100" fixed="right">
           <template #default="{ row }">
-            <el-button size="small" plain @click.stop="showTrend(row.tableName)">趋势</el-button>
+            <el-button plain @click.stop="showTrend(row.tableName)">趋势</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -47,7 +47,7 @@
       <!-- 趋势弹窗 -->
       <el-dialog v-model="trendVisible" :title="`${trendTableName} 大小趋势`" :width="isMobile ? '95%' : '700px'" destroy-on-close @closed="disposeTrendChart">
         <div class="flex gap-2 mb-3">
-          <el-radio-group v-model="trendDays" size="small" @change="loadTrend">
+          <el-radio-group v-model="trendDays" @change="loadTrend">
             <el-radio-button :value="1">24h</el-radio-button>
             <el-radio-button :value="7">7天</el-radio-button>
             <el-radio-button :value="30">30天</el-radio-button>
@@ -64,8 +64,8 @@
         </div>
         <el-tabs v-model="activeTab" @tab-change="onTabChange">
           <el-tab-pane label="列信息" name="columns">
-            <el-button class="mb-2" size="small" icon="CopyDocument" @click="copyColumns">复制列信息</el-button>
-            <el-table v-loading="columnsLoading" :data="dbColumns" size="small">
+            <el-button class="mb-2" icon="CopyDocument" @click="copyColumns">复制列信息</el-button>
+            <el-table v-loading="columnsLoading" :data="dbColumns">
               <el-table-column label="列名" prop="columnName" width="200" />
               <el-table-column label="类型" prop="columnType" width="180" />
               <el-table-column label="可空" prop="isNullable" width="80" />
@@ -77,8 +77,8 @@
           </el-tab-pane>
 
           <el-tab-pane label="索引" name="indexes">
-            <el-button class="mb-2" size="small" icon="CopyDocument" @click="copyIndexes">复制索引信息</el-button>
-            <el-table v-loading="indexesLoading" :data="indexes" size="small">
+            <el-button class="mb-2" icon="CopyDocument" @click="copyIndexes">复制索引信息</el-button>
+            <el-table v-loading="indexesLoading" :data="indexes">
               <el-table-column label="索引名" prop="Key_name" width="200" />
               <el-table-column label="列名" prop="Column_name" width="200" />
               <el-table-column label="唯一" width="80">
@@ -92,22 +92,22 @@
 
           <el-tab-pane label="数据" name="data">
             <div class="mb-2 flex items-center gap-2 flex-wrap">
-              <el-select v-model="dataQuery.filterColumn" placeholder="选择列" clearable size="small"
-                style="width: 160px" @change="onFilterColumnChange" filterable>
+              <el-select v-model="dataQuery.filterColumn" placeholder="选择列" clearable
+                style="width: calc(160px * var(--admin-field-scale))" @change="onFilterColumnChange" filterable>
                 <el-option v-for="col in tableData.columns" :key="col" :label="col" :value="col" />
               </el-select>
-              <el-input v-model="dataQuery.filterValue" placeholder="模糊匹配" clearable size="small"
-                style="width: 200px" @keyup.enter="handleDataQuery" :disabled="!dataQuery.filterColumn" />
-              <el-button size="small" type="primary" icon="Search" @click="handleDataQuery"
+              <el-input v-model="dataQuery.filterValue" placeholder="模糊匹配" clearable
+                style="width: calc(200px * var(--admin-field-scale))" @keyup.enter="handleDataQuery" :disabled="!dataQuery.filterColumn" />
+              <el-button type="primary" icon="Search" @click="handleDataQuery"
                 :disabled="!dataQuery.filterColumn">搜索</el-button>
-              <el-button size="small" icon="Refresh" @click="handleDataReset">重置</el-button>
-              <el-input v-model="quickId" placeholder="ID 跳转" clearable size="small"
-                style="width: 120px" @keyup.enter="handleQuickId" />
+              <el-button icon="Refresh" @click="handleDataReset">重置</el-button>
+              <el-input v-model="quickId" placeholder="ID 跳转" clearable
+                style="width: calc(120px * var(--admin-field-scale))" @keyup.enter="handleQuickId" />
               <div class="flex-1" />
               <span v-if="tableData.total" class="text-sm text-gray-400">共 {{ tableData.total }} 行</span>
-              <el-button size="small" icon="CopyDocument" @click="copyData">复制</el-button>
-              <el-dropdown size="small" @command="handleExport">
-                <el-button size="small">导出 <el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
+              <el-button icon="CopyDocument" @click="copyData">复制</el-button>
+              <el-dropdown @command="handleExport">
+                <el-button>导出 <el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item command="json">JSON</el-dropdown-item>
@@ -117,7 +117,7 @@
               </el-dropdown>
             </div>
 
-            <el-table ref="dataTableRef" v-loading="dataLoading" :data="tableData.rows" size="small" max-height="500"
+            <el-table ref="dataTableRef" v-loading="dataLoading" :data="tableData.rows" max-height="500"
               style="width: 100%" @sort-change="handleDataSortChange" @row-click="openRowDetail"
               highlight-current-row class="cursor-pointer">
               <el-table-column type="index" label="#" width="60" align="center"
@@ -139,7 +139,7 @@
           </el-tab-pane>
 
           <el-tab-pane label="建表语句" name="createSql">
-            <el-button class="mb-2" size="small" icon="CopyDocument" @click="copyCreateSql">复制建表语句</el-button>
+            <el-button class="mb-2" icon="CopyDocument" @click="copyCreateSql">复制建表语句</el-button>
             <pre class="bg-gray-50 dark:bg-gray-800 p-4 rounded text-sm overflow-auto max-h-600px whitespace-pre-wrap">{{ createSql }}</pre>
           </el-tab-pane>
         </el-tabs>
@@ -148,13 +148,13 @@
         <el-dialog v-model="cellPreviewVisible" :title="cellPreviewTitle" :width="isMobile ? '95%' : '700px'" append-to-body>
           <pre class="bg-gray-50 dark:bg-gray-800 p-4 rounded text-sm overflow-auto max-h-500px whitespace-pre-wrap break-all">{{ cellPreviewContent }}</pre>
           <template #footer>
-            <el-button size="small" icon="CopyDocument" @click="copyToClipboard(cellPreviewContent)">复制</el-button>
+            <el-button icon="CopyDocument" @click="copyToClipboard(cellPreviewContent)">复制</el-button>
           </template>
         </el-dialog>
 
         <!-- 行详情 -->
         <el-dialog v-model="rowDetailVisible" title="行详情" :width="isMobile ? '95%' : '650px'" append-to-body>
-          <el-table :data="rowDetailData" size="small" max-height="500">
+          <el-table :data="rowDetailData" max-height="500">
             <el-table-column label="列名" prop="column" width="200" />
             <el-table-column label="值" min-width="350">
               <template #default="{ row }">
@@ -195,7 +195,7 @@
 
       <template v-if="redisSnapshot?.topKeys?.length">
         <h4 class="text-sm font-semibold mb-2">Top {{ redisSnapshot.topKeys.length }} 大 Key</h4>
-        <el-table :data="redisSnapshot.topKeys" border :max-height="300" size="small">
+        <el-table :data="redisSnapshot.topKeys" border :max-height="300">
           <el-table-column prop="key" label="Key" min-width="300" show-overflow-tooltip />
           <el-table-column label="大小" width="120" align="right">
             <template #default="{ row }">{{ formatBytes(row.bytes) }}</template>
@@ -209,7 +209,7 @@
 
       <template v-if="redisSnapshot?.prefixStats?.length">
         <h4 class="text-sm font-semibold mt-4 mb-2">前缀分布 (采样)</h4>
-        <el-table :data="redisSnapshot.prefixStats" border :max-height="300" size="small">
+        <el-table :data="redisSnapshot.prefixStats" border :max-height="300">
           <el-table-column prop="prefix" label="前缀" min-width="250" show-overflow-tooltip />
           <el-table-column prop="count" label="Key 数量" width="120" align="right" />
           <el-table-column label="占用" width="120" align="right">

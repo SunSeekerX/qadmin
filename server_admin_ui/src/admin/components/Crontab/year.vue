@@ -1,5 +1,5 @@
 <template>
-  <el-form size="small">
+  <el-form>
     <el-form-item>
       <el-radio :value="1" v-model="radioValue"> 不填，允许的通配符[, - * /] </el-radio>
     </el-form-item>

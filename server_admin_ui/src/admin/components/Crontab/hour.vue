@@ -1,5 +1,5 @@
 <template>
-  <el-form size="small">
+  <el-form>
     <el-form-item>
       <el-radio v-model="radioValue" :value="1"> 小时，允许的通配符[, - * /] </el-radio>
     </el-form-item>
@@ -23,7 +23,7 @@
     <el-form-item>
       <el-radio v-model="radioValue" :value="4">
         指定
-        <el-select clearable v-model="checkboxList" placeholder="可多选" multiple :multiple-limit="10" class="mx-[0.2rem] w-[18.8rem]">
+        <el-select clearable v-model="checkboxList" placeholder="可多选" multiple :multiple-limit="10" class="mx-[0.2rem] field-w-[18.8rem]">
           <el-option v-for="item in 24" :key="item" :label="item - 1" :value="item - 1" />
         </el-select>
       </el-radio>

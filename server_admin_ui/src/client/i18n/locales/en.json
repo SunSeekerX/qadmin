@@ -28,5 +28,21 @@
   "t_isay_load_more": "Load more",
   "t_light_mode": "Light mode",
   "t_dark_mode": "Dark mode",
-  "t_back_home": "Back to Home"
+  "t_back_home": "Back to Home",
+  "t_go_admin": "Admin",
+  "t_404_title": "Page not found",
+  "t_404_desc": "There is no page at this address",
+  "t_backend_custom_label": "Custom URL",
+  "t_backend_custom_apply": "Apply",
+  "t_backend_refresh": "Refresh latency",
+  "t_backend_not_ready": "Not available",
+  "t_be_title": "Backend unavailable",
+  "t_be_desc": "Cannot connect to {backend}",
+  "t_be_current": "(current)",
+  "t_be_retry": "Retry now",
+  "t_be_connecting": "Connecting…",
+  "t_be_retry_failed": "Connection failed, please try again later",
+  "t_be_recovered_title": "Backend recovered",
+  "t_be_recovered_desc": "Returning to the page…",
+  "t_be_recovered_stale": "Connection restored. Data may be stale — refresh manually if needed"
 }

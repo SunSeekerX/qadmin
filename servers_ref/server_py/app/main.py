@@ -88,6 +88,8 @@ async def lifespan(app: FastAPI):
     # 启动代理统计 CH flush 循环（per-worker 本地 buffer，各 worker flush 自己的）
     # 不受 disable_cron 控制——手动健康检查/质量检查在任意 worker 都会产生本地 buffer 日志，必须 flush（对齐 NestJS：flush 是独立 @Cron）
     await proxy_stats_buffer.start()
+    # 启动 Banner（对齐 llysc/Go/Rust 多行彩色格式）
+    _print_banner()
     yield
     # 关闭：停清理、停调度器、注销 worker、释放连接
     # flush 循环先停再同步 drain（不受 disable_cron 控制，与启动对称）
@@ -276,3 +278,37 @@ if settings.websocket_enable:
 
 # 注册租户读取安全网（此时所有 TenantBaseEntity 子类已随各路由 import 完成）
 register_tenant_guard()
+
+
+def _print_banner():
+    import os
+    from datetime import datetime, timezone
+    from app.libs import BIZ_TZ, format_biz_time
+    from app.core.config import APP_ENV
+
+    pid = os.getpid()
+    port = settings.server_port
+    prefix = settings.api_global_prefix
+    local_ip = _get_local_ip()
+    biz_time = format_biz_time(datetime.now(timezone.utc))
+
+    print()
+    print(f"     \033[36m[PID {pid}] App running at:\033[0m")
+    print(f"     - APP_ENV:  \033[32m{APP_ENV}\033[0m")
+    print(f"     - Locale:   \033[32m{datetime.now()}\033[0m")
+    print(f"     - 业务时区: \033[33m{biz_time}\033[0m")
+    print(f"     - Local:    \033[32mhttp://localhost:{port}{prefix}/\033[0m")
+    print(f"     - Network:  \033[32mhttp://{local_ip}:{port}{prefix}/\033[0m")
+    print()
+
+
+def _get_local_ip():
+    import socket
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"

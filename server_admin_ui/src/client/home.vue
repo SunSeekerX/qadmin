@@ -1,13 +1,11 @@
 <template>
   <div class="min-h-screen overflow-hidden flex flex-col items-center justify-center px-4 transition-all duration-300" :style="[bgStyle, cssVars]">
-    <!-- 右上角控件：主题菜单 + 语言 + 日夜 -->
-    <div class="fixed top-6 right-6 z-50 flex items-center gap-2">
-      <DockThemeMenu :themes="themes" :current-theme="currentTheme" :glass-bg="theme.glassBg" :glass-border="theme.glassBorder" :text-color="theme.textPrimary" :is-light-bg="isLightBg" @set-theme="setTheme" />
-      <LangSwitcher :glass-bg="theme.glassBg" :glass-border="theme.glassBorder" :is-light-bg="isLightBg" :primary-color="theme.primary" :secondary-color="theme.secondary" />
-      <button @click="toggleDark()" class="w-9 h-9 rounded-full flex items-center justify-center transition-all hover:scale-110 cursor-pointer outline-none" :style="ctrlStyle">
-        <Icon :icon="isDark ? 'lucide:sun' : 'lucide:moon'" class="w-5 h-5" />
-      </button>
-    </div>
+    <!-- 统一走控件坞（与 isay/404 同一套）：show-home 关掉，本页自己就是 / -->
+    <FloatingControlDock
+      :themes="themes" :current-theme="currentTheme" :glass-bg="theme.glassBg" :glass-border="theme.glassBorder"
+      :text-color="theme.textPrimary" :is-dark="isDark" :is-light-bg="isLightBg" :primary-color="theme.primary" :secondary-color="theme.secondary"
+      show-backend :show-home="false" @set-theme="setTheme" @toggle-dark="toggleDark"
+    />
 
     <!-- 主内容 -->
     <h1 class="text-4xl font-light tracking-[6px] mb-12 transition-colors duration-300" :style="{ color: theme.textPrimary }">QAdmin</h1>
@@ -29,16 +27,13 @@
 <script setup>
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Icon } from '@iconify/vue'
 
 import { useTheme } from '@/client/theme/index.js'
-import DockThemeMenu from '@/client/components/dock_theme_menu.vue'
-import LangSwitcher from '@/client/components/lang_switcher.vue'
+import FloatingControlDock from '@/client/components/floating_control_dock.vue'
 
 const { t } = useI18n()
 const { themes, currentTheme, isDark, isLightBg, theme, cssVars, bgStyle, setTheme, toggleDark } = useTheme()
 
-const ctrlStyle = computed(() => ({ background: theme.value.glassBg, border: `1px solid ${theme.value.glassBorder}`, color: theme.value.textSecondary }))
 const cardStyle = computed(() => ({ background: theme.value.glassBg, border: `1px solid ${theme.value.glassBorder}` }))
 </script>
 

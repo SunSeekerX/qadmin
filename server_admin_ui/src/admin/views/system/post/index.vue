@@ -45,14 +45,11 @@
         >
       </el-col>
       <el-col :span="1.5">
-        <el-button
-          type="danger"
-          plain
-          icon="Delete"
-          :disabled="multiple"
-          @click="handleDelete" v-if="hasPermiOr(['system:post:remove'])"
-          >删除</el-button
-        >
+        <el-popconfirm v-if="hasPermiOr(['system:post:remove'])" :title="`是否确认删除岗位编号为&quot;${ids}&quot;的数据项？`" width="320" @confirm="handleDelete()">
+          <template #reference>
+            <el-button type="danger" plain icon="Delete" :disabled="multiple">删除</el-button>
+          </template>
+        </el-popconfirm>
       </el-col>
       <el-col :span="1.5">
         <el-button type="warning" plain icon="Download" :loading="exportLoading" @click="handleExport" v-if="hasPermiOr(['system:post:export'])"
@@ -81,7 +78,11 @@
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
           <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:post:edit'])">修改</el-button>
-          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:post:remove'])">删除</el-button>
+          <el-popconfirm v-if="hasPermiOr(['system:post:remove'])" :title="`是否确认删除岗位编号为&quot;${scope.row.postId}&quot;的数据项？`" width="320" @confirm="handleDelete(scope.row)">
+            <template #reference>
+              <el-button type="danger" icon="Delete">删除</el-button>
+            </template>
+          </el-popconfirm>
         </template>
       </el-table-column>
     </el-table>
@@ -223,7 +224,7 @@ function handleAdd() {
 /** 修改按钮操作 */
 const handleUpdate = async (row) => {
   reset()
-  const postId = row.postId || ids.value
+  const postId = row?.postId ?? ids.value
   const response = await post.getPost(postId)
   if (!response) return
   form.value = response.data
@@ -249,8 +250,8 @@ const submitForm = () => {
 }
 /** 删除按钮操作 */
 const handleDelete = async (row) => {
-  const postIds = row.postId || ids.value
-  try { await modal.confirm('是否确认删除岗位编号为"' + postIds + '"的数据项？') } catch { return }
+  // 行级传 row、批量不传参(取选中的 ids)；二次确认在模板 popconfirm 上
+  const postIds = row?.postId ?? ids.value
   const res = await post.delPost(postIds)
   if (!res) return
   getList()

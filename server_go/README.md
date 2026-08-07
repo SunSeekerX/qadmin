@@ -50,7 +50,7 @@ make                          # 查看所有 make 命令
 配置文件分两类：
 
 - **已提交进仓库**：`config.example.yaml`（模板）、`config.development.yaml`（本地开发默认，连本机 dev docker 栈，无生产凭证）
-- **被 `.gitignore` 忽略、不进仓库**：`config.production.yaml` / `config.production_hk.yaml` / `config.production_ai01.yaml`（含真实凭证，需手工从模板复制并填写后放置）
+- **被 `.gitignore` 忽略、不进仓库**：`config.production.yaml`（含真实凭证，需手工从模板复制并填写后放置）
 
 ```bash
 # 开发环境：config.development.yaml 已随仓库提供（连本机 dev docker 栈），可直接用、按需改
@@ -66,16 +66,12 @@ config/
 ├── config.go                    # 配置结构体 + 加载逻辑
 ├── config.example.yaml          # 配置模板，已提交（复制后填写）
 ├── config.development.yaml      # 开发环境 (默认)        ← 已提交（连本机 dev docker 栈）
-├── config.production.yaml       # 生产环境               ← 含真实凭证，.gitignore 忽略不进仓库，手工放置
-├── config.production_hk.yaml    # HK 生产环境            ← 含真实凭证，.gitignore 忽略不进仓库，手工放置
-└── config.production_ai01.yaml  # AI01 生产环境          ← 含真实凭证，.gitignore 忽略不进仓库，手工放置
+└── config.production.yaml       # 生产环境               ← 含真实凭证，.gitignore 忽略不进仓库，手工放置
 ```
 
 ```bash
 go run ./cmd/server                     # 默认读 config.development.yaml
 APP_ENV=production ./server             # 读 config.production.yaml
-./server -env production_hk             # 读 config.production_hk.yaml
-./server -env production_ai01           # 读 config.production_ai01.yaml
 ```
 
 代码中通过 `config.C.App.Port` 访问。
@@ -108,13 +104,11 @@ go build -ldflags="-s -w" -trimpath -o server ./cmd/server
 2. `source` 模式：打源码包，传到目标机后由目标机 `docker build`
 3. sshPublisher 只传镜像包/源码包 + `deploy.sh`，远程执行 Docker 部署（`config.<env>.yaml` 含凭证，不在仓库内，首次部署手动放到目标机 `/data/docker/qadmin/go/config/`，后续复用）
 
-三个环境：
+环境（[人工决策-2026-08-06 22:30:09] Go 只保留 production 一档，退出全后端 production_hk 契约）：
 
 | 环境 | SSH 目标 | 容器名 |
 |---|---|---|
 | production | us_1 | qadmin_go |
-| production_hk | us_1 | qadmin_go_hk |
-| production_ai01 | us_1 | qadmin_go_ai01 |
 
 > SSH 目标即 Jenkins SSH Server 的 configName，须为 `us_1`，与 `server_go/Jenkinsfile`、`DEPLOY.md` 逐字一致。
 
@@ -181,9 +175,7 @@ deploy.sh 从对应环境的配置文件动态读取端口和 api_prefix：
 
 | 环境 | 端口 |
 |---|---|
-| production | 9712 |
-| production_hk | 9713 |
-| production_ai01 | 9712 |
+| production | 9722 |
 
 ```bash
 curl -sf http://localhost:<端口>/api-go/

@@ -48,7 +48,11 @@
       <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
           <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="(scope.row.tenantId !== 0) && hasPermiOr(['system:tenant:edit'])">修改</el-button>
-          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="(scope.row.tenantId !== 0) && hasPermiOr(['system:tenant:remove'])">删除</el-button>
+          <el-popconfirm v-if="(scope.row.tenantId !== 0) && hasPermiOr(['system:tenant:remove'])" :title="`是否确认删除租户&quot;${scope.row.name}&quot;？`" width="280" @confirm="handleDelete(scope.row)">
+            <template #reference>
+              <el-button type="danger" icon="Delete">删除</el-button>
+            </template>
+          </el-popconfirm>
         </template>
       </el-table-column>
     </el-table>
@@ -239,7 +243,6 @@ const submitForm = () => {
 }
 
 const handleDelete = async (row) => {
-  try { await modal.confirm('是否确认删除租户"' + row.name + '"？') } catch { return }
   const res = await delTenant(row.tenantId)
   if (!res) return
   getList()

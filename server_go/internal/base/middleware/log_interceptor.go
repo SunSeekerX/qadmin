@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"server_go/pkg/logger"
+	"server_go/pkg/reqtrace"
 )
 
 var logInterceptorLog = logger.Named("LogInterceptor")
@@ -99,7 +100,9 @@ func LogInterceptor() gin.HandlerFunc {
 			path := c.Request.URL.RequestURI()
 			ip := c.ClientIP()
 
-			msg := fmt.Sprintf("%d | %s %s | %dms | %s", status, method, path, duration, ip)
+			// trace 追加进 msg 而非只做结构化字段：人读那一行时就能直接拿号去 grep 全链路，
+			// 不必再切到 JSON 视图。与 NestJS LogInterceptor 的 ${logTrace(res)} 同形态
+			msg := fmt.Sprintf("%d | %s %s | %dms | %s%s", status, method, path, duration, ip, reqtrace.LogTraceGin(c))
 			if status >= 500 {
 				logInterceptorLog.Error(msg)
 			} else if status >= 400 {

@@ -18,7 +18,11 @@
         <el-button type="primary" plain icon="Check" @click="handleReadAll">全部已读</el-button>
       </el-col>
       <el-col :span="1.5">
-        <el-button type="danger" plain icon="Delete" :disabled="multiple" @click="handleDelete">删除</el-button>
+        <el-popconfirm title="是否确认删除选中消息？" width="240" @confirm="handleDelete()">
+          <template #reference>
+            <el-button type="danger" plain icon="Delete" :disabled="multiple">删除</el-button>
+          </template>
+        </el-popconfirm>
       </el-col>
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
@@ -39,7 +43,11 @@
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
           <el-button v-if="scope.row.readStatus === '0'" type="info" @click="handleRead(scope.row)">标记已读</el-button>
-          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)">删除</el-button>
+          <el-popconfirm title="是否确认删除该条消息？" width="240" @confirm="handleDelete(scope.row)">
+            <template #reference>
+              <el-button type="danger" icon="Delete">删除</el-button>
+            </template>
+          </el-popconfirm>
         </template>
       </el-table-column>
     </el-table>
@@ -123,8 +131,8 @@ async function handleReadAll() {
 }
 
 async function handleDelete(row) {
-  const delIds = row.id ? [row.id] : ids.value
-  try { await modal.confirm('是否确认删除选中消息？') } catch { return }
+  // 行级传 row、批量不传参(取选中的 ids)；二次确认在模板 popconfirm 上
+  const delIds = row?.id ? [row.id] : ids.value
   const res = await delNotifyMessage(delIds.join(','))
   if (!res) return
   getList()

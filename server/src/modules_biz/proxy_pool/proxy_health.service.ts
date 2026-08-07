@@ -7,6 +7,7 @@ import { Repository } from 'typeorm'
 import * as os from 'os'
 
 import { loggedFetch } from 'src/common/http_logger'
+import { aggWarn } from 'src/common/log_aggregator'
 import { ProxyPoolService } from './proxy_pool.service'
 import { ProxyConfig } from './proxy.entities'
 import * as proxyRedisKeys from './proxy_redis_keys'
@@ -216,7 +217,11 @@ export class ProxyHealthService implements OnModuleInit {
       return { healthy, latencyMs, statusCode: response.status, request: requestCtx }
     } catch (error) {
       const latencyMs = Date.now() - start
-      this.logger.warn(`代理 ${proxy.name} (${proxy.url}) 健康检查失败 [${latencyMs}ms]: ${error.message}`)
+      // [人工决策-2026-08-05 11:34:07] 走 aggWarn 折叠(通用规则「告警必须自带聚合上限」): 健康检查每 2 分钟一轮,
+      // 一个长期坏掉的代理每天刷 720 行、代理多了成千上万行, 真实错误被埋。
+      // sig 只留 error.message(有界的错误类型文本), 掩掉 proxy.name/url/latency 三个易变段以保证桶数有界;
+      // 哪个代理坏、坏多久由 recordResult 落库的健康态与代理列表页负责呈现, 不靠日志逐行追
+      aggWarn(`proxy_health_fail:${error.message}`, `代理 ${proxy.name} (${proxy.url}) 健康检查失败 [${latencyMs}ms]: ${error.message}`)
       this.logger.debug(`代理 ${proxy.name} 错误详情:`, error.stack)
       this.proxyPoolService.recordResult(proxy.id, 'health_check', false, latencyMs, undefined, classifyProxyError(undefined, error), true)
       return { healthy: false, latencyMs, error: error.message, request: requestCtx }

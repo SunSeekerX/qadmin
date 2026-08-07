@@ -33,8 +33,8 @@ RUN chmod +x docker-entrypoint.sh && mkdir -p /app/data/logs /app/data/uploads
 
 ENV TZ=UTC
 
-# 生产 9712；config/config.${APP_ENV}.yaml 由宿主机挂载到 /app/config（含密钥，不进镜像）
-EXPOSE 9712
+# 生产 9722；config/config.${APP_ENV}.yaml 由宿主机挂载到 /app/config（含密钥，不进镜像）
+EXPOSE 9722
 
 # 靠 APP_ENV 选配置：docker run --env APP_ENV=production
 # entrypoint 负责日志落盘（tee 双写 app.log/err.log）+ copytruncate 轮转（50MB×5 gz），对齐 server/docker-entrypoint-bun.sh

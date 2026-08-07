@@ -1,6 +1,7 @@
 <template>
   <div class="login">
     <div class="fixed top-4 right-4 z-50 flex items-center gap-3">
+      <BackendSwitcher />
       <div class="theme-toggle" @click="toggleDark()">
         <i v-if="isDark" class="i-lucide-sun w-[18px] h-[18px]" />
         <i v-else class="i-lucide-moon w-[18px] h-[18px]" />
@@ -65,6 +66,8 @@ import { encrypt, decrypt } from '@/admin/libs/jsencrypt.js'
 import useUserStore from '@/admin/store/modules/user.js'
 import { isDark, toggleDark } from '@/admin/libs/dark_mode.js'
 import { env } from '@/shared/libs/env.js'
+import BackendSwitcher from '@/admin/components/BackendSwitcher/index.vue'
+import { backendId, customUrl } from '@/shared/libs/backend_config.js'
 
 const userStore = useUserStore()
 const route = useRoute()
@@ -99,6 +102,10 @@ const captchaEnabled = ref(false)
 // 注册开关
 const register = ref(false)
 const redirect = ref(undefined)
+// 请求代次：每次发起对应请求时递增，旧请求回来发现代次已变则丢弃
+let captchaGen = 0
+let codeGen = 0
+let tenantGen = 0
 
 watch(
   route,
@@ -107,6 +114,20 @@ watch(
   },
   { immediate: true },
 )
+
+// 切换后端端点后重拉验证码和租户列表（请求基址实时读 backendId，旧数据配不上新后端）
+watch([backendId, customUrl], () => {
+  captchaGen++
+  codeGen++
+  tenantGen++
+  captchaEnabled.value = false
+  codeUrl.value = ''
+  loginForm.value.uuid = ''
+  tenantOptions.value = []
+  loginForm.value.tenantId = ''
+  checkNeedCaptcha()
+  if (tenantEnable) getTenantList()
+})
 
 function handleLogin() {
   proxy.$refs.loginRef.validate(async (valid) => {
@@ -143,7 +164,9 @@ function handleLogin() {
 
 // 是否需要验证码由后端按 IP 失败次数判定（失败达阈值才要）：跨后端统一走 /check-captcha-required，需要才取图显示
 async function checkNeedCaptcha() {
+  const gen = ++captchaGen
   const res = await checkCaptchaRequired()
+  if (gen !== captchaGen) return
   if (!res || !(res.data ?? res).captchaRequired) {
     captchaEnabled.value = false
     codeUrl.value = ''
@@ -154,7 +177,9 @@ async function checkNeedCaptcha() {
 }
 
 async function getCode() {
+  const gen = ++codeGen
   const res = await getCodeImg()
+  if (gen !== codeGen) return
   if (!res) {
     captchaEnabled.value = false
     codeUrl.value = ''
@@ -197,18 +222,19 @@ let tenantRetryTimer = null
 // 拉取启用租户列表；优先按访问域名自动定位，否则默认选中第一个
 async function getTenantList(retries = 3) {
   if (!tenantEnable || unmounted) return
+  const gen = ++tenantGen
   const res = await getTenantSimpleList()
+  if (gen !== tenantGen || unmounted) return
   if (!res) {
-    if (!unmounted && retries > 0) tenantRetryTimer = setTimeout(() => getTenantList(retries - 1), 1500)
+    if (retries > 0) tenantRetryTimer = setTimeout(() => getTenantList(retries - 1), 1500)
     return
   }
-  if (unmounted) return
   tenantOptions.value = res.data || []
   if (tenantOptions.value.length && (loginForm.value.tenantId === '' || loginForm.value.tenantId === undefined || loginForm.value.tenantId === null)) {
     loginForm.value.tenantId = tenantOptions.value[0].tenantId
   }
   const r = await getTenantIdByWebsite(window.location.hostname)
-  if (!unmounted && r && r.data !== null && r.data !== undefined) loginForm.value.tenantId = r.data
+  if (gen === tenantGen && !unmounted && r && r.data !== null && r.data !== undefined) loginForm.value.tenantId = r.data
 }
 
 // 打开租户下拉时若列表仍为空，重新拉取——自动重试耗尽后的手动恢复路径，免整页刷新

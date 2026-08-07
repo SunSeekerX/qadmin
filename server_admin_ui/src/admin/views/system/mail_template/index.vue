@@ -37,7 +37,11 @@
         <template #default="scope">
           <el-button type="info" icon="Position" @click="handleTest(scope.row)" v-if="hasPermiOr(['system:mail-template:edit'])">测试</el-button>
           <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:mail-template:edit'])">修改</el-button>
-          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:mail-template:remove'])">删除</el-button>
+          <el-popconfirm v-if="hasPermiOr(['system:mail-template:remove'])" title="是否确认删除该模板？" width="240" @confirm="handleDelete(scope.row)">
+            <template #reference>
+              <el-button type="danger" icon="Delete">删除</el-button>
+            </template>
+          </el-popconfirm>
         </template>
       </el-table-column>
     </el-table>
@@ -211,7 +215,6 @@ function submitForm() {
 }
 
 async function handleDelete(row) {
-  try { await modal.confirm('是否确认删除该模板？') } catch { return }
   const res = await delMailTemplate(row.id)
   if (!res) return
   getList()

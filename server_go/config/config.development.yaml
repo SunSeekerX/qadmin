@@ -1,6 +1,9 @@
 app:
   env: development
-  port: 9711
+  # [人工决策-2026-08-06 22:30:09] dev 端口 9711 → 9721：同源项目 llysc 的 server_go 也把 dev 配在 9711 且
+  # api_prefix 同为 /api-go，两个项目并行开发时谁先起谁占端口，后起的 net.Listen 直接 panic。
+  # qadmin 让开（llysc 生产运行中、改动风险更高），沿用「prod = dev + 1」规律 → prod 9722。
+  port: 9721
   api_prefix: /api-go
   is_demo_env: false
   is_open_doc: true
@@ -8,6 +11,7 @@ app:
   token_period: 2592000
   disable_cron: true
   upload_path: "../server_data/shared/uploads"
+  websocket_enable: true
   # 业务时区：日志时间戳、cron 触发、时间转换均使用此值，DB 始终存 UTC
   biz_timezone: "Asia/Shanghai"
 
@@ -39,7 +43,7 @@ log:
   http_log_style: bordered
 
 public:
-  domain: "http://localhost:9711"
+  domain: "http://localhost:9721"
   domain_acc: ""
   public_api_prefix: /api-go
 

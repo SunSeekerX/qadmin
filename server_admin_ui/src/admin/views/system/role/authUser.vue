@@ -32,14 +32,11 @@
         >
       </el-col>
       <el-col :span="1.5">
-        <el-button
-          type="danger"
-          plain
-          icon="CircleClose"
-          :disabled="multiple"
-          @click="cancelAuthUserAll" v-if="hasPermiOr(['system:role:remove'])"
-          >批量取消授权</el-button
-        >
+        <el-popconfirm v-if="hasPermiOr(['system:role:remove'])" title="是否取消选中用户授权数据项?" width="280" @confirm="cancelAuthUserAll">
+          <template #reference>
+            <el-button type="danger" plain icon="CircleClose" :disabled="multiple">批量取消授权</el-button>
+          </template>
+        </el-popconfirm>
       </el-col>
       <el-col :span="1.5">
         <el-button type="warning" plain icon="Close" @click="handleClose">关闭</el-button>
@@ -65,7 +62,11 @@
       </el-table-column>
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="danger" icon="CircleClose" @click="cancelAuthUser(scope.row)" v-if="hasPermiOr(['system:role:remove'])">取消授权</el-button>
+          <el-popconfirm v-if="hasPermiOr(['system:role:remove'])" :title="`确认要取消该用户&quot;${scope.row.userName}&quot;角色吗？`" width="300" @confirm="cancelAuthUser(scope.row)">
+            <template #reference>
+              <el-button type="danger" icon="CircleClose">取消授权</el-button>
+            </template>
+          </el-popconfirm>
         </template>
       </el-table-column>
     </el-table>
@@ -150,18 +151,14 @@ function openSelectUser() {
 }
 /** 取消授权按钮操作 */
 const cancelAuthUser = async (row) => {
-  try { await modal.confirm('确认要取消该用户"' + row.userName + '"角色吗？') } catch { return }
   const res = await authUserCancel({ userId: row.userId, roleId: queryParams.roleId })
   if (!res) return
   getList()
   modal.msgSuccess('取消授权成功')
 }
 /** 批量取消授权按钮操作 */
-const cancelAuthUserAll = async (row) => {
-  const roleId = queryParams.roleId
-  const uIds = userIds.value.join(',')
-  try { await modal.confirm('是否取消选中用户授权数据项?') } catch { return }
-  const res = await authUserCancelAll({ roleId: roleId, userIds: uIds })
+const cancelAuthUserAll = async () => {
+  const res = await authUserCancelAll({ roleId: queryParams.roleId, userIds: userIds.value.join(',') })
   if (!res) return
   getList()
   modal.msgSuccess('取消授权成功')

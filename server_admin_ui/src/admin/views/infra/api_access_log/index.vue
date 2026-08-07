@@ -18,7 +18,11 @@
 
     <el-row :gutter="10" class="mb8">
       <el-col :span="1.5">
-        <el-button type="danger" plain icon="Delete" @click="handleClean" v-if="hasPermiOr(['infra:api-access-log:remove'])">清空</el-button>
+        <el-popconfirm v-if="hasPermiOr(['infra:api-access-log:remove'])" title="是否确认清空所有访问日志？" width="260" @confirm="handleClean">
+          <template #reference>
+            <el-button type="danger" plain icon="Delete">清空</el-button>
+          </template>
+        </el-popconfirm>
       </el-col>
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
@@ -104,7 +108,6 @@ function resetQuery() {
 }
 
 async function handleClean() {
-  try { await modal.confirm('是否确认清空所有访问日志？') } catch { return }
   const res = await cleanApiAccessLog()
   if (!res) return
   getList()

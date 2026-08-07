@@ -46,4 +46,11 @@ export class MonDatabaseController {
   async getCreateSql(@Param('tableName') tableName: string) {
     return await this.databaseService.getCreateSql(tableName)
   }
+
+  // 结构漂移检测（只读）：entity 声明态 vs 库实际态。用于发现 init.sql 与实体不一致，看到差异去修 init.sql
+  @Get('schema-diff')
+  @RequiresRoles('admin')
+  async getSchemaDiff() {
+    return await this.databaseService.getSchemaDiff()
+  }
 }

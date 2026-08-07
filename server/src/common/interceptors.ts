@@ -1,6 +1,6 @@
 import Redis from 'ioredis'
 import { InjectRedis } from '@nestjs-modules/ioredis'
-import { Injectable, NestInterceptor, ExecutionContext, CallHandler, StreamableFile, HttpException, HttpStatus, Logger } from '@nestjs/common'
+import { Injectable, NestInterceptor, ExecutionContext, CallHandler, StreamableFile, HttpException, Logger } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import { concat, Observable } from 'rxjs'
 import { tap, map } from 'rxjs/operators'
@@ -18,6 +18,9 @@ import { AjaxResult, ApiException } from './types'
 import { LogOption, DeptOrUserAlias } from './decorators'
 import { AllExceptionsFilter } from './filter'
 import { scrubSensitiveData } from './log_scrub'
+import { logTrace } from './request_trace'
+import { resolveAccessLogLevel } from './access_log_level'
+import { isHighFrequencyPollPath } from './access_log_skip'
 
 // ========== LogInterceptor ==========
 
@@ -40,6 +43,17 @@ export class LogInterceptor implements NestInterceptor {
     )
   }
 
+  // access 行输出：级别一律走 resolveAccessLogLevel 单一判据，禁止在此内联比较状态码
+  // [人工决策-2026-08-05 10:52:31] logNext 原先一律 logger.log，于是 handler 里 res.status(4xx) 后正常返回的
+  // 请求落 LOG 级混进 app 日志，而抛异常的同一状态码走 logError 分级——同一个 403 走哪条链决定它的级别，
+  // 是实现细节泄漏而非级别语义。两条链现已统一到同一张表
+  private writeAccessLine(status: number, message: string): void {
+    const level = resolveAccessLogLevel(status)
+    if (level === 'error') this.logger.error(message)
+    else if (level === 'warn') this.logger.warn(message)
+    else this.logger.log(message)
+  }
+
   // 行格式对齐 llysc：status | METHOD url | Controller.handler | ms | ip
   private logNext(body: any, context: ExecutionContext, startTime: number): void {
     const req: Request = context.switchToHttp().getRequest<Request>()
@@ -50,29 +64,32 @@ export class LogInterceptor implements NestInterceptor {
     const controller = context.getClass().name
     const handler = context.getHandler().name
 
-    this.logger.log(`${statusCode} | ${method} ${originalUrl} | ${controller}.${handler} | ${ms}ms | ${ip}`)
+    // 高频轮询端点只豁免 200：异常照记（判据在此，access_log_skip 只回答「是不是高频轮询」）
+    if (statusCode < 400 && isHighFrequencyPollPath(req.path)) return
+    this.writeAccessLine(statusCode, `${statusCode} | ${method} ${originalUrl} | ${controller}.${handler} | ${ms}ms | ${ip}${logTrace(res)}`)
   }
 
   private logError(error: Error, context: ExecutionContext, startTime: number): void {
     const req: Request = context.switchToHttp().getRequest<Request>()
+    const res: Response = context.switchToHttp().getResponse<Response>()
     const { method, originalUrl, ip } = req
     const ms = (performance.now() - startTime).toFixed(1)
     const route = `${context.getClass().name}.${context.getHandler().name}`
+    const trace = logTrace(res)
 
     if (error instanceof HttpException) {
-      const statusCode: number = error.getStatus()
-      if (statusCode >= HttpStatus.INTERNAL_SERVER_ERROR) {
-        this.logger.error(`${statusCode} | ${method} ${originalUrl} | ${route} | ${ms}ms | ${ip}`)
-      } else {
-        this.logger.warn(`${statusCode} | ${method} ${originalUrl} | ${route} | ${ms}ms | ${ip}`)
-      }
+      this.writeAccessLine(error.getStatus(), `${error.getStatus()} | ${method} ${originalUrl} | ${route} | ${ms}ms | ${ip}${trace}`)
+      return
+    }
+    // 非 HttpException：带 status/statusCode 的按其分级，否则一律当 500（真·内部 bug，恒 error）
+    const errStatus = Number((error as { status?: number; statusCode?: number }).status ?? (error as { statusCode?: number }).statusCode)
+    if (Number.isFinite(errStatus) && errStatus >= 400) {
+      this.writeAccessLine(errStatus, `${errStatus} | ${method} ${originalUrl} | ${route} | ${ms}ms | ${ip}${trace}`)
     } else {
-      const errStatus = Number((error as { status?: number; statusCode?: number }).status ?? (error as { statusCode?: number }).statusCode)
-      if (errStatus >= HttpStatus.BAD_REQUEST && errStatus < HttpStatus.INTERNAL_SERVER_ERROR) {
-        this.logger.warn(`${errStatus} | ${method} ${originalUrl} | ${route} | ${ms}ms | ${ip}`)
-      } else {
-        this.logger.error(`500 | ${method} ${originalUrl} | ${route} | ${ms}ms | ${ip} | ${error.message}`)
-      }
+      // 必须带堆栈：这是全局异常兜底出口，能走到这里说明是没被任何业务分支识别的 bug，
+      // 只有 message 的 500 行（如 "Cannot read properties of undefined"）无法定位到代码
+      console.error(error)
+      this.logger.error(`500 | ${method} ${originalUrl} | ${route} | ${ms}ms | ${ip}${trace} | ${error.message}`)
     }
   }
 }

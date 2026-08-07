@@ -6,6 +6,15 @@ import Foundation
 enum BizTime {
     private static var bizTz: TimeZone { TimeZone(identifier: Env.shared.bizTimezone) ?? TimeZone(identifier: "UTC")! }
 
+    // 当前时刻的业务时区格式化（banner/日志显示用）
+    static func formatBizTime() -> String {
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        fmt.timeZone = bizTz
+        return fmt.string(from: Date())
+    }
+
     // 业务时区起始边界 → UTC "yyyy-MM-dd HH:mm:ss"；非法返回 nil
     static func beginToUtc(_ raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespaces)

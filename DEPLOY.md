@@ -75,7 +75,7 @@ dev 栈共享 MySQL+Redis + 统一 JWT 密钥 + 多租户 ON（NestJS/py/php/jav
 | 后端 | 容器名 | 镜像名 | 端口 | API 前缀 | 配置文件 | 配置注入方式 |
 |------|--------|--------|------|----------|----------|--------------|
 | NestJS | `qadmin_nest` | `qadmin_nest`(node) / `qadmin_nest_bun`(bun) | 3100 | `/api` | `nest/.env.production` | `--env-file` |
-| Go | `qadmin_go` | `qadmin_go` | 9712 | `/api-go` | `go/config/config.production.yaml` | `--env APP_ENV` + 挂载 config 目录 |
+| Go | `qadmin_go` | `qadmin_go` | 9722 | `/api-go` | `go/config/config.production.yaml` | `--env APP_ENV` + 挂载 config 目录 |
 | Rust | `qadmin_rust` | `qadmin_rust` | 9812 | `/api-rust` | `rust/.env.production` | `--env APP_ENV` + 挂载 .env 文件 |
 
 > 三端配置注入方式不同：NestJS 用 `--env-file` 直接注入；Go 读 YAML（靠 `APP_ENV` 选 `config.${APP_ENV}.yaml`），配置目录挂进容器；Rust 用 dotenvy 自读 `.env.${APP_ENV}`，必须把该文件挂进容器工作目录并设 `APP_ENV`。
@@ -149,7 +149,7 @@ JWT_SECRET=换成随机长字符串   # openssl rand -hex 32
 ```yaml
 app:
   env: production
-  port: 9712
+  port: 9722
   api_prefix: /api-go
   is_open_doc: false
   jwt_secret: "换成随机密钥"        # openssl rand -base64 32，留空或占位会拒绝启动
@@ -392,7 +392,7 @@ cd servers_ref/server_c      && docker build -t qadmin_c:1 .        # debian:boo
 - **csharp**：挂载 `appsettings.Production.json` 到 `/app/`，或用层级环境变量 `Db__Host`/`Redis__Host`/`App__JwtSecret` 等覆盖；端口默认 9612，`/api-cs`。
 - **ruby / swift / cpp / c**：全走 `--env-file`（`SERVER_PORT`/`API_GLOBAL_PREFIX`/`JWT_SECRET`/`DB_*`/`REDIS_*`/`UPLOAD_PATH=/app/data/uploads`，键名同各自 `.env.development`）；端口 ruby 默认 10012、swift 10112、cpp 10212、c 10312，前缀 `/api-ruby`、`/api-swift`、`/api-cpp`、`/api-c`。**ruby 生产另需 `SECRET_KEY_BASE`**（Rails 要求，`openssl rand -hex 64`）。
 
-> **端口合同**：镜像内的监听端口、`EXPOSE`、`HEALTHCHECK` 全部由 `SERVER_PORT`（csharp 为 `App__Port`）驱动；各后端生产默认端口互不冲突，可同机同时运行——NestJS 3100 / Kotlin 9312 / Java 9412 / Python 9512 / C# 9612 / Go 9712 / Rust 9812 / PHP 9912 / Ruby 10012 / Swift 10112 / C++ 10212 / C 10312。改端口请用该环境变量，三者一起变，不会出现"按文档改了端口、健康检查仍打旧端口被误判 unhealthy"。
+> **端口合同**：镜像内的监听端口、`EXPOSE`、`HEALTHCHECK` 全部由 `SERVER_PORT`（csharp 为 `App__Port`）驱动；各后端生产默认端口互不冲突，可同机同时运行——NestJS 3100 / Kotlin 9312 / Java 9412 / Python 9512 / C# 9612 / Go 9722 / Rust 9812 / PHP 9912 / Ruby 10012 / Swift 10112 / C++ 10212 / C 10312。改端口请用该环境变量，三者一起变，不会出现"按文档改了端口、健康检查仍打旧端口被误判 unhealthy"。
 > **JWT 一致**：`JWT_SECRET`（csharp `App__JwtSecret`）各后端生产环境必须填同一值，否则跨后端 token 互验失败。
 
 run 模式参考上面三主力的 `docker run`（`--network=host` + 挂载 `shared/uploads` 到 `/app/data/uploads`）。
@@ -429,7 +429,7 @@ run 模式参考上面三主力的 `docker run`（`--network=host` + 挂载 `sha
 
 ```nginx
 location /api/       { proxy_pass http://127.0.0.1:3100/api/; }      # NestJS
-location /api-go/    { proxy_pass http://127.0.0.1:9712/api-go/; }   # Go
+location /api-go/    { proxy_pass http://127.0.0.1:9722/api-go/; }   # Go
 location /api-rust/  { proxy_pass http://127.0.0.1:9812/api-rust/; }   # Rust
 location /api-py/    { proxy_pass http://127.0.0.1:9512/api-py/; }   # Python
 location /api-php/   { proxy_pass http://127.0.0.1:9912/api-php/; }  # PHP
@@ -444,10 +444,10 @@ location /upload/    { alias /data/docker/qadmin/shared/uploads/; }  # 上传直
 location /           { try_files $uri $uri/ /index.html; }           # 前端 SPA
 ```
 
-> 生产端口对照：nest 3100 / kotlin 9312 / java 9412 / py 9512 / cs 9612 / go 9712 / rust 9812 / php 9912 / ruby 10012 / swift 10112 / cpp 10212 / c 10312。各后端 `.env.production`(csharp 为 `appsettings.Production.json`)的 `API_GLOBAL_PREFIX` 须与前端切换器前缀一致(py 设 `/api-py`、java `/api-java` 等)。前端切换器当前只含 8 后端，ruby/swift/cpp/c 未纳入切换器与演示流水线，反代条目按需启用。
+> 生产端口对照：nest 3100 / kotlin 9312 / java 9412 / py 9512 / cs 9612 / go 9722 / rust 9812 / php 9912 / ruby 10012 / swift 10112 / cpp 10212 / c 10312。各后端 `.env.production`(csharp 为 `appsettings.Production.json`)的 `API_GLOBAL_PREFIX` 须与前端切换器前缀一致(py 设 `/api-py`、java `/api-java` 等)。前端切换器当前只含 8 后端，ruby/swift/cpp/c 未纳入切换器与演示流水线，反代条目按需启用。
 
 > 后端会主动返回 502/503 作为业务降级（如 ClickHouse 缺失自愈降级），前端要读响应体里的 `{ code, msg, errCode }`。server 级须加 `proxy_intercept_errors off;`（不让 nginx 用错误页替换后端 JSON；面板全局若开了拦截，站点内显式关掉覆盖它），且本 server 内不要为 502/503 配 `error_page`。完整可直接用的 server 配置见仓库根 `nginx.conf.example`。
 
 ---
 
-> 说明：Go/Rust 镜像首次构建需在有 Docker 的机器上执行并验证能否正常起容器（本仓库新增了 `server_go/Dockerfile`、`server_rust/Dockerfile`）。验证命令见各后端 README 或用上面「本地构建镜像」+「手动启动」走一遍，确认健康检查通过（Go `curl localhost:9712/api-go/`、Rust `curl localhost:9812/api-rust/`、NestJS `curl localhost:3100/api/`）。
+> 说明：Go/Rust 镜像首次构建需在有 Docker 的机器上执行并验证能否正常起容器（本仓库新增了 `server_go/Dockerfile`、`server_rust/Dockerfile`）。验证命令见各后端 README 或用上面「本地构建镜像」+「手动启动」走一遍，确认健康检查通过（Go `curl localhost:9722/api-go/`、Rust `curl localhost:9812/api-rust/`、NestJS `curl localhost:3100/api/`）。

@@ -51,7 +51,8 @@ const uniqueOpened = computed(() => !settingsStore.menuExpandAll && settingsStor
 const versionVisible = computed(() => !(appStore.device === 'mobile' && !appStore.sidebar.opened))
 useInlineVersion(versionVisible)
 
-const onCheckUpdate = () => checkForUpdates()
+// 事件回调里的异步调用带 catch 防 unhandled rejection（checkForUpdates 内含 EP 动态 import，可能加载失败）
+const onCheckUpdate = () => checkForUpdates().catch((e) => console.error(e))
 
 const activeMenu = computed(() => {
   const { meta, path } = route

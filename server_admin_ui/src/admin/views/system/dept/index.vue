@@ -55,7 +55,11 @@
         <template #default="scope">
           <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:dept:edit'])">修改</el-button>
           <el-button type="primary" icon="Plus" @click="handleAdd(scope.row)" v-if="hasPermiOr(['system:dept:add'])">新增</el-button>
-          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="(scope.row.parentId != 0) && hasPermiOr(['system:dept:remove'])">删除</el-button>
+          <el-popconfirm v-if="(scope.row.parentId != 0) && hasPermiOr(['system:dept:remove'])" :title="`是否确认删除名称为&quot;${scope.row.deptName}&quot;的数据项?`" width="300" @confirm="handleDelete(scope.row)">
+            <template #reference>
+              <el-button type="danger" icon="Delete">删除</el-button>
+            </template>
+          </el-popconfirm>
         </template>
       </el-table-column>
     </el-table>
@@ -249,7 +253,6 @@ const submitForm = () => {
 }
 /** 删除按钮操作 */
 const handleDelete = async (row) => {
-  try { await modal.confirm('是否确认删除名称为"' + row.deptName + '"的数据项?') } catch { return }
   const res = await dept.delDept(row.deptId)
   if (!res) return
   getList()

@@ -28,5 +28,21 @@
   "t_isay_load_more": "載入更多",
   "t_light_mode": "淺色模式",
   "t_dark_mode": "深色模式",
-  "t_back_home": "返回主頁"
+  "t_back_home": "返回主頁",
+  "t_go_admin": "管理後台",
+  "t_404_title": "頁面不存在",
+  "t_404_desc": "你訪問的地址沒有對應的頁面",
+  "t_backend_custom_label": "自訂地址",
+  "t_backend_custom_apply": "套用",
+  "t_backend_refresh": "重新測試延遲",
+  "t_backend_not_ready": "暫未開放",
+  "t_be_title": "後端不可用",
+  "t_be_desc": "當前後端 {backend} 無法連接",
+  "t_be_current": "（當前）",
+  "t_be_retry": "立即重試",
+  "t_be_connecting": "連接中…",
+  "t_be_retry_failed": "連接失敗，請稍後再試",
+  "t_be_recovered_title": "後端已恢復",
+  "t_be_recovered_desc": "正在返回頁面…",
+  "t_be_recovered_stale": "已恢復連接，資料可能已過期，請按需手動刷新"
 }

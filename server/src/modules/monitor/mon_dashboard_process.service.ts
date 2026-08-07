@@ -68,6 +68,10 @@ export class MonProcessMetricsService implements OnModuleDestroy {
   private lastCpuTime = Date.now()
   private metricsCache: SystemProcessMetrics | null = null
   private metricsCacheAt = 0
+  // 事件循环滚动窗口：窗口长度对齐最慢消费者（trend sampler / worker 心跳皆 10s）
+  private readonly EL_WINDOW_MS = 10_000
+  private elWindowStartAt = Date.now()
+  private elWindowSnapshot: SystemProcessMetrics['eventLoop'] | null = null
   private mysqlServerCache: SystemProcessMetrics['mysqlServer'] | null = null
   private mysqlServerCacheAt = 0
   private redisCache: SystemProcessMetrics['redis'] | null = null
@@ -87,15 +91,35 @@ export class MonProcessMetricsService implements OnModuleDestroy {
     this.lastCpuUsage = process.cpuUsage()
     this.lastCpuTime = now
 
-    // 事件循环（采样 + reset）
+    // 事件循环：定长滚动窗口（EL_WINDOW_MS），读取方一律不 reset
+    // [人工决策-2026-08-06 22:48:00] 这里有两个都不能要的极端，取中间解：
+    //  ① 原实现「读完就 reset」——本方法有 4 个调用方且周期不同（dashboard 5s、mon_trend_sampler 10s、
+    //     mon_worker_registry 心跳 10s、diag report 按需），谁先调谁清零，其余调用方拿到残缺窗口，
+    //     同一时刻 diag 页与 dashboard 的 p99 取决于调用相位，互不可比也不可复现。
+    //  ② 「干脆不 reset」——直方图变成「进程启动以来累计分布」，一次历史尖峰永久污染后续所有读数：
+    //     前端 dashboard.vue 的 max>200ms、p99>50ms 阈值会一直标红，系统早恢复了图表仍偏高；
+    //     mon_trend_sampler 每 10s 把 p99/max 采进趋势历史，尖峰会被抹平成一条持续高位的直线。
+    // 取中间解：由本方法按固定窗口统一 reset（单一所有者），窗口内的多次读取共享同一份快照口径，
+    // 跨窗口则滚动前进，指标始终反映「最近 EL_WINDOW_MS 内」的真实分布。
+    // 窗口取 10s 对齐最慢消费者（trend sampler / worker 心跳），保证它们每次采到的都是新窗口而非空窗。
     const el = this.eventLoopMonitor
-    const eventLoop = {
+    if (now - this.elWindowStartAt >= this.EL_WINDOW_MS) {
+      this.elWindowSnapshot = {
+        mean: Math.round(el.mean / 1e6),
+        p50: Math.round(el.percentile(50) / 1e6),
+        p99: Math.round(el.percentile(99) / 1e6),
+        max: Math.round(el.max / 1e6),
+      }
+      el.reset()
+      this.elWindowStartAt = now
+    }
+    // 窗口尚未走完（进程刚起、还没攒够一个窗口）时快照为空，退回读当前累积值，避免首屏显示全 0
+    const eventLoop = this.elWindowSnapshot ?? {
       mean: Math.round(el.mean / 1e6),
       p50: Math.round(el.percentile(50) / 1e6),
       p99: Math.round(el.percentile(99) / 1e6),
       max: Math.round(el.max / 1e6),
     }
-    el.reset()
 
     // 单 DataSource，连接池只有 default 一个
     const mysqlPools = {

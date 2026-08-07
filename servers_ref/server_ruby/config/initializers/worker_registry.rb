@@ -13,5 +13,25 @@ Rails.application.config.after_initialize do
     Thread.new { ProxyPoolService.ensure_redis_state }
     # 压测：订阅跨 worker 停止信号总线（qadmin:proxy:stress:stop:*），运行该任务的 worker 收到后 abort
     ProxyStressService.start_stop_subscriber
+
+    # 启动 Banner（对齐 llysc/Go/Rust 多行彩色格式）
+    port = ENV.fetch('SERVER_PORT', '10011')
+    prefix = AppEnv.api_global_prefix
+    local_ip = begin
+      require 'socket'
+      Socket.ip_address_list.detect { |a| a.ipv4? && !a.ipv4_loopback? && !a.ipv4_multicast? }&.ip_address || '127.0.0.1'
+    rescue
+      '127.0.0.1'
+    end
+    biz_time = Time.now.in_time_zone(AppEnv.biz_timezone).strftime('%Y-%m-%d %H:%M:%S')
+
+    puts
+    puts "     \e[36m[PID #{Process.pid}] App running at:\e[0m"
+    puts "     - APP_ENV:  \e[32m#{AppEnv.app_env}\e[0m"
+    puts "     - Locale:   \e[32m#{Time.now}\e[0m"
+    puts "     - 业务时区: \e[33m#{biz_time}\e[0m"
+    puts "     - Local:    \e[32mhttp://localhost:#{port}#{prefix}/\e[0m"
+    puts "     - Network:  \e[32mhttp://#{local_ip}:#{port}#{prefix}/\e[0m"
+    puts
   end
 end

@@ -145,7 +145,11 @@
       <div class="mb-4 flex flex-wrap gap-2 items-center">
         <el-button type="primary" @click="loadSchemaDiff" :loading="diffLoading">Schema 检查</el-button>
         <el-button @click="loadSchemaSnapshot" :loading="snapshotLoading">Schema 快照</el-button>
-        <el-button v-if="hasPermiOr(['monitor:clickhouse:ddl'])" type="warning" @click="handleExecuteDdl" :loading="ddlExecuting">执行 DDL</el-button>
+        <el-popconfirm v-if="hasPermiOr(['monitor:clickhouse:ddl'])" :title="`将在 ${ddlDatabase || 'ClickHouse'} 库执行 clickhouse_ddl.sql 中属于当前库的 DDL 语句（幂等操作）`" width="340" confirm-button-text="执行" @confirm="handleExecuteDdl">
+          <template #reference>
+            <el-button type="warning" :loading="ddlExecuting">执行 DDL</el-button>
+          </template>
+        </el-popconfirm>
         <span v-if="ddlDatabase" class="text-sm text-gray-500">当前库: {{ ddlDatabase }}</span>
       </div>
 
@@ -324,13 +328,13 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
 
 import * as httpApis from '@/admin/libs/http_api.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
+import { copyToClipboard as copyToClipboardShared } from '@/admin/libs/modal.js'
 import useAppStore from '@/admin/store/modules/app.js'
 
 const appStore = useAppStore()
@@ -345,9 +349,9 @@ const snapshotTableMaxHeight = useTableMaxHeight(snapshotTableRef)
 const viewMode = ref('tables')
 const loading = ref(false)
 
-const copyToClipboard = (text) => {
-  navigator.clipboard.writeText(text).then(() => ElMessage.success('已复制')).catch((e) => console.error(e))
-}
+// [人工决策-2026-08-05 10:52:31] 复制收口到 admin/libs/modal.js 的 copyToClipboard(底层 shared/libs/clipboard.js):
+// 原先此处裸调 navigator.clipboard.writeText, 无 execCommand 兜底、不识别内嵌页权限失败
+const copyToClipboard = (text) => copyToClipboardShared(text, { silent: true })
 
 // ========== 表概览 ==========
 const tables = ref([])
@@ -644,15 +648,8 @@ const loadDdlContent = async () => {
   ddlDatabase.value = res.database
 }
 
+// 执行范围的确认在模板 popconfirm 上（气泡里已写明目标库与 DDL 文件名）
 const handleExecuteDdl = async () => {
-  try {
-    await ElMessageBox.confirm(
-      `将在 ${ddlDatabase.value || 'ClickHouse'} 库执行 clickhouse_ddl.sql 中属于当前库的 DDL 语句（幂等操作）`,
-      '执行 DDL',
-      { confirmButtonText: '执行', cancelButtonText: '取消', type: 'warning' },
-    )
-  } catch { return }
-
   ddlExecuting.value = true
   ddlResult.value = null
   const res = await httpApis.executeChDdlApi()

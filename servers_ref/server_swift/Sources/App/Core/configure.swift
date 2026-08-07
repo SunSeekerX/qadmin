@@ -1,3 +1,4 @@
+import Foundation
 import MySQLKit
 import NIOSSL
 import Redis
@@ -88,11 +89,19 @@ public func configure(_ app: Application) throws {
     // ===== 路由 =====
     try routes(app)
 
-    app.logger.info("════════════════════════════════════════")
-    app.logger.info("qadmin_server (Swift/Vapor) 启动")
-    app.logger.info("APP_ENV=\(env.appEnv) 端口=\(env.serverPort) 前缀=\(env.apiGlobalPrefix.isEmpty ? "(空)" : env.apiGlobalPrefix)")
-    app.logger.info("worker lang=swift")
-    app.logger.info("════════════════════════════════════════")
+    // 启动 Banner（对齐 llysc/Go/Rust 多行彩色格式）
+    let pid = ProcessInfo.processInfo.processIdentifier
+    let localIp = getLocalIp()
+    let prefix = env.apiGlobalPrefix
+    let bizTime = BizTime.formatBizTime()
+    print("")
+    print("     \u{001b}[36m[PID \(pid)] App running at:\u{001b}[0m")
+    print("     - APP_ENV:  \u{001b}[32m\(env.appEnv)\u{001b}[0m")
+    print("     - Locale:   \u{001b}[32m\(Date())\u{001b}[0m")
+    print("     - 业务时区: \u{001b}[33m\(bizTime)\u{001b}[0m")
+    print("     - Local:    \u{001b}[32mhttp://localhost:\(env.serverPort)\(prefix)/\u{001b}[0m")
+    print("     - Network:  \u{001b}[32mhttp://\(localIp):\(env.serverPort)\(prefix)/\u{001b}[0m")
+    print("")
 }
 
 // MySQL 池优雅关停
@@ -100,4 +109,20 @@ struct MySQLPoolShutdown: LifecycleHandler {
     func shutdown(_ application: Application) {
         try? application.mysqlPool?.syncShutdownGracefully()
     }
+}
+
+private func getLocalIp() -> String {
+    var ifaddr: UnsafeMutablePointer<ifaddrs>?
+    guard getifaddrs(&ifaddr) == 0, let firstAddr = ifaddr else { return "127.0.0.1" }
+    defer { freeifaddrs(ifaddr) }
+    for ptr in sequence(first: firstAddr, next: { $0.pointee.ifa_next }) {
+        guard let addr = ptr.pointee.ifa_addr else { continue }
+        let sa = addr.pointee
+        guard sa.sa_family == UInt8(AF_INET) else { continue }
+        var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        getnameinfo(addr, socklen_t(sa.sa_len), &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST)
+        let ip = String(cString: hostname)
+        if ip != "127.0.0.1" && !ip.hasPrefix("169.254") { return ip }
+    }
+    return "127.0.0.1"
 }

@@ -55,14 +55,11 @@
         >
       </el-col>
       <el-col :span="1.5">
-        <el-button
-          type="danger"
-          plain
-          icon="Delete"
-          :disabled="multiple"
-          @click="handleDelete" v-if="hasPermiOr(['system:role:remove'])"
-          >删除</el-button
-        >
+        <el-popconfirm v-if="hasPermiOr(['system:role:remove'])" :title="`是否确认删除角色编号为&quot;${ids}&quot;的数据项?`" width="320" @confirm="handleDelete()">
+          <template #reference>
+            <el-button type="danger" plain icon="Delete" :disabled="multiple">删除</el-button>
+          </template>
+        </el-popconfirm>
       </el-col>
       <el-col :span="1.5">
         <el-button type="warning" plain icon="Download" :loading="exportLoading" @click="handleExport" v-if="hasPermiOr(['system:role:export'])"
@@ -97,7 +94,11 @@
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
           <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])">修改</el-button>
-          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:remove'])">删除</el-button>
+          <el-popconfirm v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:remove'])" :title="`是否确认删除角色编号为&quot;${scope.row.roleId}&quot;的数据项?`" width="320" @confirm="handleDelete(scope.row)">
+            <template #reference>
+              <el-button type="danger" icon="Delete">删除</el-button>
+            </template>
+          </el-popconfirm>
           <el-button type="info" icon="CircleCheck" @click="handleDataScope(scope.row)" v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])">数据权限</el-button>
           <el-button type="info" icon="User" @click="handleAuthUser(scope.row)" v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])">分配用户</el-button>
         </template>
@@ -308,8 +309,8 @@ function resetQuery() {
 }
 /** 删除按钮操作 */
 const handleDelete = async (row) => {
-  const roleIds = row.roleId || ids.value
-  try { await modal.confirm('是否确认删除角色编号为"' + roleIds + '"的数据项?') } catch { return }
+  // 行级传 row、批量不传参(取选中的 ids)；二次确认在模板 popconfirm 上
+  const roleIds = row?.roleId ?? ids.value
   const res = await role.delRole(roleIds)
   if (!res) return
   getList()
@@ -410,7 +411,7 @@ function handleAdd() {
 /** 修改角色 */
 const handleUpdate = async (row) => {
   reset()
-  const roleId = row.roleId || ids.value
+  const roleId = row?.roleId ?? ids.value
   const roleMenu = getRoleMenuTreeselect(roleId)
   const response = await role.getRole(roleId)
   if (!response) return

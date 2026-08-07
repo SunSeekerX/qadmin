@@ -2,10 +2,11 @@
 // [人工决策-2026-06-20 12:37:04] system/monitor/infra 实体+DTO 各聚合为单文件、统一按模块加前缀(Sys/Mon)，推进 [人工决策-2026-06-19 16:18:05] 的类名前缀统一(表名已是 sys_ 前缀，本次仅改类名零 DB 影响)；controller/service 仍按域拆。改此结构前先与用户确认。
 
 import { ApiHideProperty, ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger'
-import { Type } from 'class-transformer'
+import { Transform, Type } from 'class-transformer'
 import { IsArray, IsInt, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator'
 
 import { PaginationDto, ParamsDto, TreeDataDto } from 'src/common/base_dto'
+import { PositiveIntQuery } from 'src/common/req_utils'
 import * as entities from './system.entities'
 
 // ========== ReqAddSysConfigDto ==========
@@ -133,7 +134,10 @@ export class ReqSysUserListDto extends PaginationDto {
   @ApiProperty({ description: '用户名', required: false }) @IsOptional() @IsString() userName?: string
   @ApiProperty({ description: '手机号码', required: false }) @IsOptional() @IsString() phonenumber?: string
   @ApiProperty({ description: '状态', required: false }) @IsOptional() @IsString() status?: string
-  @ApiProperty({ description: '部门Id', required: false }) @IsOptional() @Type() @IsNumber() deptId?: number
+  // [人工决策-2026-08-05 11:34:07] 筛选类 id 用 @Transform(PositiveIntQuery) 而非 @Type(() => Number)：
+  // @Type 的 Number() 强转先于校验发生，'+1'/'1.0'/'1e3'/' 1 ' 都会被吞成合法整数；更要紧的是坏值
+  // 静默退回 undefined 等于"不按部门筛"，列表悄悄变成全部部门、数字看着正常却是错的。判据收口在 req_utils
+  @ApiProperty({ description: '部门Id', required: false }) @IsOptional() @Transform(PositiveIntQuery('deptId')) deptId?: number
   @ApiProperty({ description: '查询参数', required: false }) @IsOptional() @IsObject() params: ParamsDto
 }
 

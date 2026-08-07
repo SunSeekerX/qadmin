@@ -1,4 +1,4 @@
-import { ElMessage } from 'element-plus'
+import { copyToClipboard } from '@/admin/libs/modal.js'
 
 // 格式化成功率
 export const formatSuccessRate = (total, success) => {
@@ -82,9 +82,10 @@ export const SwitchSourceMap = {
 }
 
 // 复制到剪贴板（空值不写入，避免把界面占位符复制成 "undefined"/"null"）
+// [人工决策-2026-08-05 10:52:31] 复制实现收口到 admin/libs/modal.js 的 copyToClipboard（底层 shared/libs/clipboard.js）：
+// 原先此处直接裸调 navigator.clipboard.writeText，不走 execCommand 兜底、也不识别内嵌页权限失败，
+// 与新的统一入口构成「同一能力两个实现」。本函数保留只为不改两个调用方的签名
 export const copy = (val) => {
   if (val == null || val === '') return
-  navigator.clipboard.writeText(String(val))
-    .then(() => ElMessage.success('已复制'))
-    .catch((e) => { console.error(e); ElMessage.error('复制失败') })
+  copyToClipboard(String(val), { silent: true })
 }

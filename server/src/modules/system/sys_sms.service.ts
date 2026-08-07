@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { FindOptionsWhere, In, Like, Repository } from 'typeorm'
 
@@ -16,6 +16,9 @@ const render = (content: string, params?: Record<string, any>): string => {
 
 @Injectable()
 export class SmsService {
+  // this.logger 原先被 catch 里的 warn 调用但从未定义（同 LoginService/SharedService 同款问题）
+  private readonly logger = new Logger(SmsService.name)
+
   constructor(
     @InjectRepository(SysSmsChannel) private readonly channelRepository: Repository<SysSmsChannel>,
     @InjectRepository(SysSmsTemplate) private readonly templateRepository: Repository<SysSmsTemplate>,

@@ -13,9 +13,10 @@ const { NODE_ENV } = process.env
 const envFile = `.env${NODE_ENV ? `.${NODE_ENV}` : ''}`
 dotenv.config({ path: envFile })
 
-import { env } from 'src/common/env'
+import { env, formatBizTime } from 'src/common/env'
 import { CustomLogger } from 'src/common/custom_logger'
 import { getLocalIpAddresses } from 'src/common/utils'
+import { requestTraceMiddleware } from 'src/common/request_trace'
 import { AppModule } from './app.module'
 
 const resolveLogLevels = (level: string): LogLevel[] => {
@@ -55,6 +56,10 @@ async function bootstrap() {
 
   // 启用优雅关闭钩子（NestJS 会自动监听 SIGINT/SIGTERM 并触发生命周期钩子）
   app.enableShutdownHooks()
+
+  // 请求 trace 必须挂在所有中间件最前：它要覆盖 404、守卫拒绝、下面那个 415 Content-Encoding 快拒——
+  // 那几类恰是报障高发区，挂到拦截器里（只在匹配到 handler 后才跑）就正好漏掉它们
+  app.use(requestTraceMiddleware)
 
   // 全局请求追踪（诊断用，REQUEST_TRACE=true 启用）
   if (env.requestTrace) {
@@ -171,11 +176,12 @@ async function bootstrap() {
   }
   // 启动信息
   const runningInfo = `
-     App running at:
+     ${kleur.cyan(`[PID ${process.pid}]`)} App running at:
      - APP_ENV:  ${kleur.green(env.appEnv || '')}
-     - Locale:  ${kleur.green(new Date().toString())}
-     - Local:   ${kleur.green(`http://localhost:${port}${globalPrefix}/`)}
-     - Network: ${kleur.green(`http://${primaryLocalIp}:${port}${globalPrefix}/`)}
+     - Locale:   ${kleur.green(new Date().toString())}
+     - 业务时区: ${kleur.yellow(formatBizTime())}
+     - Local:    ${kleur.green(`http://localhost:${port}${globalPrefix}/`)}
+     - Network:  ${kleur.green(`http://${primaryLocalIp}:${port}${globalPrefix}/`)}
      ${docTips}
      `
 

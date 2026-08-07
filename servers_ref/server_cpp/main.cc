@@ -277,12 +277,34 @@ int main() {
     drogon::app().quit();
   });
 
-  std::cout << "════════════════════════════════════════\n";
-  std::cout << "qadmin_server (C++/Drogon) 启动\n";
-  std::cout << "PID=" << getpid() << " APP_ENV=" << env.appEnv << "\n";
-  std::cout << "端口: " << env.serverPort << "  前缀: /api-cpp  worker: cpp\n";
-  std::cout << "本地: http://localhost:" << env.serverPort << "/api-cpp\n";
-  std::cout << "════════════════════════════════════════\n";
+  // 启动 Banner（对齐 llysc/Go/Rust 多行彩色格式）
+  auto bannerIp = [&]() -> std::string {
+    char host[256] = {0};
+    if (gethostname(host, sizeof(host) - 1) != 0) return "127.0.0.1";
+    struct hostent *he = gethostbyname(host);
+    if (!he || !he->h_addr_list[0]) return "127.0.0.1";
+    return inet_ntoa(*reinterpret_cast<struct in_addr *>(he->h_addr_list[0]));
+  }();
+  auto bizTimeStr = [&]() -> std::string {
+    time_t now = std::time(nullptr);
+    char buf[64];
+    setenv("TZ", env.bizTimezone.c_str(), 1);
+    tzset();
+    struct tm local;
+    localtime_r(&now, &local);
+    strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &local);
+    setenv("TZ", "UTC", 1);
+    tzset();
+    return buf;
+  }();
+  std::cout << "\n"
+            << "     \033[36m[PID " << getpid() << "] App running at:\033[0m\n"
+            << "     - APP_ENV:  \033[32m" << env.appEnv << "\033[0m\n"
+            << "     - Locale:   \033[32m" << [&]() { time_t t = std::time(nullptr); char b[64]; strftime(b, sizeof(b), "%Y-%m-%d %H:%M:%S %z", localtime(&t)); return std::string(b); }() << "\033[0m\n"
+            << "     - 业务时区: \033[33m" << bizTimeStr << "\033[0m\n"
+            << "     - Local:    \033[32mhttp://localhost:" << env.serverPort << env.apiGlobalPrefix << "/\033[0m\n"
+            << "     - Network:  \033[32mhttp://" << bannerIp << ":" << env.serverPort << env.apiGlobalPrefix << "/\033[0m\n"
+            << "\n";
 
   drogon::app().run();
   return 0;

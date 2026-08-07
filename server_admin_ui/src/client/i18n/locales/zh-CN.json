@@ -28,5 +28,21 @@
   "t_isay_load_more": "加载更多",
   "t_light_mode": "浅色模式",
   "t_dark_mode": "深色模式",
-  "t_back_home": "回到主页"
+  "t_back_home": "回到主页",
+  "t_go_admin": "管理后台",
+  "t_404_title": "页面不存在",
+  "t_404_desc": "你访问的地址没有对应的页面",
+  "t_backend_custom_label": "自定义地址",
+  "t_backend_custom_apply": "应用",
+  "t_backend_refresh": "刷新延迟",
+  "t_backend_not_ready": "暂未开放",
+  "t_be_title": "后端不可用",
+  "t_be_desc": "当前后端 {backend} 无法连接",
+  "t_be_current": "（当前）",
+  "t_be_retry": "立即重试",
+  "t_be_connecting": "连接中…",
+  "t_be_retry_failed": "连接失败，请稍后再试",
+  "t_be_recovered_title": "后端已恢复",
+  "t_be_recovered_desc": "正在返回页面…",
+  "t_be_recovered_stale": "已恢复连接，数据可能已过期，请按需手动刷新"
 }

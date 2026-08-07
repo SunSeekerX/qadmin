@@ -41,14 +41,11 @@
         >
       </el-col>
       <el-col :span="1.5">
-        <el-button
-          type="danger"
-          plain
-          icon="Delete"
-          :disabled="multiple"
-          @click="handleDelete" v-if="hasPermiOr(['system:dict:remove'])"
-          >删除</el-button
-        >
+        <el-popconfirm v-if="hasPermiOr(['system:dict:remove'])" :title="`是否确认删除字典编码为&quot;${ids}&quot;的数据项？`" width="320" @confirm="handleDelete()">
+          <template #reference>
+            <el-button type="danger" plain icon="Delete" :disabled="multiple">删除</el-button>
+          </template>
+        </el-popconfirm>
       </el-col>
       <el-col :span="1.5">
         <el-button type="warning" plain icon="Download" :loading="exportLoading" @click="handleExport" v-if="hasPermiOr(['system:dict:export'])"
@@ -88,7 +85,11 @@
       <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
           <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:dict:edit'])">修改</el-button>
-          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:dict:remove'])">删除</el-button>
+          <el-popconfirm v-if="hasPermiOr(['system:dict:remove'])" :title="`是否确认删除字典编码为&quot;${scope.row.dictCode}&quot;的数据项？`" width="320" @confirm="handleDelete(scope.row)">
+            <template #reference>
+              <el-button type="danger" icon="Delete">删除</el-button>
+            </template>
+          </el-popconfirm>
         </template>
       </el-table-column>
     </el-table>
@@ -284,7 +285,7 @@ function handleSelectionChange(selection) {
 /** 修改按钮操作 */
 const handleUpdate = async (row) => {
   reset()
-  const dictCode = row.dictCode || ids.value
+  const dictCode = row?.dictCode ?? ids.value
   const response = await dictData.getData(dictCode)
   if (!response) return
   form.value = response.data
@@ -312,8 +313,8 @@ const submitForm = () => {
 }
 /** 删除按钮操作 */
 const handleDelete = async (row) => {
-  const dictCodes = row.dictCode || ids.value
-  try { await modal.confirm('是否确认删除字典编码为"' + dictCodes + '"的数据项？') } catch { return }
+  // 行级传 row、批量不传参(取选中的 ids)；二次确认在模板 popconfirm 上
+  const dictCodes = row?.dictCode ?? ids.value
   const res = await dictData.delData(dictCodes)
   if (!res) return
   getList()

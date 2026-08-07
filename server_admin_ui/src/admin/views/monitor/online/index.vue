@@ -60,7 +60,11 @@
       </el-table-column>
       <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="danger" icon="Delete" @click="handleForceLogout(scope.row)" v-if="hasPermiOr(['monitor:online:forceLogout'])">强退</el-button>
+          <el-popconfirm v-if="hasPermiOr(['monitor:online:forceLogout'])" :title="`是否确认强退名称为&quot;${scope.row.userName}&quot;的用户?`" width="300" @confirm="handleForceLogout(scope.row)">
+            <template #reference>
+              <el-button type="danger" icon="Delete">强退</el-button>
+            </template>
+          </el-popconfirm>
         </template>
       </el-table-column>
     </el-table>
@@ -128,7 +132,6 @@ function resetQuery() {
 }
 /** 强退按钮操作 */
 const handleForceLogout = async (row) => {
-  try { await modal.confirm('是否确认强退名称为"' + row.userName + '"的用户?') } catch { return }
   const res = await forceLogout(row.tokenId)
   if (!res) return
   getList()

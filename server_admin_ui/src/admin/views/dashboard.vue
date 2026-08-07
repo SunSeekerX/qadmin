@@ -703,7 +703,10 @@ watch(showNodeCard, (show) => {
 })
 
 let refreshTimer = null
-const startRefresh = () => { if (!refreshTimer) refreshTimer = setInterval(() => loadData().catch((e) => console.error(e)), 3000) }
+// [人工决策-2026-08-06 22:30:09] 3s → 5s：本接口单次聚合 10 个子系统（server/mysql/redis/clickhouse/process/cluster），
+// 多后端共库时每端各刷一份，负载按后端数放大。5s 对运维看板的观感差异可忽略，省掉 40% 轮询量。
+const REFRESH_INTERVAL_MS = 5000
+const startRefresh = () => { if (!refreshTimer) refreshTimer = setInterval(() => loadData().catch((e) => console.error(e)), REFRESH_INTERVAL_MS) }
 const stopRefresh = () => { if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null } }
 
 onMounted(() => {

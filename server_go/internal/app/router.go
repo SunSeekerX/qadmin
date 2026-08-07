@@ -17,9 +17,15 @@ import (
 	proxySvcPkg "server_go/internal/biz/proxy_pool/service"
 	"server_go/pkg/logger"
 	rds "server_go/pkg/redis"
+	"server_go/pkg/reqtrace"
 )
 
 func (a *App) setupRoutes() {
+	// 请求 trace 必须最先挂：它要覆盖 CORS 预检拒绝、限流拒绝、404、鉴权失败——
+	// 那几类恰是报障高发区，挂在业务 handler 里就正好漏掉它们。
+	// 与 NestJS main.ts 的 requestTraceMiddleware 同为「最前一个中间件」，两端一致
+	a.Engine.Use(reqtrace.Middleware())
+
 	a.Engine.Use(middleware.CORS())
 
 	// i18n 语言协商：置于业务路由前，按 Accept-Language + env 开关建立请求语言上下文（对齐 NestJS I18nMiddleware）
@@ -90,7 +96,7 @@ func (a *App) setupRoutes() {
 	pprofGroup.GET("/threadcreate", gin.WrapH(pprof.Handler("threadcreate")))
 
 	// ========== WebSocket（根路径 /ws，和 NestJS 及共享前端保持一致） ==========
-	websocket.RegisterRoutes(a.Engine.Group(""))
+	websocket.RegisterRoutes(a.Engine.Group(""), config.C.App.WebsocketEnable)
 
 	// ========== 系统管理基础路由 ==========
 	authGroup, baseShutdown, _ := base.RegisterRoutes(api, a.DB)

@@ -3,7 +3,7 @@
     <FloatingControlDock
       :themes="themes" :current-theme="currentTheme" :glass-bg="theme.glassBg" :glass-border="theme.glassBorder"
       :text-color="theme.textPrimary" :is-dark="isDark" :is-light-bg="isLightBg" :primary-color="theme.primary" :secondary-color="theme.secondary"
-      @set-theme="setTheme" @toggle-dark="toggleDark"
+      show-backend @set-theme="setTheme" @toggle-dark="toggleDark"
     />
 
     <div class="max-w-700px mx-auto">
@@ -65,7 +65,8 @@ import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 
 import { createHttp } from '@/shared/libs/http.js'
-import { getBaseApi } from '@/shared/libs/backend_config.js'
+import { getClientBaseApi } from '@/shared/libs/backend_config.js'
+import { clientBackendUnavailable, gateHttp, onBackendRecovered } from '@/shared/libs/backend_state.js'
 import { formatDateTimeShort } from '@/shared/libs/lib.js'
 import { useTheme } from '@/client/theme/index.js'
 import FloatingControlDock from '@/client/components/floating_control_dock.vue'
@@ -78,7 +79,8 @@ const onResponse = (res, json) => {
   if (!res.ok) return { code: res.status, msg: 'error', data: null }
   return json
 }
-const request = createHttp({ baseURL: getBaseApi, timeout: 30000, onResponse })
+// 套故障闸门：后端不可达时短路请求并拉起整站蒙层，各调用点原有的 res.code === 200 守卫照常生效
+const request = gateHttp(createHttp({ baseURL: getClientBaseApi, timeout: 30000, onResponse }), clientBackendUnavailable)
 
 const renderMarkdown = (md) => DOMPurify.sanitize(marked.parse(md || ''))
 const formatDate = (val) => formatDateTimeShort(val)
@@ -134,7 +136,13 @@ const loadMore = async () => {
   loadingMore.value = false
 }
 
-fetchList().finally(() => { loading.value = false })
+// 首屏拉取。用 handleSearch 而非裸 fetchList：它会重置页码并接管 loading，与「恢复后补发」共用同一入口
+handleSearch()
+
+// 后端恢复后补发主请求：故障期间闸门把请求短路成 503，list 仍是空数组且 loading 已关，
+// 蒙层自动恢复只收起遮罩不 reload(有意为之，见 backend_unavailable.vue 的 recover 注释)，
+// 不补这一发用户会一直看到「暂无内容」而不是真实数据
+onBackendRecovered(clientBackendUnavailable, handleSearch)
 </script>
 
 <style scoped>

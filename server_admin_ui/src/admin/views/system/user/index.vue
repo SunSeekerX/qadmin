@@ -86,14 +86,11 @@
             >
           </el-col>
           <el-col :span="1.5">
-            <el-button
-              type="danger"
-              plain
-              icon="Delete"
-              :disabled="multiple"
-              @click="handleDelete" v-if="hasPermiOr(['system:user:remove'])"
-              >删除</el-button
-            >
+            <el-popconfirm v-if="hasPermiOr(['system:user:remove'])" :title="`是否确认删除用户编号为&quot;${ids}&quot;的数据项？`" width="320" @confirm="handleDelete()">
+              <template #reference>
+                <el-button type="danger" plain icon="Delete" :disabled="multiple">删除</el-button>
+              </template>
+            </el-popconfirm>
           </el-col>
           <el-col :span="1.5">
             <el-button type="info" plain icon="Upload" @click="handleImport" v-if="hasPermiOr(['system:user:import'])"
@@ -161,7 +158,11 @@
           <el-table-column width="250" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
             <template #default="scope">
               <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:edit'])">修改</el-button>
-              <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:remove'])">删除</el-button>
+              <el-popconfirm v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:remove'])" :title="`是否确认删除用户编号为&quot;${scope.row.userId}&quot;的数据项？`" width="320" @confirm="handleDelete(scope.row)">
+                <template #reference>
+                  <el-button type="danger" icon="Delete">删除</el-button>
+                </template>
+              </el-popconfirm>
               <el-button type="info" icon="Key" @click="handleResetPwd(scope.row)" v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:resetPwd'])">重置密码</el-button>
               <el-button type="info" icon="CircleCheck" @click="handleAuthRole(scope.row)" v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:edit'])">分配角色</el-button>
             </template>
@@ -460,8 +461,8 @@ function resetQuery() {
 }
 /** 删除按钮操作 */
 async function handleDelete(row) {
-  const userIds = row.userId || ids.value
-  try { await modal.confirm('是否确认删除用户编号为"' + userIds + '"的数据项？') } catch { return }
+  // 行级传 row、批量不传参(取选中的 ids)；二次确认在模板 popconfirm 上
+  const userIds = row?.userId ?? ids.value
   const res = await user.delUser(userIds)
   if (!res) return
   getList()
@@ -602,7 +603,7 @@ async function handleAdd() {
 /** 修改按钮操作 */
 async function handleUpdate(row) {
   reset()
-  const userId = row.userId || ids.value
+  const userId = row?.userId ?? ids.value
   const response = await user.getUser(userId)
   if (!response) return
   form.value = response.data.user

@@ -43,19 +43,18 @@
 
     <el-row :gutter="10" class="mb8">
       <el-col :span="1.5">
-        <el-button
-          type="danger"
-          plain
-          icon="Delete"
-          :disabled="multiple"
-          @click="handleDelete" v-if="hasPermiOr(['monitor:logininfor:remove'])"
-          >删除</el-button
-        >
+        <el-popconfirm v-if="hasPermiOr(['monitor:logininfor:remove'])" :title="`是否确认删除访问编号为&quot;${ids}&quot;的数据项?`" width="320" @confirm="handleDelete()">
+          <template #reference>
+            <el-button type="danger" plain icon="Delete" :disabled="multiple">删除</el-button>
+          </template>
+        </el-popconfirm>
       </el-col>
       <el-col :span="1.5">
-        <el-button type="danger" plain icon="Delete" @click="handleClean" v-if="hasPermiOr(['monitor:logininfor:remove'])"
-          >清空</el-button
-        >
+        <el-popconfirm v-if="hasPermiOr(['monitor:logininfor:remove'])" title="是否确认清空所有登录日志数据项?" width="280" @confirm="handleClean">
+          <template #reference>
+            <el-button type="danger" plain icon="Delete">清空</el-button>
+          </template>
+        </el-popconfirm>
       </el-col>
       <el-col :span="1.5">
         <el-button type="warning" plain icon="Download" :loading="exportLoading" @click="handleExport" v-if="hasPermiOr(['monitor:logininfor:export'])"
@@ -188,17 +187,15 @@ function handleSortChange(column, prop, order) {
   getList()
 }
 /** 删除按钮操作 */
+// 行级传 row、批量不传参(取选中的 ids)；二次确认在模板 popconfirm 上
 const handleDelete = async (row) => {
-  const infoIds = row.infoId || ids.value
-  try { await modal.confirm('是否确认删除访问编号为"' + infoIds + '"的数据项?') } catch { return }
-  const res = await logininfor.delLogininfor(infoIds)
+  const res = await logininfor.delLogininfor(row?.infoId ?? ids.value)
   if (!res) return
   getList()
   modal.msgSuccess('删除成功')
 }
 /** 清空按钮操作 */
 const handleClean = async () => {
-  try { await modal.confirm('是否确认清空所有登录日志数据项?') } catch { return }
   const res = await logininfor.cleanLogininfor()
   if (!res) return
   getList()

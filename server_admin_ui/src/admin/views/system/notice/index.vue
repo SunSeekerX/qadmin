@@ -47,14 +47,11 @@
         >
       </el-col>
       <el-col :span="1.5">
-        <el-button
-          type="danger"
-          plain
-          icon="Delete"
-          :disabled="multiple"
-          @click="handleDelete" v-if="hasPermiOr(['system:notice:remove'])"
-          >删除</el-button
-        >
+        <el-popconfirm v-if="hasPermiOr(['system:notice:remove'])" :title="`是否确认删除公告编号为&quot;${ids}&quot;的数据项？`" width="320" @confirm="handleDelete()">
+          <template #reference>
+            <el-button type="danger" plain icon="Delete" :disabled="multiple">删除</el-button>
+          </template>
+        </el-popconfirm>
       </el-col>
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
@@ -82,7 +79,11 @@
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
           <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:notice:edit'])">修改</el-button>
-          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:notice:remove'])">删除</el-button>
+          <el-popconfirm v-if="hasPermiOr(['system:notice:remove'])" :title="`是否确认删除公告编号为&quot;${scope.row.noticeId}&quot;的数据项？`" width="320" @confirm="handleDelete(scope.row)">
+            <template #reference>
+              <el-button type="danger" icon="Delete">删除</el-button>
+            </template>
+          </el-popconfirm>
         </template>
       </el-table-column>
     </el-table>
@@ -236,7 +237,7 @@ function handleAdd() {
 /**修改按钮操作 */
 const handleUpdate = async (row) => {
   reset()
-  const noticeId = row.noticeId || ids.value
+  const noticeId = row?.noticeId ?? ids.value
   const response = await notice.getNotice(noticeId)
   if (!response) return
   form.value = response.data
@@ -262,8 +263,8 @@ const submitForm = () => {
 }
 /** 删除按钮操作 */
 const handleDelete = async (row) => {
-  const noticeIds = row.noticeId || ids.value
-  try { await modal.confirm('是否确认删除公告编号为"' + noticeIds + '"的数据项？') } catch { return }
+  // 行级传 row、批量不传参(取选中的 ids)；二次确认在模板 popconfirm 上
+  const noticeIds = row?.noticeId ?? ids.value
   const res = await notice.delNotice(noticeIds)
   if (!res) return
   getList()

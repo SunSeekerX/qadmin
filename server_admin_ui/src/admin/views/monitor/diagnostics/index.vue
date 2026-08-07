@@ -86,7 +86,11 @@
           <span>AI 诊断接入</span>
           <el-button @click="loadKey" :disabled="!supportsDiagKey">读取 Key</el-button>
           <el-button v-if="!diagKey" type="primary" @click="regenerateKey" :loading="keyLoading" :disabled="!supportsDiagKey">生成 Key</el-button>
-          <el-button v-else type="danger" plain @click="regenerateKey" :loading="keyLoading" :disabled="!supportsDiagKey">重置 Key</el-button>
+          <el-popconfirm v-else title="重置后旧 Key 立即失效，确定？" width="260" :disabled="!supportsDiagKey" @confirm="regenerateKey">
+            <template #reference>
+              <el-button type="danger" plain :loading="keyLoading" :disabled="!supportsDiagKey">重置 Key</el-button>
+            </template>
+          </el-popconfirm>
         </div>
       </template>
       <el-alert type="warning" :closable="false" show-icon class="mb-3">
@@ -112,16 +116,17 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 
 import * as httpApis from '@/admin/libs/http_api.js'
 import { backendId, customUrl, getBaseApi } from '@/shared/libs/backend_config.js'
 import { hasRole } from '@/admin/libs/permission.js'
+import { copyToClipboard as copyToClipboardShared } from '@/admin/libs/modal.js'
 
 // 复制到剪贴板（qadmin libs 无封装，内联实现）
-const copyText = (text) => {
-  navigator.clipboard.writeText(text).then(() => ElMessage.success('已复制')).catch((e) => console.error(e))
-}
+// [人工决策-2026-08-05 10:52:31] 复制收口到 admin/libs/modal.js 的 copyToClipboard(底层 shared/libs/clipboard.js):
+// 原先此处裸调 navigator.clipboard.writeText, 无 execCommand 兜底、不识别内嵌页权限失败
+const copyText = (text) => copyToClipboardShared(text, { silent: true })
 
 // 支持矩阵：8 个内置后端均已实现 diag 路由（index/realtime/report/workers/diag-key）
 // cpu-profile：原生 profiler 完整支持 = NestJS(v8)/Python(cProfile)/Java·Kotlin(JFR)/C#(EventPipe)；
@@ -240,11 +245,8 @@ const loadKey = async () => {
   diagKey.value = res.data.key
 }
 
+// 重置态的二次确认在模板的 popconfirm 上（首次「生成 Key」无需确认，故两个按钮各自把关）
 const regenerateKey = async () => {
-  if (diagKey.value) {
-    const confirmed = await ElMessageBox.confirm('重置后旧 Key 立即失效，确定？', '提示', { type: 'warning' }).catch(() => false)
-    if (!confirmed) return
-  }
   keyLoading.value = true
   const res = await httpApis.regenerateMonDiagKeyApi()
   keyLoading.value = false

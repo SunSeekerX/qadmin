@@ -48,25 +48,25 @@
 
     <el-row :gutter="10" class="mb8">
       <el-col :span="1.5">
-        <el-button
-          type="danger"
-          plain
-          icon="Delete"
-          :disabled="multiple"
-          @click="handleDelete" v-if="hasPermiOr(['monitor:operlog:remove'])"
-          >删除</el-button
-        >
+        <el-popconfirm v-if="hasPermiOr(['monitor:operlog:remove'])" :title="`是否确认删除日志编号为&quot;${ids}&quot;的数据项?`" width="320" @confirm="handleDelete()">
+          <template #reference>
+            <el-button type="danger" plain icon="Delete" :disabled="multiple">删除</el-button>
+          </template>
+        </el-popconfirm>
       </el-col>
       <el-col :span="1.5">
-        <el-button type="danger" plain icon="Delete" @click="handleClean" v-if="hasPermiOr(['monitor:operlog:remove'])"
-          >清空</el-button
-        >
+        <el-popconfirm v-if="hasPermiOr(['monitor:operlog:remove'])" title="是否确认清空所有操作日志数据项?" width="280" @confirm="handleClean">
+          <template #reference>
+            <el-button type="danger" plain icon="Delete">清空</el-button>
+          </template>
+        </el-popconfirm>
       </el-col>
       <el-col :span="1.5">
         <el-button type="warning" plain icon="Download" :loading="exportLoading" @click="handleExport" v-if="hasPermiOr(['monitor:operlog:export'])"
           >导出</el-button
         >
       </el-col>
+      <column-setting v-model="visibleColumns" :columns="COLUMN_DEFS" storage-key="monitor:operlog" />
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
@@ -80,14 +80,15 @@
       @sort-change="handleSortChange"
     >
       <el-table-column type="selection" width="50" align="center" />
-      <el-table-column width="100" label="日志编号" align="center" prop="operId" />
-      <el-table-column width="140" label="系统模块" align="center" prop="title" :show-overflow-tooltip="true" />
-      <el-table-column width="110" label="操作类型" align="center" prop="businessType">
+      <el-table-column v-if="showCol('operId')" width="100" label="日志编号" align="center" prop="operId" />
+      <el-table-column v-if="showCol('title')" width="140" label="系统模块" align="center" prop="title" :show-overflow-tooltip="true" />
+      <el-table-column v-if="showCol('businessType')" width="110" label="操作类型" align="center" prop="businessType">
         <template #default="scope">
           <dict-tag :options="sys_oper_type" :value="scope.row.businessType" />
         </template>
       </el-table-column>
       <el-table-column
+        v-if="showCol('operName')"
         label="操作人员"
         align="center"
         width="110"
@@ -96,13 +97,14 @@
         sortable="custom"
         :sort-orders="['descending', 'ascending']"
       />
-      <el-table-column label="主机" align="center" prop="operIp" width="130" :show-overflow-tooltip="true" />
-      <el-table-column width="110" label="操作状态" align="center" prop="status">
+      <el-table-column v-if="showCol('operIp')" label="主机" align="center" prop="operIp" width="130" :show-overflow-tooltip="true" />
+      <el-table-column v-if="showCol('status')" width="110" label="操作状态" align="center" prop="status">
         <template #default="scope">
           <dict-tag :options="sys_common_status" :value="scope.row.status" />
         </template>
       </el-table-column>
       <el-table-column
+        v-if="showCol('operTime')"
         label="操作日期"
         align="center"
         prop="operTime"
@@ -115,6 +117,7 @@
         </template>
       </el-table-column>
       <el-table-column
+        v-if="showCol('costTime')"
         label="消耗时间"
         align="center"
         prop="costTime"
@@ -199,6 +202,7 @@ import * as pagePref from '@/admin/libs/page_pref.js'
 import * as modal from '@/admin/libs/modal.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
+import ColumnSetting from '@/admin/components/ColumnSetting/index.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
 
 const { proxy } = getCurrentInstance()
@@ -206,6 +210,21 @@ const { sys_oper_type, sys_common_status } = proxy.useDict('sys_oper_type', 'sys
 const operlogRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(operlogRef)
 const isMobile = computed(() => useAppStore().device === 'mobile')
+
+// 列设置：密集日志表列多，让用户自己收敛（选择列与操作列不可隐藏，故不进清单）。
+// storage-key 用 <域>:<位置> 风格，与分页器「按位置记忆」同口径
+const COLUMN_DEFS = [
+  { key: 'operId', label: '日志编号' },
+  { key: 'title', label: '系统模块' },
+  { key: 'businessType', label: '操作类型' },
+  { key: 'operName', label: '操作人员' },
+  { key: 'operIp', label: '主机' },
+  { key: 'status', label: '操作状态' },
+  { key: 'operTime', label: '操作日期' },
+  { key: 'costTime', label: '消耗时间' },
+]
+const visibleColumns = ref([])
+const showCol = (key) => visibleColumns.value.includes(key)
 
 const operlogList = ref([])
 const open = ref(false)
@@ -275,17 +294,15 @@ function handleView(row) {
   form.value = row
 }
 /** 删除按钮操作 */
+// 行级传 row、批量不传参(取选中的 ids)；二次确认在模板 popconfirm 上
 const handleDelete = async (row) => {
-  const operIds = row.operId || ids.value
-  try { await modal.confirm('是否确认删除日志编号为"' + operIds + '"的数据项?') } catch { return }
-  const res = await delOperlog(operIds)
+  const res = await delOperlog(row?.operId ?? ids.value)
   if (!res) return
   getList()
   modal.msgSuccess('删除成功')
 }
 /** 清空按钮操作 */
 const handleClean = async () => {
-  try { await modal.confirm('是否确认清空所有操作日志数据项?') } catch { return }
   const res = await cleanOperlog()
   if (!res) return
   getList()

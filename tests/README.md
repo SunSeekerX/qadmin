@@ -34,7 +34,7 @@ tests/
 | 后端 | URL | API 前缀 | 库 |
 |------|-----|----------|----|
 | NestJS | http://localhost:3000 | `/api` | qadmin_dev |
-| Go | http://localhost:9711 | `/api-go` | qadmin_dev |
+| Go | http://localhost:9721 | `/api-go` | qadmin_dev |
 | Rust | http://localhost:9811 | `/api` | qadmin_dev |
 
 > 三端共用 `qadmin_dev` + 同一 Redis。登录走系统租户：请求头 `tenant-id: 0`，账号 `admin/admin123`。

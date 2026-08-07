@@ -111,7 +111,11 @@ func (a *App) Run() {
 	srv := &http.Server{Addr: addr, Handler: a.Engine}
 
 	// 开发环境启动前清理占用端口的旧进程
+	// 先登记本进程 PID 再清理：PID 文件是 killPort 判定「端口占用者是不是本项目自己人」的依据，
+	// 下次启动才能认出这一次留下的残留进程（尤其 go run / IDE 调试，其二进制在系统临时目录，
+	// 光靠可执行文件路径判定认不出来，详见 port_cleanup.go 顶部注释）
 	if cfg.App.Env == "development" {
+		writeDevPidFile()
 		killPort(cfg.App.Port)
 	}
 
@@ -121,7 +125,7 @@ func (a *App) Run() {
 		panic(fmt.Sprintf("端口绑定失败: %v", err))
 	}
 
-	// 启动 Banner（对齐 NestJS main.ts:148-156）
+	// 启动 Banner（对齐 llysc server_go 多行彩色格式）
 	localIP := getLocalIP()
 	appPrefix := cfg.App.APIPrefix
 	publicPrefix := cfg.Public.GetPublicAPIPrefix()
@@ -129,19 +133,24 @@ func (a *App) Run() {
 	if publicPrefix != "" && publicPrefix != appPrefix {
 		acceptedPrefixes = append(acceptedPrefixes, publicPrefix)
 	}
-	appLog.Infof(
-		"[PID %d] APP_ENV=%s locale=%s 业务时区=%s API Prefixes=%s Local API=http://localhost:%d%s/ Network API=http://%s:%d%s/",
+	fmt.Printf("\n     \x1b[36m[Worker 0 / PID %d] App running at:\x1b[0m\n"+
+		"     - APP_ENV:  \x1b[32m%s\x1b[0m\n"+
+		"     - Locale:   \x1b[32m%s\x1b[0m\n"+
+		"     - 业务时区: \x1b[33m%s\x1b[0m\n"+
+		"     - Prefixes: \x1b[32m%s\x1b[0m\n"+
+		"     - Local:    \x1b[32mhttp://localhost:%d%s/\x1b[0m\n"+
+		"     - Network:  \x1b[32mhttp://%s:%d%s/\x1b[0m\n",
 		os.Getpid(), cfg.App.Env, time.Now().String(),
 		utils.FormatBizTime(time.Now()),
 		strings.Join(acceptedPrefixes, ", "),
 		cfg.App.Port, appPrefix, localIP, cfg.App.Port, appPrefix,
 	)
 	if publicPrefix != "" && publicPrefix != appPrefix {
-		appLog.Infof(
-			"Local Public=http://localhost:%d%s/ Network Public=http://%s:%d%s/",
+		fmt.Printf("     - Public:   \x1b[32mhttp://localhost:%d%s/\x1b[0m  |  \x1b[32mhttp://%s:%d%s/\x1b[0m\n",
 			cfg.App.Port, publicPrefix, localIP, cfg.App.Port, publicPrefix,
 		)
 	}
+	fmt.Println()
 
 	go func() {
 		if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {

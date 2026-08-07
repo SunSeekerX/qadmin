@@ -3,24 +3,9 @@ import { InjectRepository } from '@nestjs/typeorm'
 import { Repository, In } from 'typeorm'
 
 import { PaginationDto } from 'src/common/base_dto'
+import { ssrfSafeProbe } from 'src/common/ssrf_guard'
 import { Category, Website } from './nav.entities'
 import * as dtoMod from './nav.dto'
-
-// 拦截指向本机/内网/云元数据的 host，防 SSRF（按字面量判断，不做 DNS 解析）
-// [人工决策-2026-06-15 11:57:21] SSRF 仅字面量黑名单+超时的轻量防护，不上 DNS解析+IP pin：本接口后台管理员低频、前端未引用，威胁有限。已知残留：IPv6 mapped(::ffff:)/ULA(fc00::/7)/link-local(fe80::/10) 及域名解析到内网未防，可接受
-const isBlockedSsrfHost = (hostname: string): boolean => {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
-  if (host === 'localhost' || host === '::1' || host.endsWith('.local') || host.endsWith('.internal')) return true
-  const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
-  if (!m) return false
-  const a = Number(m[1])
-  const b = Number(m[2])
-  if (a === 0 || a === 127 || a === 10) return true
-  if (a === 172 && b >= 16 && b <= 31) return true
-  if (a === 192 && b === 168) return true
-  if (a === 169 && b === 254) return true
-  return false
-}
 
 @Injectable()
 export class NavService {
@@ -200,13 +185,23 @@ export class NavService {
   }
 
   // 检查URL是否有效（用户输入，系统边界：拦截 SSRF + 设超时 + 不跟随重定向防绕过）
+  //
+  // [人工决策-2026-08-05 10:52:31] SSRF 判据从本文件内联的字面量黑名单换成 src/common/ssrf_guard，推翻
+  // [人工决策-2026-06-15 11:57:21]「仅字面量黑名单、接受残留」——ssx 拍板补齐残留：
+  // IPv6 mapped(::ffff:)/ULA(fc00::/7)/link-local(fe80::/10)/CGNAT(100.64/10) 及域名解析到内网。
+  // 收口理由：SSRF 判据属「单一实现收口」范畴，各处内联手写必然分叉（本项目 llysc/pi 三仓同源，
+  // 曾各写一份且残留面互不相同）。
+  //
+  // [人工决策-2026-08-05 12:18:44] 探测改走 ssrfSafeProbe，不再用「validateFetchUrl 预校验 + fetch」：
+  // 那个组合留着 DNS rebinding 窗口——预校验解析一次放行，fetch 建连时底层重新解析，攻击者的 DNS 在两次之间
+  // rebind 到内网即可绕过（上一版注释里「域名解析到内网现已全防」的说法不成立，据此更正）。
+  // ssrfSafeProbe 内部同时做预校验与「连接期校验 + pin 到已验证 IP」，把两次解析合成一次，并恒不跟随重定向
   async checkUrl(url: string): Promise<boolean> {
     try {
-      const target = new URL(url)
-      if (isBlockedSsrfHost(target.hostname)) return false
-      const response = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(5000), redirect: 'manual' })
-      return response.ok
+      const { ok } = await ssrfSafeProbe(url, 5000)
+      return ok
     } catch (error) {
+      // 校验不通过 / 探测失败均视为无效，是本方法的正常返回路径，不是吞错
       return false
     }
   }

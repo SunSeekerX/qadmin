@@ -348,8 +348,8 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 	// ========== 文件管理 ==========
 	file.RegisterRoutes(auth, db, perm)
 
-	// ========== WebSocket（WEBSOCKET_ENABLE=true 时生效）==========
-	websocket.RegisterRoutes(api)
+	// ========== WebSocket（websocket_enable: true 时生效）==========
+	websocket.RegisterRoutes(api, config.C.App.WebsocketEnable)
 
 	// ========== 定时任务驱动（disable_cron 时不启动；与代理池 cron 一致用 ticker 自驱）==========
 	// mon_job：DB 驱动调度器，分钟桶分布式锁，跨后端恰好执行一次

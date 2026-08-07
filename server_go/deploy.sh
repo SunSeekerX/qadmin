@@ -26,15 +26,12 @@ DIR="${BASE_DIR}/go"
 SHARED_DIR="${BASE_DIR}/shared"
 CONFIG_FILE="${DIR}/config/config.${DEPLOY_ENV}.yaml"
 
+# [人工决策-2026-08-06 22:30:09] Go 只保留 production 单一生产环境，退出全后端 production_hk 契约
+# （其余 11 个后端仍有 production/production_hk 两档）：hk/ai01 的 config 已删除，留着分支只会
+# 在选错环境时因缺 config 失败得更晚、更难查。ENV 白名单收在此处，Jenkinsfile 的 choices 也只列 production。
 case "$DEPLOY_ENV" in
     production)
         CONTAINER="qadmin_go"
-        ;;
-    production_hk)
-        CONTAINER="qadmin_go_hk"
-        ;;
-    production_ai01)
-        CONTAINER="qadmin_go_ai01"
         ;;
     *)
         echo "ERROR: unknown DEPLOY_ENV: $DEPLOY_ENV"
@@ -145,9 +142,11 @@ docker run -d \
 # ==================== 4. health check ====================
 
 echo "[4/4] waiting for startup..."
-DEPLOY_PORT=$(grep -A5 '^app:' "$CONFIG_FILE" | grep 'port:' | head -1 | awk '{print $2}')
-DEPLOY_PORT="${DEPLOY_PORT:-9712}"
-DEPLOY_PREFIX=$(grep -A5 '^app:' "$CONFIG_FILE" | grep 'api_prefix:' | head -1 | awk '{print $2}')
+# 窗口取 -A12 而非 -A5：app: 块内注释行会把 port:/api_prefix: 往下推（决策注释就占了 3 行），
+# 窗口太窄会静默取不到值、落到 fallback 上，健康检查打错端口被误判 unhealthy。
+DEPLOY_PORT=$(grep -A12 '^app:' "$CONFIG_FILE" | grep 'port:' | head -1 | awk '{print $2}')
+DEPLOY_PORT="${DEPLOY_PORT:-9722}"
+DEPLOY_PREFIX=$(grep -A12 '^app:' "$CONFIG_FILE" | grep 'api_prefix:' | head -1 | awk '{print $2}')
 DEPLOY_PREFIX="${DEPLOY_PREFIX:-/api-go}"
 
 HEALTHY=false

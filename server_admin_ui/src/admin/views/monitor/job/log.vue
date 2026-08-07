@@ -39,19 +39,18 @@
 
     <el-row :gutter="10" class="mb8">
       <el-col :span="1.5">
-        <el-button
-          type="danger"
-          plain
-          icon="Delete"
-          :disabled="multiple"
-          @click="handleDelete" v-if="hasPermiOr(['monitor:job:remove'])"
-          >删除</el-button
-        >
+        <el-popconfirm v-if="hasPermiOr(['monitor:job:remove'])" :title="`是否确认删除调度日志编号为&quot;${ids}&quot;的数据项?`" width="320" @confirm="handleDelete">
+          <template #reference>
+            <el-button type="danger" plain icon="Delete" :disabled="multiple">删除</el-button>
+          </template>
+        </el-popconfirm>
       </el-col>
       <el-col :span="1.5">
-        <el-button type="danger" plain icon="Delete" @click="handleClean" v-if="hasPermiOr(['monitor:job:remove'])"
-          >清空</el-button
-        >
+        <el-popconfirm v-if="hasPermiOr(['monitor:job:remove'])" title="是否确认清空所有调度日志数据项?" width="280" @confirm="handleClean">
+          <template #reference>
+            <el-button type="danger" plain icon="Delete">清空</el-button>
+          </template>
+        </el-popconfirm>
       </el-col>
       <el-col :span="1.5">
         <el-button type="warning" plain icon="Download" :loading="exportLoading" @click="handleExport" v-if="hasPermiOr(['monitor:job:export'])"
@@ -216,8 +215,7 @@ function handleView(row) {
   form.value = row
 }
 /** 删除按钮操作 */
-const handleDelete = async (row) => {
-  try { await modal.confirm('是否确认删除调度日志编号为"' + ids.value + '"的数据项?') } catch { return }
+const handleDelete = async () => {
   const res = await delJobLog(ids.value)
   if (!res) return
   getList()
@@ -225,7 +223,6 @@ const handleDelete = async (row) => {
 }
 /** 清空按钮操作 */
 const handleClean = async () => {
-  try { await modal.confirm('是否确认清空所有调度日志数据项?') } catch { return }
   const res = await cleanJobLog()
   if (!res) return
   getList()

@@ -1686,17 +1686,32 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   @Cron('30 * * * * *')
   async syncProxyStatsToMySQL(): Promise<void> {
     if (this.mysqlDelta.size === 0) return
-    const locked = await this.lockService.withLock(proxyRedisKeys.ProxyLockKeys.mysqlSync, async () => {
-      await this.flushMysqlDelta()
+    // 把 withLock 的 isHeld() 透传进去：本回写是「非幂等累加」，锁中途丢了必须停手，见 flushMysqlDelta 注释
+    const locked = await this.lockService.withLock(proxyRedisKeys.ProxyLockKeys.mysqlSync, async (lock) => {
+      await this.flushMysqlDelta(lock)
     }, 30_000)
     if (locked === null) this.logger.debug('MySQL 回写: 未获取到锁，跳过')
   }
 
-  private async flushMysqlDelta(): Promise<void> {
+  // lock?.isHeld() 门禁 [人工决策-2026-08-05 12:18:44]：本方法的 UPDATE 是
+  // `total_requests = total_requests + ?` 形式的**非幂等累加**，重复执行会重复计数。
+  // withLock 的续租在「Lua 明确返 0」时只置 lost 标记并停续租，它无法中断已在执行的回调——
+  // 所以「锁丢了就停手」必须由回调自己落实，否则本 worker 会把整批 UPDATE 做完，
+  // 而另一端此刻已拿到新锁在跑同一批，统计翻倍。
+  // 门禁放在每轮 UPDATE 之前（外部副作用发生点），剩余增量原样回填留给下一轮/持锁者，不丢数。
+  // shutdown 路径 drainClickHouseSync 不受此约束：那是本进程独占的内存缓冲落盘，与分布式锁无关。
+  private async flushMysqlDelta(lock?: { isHeld: () => boolean }): Promise<void> {
     if (this.mysqlDelta.size === 0) return
     const batch = this.mysqlDelta
     this.mysqlDelta = new Map()
     for (const [proxyId, delta] of batch) {
+      // 锁已丢：停止后续 UPDATE，把未处理的增量回填，等下一轮（或已持锁的那一端）来做
+      if (lock && !lock.isHeld()) {
+        const cur = this.mysqlDelta.get(proxyId)
+        if (cur) { cur.requests += delta.requests; cur.successes += delta.successes; cur.totalLatencyMs += delta.totalLatencyMs }
+        else this.mysqlDelta.set(proxyId, delta)
+        continue
+      }
       try {
         const sampleAvg = delta.requests > 0 ? Math.round(delta.totalLatencyMs / delta.requests) : 0
         await this.proxyRepo.query(
@@ -1722,14 +1737,14 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
       try {
         await this.proxyStatsChService.insertRequestLogsSync(requestBatch)
       } catch (e: any) {
-        this.logger.error(`shutdown 请求日志落盘失败 (${requestBatch.length} 条丢失): ${e.message}`)
+        console.error(e); this.logger.error(`shutdown 请求日志落盘失败 (${requestBatch.length} 条丢失): ${e.message}`)
       }
     }
     if (switchBatch.length > 0) {
       try {
         await this.proxyStatsChService.insertSwitchLogsSync(switchBatch)
       } catch (e: any) {
-        this.logger.error(`shutdown 切换日志落盘失败 (${switchBatch.length} 条丢失): ${e.message}`)
+        console.error(e); this.logger.error(`shutdown 切换日志落盘失败 (${switchBatch.length} 条丢失): ${e.message}`)
       }
     }
   }

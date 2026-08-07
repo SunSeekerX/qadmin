@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using Serilog;
 using SqlSugar;
 using StackExchange.Redis;
@@ -198,15 +201,40 @@ if (cfg.App.IsOpenDoc)
 }
 
 // ===== 启动 banner =====
-Log.Information("════════════════════════════════════════");
-Log.Information("qadmin_server (C#) 启动");
-Log.Information("PID={Pid} APP_ENV={Env} 北京时间={Now}", Environment.ProcessId, cfg.App.Env, TimeUtil.BizNowString());
-Log.Information("API 前缀: {Prefix}  端口: {Port}", cfg.App.ApiPrefix, cfg.App.Port);
-Log.Information("本地: http://localhost:{Port}{Prefix}", cfg.App.Port, cfg.App.ApiPrefix);
-if (cfg.App.IsOpenDoc) Log.Information("Swagger: http://localhost:{Port}{Prefix}/swagger", cfg.App.Port, cfg.App.ApiPrefix);
-Log.Information("════════════════════════════════════════");
+var localIp = GetLocalIp();
+Console.WriteLine();
+Console.WriteLine($"     \x1b[36m[PID {Environment.ProcessId}] App running at:\x1b[0m");
+Console.WriteLine($"     - APP_ENV:  \x1b[32m{cfg.App.Env}\x1b[0m");
+Console.WriteLine($"     - Locale:   \x1b[32m{DateTime.Now}\x1b[0m");
+Console.WriteLine($"     - 业务时区: \x1b[33m{TimeUtil.BizNowString()}\x1b[0m");
+Console.WriteLine($"     - Local:    \x1b[32mhttp://localhost:{cfg.App.Port}{cfg.App.ApiPrefix}/\x1b[0m");
+Console.WriteLine($"     - Network:  \x1b[32mhttp://{localIp}:{cfg.App.Port}{cfg.App.ApiPrefix}/\x1b[0m");
+if (cfg.App.IsOpenDoc) Console.WriteLine($"     - Swagger:  \x1b[32mhttp://localhost:{cfg.App.Port}{cfg.App.ApiPrefix}/swagger\x1b[0m");
+Console.WriteLine();
 
 app.Run();
+
+static string GetLocalIp()
+{
+    try
+    {
+        foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (ni.OperationalStatus != OperationalStatus.Up) continue;
+            foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+            {
+                var ip = ua.Address;
+                if (ip.AddressFamily != AddressFamily.InterNetwork) continue;
+                if (IPAddress.IsLoopback(ip)) continue;
+                var bytes = ip.GetAddressBytes();
+                if (bytes[0] == 169 && bytes[1] == 254) continue;
+                return ip.ToString();
+            }
+        }
+    }
+    catch { /* ignore */ }
+    return "127.0.0.1";
+}
 
 // CLR 类型 → class-validator 约束名（对齐 NestJS：绑定/转换失败对应哪个约束就翻哪个 validation.* 文案）。
 // 出错字段类型从 action 顶层参数名匹配，匹配不到再在复杂 DTO 参数类型上按属性名（忽略大小写）反射查找；

@@ -2,12 +2,12 @@
 # 启动方式:
 #   开发: go run cmd/server/main.go              (默认读 config.development.yaml)
 #   生产: APP_ENV=production ./server             (读 config.production.yaml)
-#   HK:  APP_ENV=production_hk ./server           (读 config.production_hk.yaml)
 #   或:  ./server -env production
 
 app:
   env: development
-  port: 9711
+  # dev 9721 / prod 9722：避与同源项目 llysc 的 server_go(9711/9712, api_prefix 同为 /api-go) 撞端口
+  port: 9721
   api_prefix: /api-go
   is_demo_env: false
   is_open_doc: true
@@ -48,7 +48,7 @@ log:
   http_log_style: bordered
 
 public:
-  domain: "http://localhost:9711"
+  domain: "http://localhost:9721"
   domain_acc: ""
   public_api_prefix: /api-go
 

@@ -283,9 +283,14 @@ export class MonCronTrackerService implements OnApplicationBootstrap, OnModuleDe
     }
   }
 
-  async trackWithLock<T>(name: string, fn: () => Promise<T>, ttlMs = 30_000, details?: Record<string, any>): Promise<T | undefined> {
+  // fn 可选接 lock 自查持锁状态 [人工决策-2026-08-05 12:18:44]：withLock 的续租在「Lua 明确返 0」时只置
+  // lost 标记并停续租，无法中断已在执行的回调——「锁真丢了就停手」必须由 fn 自己落实，否则本 worker 把副作用
+  // 做完、另一端已拿新锁在跑同一任务，造成跨端重复执行（本项目多后端共库抢同一把 cron 锁，风险更高）。
+  // 约束：带循环且单步副作用非幂等（累加型 UPDATE、发消息、下发远程命令、扣费）的 fn 必须在每次副作用前查
+  // lock.isHeld()；幂等 fn 可忽略该参数。判例见 modules_biz/proxy_pool/proxy_pool.service.ts flushMysqlDelta
+  async trackWithLock<T>(name: string, fn: (lock?: { isHeld: () => boolean }) => Promise<T>, ttlMs = 30_000, details?: Record<string, any>): Promise<T | undefined> {
     const lockKey = CronTrackerKeys.lock(name)
-    const result = await this.lockService.withLock(lockKey, () => this.track(name, fn, details), ttlMs)
+    const result = await this.lockService.withLock(lockKey, (lock) => this.track(name, () => fn(lock), details), ttlMs)
     if (result === null) {
       this.logger.debug(`任务 ${name} 跳过 (分布式锁被占用)`)
       return undefined

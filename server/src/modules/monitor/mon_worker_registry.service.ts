@@ -57,8 +57,9 @@ export class MonWorkerRegistryService implements OnModuleInit, OnModuleDestroy {
   // ========== 只读查询 ==========
 
   // 在线 worker id 列表（心跳存在判定 + 惰性清理过期注册项）
-  async getOnlineWorkers(): Promise<string[]> {
-    const all = await this.redis.hgetall(WorkerKeys.workers)
+  // registered 可由调用方传入已读到的注册表，省掉一次 hgetall 往返（见 getWorkerList 注释）
+  async getOnlineWorkers(registered?: Record<string, string>): Promise<string[]> {
+    const all = registered ?? await this.redis.hgetall(WorkerKeys.workers)
     const wids = Object.keys(all)
     if (wids.length === 0) return []
     const p = this.redis.pipeline()
@@ -74,8 +75,11 @@ export class MonWorkerRegistryService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getWorkerList(): Promise<Array<{ id: string; lang: string; pid: number; hostname: string; startedAt: string }>> {
+    // [人工决策-2026-08-06 22:30:09] 注册表只读一次，复用给 getOnlineWorkers：
+    // 原先本方法 hgetall 一次、内部 getOnlineWorkers 又 hgetall 同一个 key 一次，同一请求白跑一半往返。
+    // dashboard 3 秒轮询 × 多后端共库，这类重复往返按后端数放大（见全局规则「循环内 I/O 批量化」的同源动机）。
     const all = await this.redis.hgetall(WorkerKeys.workers)
-    const onlineSet = new Set(await this.getOnlineWorkers())
+    const onlineSet = new Set(await this.getOnlineWorkers(all))
     return Object.entries(all)
       .filter(([wid]) => onlineSet.has(wid))
       .map(([id, json]) => {

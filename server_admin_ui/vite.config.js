@@ -213,15 +213,24 @@ export default defineConfig(({ mode, command }) => {
           changeOrigin: true,
           rewrite: (p) => p.replace(/^\/dev-api/, ''),
         },
-        // 多后端切换(BackendSwitcher)开发代理：各后端在各自前缀下提供服务，不做 rewrite
-        // 端口/前缀如与本地实际不符请按需调整(Kotlin 9311 / Java 9411 / Py 9511 / C# 9611 / Go 9711 / Rust 9811 / PHP 9911)
-        '/api-go': { target: 'http://localhost:9711', changeOrigin: true },
+        // 多后端切换(BackendSwitcher / client 控件坞)开发代理：各后端在各自前缀下提供服务，不做 rewrite
+        // 端口与 BACKEND_OPTIONS 一一对应，生产侧同名前缀见 nginx.conf.example
+        // Kotlin 9311 / Java 9411 / Py 9511 / C# 9611 / Go 9721 / Rust 9811 / PHP 9911 / Ruby 10011 / Swift 10111 / C++ 10211 / C 10311
+        // Go 用 9721 不是 9711：同源项目 llysc 的 server_go 占着 9711 且前缀同为 /api-go，
+        // 撞端口时这里会静默把请求代理到 llysc 的后端上（比启动失败难查得多）
+        '/api-go': { target: 'http://localhost:9721', changeOrigin: true },
         '/api-rust': { target: 'http://localhost:9811', changeOrigin: true },
         '/api-php': { target: 'http://localhost:9911', changeOrigin: true },
         '/api-py': { target: 'http://localhost:9511', changeOrigin: true },
         '/api-java': { target: 'http://localhost:9411', changeOrigin: true },
         '/api-kotlin': { target: 'http://localhost:9311', changeOrigin: true },
         '/api-cs': { target: 'http://localhost:9611', changeOrigin: true },
+        '/api-ruby': { target: 'http://localhost:10011', changeOrigin: true },
+        '/api-swift': { target: 'http://localhost:10111', changeOrigin: true },
+        '/api-cpp': { target: 'http://localhost:10211', changeOrigin: true },
+        // C 端的 /api-c 是 /api-cs 与 /api-cpp 的字符串前缀，用正则 key 锚定后必须紧跟 / 或串尾，
+        // 否则前缀匹配会把 C# 与 C++ 的请求一起吞到 10311
+        '^/api-c(?=/|$)': { target: 'http://localhost:10311', changeOrigin: true },
         '/upload': {
           target: 'http://localhost:3000',
           changeOrigin: true,
@@ -233,7 +242,7 @@ export default defineConfig(({ mode, command }) => {
           changeOrigin: true,
         },
         // 原生 WebSocket 代理（各后端 ws 挂在服务根 /ws，前端用 /ws-<id> 路由到对应后端）
-        '/ws-go': { target: 'ws://localhost:9711', ws: true, changeOrigin: true, rewrite: (p) => p.replace(/^\/ws-go/, '/ws') },
+        '/ws-go': { target: 'ws://localhost:9721', ws: true, changeOrigin: true, rewrite: (p) => p.replace(/^\/ws-go/, '/ws') },
         '/ws-rust': { target: 'ws://localhost:9811', ws: true, changeOrigin: true, rewrite: (p) => p.replace(/^\/ws-rust/, '/ws') },
         '/ws-kotlin': { target: 'ws://localhost:9311', ws: true, changeOrigin: true, rewrite: (p) => p.replace(/^\/ws-kotlin/, '/ws') },
         '/ws-cs': { target: 'ws://localhost:9611', ws: true, changeOrigin: true, rewrite: (p) => p.replace(/^\/ws-cs/, '/ws') },

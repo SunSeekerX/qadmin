@@ -38,6 +38,8 @@ export const getDbColumnsApi = (tableName) => request({ url: `/monitor/database/
 export const getDbIndexesApi = (tableName) => request({ url: `/monitor/database/indexes/${tableName}`, method: 'GET' })
 export const getDbDataApi = (tableName, params) => request({ url: `/monitor/database/data/${tableName}`, method: 'GET', params })
 export const getDbCreateSqlApi = (tableName) => request({ url: `/monitor/database/create-sql/${tableName}`, method: 'GET' })
+// 结构漂移：实体声明态 vs 库实际态的差异（只读，遍历全部 entity + information_schema，耗时略高）
+export const getDbSchemaDiffApi = () => request({ url: '/monitor/database/schema-diff', method: 'GET', timeout: 30000 })
 
 // ========== 监控-资源 ==========
 export const getMonTableSizesApi = () => request({ url: '/monitor/resource/table-sizes', method: 'GET' })

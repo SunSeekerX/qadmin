@@ -36,7 +36,11 @@
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
           <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:social-client:edit'])">修改</el-button>
-          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:social-client:remove'])">删除</el-button>
+          <el-popconfirm v-if="hasPermiOr(['system:social-client:remove'])" title="是否确认删除该客户端？" width="240" @confirm="handleDelete(scope.row)">
+            <template #reference>
+              <el-button type="danger" icon="Delete">删除</el-button>
+            </template>
+          </el-popconfirm>
         </template>
       </el-table-column>
     </el-table>
@@ -223,7 +227,6 @@ function submitForm() {
 }
 
 async function handleDelete(row) {
-  try { await modal.confirm('是否确认删除该客户端？') } catch { return }
   const res = await delSocialClient(row.id)
   if (!res) return
   getList()

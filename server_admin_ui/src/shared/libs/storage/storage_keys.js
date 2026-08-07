@@ -35,10 +35,14 @@ export const SysKeys = {
   dashboardWorkerTab: { name: 'sys:dashboard_worker_tab' },
   // string|number: 多租户当前 tenantId
   tenantId: { name: 'sys:tenant_id' },
-  // string: 当前选择的后端(nest/go/rust/php), backend_config.js 多后端切换
+  // string: admin 后台当前选择的后端(BACKEND_OPTIONS 的 id), backend_config.js 多后端切换
   backendChoice: { name: 'sys:backend_choice' },
-  // string: 自定义后端地址(优先于 backendChoice), 空则用内置选项
+  // string: admin 自定义后端地址(优先于 backendChoice), 空则用内置选项
   backendCustomUrl: { name: 'sys:backend_custom_url' },
+  // string: client 站点(isay 等)当前选择的后端, 与 admin 各自独立(backend_config.js migrateClientKey 首次从 admin key 迁移一份)
+  clientBackendChoice: { name: 'sys:client_backend_choice' },
+  // string: client 自定义后端地址(优先于 clientBackendChoice)
+  clientBackendCustomUrl: { name: 'sys:client_backend_custom_url' },
 }
 
 // ========== 登录(记住密码, 30 天) ==========
@@ -58,3 +62,10 @@ export const ProxyPoolKeys = {
   // string: 代理池页当前激活的 tab(proxies/groups/stats/switch_logs/tls_fingerprint)
   activeTab: { name: 'proxy_pool:active_tab' },
 }
+
+// ========== 动态 key 工厂(运行时拼名, 仍走封装引擎拿前缀+混淆) ==========
+
+// JSON[]: 表格列设置的可见列(components/ColumnSetting)。key = column_setting:<位置>，
+// 位置名按 views 路径取(如 system:user / monitor:operlog)，与分页器「按位置记忆」同口径。
+// 列定义变更后的脏值由组件侧过滤(只保留仍存在的列)，故不需要 version
+export const columnSettingKey = (position) => ({ name: `column_setting:${position}` })

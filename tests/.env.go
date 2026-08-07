@@ -1,5 +1,5 @@
 # ===== 测试 Go 后端 (server_go/) =====
-BASE_URL=http://localhost:9711
+BASE_URL=http://localhost:9721
 API_PREFIX=/api-go
 # 被测后端标识（按端隔离测试数据 qa_test_go_，三端并发写互不撞唯一键）
 BACKEND=go

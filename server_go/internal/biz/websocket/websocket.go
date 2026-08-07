@@ -3,7 +3,6 @@ package websocket
 import (
 	"encoding/json"
 	"net/http"
-	"os"
 	"sync"
 
 	"github.com/gin-gonic/gin"
@@ -16,9 +15,7 @@ import (
 // 原生 WebSocket 推送，对齐 NestJS WebsocketService。
 // 握手用 JWT 认证（token 取 query ?token= 或 Sec-WebSocket-Protocol），维护 userId→连接集合做定向推送。
 // 局限：userSockets 为单实例内存态，多实例定向推送需自行接 Redis 广播。
-// 启用：WEBSOCKET_ENABLE=true（默认关闭，对齐 NestJS 三步开关的运行时部分）。
-
-var wsEnable = os.Getenv("WEBSOCKET_ENABLE") == "true"
+// 启用：config.yaml app.websocket_enable: true（默认关闭，对齐 NestJS 三步开关的运行时部分）。
 
 var upgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool { return true },
@@ -139,10 +136,10 @@ func handle(c *gin.Context) {
 	}
 }
 
-// RegisterRoutes 注册 /ws 路由并订阅 notify 事件（WEBSOCKET_ENABLE=true 时生效）。
+// RegisterRoutes 注册 /ws 路由并订阅 notify 事件（enable=true 时生效）。
 // 挂在 api 根组（公开，握手内自行 JWT 认证）。
-func RegisterRoutes(public *gin.RouterGroup) {
-	if !wsEnable {
+func RegisterRoutes(public *gin.RouterGroup, enable bool) {
+	if !enable {
 		return
 	}
 	public.GET("/ws", handle)

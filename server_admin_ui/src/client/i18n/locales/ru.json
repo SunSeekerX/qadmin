@@ -28,5 +28,21 @@
   "t_isay_load_more": "Загрузить ещё",
   "t_light_mode": "Светлая тема",
   "t_dark_mode": "Тёмная тема",
-  "t_back_home": "На главную"
+  "t_back_home": "На главную",
+  "t_go_admin": "Админка",
+  "t_404_title": "Страница не найдена",
+  "t_404_desc": "По этому адресу страницы нет",
+  "t_backend_custom_label": "Свой адрес",
+  "t_backend_custom_apply": "Применить",
+  "t_backend_refresh": "Обновить задержку",
+  "t_backend_not_ready": "Недоступно",
+  "t_be_title": "Сервер недоступен",
+  "t_be_desc": "Не удаётся подключиться к {backend}",
+  "t_be_current": "(текущий)",
+  "t_be_retry": "Повторить сейчас",
+  "t_be_connecting": "Подключение…",
+  "t_be_retry_failed": "Не удалось подключиться, попробуйте позже",
+  "t_be_recovered_title": "Сервер восстановлен",
+  "t_be_recovered_desc": "Возврат на страницу…",
+  "t_be_recovered_stale": "Соединение восстановлено. Данные могут быть устаревшими — обновите вручную при необходимости"
 }

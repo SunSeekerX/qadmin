@@ -6,6 +6,7 @@
       <el-radio-group v-model="viewMode">
         <el-radio-button value="tables">数据库</el-radio-button>
         <el-radio-button value="redis">Redis 内存</el-radio-button>
+        <el-radio-button value="schemaDiff">结构漂移</el-radio-button>
       </el-radio-group>
       <el-button @click="refresh" :loading="loading">刷新</el-button>
     </div>
@@ -218,6 +219,40 @@
         </el-table>
       </template>
     </template>
+
+    <!-- 结构漂移视图：只读对比，不提供执行入口（本项目表结构由 init.sql 清库重建维护） -->
+    <template v-if="viewMode === 'schemaDiff'">
+      <el-alert type="info" :closable="false" class="mb-3">
+        <template #title>实体声明 vs 数据库实际结构的差异</template>
+        对比 TypeORM 实体（代码里的期望态）与当前库的实际结构，列出「若开启 synchronize 会执行的语句」。
+        本页<strong>只看不执行</strong>：本项目表结构由 server_data/shared/mysql/init.sql 清库重建维护，
+        看到差异说明 init.sql 与实体不一致，去修 init.sql 本体。常见三类偏差：列可空性、整型宽度（int vs bigint）、
+        列 comment 未逐字一致。
+      </el-alert>
+
+      <div v-if="schemaDiff" class="mb-3 flex flex-wrap gap-4 items-center text-sm">
+        <span>库：<strong>{{ schemaDiff.database }}</strong></span>
+        <span>差异语句：<strong :class="schemaDiff.total ? 'text-[var(--el-color-warning)]' : 'text-[var(--el-color-success)]'">{{ schemaDiff.total }}</strong></span>
+        <span v-if="schemaDiff.dangerousCount">含危险语句：<strong class="text-[var(--el-color-danger)]">{{ schemaDiff.dangerousCount }}</strong></span>
+        <el-button v-if="schemaDiff.total" icon="CopyDocument" @click="copySchemaDiff">复制全部语句</el-button>
+      </div>
+
+      <el-empty v-if="schemaDiff && !schemaDiff.total" description="无结构漂移：实体与库完全一致" />
+
+      <el-table v-else-if="schemaDiff" :data="schemaDiff.statements" border :max-height="600">
+        <el-table-column prop="index" label="#" width="60" align="center" />
+        <el-table-column label="类型" width="110" align="center">
+          <template #default="{ row }">
+            <el-tag :type="SCHEMA_DIFF_TAG[row.category] ?? 'info'">{{ SCHEMA_DIFF_LABEL[row.category] ?? row.category }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="sql" label="语句" min-width="500">
+          <template #default="{ row }">
+            <code class="text-xs break-all">{{ row.sql }}</code>
+          </template>
+        </el-table-column>
+      </el-table>
+    </template>
   </div>
 </template>
 
@@ -231,6 +266,7 @@ import { echarts, getChartColors, chartDarkMode } from '@/shared/libs/echarts.js
 import * as pagePref from '@/admin/libs/page_pref.js'
 import { formatDateTime, formatUtc } from '@/shared/libs/lib.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
+import { copyToClipboard as copyToClipboardShared } from '@/admin/libs/modal.js'
 import useAppStore from '@/admin/store/modules/app.js'
 
 const appStore = useAppStore()
@@ -242,9 +278,9 @@ const viewMode = ref('tables')
 const loading = ref(false)
 
 // 复制到剪贴板（qadmin libs 无封装，内联实现）
-const copyToClipboard = (text) => {
-  navigator.clipboard.writeText(text).then(() => ElMessage.success('已复制')).catch((e) => console.error(e))
-}
+// [人工决策-2026-08-05 10:52:31] 复制收口到 admin/libs/modal.js 的 copyToClipboard(底层 shared/libs/clipboard.js):
+// 原先此处裸调 navigator.clipboard.writeText, 无 execCommand 兜底、不识别内嵌页权限失败
+const copyToClipboard = (text) => copyToClipboardShared(text, { silent: true })
 
 // ========== 数据库: 表列表 ==========
 const tables = ref([])
@@ -601,6 +637,27 @@ const redisLoading = ref(false)
 const redisChartRef = ref(null)
 let redisChart = null
 
+// ========== 结构漂移（实体 vs 库） ==========
+
+const schemaDiff = ref(null)
+
+// 语句危险度 → 标签样式/文案，与后端 classifyMysqlStatement 的分类一一对应
+const SCHEMA_DIFF_TAG = { safe: 'success', dangerous: 'danger', dml: 'warning', select: 'info', script: 'info', other: 'info' }
+const SCHEMA_DIFF_LABEL = { safe: '安全新增', dangerous: '危险', dml: '数据变更', select: '查询', script: '脚本', other: '其他' }
+
+const loadSchemaDiff = async () => {
+  loading.value = true
+  const res = await httpApis.getDbSchemaDiffApi()
+  loading.value = false
+  if (res?.code !== 200 || !res.data) return
+  schemaDiff.value = res.data
+}
+
+const copySchemaDiff = () => {
+  const text = (schemaDiff.value?.statements ?? []).map((item) => item.sql.endsWith(';') ? item.sql : item.sql + ';').join('\n')
+  if (text) copyToClipboardShared(text, { silent: true })
+}
+
 const loadRedisMemory = async () => {
   redisLoading.value = true
   const [snapRes, histRes] = await Promise.all([
@@ -655,6 +712,7 @@ const formatBytes = (bytes) => {
 
 const refresh = () => {
   if (viewMode.value === 'tables') loadTables()
+  else if (viewMode.value === 'schemaDiff') loadSchemaDiff()
   else loadRedisMemory()
 }
 
@@ -667,6 +725,8 @@ watch(viewMode, (v) => {
     if (!redisSnapshot.value) loadRedisMemory()
     else nextTick(renderRedisChart)
   }
+  // 结构漂移是重查询(遍历全部 entity 与 information_schema)，只在首次进入时拉，之后靠「刷新」按钮
+  if (v === 'schemaDiff' && !schemaDiff.value) loadSchemaDiff()
 })
 
 watch(chartDarkMode, () => {

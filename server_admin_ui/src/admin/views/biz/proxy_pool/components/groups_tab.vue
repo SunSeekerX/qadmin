@@ -72,6 +72,7 @@ import { ElMessage } from 'element-plus'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
+import { copyToClipboard } from '@/admin/libs/modal.js'
 import * as httpApis from '../http_api.js'
 import { useProxyPoolStore } from '../store.js'
 import TransportConfigForm from './transport_config_form.vue'
@@ -82,7 +83,8 @@ const isMobile = computed(() => appStore.device === 'mobile')
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
 
-const copy = (val) => { if (val == null || val === '') return; navigator.clipboard.writeText(String(val)).then(() => ElMessage.success('已复制')).catch((e) => { console.error(e); ElMessage.error('复制失败') }) }
+// [人工决策-2026-08-05 10:52:31] 复制收口到 admin/libs/modal.js 的 copyToClipboard(底层 shared/libs/clipboard.js)
+const copy = (val) => { if (val == null || val === '') return; copyToClipboard(String(val), { silent: true }) }
 
 const selectedIds = ref([])
 const handleSelectionChange = (rows) => { selectedIds.value = rows.map(r => r.id) }

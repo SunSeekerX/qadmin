@@ -57,14 +57,11 @@
         >
       </el-col>
       <el-col :span="1.5">
-        <el-button
-          type="danger"
-          plain
-          icon="Delete"
-          :disabled="multiple"
-          @click="handleDelete" v-if="hasPermiOr(['tool:gen:remove'])"
-          >删除</el-button
-        >
+        <el-popconfirm v-if="hasPermiOr(['tool:gen:remove'])" :title="`是否确认删除表编号为&quot;${ids}&quot;的数据项？`" width="320" @confirm="handleDelete()">
+          <template #reference>
+            <el-button type="danger" plain icon="Delete" :disabled="multiple">删除</el-button>
+          </template>
+        </el-popconfirm>
       </el-col>
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
@@ -89,8 +86,16 @@
         <template #default="scope">
           <el-button type="info" icon="View" @click="handlePreview(scope.row)" v-if="hasPermiOr(['tool:gen:preview'])">预览</el-button>
           <el-button type="primary" icon="Edit" @click="handleEditTable(scope.row)" v-if="hasPermiOr(['tool:gen:edit'])">编辑</el-button>
-          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['tool:gen:remove'])">删除</el-button>
-          <el-button type="info" icon="Refresh" @click="handleSynchDb(scope.row)" v-if="hasPermiOr(['tool:gen:edit'])">同步</el-button>
+          <el-popconfirm v-if="hasPermiOr(['tool:gen:remove'])" :title="`是否确认删除表编号为&quot;${scope.row.tableId}&quot;的数据项？`" width="320" @confirm="handleDelete(scope.row)">
+            <template #reference>
+              <el-button type="danger" icon="Delete">删除</el-button>
+            </template>
+          </el-popconfirm>
+          <el-popconfirm v-if="hasPermiOr(['tool:gen:edit'])" :title="`确认要强制同步&quot;${scope.row.tableName}&quot;表结构吗？`" width="300" @confirm="handleSynchDb(scope.row)">
+            <template #reference>
+              <el-button type="info" icon="Refresh">同步</el-button>
+            </template>
+          </el-popconfirm>
           <el-button type="info" icon="Download" @click="handleGenTable(scope.row)" v-if="hasPermiOr(['tool:gen:code'])">生成代码</el-button>
         </template>
       </el-table-column>
@@ -220,9 +225,7 @@ const handleBatchGen = () => {
 }
 /** 同步数据库操作 */
 const handleSynchDb = async (row) => {
-  const tableName = row.tableName
-  try { await modal.confirm('确认要强制同步"' + tableName + '"表结构吗？') } catch { return }
-  const res = await gen.synchDb(tableName)
+  const res = await gen.synchDb(row.tableName)
   if (!res) return
   modal.msgSuccess('同步成功')
 }
@@ -261,10 +264,9 @@ function handleEditTable(row) {
   router.push({ path: '/admin/tool/gen-edit/index/' + tableId, query: { pageNum: queryParams.value.pageNum } })
 }
 /** 删除按钮操作 */
+// 行级传 row、批量不传参(取选中的 ids)；二次确认在模板 popconfirm 上
 const handleDelete = async (row) => {
-  const tableIds = row.tableId || ids.value
-  try { await modal.confirm('是否确认删除表编号为"' + tableIds + '"的数据项？') } catch { return }
-  const res = await gen.delTable(tableIds)
+  const res = await gen.delTable(row?.tableId ?? ids.value)
   if (!res) return
   getList()
   modal.msgSuccess('删除成功')

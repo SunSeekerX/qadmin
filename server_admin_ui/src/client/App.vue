@@ -3,6 +3,7 @@ import { onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { startVersionCheck, versionLabel, hasInlineVersionFor } from '@/shared/libs/version_check.js'
+import BackendUnavailable from '@/client/components/backend_unavailable.vue'
 
 const route = useRoute()
 onMounted(() => startVersionCheck())
@@ -11,6 +12,8 @@ onMounted(() => startVersionCheck())
 <template>
   <router-view />
   <span v-if="!hasInlineVersionFor(route.path)" class="client-version-badge">{{ versionLabel }}</span>
+  <!-- 后端故障蒙层常驻：故障态由各页请求实例上的 gateHttp 置位，自身 Teleport 到 body 且平时不渲染 -->
+  <BackendUnavailable />
 </template>
 
 <style>

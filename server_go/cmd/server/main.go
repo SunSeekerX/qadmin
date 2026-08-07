@@ -8,7 +8,7 @@ import (
 )
 
 func main() {
-	envFlag := flag.String("env", "", "运行环境: development, production, production_hk, production_ai01")
+	envFlag := flag.String("env", "", "运行环境: development, production")
 	devLogFlag := flag.Bool("dev-log", false, "落 dev.log（跨平台等价 DEV_LOG=1，配合 air -- --dev-log）")
 	flag.Parse()
 

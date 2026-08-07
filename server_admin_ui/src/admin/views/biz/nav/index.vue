@@ -51,14 +51,11 @@
         >
       </el-col> -->
       <el-col :span="1.5">
-        <el-button
-          type="danger"
-          plain
-          icon="Delete"
-          :disabled="multiple"
-          @click="handleDelete" v-if="hasPermiOr(['biz:nav:remove'])"
-          >删除</el-button
-        >
+        <el-popconfirm v-if="hasPermiOr(['biz:nav:remove'])" :title="`是否确认删除编号为&quot;${ids}&quot;的数据项？`" width="300" @confirm="handleDelete()">
+          <template #reference>
+            <el-button type="danger" plain icon="Delete" :disabled="multiple">删除</el-button>
+          </template>
+        </el-popconfirm>
       </el-col>
       <!-- <el-col :span="1.5">
         <el-button type="warning" plain icon="Download" :loading="exportLoading" @click="handleExport" v-if="hasPermiOr(['system:dict:export'])"
@@ -93,7 +90,11 @@
         <template #default="scope">
           <el-button type="info" icon="Search" @click="() => { router.push(`/biz/nav/websites/index/${scope.row.id}`) }">查看网址</el-button>
           <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['biz:nav:edit'])">修改</el-button>
-          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['biz:nav:remove'])">删除</el-button>
+          <el-popconfirm v-if="hasPermiOr(['biz:nav:remove'])" :title="`是否确认删除编号为&quot;${scope.row.id}&quot;的数据项？`" width="300" @confirm="handleDelete(scope.row)">
+            <template #reference>
+              <el-button type="danger" icon="Delete">删除</el-button>
+            </template>
+          </el-popconfirm>
         </template>
       </el-table-column>
     </el-table>
@@ -250,9 +251,9 @@ function submitForm() {
   })
 }
 /** 删除按钮操作 */
+// 行级传 row、批量不传参(取选中的 ids)；二次确认在模板 popconfirm 上
 async function handleDelete(row) {
-  const dataIds = row.id || ids.value
-  try { await modal.confirm('是否确认删除编号为"' + dataIds + '"的数据项？') } catch { return }
+  const dataIds = row?.id ?? ids.value
   const res = await api.delNavCategory([].concat(dataIds))
   if (!res) return
   getList()

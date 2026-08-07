@@ -58,14 +58,11 @@
         >
       </el-col>
       <el-col :span="1.5">
-        <el-button
-          type="danger"
-          plain
-          icon="Delete"
-          :disabled="multiple"
-          @click="handleDelete" v-if="hasPermiOr(['system:config:remove'])"
-          >删除</el-button
-        >
+        <el-popconfirm v-if="hasPermiOr(['system:config:remove'])" :title="`是否确认删除参数编号为&quot;${ids}&quot;的数据项？`" width="320" @confirm="handleDelete()">
+          <template #reference>
+            <el-button type="danger" plain icon="Delete" :disabled="multiple">删除</el-button>
+          </template>
+        </el-popconfirm>
       </el-col>
       <el-col :span="1.5">
         <el-button type="warning" plain icon="Download" :loading="exportLoading" @click="handleExport" v-if="hasPermiOr(['system:config:export'])"
@@ -100,7 +97,11 @@
       <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
           <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:config:edit'])">修改</el-button>
-          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:config:remove'])">删除</el-button>
+          <el-popconfirm v-if="hasPermiOr(['system:config:remove'])" :title="`是否确认删除参数编号为&quot;${scope.row.configId}&quot;的数据项？`" width="320" @confirm="handleDelete(scope.row)">
+            <template #reference>
+              <el-button type="danger" icon="Delete">删除</el-button>
+            </template>
+          </el-popconfirm>
         </template>
       </el-table-column>
     </el-table>
@@ -241,7 +242,7 @@ function handleAdd() {
 /** 修改按钮操作 */
 const handleUpdate = async (row) => {
   reset()
-  const configId = row.configId || ids.value
+  const configId = row?.configId ?? ids.value
   const response = await config.getConfig(configId)
   if (!response) return
   form.value = response.data
@@ -267,8 +268,8 @@ const submitForm = () => {
 }
 /** 删除按钮操作 */
 const handleDelete = async (row) => {
-  const configIds = row.configId || ids.value
-  try { await modal.confirm('是否确认删除参数编号为"' + configIds + '"的数据项？') } catch { return }
+  // 行级传 row、批量不传参(取选中的 ids)；二次确认在模板 popconfirm 上
+  const configIds = row?.configId ?? ids.value
   const res = await config.delConfig(configIds)
   if (!res) return
   getList()

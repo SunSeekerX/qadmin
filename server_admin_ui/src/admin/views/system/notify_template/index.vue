@@ -41,7 +41,11 @@
         <template #default="scope">
           <el-button type="info" icon="Position" @click="handleSend(scope.row)" v-if="hasPermiOr(['system:notify-template:edit'])">发送</el-button>
           <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:notify-template:edit'])">修改</el-button>
-          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['system:notify-template:remove'])">删除</el-button>
+          <el-popconfirm v-if="hasPermiOr(['system:notify-template:remove'])" :title="`是否确认删除模板&quot;${scope.row.name}&quot;？`" width="280" @confirm="handleDelete(scope.row)">
+            <template #reference>
+              <el-button type="danger" icon="Delete">删除</el-button>
+            </template>
+          </el-popconfirm>
         </template>
       </el-table-column>
     </el-table>
@@ -229,7 +233,6 @@ function submitForm() {
 }
 
 async function handleDelete(row) {
-  try { await modal.confirm('是否确认删除模板"' + row.name + '"？') } catch { return }
   const res = await delNotifyTemplate(row.id)
   if (!res) return
   getList()

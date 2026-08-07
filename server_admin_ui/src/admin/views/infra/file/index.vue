@@ -23,7 +23,11 @@
         </el-upload>
       </el-col>
       <el-col :span="1.5">
-        <el-button type="danger" plain icon="Delete" :disabled="multiple" @click="handleDelete" v-if="hasPermiOr(['infra:file:remove'])">删除</el-button>
+        <el-popconfirm v-if="hasPermiOr(['infra:file:remove'])" title="是否确认删除选中文件？" width="240" @confirm="handleDelete()">
+          <template #reference>
+            <el-button type="danger" plain icon="Delete" :disabled="multiple">删除</el-button>
+          </template>
+        </el-popconfirm>
       </el-col>
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
@@ -42,7 +46,11 @@
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
           <el-button type="info" icon="Download" @click="handleDownload(scope.row)">下载</el-button>
-          <el-button type="danger" icon="Delete" @click="handleDelete(scope.row)" v-if="hasPermiOr(['infra:file:remove'])">删除</el-button>
+          <el-popconfirm v-if="hasPermiOr(['infra:file:remove'])" :title="`是否确认删除文件&quot;${scope.row.name}&quot;？`" width="280" @confirm="handleDelete(scope.row)">
+            <template #reference>
+              <el-button type="danger" icon="Delete">删除</el-button>
+            </template>
+          </el-popconfirm>
         </template>
       </el-table-column>
     </el-table>
@@ -145,9 +153,9 @@ function handleDownload(row) {
   proxy.download('/infra/file/download/' + row.id, {}, row.name, { method: 'GET' })
 }
 
+// 行级传 row、批量不传参(取选中的 ids)；二次确认在模板 popconfirm 上
 async function handleDelete(row) {
-  const delIds = row.id || ids.value
-  try { await modal.confirm('是否确认删除选中文件？') } catch { return }
+  const delIds = row?.id ?? ids.value
   const res = await delFile(delIds)
   if (!res) return
   getList()

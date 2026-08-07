@@ -22,6 +22,10 @@ class Env implements Bootstrap
         if (self::isProd() && (getenv('JWT_SECRET') === false || getenv('JWT_SECRET') === '')) {
             throw new \RuntimeException('[env] 生产环境必须配置 JWT_SECRET');
         }
+        // 启动 Banner（仅首个 worker 打印一次，对齐 llysc/Go/Rust 多行彩色格式）
+        if ($worker !== null && $worker->id === 0) {
+            self::printBanner();
+        }
     }
 
     public static function appEnv(): string
@@ -206,5 +210,40 @@ class Env implements Bootstrap
     public static function i18nDefaultLang(): string
     {
         return getenv('I18N_DEFAULT_LANG') ?: 'zh-CN';
+    }
+
+    private static function printBanner(): void
+    {
+        $pid = getmypid();
+        $appEnv = self::appEnv();
+        $port = getenv('SERVER_PORT') ?: 9911;
+        $prefix = self::apiGlobalPrefix();
+        $localIp = self::getLocalIp();
+        $bizTime = self::formatBizTime();
+
+        echo "\n";
+        echo "     \033[36m[PID {$pid}] App running at:\033[0m\n";
+        echo "     - APP_ENV:  \033[32m{$appEnv}\033[0m\n";
+        echo "     - Locale:   \033[32m" . date('Y-m-d H:i:s') . "\033[0m\n";
+        echo "     - 业务时区: \033[33m{$bizTime}\033[0m\n";
+        echo "     - Local:    \033[32mhttp://localhost:{$port}{$prefix}/\033[0m\n";
+        echo "     - Network:  \033[32mhttp://{$localIp}:{$port}{$prefix}/\033[0m\n";
+        echo "\n";
+    }
+
+    private static function getLocalIp(): string
+    {
+        $sock = @stream_socket_client('udp://8.8.8.8:80', $errno, $errstr, 1);
+        if ($sock) {
+            $name = stream_socket_get_name($sock, false);
+            fclose($sock);
+            if ($name !== false) {
+                $ip = explode(':', $name)[0] ?? '';
+                if ($ip !== '' && $ip !== '0.0.0.0') return $ip;
+            }
+        }
+        $host = gethostname();
+        $ip = $host ? gethostbyname($host) : '127.0.0.1';
+        return $ip !== $host ? $ip : '127.0.0.1';
     }
 }

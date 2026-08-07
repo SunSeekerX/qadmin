@@ -1,7 +1,7 @@
 # qadmin 生产 nginx 示例 —— 多后端 API 反代 + 前端托管（两种模式二选一）
 # 多后端共享同一 MySQL + Redis，各后端在独立端口 + 独立 /api-<lang> 前缀下提供服务；
 # 前端 backend-switcher 按前缀路由（前缀清单与 server_admin_ui/src/shared/libs/backend_config.js 一致）。
-# 生产端口表：NestJS 3100 / Python 9512 / C# 9612 / Go 9712 / Rust 9812 / Kotlin 9312 / Java 9412 / PHP 9912
+# 生产端口表：NestJS 3100 / Python 9512 / C# 9612 / Go 9722 / Rust 9812 / Kotlin 9312 / Java 9412 / PHP 9912
 #            / Ruby 10012 / Swift 10112 / C++ 10212 / C 10312
 # 只部署 NestJS 时：删掉下面「多后端切换前缀」「多后端 WebSocket」两段即可。
 #
@@ -61,14 +61,15 @@ server {
     }
 
     # ===== 多后端切换前缀（各后端在自身 /api-<lang> 前缀下 serve，前缀原样透传不 rewrite）=====
-    location ^~ /api-go/     { proxy_pass http://127.0.0.1:9712/api-go/; }
+    location ^~ /api-go/     { proxy_pass http://127.0.0.1:9722/api-go/; }
     location ^~ /api-rust/   { proxy_pass http://127.0.0.1:9812/api-rust/; }
     location ^~ /api-php/    { proxy_pass http://127.0.0.1:9912/api-php/; }
     location ^~ /api-py/     { proxy_pass http://127.0.0.1:9512/api-py/; }
     location ^~ /api-java/   { proxy_pass http://127.0.0.1:9412/api-java/; }
     location ^~ /api-kotlin/ { proxy_pass http://127.0.0.1:9312/api-kotlin/; }
     location ^~ /api-cs/     { proxy_pass http://127.0.0.1:9612/api-cs/; }
-    # 参考后端（前端 backend-switcher 暂未纳入这 4 端，仅按生产部署契约提供反代）
+    # 参考后端（与上面 7 端一样已纳入前端 BACKEND_OPTIONS，admin 与 client 均可切到这 4 端）
+    # /api-c/ 带尾斜杠，nginx 前缀匹配取最长匹配，故 /api-cs/ 与 /api-cpp/ 不会被它吞掉（vite dev 代理侧无此保证，那边用正则锚定，见 vite.config.js）
     location ^~ /api-ruby/   { proxy_pass http://127.0.0.1:10012/api-ruby/; }
     location ^~ /api-swift/  { proxy_pass http://127.0.0.1:10112/api-swift/; }
     location ^~ /api-cpp/    { proxy_pass http://127.0.0.1:10212/api-cpp/; }
@@ -88,7 +89,7 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
     location ^~ /ws-go {
-        proxy_pass http://127.0.0.1:9712/ws;
+        proxy_pass http://127.0.0.1:9722/ws;
         proxy_http_version 1.1;
         proxy_read_timeout 600s;
         proxy_send_timeout 600s;

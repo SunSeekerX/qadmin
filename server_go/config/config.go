@@ -40,6 +40,8 @@ type AppConfig struct {
 	// API 日志保留天数（固定 cron 清理用，0 关闭对应清理）。对齐 NestJS env.apiAccessLogRetentionDays(7)/apiErrorLogRetentionDays(30)
 	ApiAccessLogRetentionDays int `mapstructure:"api_access_log_retention_days"`
 	ApiErrorLogRetentionDays  int `mapstructure:"api_error_log_retention_days"`
+	// WebSocket 推送开关（对齐 NestJS WEBSOCKET_ENABLE）
+	WebsocketEnable bool `mapstructure:"websocket_enable"`
 }
 
 type DBConfig struct {
@@ -88,7 +90,6 @@ var configFileUsed string
 //
 //	config.development.yaml   ← 默认
 //	config.production.yaml    ← APP_ENV=production ./server
-//	config.production_hk.yaml ← APP_ENV=production_hk ./server
 func Load() {
 	env := os.Getenv("APP_ENV")
 	if env == "" {

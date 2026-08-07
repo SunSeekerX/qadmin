@@ -5,7 +5,11 @@
       <div class="flex flex-wrap gap-2">
         <el-button type="primary" @click="openDialog()" v-if="hasPermiOr(['biz:proxy:add'])">新增代理</el-button>
         <el-button type="success" @click="openImportDialog" v-if="hasPermiOr(['biz:proxy:add'])">批量导入</el-button>
-        <el-button type="danger" :disabled="!selectedRows.length" @click="handleBatchDelete" v-if="hasPermiOr(['biz:proxy:remove'])">批量删除</el-button>
+        <el-popconfirm v-if="hasPermiOr(['biz:proxy:remove'])" :title="`确定删除 ${selectedRows.length} 个代理？`" width="260" @confirm="handleBatchDelete">
+          <template #reference>
+            <el-button type="danger" :disabled="!selectedRows.length">批量删除</el-button>
+          </template>
+        </el-popconfirm>
         <el-button @click="handleCheckAll" :loading="checkingAll" v-if="hasPermiOr(['biz:proxy:edit'])">全量健康检查</el-button>
       </div>
       <div class="flex flex-wrap gap-2">
@@ -430,7 +434,6 @@ import { formatDateTime, formatDateTimeShort } from '@/shared/libs/lib.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
-import { useConfirm } from '@/admin/views/biz/libs/use_confirm.js'
 import * as httpApis from '../http_api.js'
 import { useProxyPoolStore } from '../store.js'
 import * as tools from '../tools.js'
@@ -439,7 +442,6 @@ import TransportConfigForm from './transport_config_form.vue'
 import StressTestDialog from './stress_test_dialog.vue'
 
 const store = useProxyPoolStore()
-const { confirm } = useConfirm()
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 const tableRef = ref(null)
@@ -670,7 +672,6 @@ const handleDelete = async (id) => {
 }
 
 const handleBatchDelete = async () => {
-  if (!(await confirm(`确定删除 ${selectedRows.value.length} 个代理？`, { title: '批量删除' }))) return
   const ids = selectedRows.value.map(r => r.id)
   const res = await httpApis.batchDeleteProxiesApi(ids)
   if (res.code !== 200) return

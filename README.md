@@ -27,7 +27,7 @@ qadmin 是一套通用后台管理底座，采用「多语言同构后端 + 管�
 | 后端 | 前缀 | 开发端口 | 后端 | 前缀 | 开发端口 |
 |------|------|---------|------|------|---------|
 | NestJS | `/api` | 3000 | C# | `/api-cs` | 9611 |
-| Go | `/api-go` | 9711 | Kotlin | `/api-kotlin` | 9311 |
+| Go | `/api-go` | 9721 | Kotlin | `/api-kotlin` | 9311 |
 | Rust | `/api-rust` | 9811 | Java | `/api-java` | 9411 |
 | Python | `/api-py` | 9511 | PHP | `/api-php` | 9911 |
 

@@ -1,8 +1,10 @@
 import Redis from 'ioredis'
 import { InjectRedis } from '@nestjs-modules/ioredis'
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import { ModuleRef } from '@nestjs/core'
-import { JwtService } from '@nestjs/jwt'
+// TokenExpiredError/JsonWebTokenError 从 @nestjs/jwt 取（它已 re-export jsonwebtoken 的这两个类），
+// 不直接 import 'jsonwebtoken'：后者只是传递依赖、未列进 package.json
+import { JwtService, TokenExpiredError, JsonWebTokenError } from '@nestjs/jwt'
 import * as crypto from 'crypto'
 import { Request } from 'express'
 import * as svgCaptcha from 'svg-captcha'
@@ -23,6 +25,10 @@ import { Payload } from './login.interface'
 
 @Injectable()
 export class LoginService {
+  // this.logger 原先在两处 catch 里被调用但从未定义 —— 那两条 warn 一旦触发就是
+  // TypeError: Cannot read properties of undefined，把「记一条日志」变成新的崩溃点
+  private readonly logger = new Logger(LoginService.name)
+
   constructor(
     private readonly sharedService: SharedService,
     @InjectRedis() private readonly redis: Redis,
@@ -180,7 +186,19 @@ export class LoginService {
 
       // 兼容旧格式单键
       await this.redis.del(redisKeys.AdminKeys.online(userId))
-    } catch (error) { this.logger.warn(error instanceof Error ? (error.stack || error.message) : String(error)) }
+    } catch (error) {
+      // [人工决策-2026-08-06 22:30:09] token 过期/非法时点「退出登录」是正常用户路径，不是错误：
+      // 前端 token 过期后仍会调一次 logout，这里 jwtService.verify 必抛 TokenExpiredError。
+      // 原先统一 warn + 完整堆栈，生产每天刷一堆无意义堆栈（jsonwebtoken/verify.js:190 恒为栈顶），
+      // 真实错误反被淹没（见全局规则「告警必须自带聚合上限」的同源动机）。
+      // 该场景无需补偿：这类 token 对应的 Redis 项靠 TTL 自然过期（ADMIN_TOKEN/ADMIN_ONLINE 与 token 生命周期对齐）。
+      // 其余意外错误（Redis 不可用等）仍按全局规则打完整堆栈。
+      if (error instanceof TokenExpiredError || error instanceof JsonWebTokenError) {
+        this.logger.debug(`logout 时 token 已失效(正常路径): ${error.message}`)
+        return
+      }
+      this.logger.warn(error instanceof Error ? (error.stack || error.message) : String(error))
+    }
   }
 
   /* 获取用户信息 */

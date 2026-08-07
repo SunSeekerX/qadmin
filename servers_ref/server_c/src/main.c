@@ -18,6 +18,8 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <netdb.h>
+#include <arpa/inet.h>
 
 // 每请求累积状态
 typedef struct {
@@ -166,8 +168,42 @@ int main(void) {
     log_error("main", "MHD 启动失败，端口 %d", g_env.server_port);
     return 1;
   }
-  log_info("main", "qadmin server_c 已启动 :%d  prefix=%s",
-           g_env.server_port, g_env.api_global_prefix);
+  // 启动 Banner（对齐 llysc/Go/Rust 多行彩色格式）
+  char banner_ip[64] = "127.0.0.1";
+  {
+    char host[256] = {0};
+    if (gethostname(host, sizeof(host) - 1) == 0) {
+      struct hostent *he = gethostbyname(host);
+      if (he && he->h_addr_list[0])
+        strncpy(banner_ip, inet_ntoa(*(struct in_addr *)he->h_addr_list[0]), sizeof(banner_ip) - 1);
+    }
+  }
+  char biz_buf[32] = {0};
+  {
+    time_t now = time(NULL);
+    setenv("TZ", g_env.biz_timezone, 1);
+    tzset();
+    struct tm local;
+    localtime_r(&now, &local);
+    strftime(biz_buf, sizeof(biz_buf), "%Y-%m-%d %H:%M:%S", &local);
+    setenv("TZ", "UTC", 1);
+    tzset();
+  }
+  char locale_buf[64] = {0};
+  {
+    time_t now2 = time(NULL);
+    struct tm loc2;
+    localtime_r(&now2, &loc2);
+    strftime(locale_buf, sizeof(locale_buf), "%Y-%m-%d %H:%M:%S %z", &loc2);
+  }
+  printf("\n");
+  printf("     \033[36m[PID %d] App running at:\033[0m\n", getpid());
+  printf("     - APP_ENV:  \033[32m%s\033[0m\n", g_env.app_env);
+  printf("     - Locale:   \033[32m%s\033[0m\n", locale_buf);
+  printf("     - 业务时区: \033[33m%s\033[0m\n", biz_buf);
+  printf("     - Local:    \033[32mhttp://localhost:%d%s/\033[0m\n", g_env.server_port, g_env.api_global_prefix);
+  printf("     - Network:  \033[32mhttp://%s:%d%s/\033[0m\n", banner_ip, g_env.server_port, g_env.api_global_prefix);
+  printf("\n");
 
   signal(SIGINT, on_signal);
   signal(SIGTERM, on_signal);

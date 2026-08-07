@@ -14,7 +14,7 @@ tests/ 是 qadmin 多语言同构后端的跨端 API 健壮性 + 返回格式一
 
 ## 心智模型（动手前先装进脑子）
 
-- 多语言同构后端共享一套基础设施：NestJS(server/ :3000 /api)、Go(server_go/ :9711 /api-go)、Rust(server_rust/ :9811 /api-rust) 共用同一 MySQL(qadmin_dev) + 同一 Redis + 同一 ClickHouse。语言只是实现不同，对外契约应一致——这正是要测的。
+- 多语言同构后端共享一套基础设施：NestJS(server/ :3000 /api)、Go(server_go/ :9721 /api-go)、Rust(server_rust/ :9811 /api-rust) 共用同一 MySQL(qadmin_dev) + 同一 Redis + 同一 ClickHouse。语言只是实现不同，对外契约应一致——这正是要测的。
 - NestJS 是唯一真值源：契约以 NestJS 为准。后端缺写接口返回 404/501 → lifecycle 判失败暴露同构缺口（8 后端均承诺对齐 NestJS、可运行，不再静默 skip）；compare 出现 status_mismatch/insufficient 是要发现的同构差异，不是 harness 的 bug。
 - 三个数据源角色：MySQL 权威；Redis 运行态（登录态/缓存/在线/计数）；ClickHouse 弱依赖、仅分析。
 

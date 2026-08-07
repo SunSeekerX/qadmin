@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import * as CryptoJS from 'crypto-js'
 import { customAlphabet, nanoid } from 'nanoid'
 import { Request } from 'express'
@@ -8,6 +8,9 @@ import { loggedFetch } from 'src/common/http_logger'
 
 @Injectable()
 export class SharedService {
+  // this.logger 原先被 catch 里的 warn 调用但从未定义（同 LoginService/SmsService 同款问题）
+  private readonly logger = new Logger(SharedService.name)
+
   /**
    * 构造树型结构数据
    */

@@ -3,6 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm'
 import { DataSource } from 'typeorm'
 
 import { ApiException } from 'src/common/types'
+import { classifyMysqlStatement } from 'src/common/sql_statement_utils'
 import { ReqMonTableDataDto } from './monitor.dto'
 
 const LIMIT = 1000
@@ -154,5 +155,31 @@ export class MonDatabaseService {
     const safe = await this.validateTableName(tableName)
     const [result] = await this.ds.query(`SHOW CREATE TABLE \`${safe}\``)
     return { tableName: safe, createSql: result['Create Table'] }
+  }
+
+  // 结构漂移检测（只读）：entity 声明态 vs 库实际态的差异 = 「synchronize 若开启会执行什么」
+  //
+  // [人工决策-2026-08-05 10:52:31] 自 llysc db_migrate_mysql_diff.service.ts 摘出，只保留 diff 计算与展示，
+  // 不搬执行器/previewId/迁移历史：本项目不做增量迁移（清库重建 init.sql），diff 的用途是发现
+  // 「init.sql 与实体不一致」——CLAUDE.md 里手写的三大 churn 来源（可空性、整型宽度、column comment
+  // 逐字一致）正是这里能自动算出来的。看到非空结果就去修 init.sql 本体，而不是在这里执行 DDL。
+  //
+  // 只读安全性：SchemaBuilder.log() 走 sqlMemoryMode 纯内存收集，只读 information_schema、
+  // 不执行任何写语句，生产 DB_SYNCHRONIZE=false 下调用同样安全。
+  // 必须用默认数据源：entity 全集与 synchronize 都只挂默认池，其他池的 entity 集合不全会漏表。
+  async getSchemaDiff() {
+    const sqlInMemory = await this.ds.driver.createSchemaBuilder().log()
+    const statements = sqlInMemory.upQueries.map((query, index) => ({
+      index,
+      sql: query.query,
+      category: classifyMysqlStatement(query.query),
+    }))
+    return {
+      database: this.ds.options.database as string,
+      total: statements.length,
+      // 分类计数供前端做「安全/危险」概览：dangerous 意味着 init.sql 与实体的偏差需要人工判断谁才是对的
+      dangerousCount: statements.filter(item => item.category === 'dangerous').length,
+      statements,
+    }
   }
 }

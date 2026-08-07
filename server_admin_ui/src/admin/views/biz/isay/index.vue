@@ -18,7 +18,11 @@
             </div>
             <div class="isay-actions flex gap-1">
               <el-button v-if="hasPermiOr(['biz:isay:edit'])" type="primary" @click="handleEdit(item)">编辑</el-button>
-              <el-button v-if="hasPermiOr(['biz:isay:remove'])" type="danger" @click="handleDelete(item)">删除</el-button>
+              <el-popconfirm v-if="hasPermiOr(['biz:isay:remove'])" title="确认删除这条随言？" width="220" @confirm="handleDelete(item)">
+                <template #reference>
+                  <el-button type="danger">删除</el-button>
+                </template>
+              </el-popconfirm>
             </div>
           </div>
           <div class="isay-content markdown-body" v-html="renderMarkdown(item.content)"></div>
@@ -141,7 +145,6 @@ const submitForm = () => {
 }
 
 const handleDelete = async (row) => {
-  try { await modal.confirm('确认删除这条随言？') } catch { return }
   const res = await httpApis.deleteIsayApi(row.id)
   if (!res) return
   modal.msgSuccess('删除成功')

@@ -45,45 +45,97 @@ pipeline {
     }
 
     stages {
+        // ==================== 目标机连通性探测(定位卡点用) ====================
+        // sshPublisher 建连过程在插件内部，外面插不了日志：日志停在 "SSH: Connecting session ..."
+        // 时无法区分「网络不通」「SSH 端口不通」「能连但慢」。故先用一次极短超时的握手探明，
+        // 每步带耗时输出；探测失败不阻断流水线(仅 echo)，真正的失败判定交给后面带 timeout 的 sshPublisher。
+        stage('[probe] 目标机连通性') {
+            steps {
+                script {
+                    def probe = { ->
+                        sshPublisher(
+                            failOnError: true,
+                            continueOnError: false,
+                            publishers: [
+                                sshPublisherDesc(
+                                    configName: SSH_TARGET,
+                                    verbose: true,
+                                    transfers: [
+                                        sshTransfer(
+                                            // 不传文件，只跑一条极轻的远端命令：能返回即说明 SSH+SFTP 通路正常
+                                            sourceFiles: '',
+                                            execCommand: 'echo "[probe] remote ok: $(date "+%Y-%m-%d %H:%M:%S") uptime:$(uptime | sed "s/.*load/load/")"',
+                                            execTimeout: 30000
+                                        )
+                                    ]
+                                )
+                            ]
+                        )
+                    }
+                    def start = System.currentTimeMillis()
+                    try {
+                        // 90s 足够：正常握手+echo 只需数秒。超时即判定为会话僵死/目标机不可达
+                        timeout(time: 90, unit: 'SECONDS') { probe() }
+                        echo "=== probe ok: ${(System.currentTimeMillis() - start) / 1000}s ==="
+                    } catch (err) {
+                        echo "=== probe FAILED after ${(System.currentTimeMillis() - start) / 1000}s: ${err.getMessage()} ==="
+                        echo "=== 目标机 SSH 不可达或握手僵死。后续 stage 仍会尝试(带 timeout 自动重试)，" +
+                             "若同样超时请检查目标机负载/磁盘/sshd，以及 Jenkins 到目标机的网络 ==="
+                    }
+                }
+            }
+        }
+
         // ==================== 数据重建(跨后端，一次) ====================
         // .env.reset 含连接信息(密钥)常驻目标机、不传输；init.sql/clickhouse_ddl.sql 不含密钥，随脚本一起传
         stage('[reset] 清空 MySQL+Redis+CH 重建') {
             when { expression { params.RESET_DATA } }
             steps {
-                script {
-                    def start = System.currentTimeMillis()
-                    sshPublisher(
-                        failOnError: true,
-                        continueOnError: false,
-                        publishers: [
-                            sshPublisherDesc(
-                                configName: SSH_TARGET,
-                                verbose: true,
-                                transfers: [
-                                    sshTransfer(
-                                        sourceFiles: 'server_data/demo_deploy/reset_data.sh, server_data/shared/mysql/init.sql, server_data/shared/clickhouse/clickhouse_ddl.sql',
-                                        // 三个源文件分属不同子目录，全部拍平到 RESET_DIR(reset_data.sh 用同目录相对路径找 init.sql/ddl)
-                                        removePrefix: 'server_data',
-                                        remoteDirectory: "${RESET_DIR}",
-                                        // sshPublisher 保留 removePrefix 之后的子路径，故先把拍平的文件归位再执行
-                                        execCommand: """
-                                            set -e
-                                            cd ${RESET_DIR}
-                                            mv -f demo_deploy/reset_data.sh reset_data.sh
-                                            mv -f shared/mysql/init.sql init.sql
-                                            mv -f shared/clickhouse/clickhouse_ddl.sql clickhouse_ddl.sql
-                                            rm -rf demo_deploy shared
-                                            chmod +x reset_data.sh
-                                            bash reset_data.sh
-                                        """.stripIndent().trim(),
-                                        execTimeout: 600000
-                                    )
-                                ]
-                            )
-                        ]
-                    )
-                    def elapsed = (System.currentTimeMillis() - start) / 1000
-                    echo "=== reset data: ${elapsed}s ==="
+                // sshPublisher 的 execTimeout 只管远端命令执行，不管 SFTP 建连：会话僵死会让 stage
+                // 永久挂起而非失败（llysc 2026-07-14 两次: 僵尸会话挂 12 小时 + 卡在 cd）。
+                // 故包 timeout 快速失败。15min = execTimeout 10min + 传输/建连余量。
+                //
+                // [人工决策-2026-08-07 12:08:45] 这里刻意不加 retry：timeout 只能中断 Jenkins 侧等待，
+                // 不能证明目标机上的 reset_data.sh 已停止。它做 DROP TABLE / FLUSHDB / DROP DATABASE，
+                // 自动重试会把破坏性重置并发打第二遍（reset_data.sh 顶部即声明"任一步失败即非零退出，
+                // 上层据此中止"）。远端已加 flock 兜住并发，但 Jenkins 侧仍不重试——超时了该人工确认
+                // 目标机状态，而不是再来一次。部署 stage 可以 retry(deploy.sh 幂等且自带蓝绿回滚)。
+                timeout(time: 15, unit: 'MINUTES') {
+                    script {
+                        def start = System.currentTimeMillis()
+                        sshPublisher(
+                            failOnError: true,
+                            continueOnError: false,
+                            publishers: [
+                                sshPublisherDesc(
+                                    configName: SSH_TARGET,
+                                    verbose: true,
+                                    transfers: [
+                                        sshTransfer(
+                                            sourceFiles: 'server_data/demo_deploy/reset_data.sh, server_data/shared/mysql/init.sql, server_data/shared/clickhouse/clickhouse_ddl.sql',
+                                            // 三个源文件分属不同子目录，全部拍平到 RESET_DIR(reset_data.sh 用同目录相对路径找 init.sql/ddl)
+                                            removePrefix: 'server_data',
+                                            remoteDirectory: "${RESET_DIR}",
+                                            // sshPublisher 保留 removePrefix 之后的子路径，故先把拍平的文件归位再执行
+                                            execCommand: """
+                                                set -e
+                                                cd ${RESET_DIR}
+                                                mv -f demo_deploy/reset_data.sh reset_data.sh
+                                                mv -f shared/mysql/init.sql init.sql
+                                                mv -f shared/clickhouse/clickhouse_ddl.sql clickhouse_ddl.sql
+                                                rm -rf demo_deploy shared
+                                                chmod +x reset_data.sh
+                                                bash reset_data.sh
+                                            """.stripIndent().trim(),
+                                            execTimeout: 600000
+                                        )
+                                    ]
+                                )
+                            ]
+                        )
+                        def elapsed = (System.currentTimeMillis() - start) / 1000
+                        echo "=== reset data: ${elapsed}s ==="
+                    }
                 }
             }
         }
@@ -157,25 +209,32 @@ pipeline {
                     def deployScript = params.RUNTIME == 'bun' ? 'deploy_bun.sh' : 'deploy.sh'
                     def artifact = params.MODE == 'source' ? 'server/src_bundle.tar.gz' : "server/${img}.tar.zst"
                     def execTimeout = params.MODE == 'source' ? 1800000 : 600000
-                    sshPublisher(
-                        failOnError: true,
-                        continueOnError: false,
-                        publishers: [
-                            sshPublisherDesc(
-                                configName: SSH_TARGET,
-                                verbose: true,
-                                transfers: [
-                                    sshTransfer(
-                                        sourceFiles: "${artifact}, server/deploy.sh, server/deploy_bun.sh",
-                                        removePrefix: 'server/',
-                                        remoteDirectory: "${BASE_DIR}/nest",
-                                        execCommand: "cd ${BASE_DIR}/nest && chmod +x ${deployScript} && bash ${deployScript} ${img} ${BUILD_NUMBER} ${DEPLOY_ENV} ${params.MODE}",
-                                        execTimeout: execTimeout
+                    // 见 [reset] stage 同类注释：execTimeout 不覆盖 SFTP 建连，会话僵死会永久挂起。
+                    // 外层 timeout 取 execTimeout + 10min 传输余量；部署不幂等风险低(deploy.sh 自带蓝绿+回滚)，可重试一次
+                    def stageTimeoutMin = (int) (execTimeout / 60000) + 10
+                    retry(2) {
+                        timeout(time: stageTimeoutMin, unit: 'MINUTES') {
+                            sshPublisher(
+                                failOnError: true,
+                                continueOnError: false,
+                                publishers: [
+                                    sshPublisherDesc(
+                                        configName: SSH_TARGET,
+                                        verbose: true,
+                                        transfers: [
+                                            sshTransfer(
+                                                sourceFiles: "${artifact}, server/deploy.sh, server/deploy_bun.sh",
+                                                removePrefix: 'server/',
+                                                remoteDirectory: "${BASE_DIR}/nest",
+                                                execCommand: "cd ${BASE_DIR}/nest && chmod +x ${deployScript} && bash ${deployScript} ${img} ${BUILD_NUMBER} ${DEPLOY_ENV} ${params.MODE}",
+                                                execTimeout: execTimeout
+                                            )
+                                        ]
                                     )
                                 ]
                             )
-                        ]
-                    )
+                        }
+                    }
                 }
             }
         }
@@ -341,26 +400,39 @@ pipeline {
                 script {
                     def conf = backendConf(params.BACKEND)
                     def artifact = params.MODE == 'source' ? "${conf.dir}/src_bundle.tar.gz" : "${conf.dir}/${conf.image}.tar.zst"
-                    def execTimeout = params.MODE == 'source' ? 1800000 : 900000
-                    sshPublisher(
-                        failOnError: true,
-                        continueOnError: false,
-                        publishers: [
-                            sshPublisherDesc(
-                                configName: SSH_TARGET,
-                                verbose: true,
-                                transfers: [
-                                    sshTransfer(
-                                        sourceFiles: "${artifact}, ${conf.dir}/deploy.sh",
-                                        removePrefix: "${conf.dir}/",
-                                        remoteDirectory: "${BASE_DIR}/${conf.deployDir}",
-                                        execCommand: "cd ${BASE_DIR}/${conf.deployDir} && chmod +x deploy.sh && bash deploy.sh ${conf.image} ${BUILD_NUMBER} ${DEPLOY_ENV} ${params.MODE}",
-                                        execTimeout: execTimeout
+                    // Go 的 source 只在目标机跑一层 COPY(二进制已在 Jenkins 编好)，用不着 30min；
+                    // 其余后端 source 要在目标机全量 build，保留 30min
+                    def execTimeout
+                    if (params.MODE == 'source') {
+                        execTimeout = params.BACKEND == 'go' ? 600000 : 1800000
+                    } else {
+                        execTimeout = 900000
+                    }
+                    // 见 [reset] stage 同类注释：execTimeout 不覆盖 SFTP 建连，会话僵死会永久挂起
+                    def stageTimeoutMin = (int) (execTimeout / 60000) + 10
+                    retry(2) {
+                        timeout(time: stageTimeoutMin, unit: 'MINUTES') {
+                            sshPublisher(
+                                failOnError: true,
+                                continueOnError: false,
+                                publishers: [
+                                    sshPublisherDesc(
+                                        configName: SSH_TARGET,
+                                        verbose: true,
+                                        transfers: [
+                                            sshTransfer(
+                                                sourceFiles: "${artifact}, ${conf.dir}/deploy.sh",
+                                                removePrefix: "${conf.dir}/",
+                                                remoteDirectory: "${BASE_DIR}/${conf.deployDir}",
+                                                execCommand: "cd ${BASE_DIR}/${conf.deployDir} && chmod +x deploy.sh && bash deploy.sh ${conf.image} ${BUILD_NUMBER} ${DEPLOY_ENV} ${params.MODE}",
+                                                execTimeout: execTimeout
+                                            )
+                                        ]
                                     )
                                 ]
                             )
-                        ]
-                    )
+                        }
+                    }
                 }
             }
         }

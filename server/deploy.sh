@@ -21,6 +21,18 @@ IMAGE_TAG="${2:?用法: bash deploy.sh <IMAGE_NAME> <TAG> <ENV> <MODE>}"
 DEPLOY_ENV="${3:-production}"
 DEPLOY_MODE="${4:-image}"
 
+# [人工决策-2026-08-07 12:08:45] 单实例互斥(flock)，与 server_go/deploy.sh 同款：
+# 按固定容器名做 rename/stop/run，两份并发会互相抢 ${CONTAINER} 与 ${CONTAINER}_old。
+# 锁名刻意不带 node/bun 后缀：deploy.sh(node/PM2) 与 deploy_bun.sh(bun) 操作同一个容器
+# qadmin_nest，必须共用一把锁，各持一把等于没锁。
+# 阻塞等待而非拒绝：部署幂等且自带蓝绿回滚，排队执行结果收敛。
+LOCK_FILE="/var/lock/qadmin_deploy_nest.lock"
+if [ -z "${DEPLOY_LOCKED:-}" ] && command -v flock &> /dev/null; then
+    export DEPLOY_LOCKED=1
+    echo "acquiring deploy lock (${LOCK_FILE}, timeout 40min)..."
+    exec flock -w 2400 "$LOCK_FILE" "$0" "$@"
+fi
+
 BASE_DIR="/data/docker/qadmin"
 DIR="${BASE_DIR}/nest"
 SHARED_DIR="${BASE_DIR}/shared"

@@ -14,9 +14,35 @@ set -euo pipefail
 #   - clickhouse_ddl.sql  CH 建表 DDL(含 __DB__ 占位)
 #
 # 数据清空不可回滚(演示数据一次性)：任一步失败即非零退出，上层据此中止、不再部署后端。
+#
+# [人工决策-2026-08-07 12:08:45] 单实例互斥(flock)：本脚本 DROP TABLE / FLUSHDB / DROP DATABASE
+# 全是破坏性且不可回滚的操作，两份并发跑会互相打断(一份灌 init.sql 时另一份正在 DROP，
+# 结果是残缺的库)。触发场景不只 Jenkins 超时重试——手动重跑、两个 job 并发都会。
+# 故此处直接拒绝而非排队等待：抢不到锁说明已有一份在跑，第二份应当失败让人去看，
+# 排队等待只会让两次破坏性重置依次执行，达不到防护目的。
 # ============================================================
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
+
+# 自举 flock：未持锁时用 flock 重入自身(-n 非阻塞，抢不到立即失败)
+# RESET_LOCKED 防止无限递归；flock 缺失时告警继续(不因缺工具阻断发布，但失去并发保护)
+# 注意不能写成 `exec flock ... || {报错}`：exec 成功即替换本进程，|| 分支永远执行不到，
+# 抢不到锁时的提示会丢失。故先用子进程探锁拿到退出码，确认能抢再 exec。
+LOCK_FILE="/var/lock/qadmin_reset_data.lock"
+if [ -z "${RESET_LOCKED:-}" ]; then
+    if command -v flock &> /dev/null; then
+        # fd 9 上探锁：抢得到立刻释放(子 shell 退出)，抢不到则 exit 1 走下面的报错分支
+        if ! ( flock -n 9 ) 9>"$LOCK_FILE"; then
+            echo "ERROR: 另一个 reset_data.sh 正在运行(锁: $LOCK_FILE)，拒绝并发执行"
+            echo "  数据重置不可回滚，并发会产生残缺的库。请确认上一次是否仍在跑，或已异常中断。"
+            exit 1
+        fi
+        export RESET_LOCKED=1
+        exec flock -n "$LOCK_FILE" "$0" "$@"
+    else
+        echo "WARN: flock 未安装，跳过并发保护(并发执行会导致数据残缺)"
+    fi
+fi
 ENV_FILE="${DIR}/.env.reset"
 INIT_SQL="${DIR}/init.sql"
 CH_DDL="${DIR}/clickhouse_ddl.sql"

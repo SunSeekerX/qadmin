@@ -247,6 +247,13 @@ PUBLIC_DOMAIN=https://你的域名
 
 **工具链信任模型**：编译器是发布产物的信任根，故缓存的是「已校验的 tarball」而不是「已安装」这个结论——每次构建都按仓库里的 `GO_SHA256` 复验 `.go/go<ver>.linux-amd64.tar.gz`，再由验证过的字节重新解压覆盖 `.go/go<ver>/`。这样篡改解压树会被覆盖、篡改 tarball 会被校验拦下；若只在首次下载时校验、之后凭 `go version` 匹配就跳过，一份同版本号的恶意 `go` 二进制被放进 workspace 后会长期生效。代价是每次多一次 sha256（66MB，约 0.3s）+ 一次解压（几秒），真正省时间的 `GOCACHE`/`GOMODCACHE` 不受影响。升 `GO_VERSION` 必须同步更新两处 Jenkinsfile 的 `GO_SHA256`（取自 `https://go.dev/dl/?mode=json` 对应版本的 `files[].sha256`），旧版本的 tarball 与解压树会在下次构建自动清掉。Rust **不**这么做：它动态链接（要静态得改造 musl target）、`target/` 增量缓存动辄数 GB，且 `server_rust/Dockerfile` 的 BuildKit `--mount=type=cache` 已让它增量命中；`server_go/Dockerfile`（含 builder stage，供 `image` 模式与本机自足验证用）也已补上同款 cache mount。
 
+**跨机步骤的超时与重试契约**（`[人工决策-2026-08-07 12:08:45]`）：`sshPublisher` 的 `execTimeout` **只管远端命令执行，不覆盖 SFTP 建连**——会话僵死时 stage 会永久挂起而非失败（llysc 2026-07-14 两次：僵尸会话挂 12 小时 + 卡在 `cd`）。故所有 `sshPublisher` 外层包 `timeout`。但**能否 `retry` 取决于远端操作是否可重入**：Jenkins 侧 `timeout` 只中断本地等待，**不能证明远端命令已停止**，所以
+
+- **部署可 retry**：`deploy.sh` 幂等、自带蓝绿切换与回滚，且已加 `flock` 互斥，排队执行结果收敛。
+- **数据重建不 retry**：`reset_data.sh` 做 `DROP TABLE` / `FLUSHDB` / `DROP DATABASE`，不可回滚。超时应人工确认目标机状态，而非再打一遍。
+
+**远端互斥（`flock`）**：所有 `deploy.sh` 与 `reset_data.sh` 开头自举 `flock` 重入自身，防并发——并发来源不止 Jenkins 重试，手动重跑、多 job 并发同样会。锁文件在 `/var/lock/qadmin_deploy_<后端>.lock`；**`server/deploy.sh` 与 `server/deploy_bun.sh` 共用 `qadmin_deploy_nest.lock`**（两者操作同一个容器 `qadmin_nest`，各持一把等于没锁）。部署用**阻塞等待**（`flock -w`，排队后收敛）；`reset_data.sh` 用**非阻塞拒绝**（`flock -n`，抢不到即失败——排队只会让两次破坏性重置依次执行，达不到防护目的）。`flock` 缺失时告警继续，不因缺工具阻断发布。
+
 **数据重建** `server_data/demo_deploy/reset_data.sh`：连接信息从 `.env.reset` 读（含密钥，常驻目标机 `/data/docker/qadmin/_reset/`、git 忽略、不经 Jenkins 传输；`init.sql`/`clickhouse_ddl.sql` 不含密钥，随脚本一起传）。
 
 - **MySQL**：DROP 库内所有表 + 灌 `init.sql`（部署账号通常只有库内权限、无 `DROP DATABASE`，故不整库删；DROP 全部表已覆盖 init.sql 不含的历史孤儿表）。

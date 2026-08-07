@@ -183,31 +183,38 @@ pipeline {
         // ==================== 传输 + 部署 ====================
         stage('传输 + 部署') {
             steps {
-                script {
-                    def sshTarget = 'us_1'
-                    def artifact = params.MODE == 'image' ? "server_go/${IMAGE_NAME}.tar.zst" : "server_go/src_bundle.tar.gz"
-                    def start = System.currentTimeMillis()
-                    sshPublisher(
-                        failOnError: true,
-                        continueOnError: false,
-                        publishers: [
-                            sshPublisherDesc(
-                                configName: sshTarget,
-                                verbose: true,
-                                transfers: [
-                                    sshTransfer(
-                                        sourceFiles: "${artifact}, server_go/deploy.sh",
-                                        removePrefix: 'server_go/',
-                                        remoteDirectory: "${DEPLOY_DIR}",
-                                        execCommand: "cd ${DEPLOY_DIR} && chmod +x deploy.sh && bash deploy.sh ${IMAGE_NAME} ${BUILD_NUMBER} ${params.ENV} ${params.MODE}",
-                                        execTimeout: 600000
+                // sshPublisher 的 execTimeout 只管远端命令执行，不覆盖 SFTP 建连：会话僵死会让 stage
+                // 永久挂起而非失败（llysc 2026-07-14 两次: 僵尸会话挂 12 小时 + 卡在 cd）。
+                // 整体包 timeout 快速失败 + 自动重试一次；deploy.sh 自带蓝绿切换与回滚，重试安全。
+                retry(2) {
+                    timeout(time: 15, unit: 'MINUTES') {
+                        script {
+                            def sshTarget = 'us_1'
+                            def artifact = params.MODE == 'image' ? "server_go/${IMAGE_NAME}.tar.zst" : "server_go/src_bundle.tar.gz"
+                            def start = System.currentTimeMillis()
+                            sshPublisher(
+                                failOnError: true,
+                                continueOnError: false,
+                                publishers: [
+                                    sshPublisherDesc(
+                                        configName: sshTarget,
+                                        verbose: true,
+                                        transfers: [
+                                            sshTransfer(
+                                                sourceFiles: "${artifact}, server_go/deploy.sh",
+                                                removePrefix: 'server_go/',
+                                                remoteDirectory: "${DEPLOY_DIR}",
+                                                execCommand: "cd ${DEPLOY_DIR} && chmod +x deploy.sh && bash deploy.sh ${IMAGE_NAME} ${BUILD_NUMBER} ${params.ENV} ${params.MODE}",
+                                                execTimeout: 600000
+                                            )
+                                        ]
                                     )
                                 ]
                             )
-                        ]
-                    )
-                    def elapsed = (System.currentTimeMillis() - start) / 1000
-                    echo "=== transfer + deploy: ${elapsed}s ==="
+                            def elapsed = (System.currentTimeMillis() - start) / 1000
+                            echo "=== transfer + deploy: ${elapsed}s ==="
+                        }
+                    }
                 }
             }
         }

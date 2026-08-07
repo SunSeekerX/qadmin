@@ -262,6 +262,10 @@ PUBLIC_DOMAIN=https://你的域名
 
 数据清空不可回滚（演示数据一次性）：reset 任一步失败即非零退出、流水线中止，不再部署后端。后端部署阶段失败则由各后端 `deploy.sh` 自身的健康检查 + 回滚兜底。
 
+「中止」靠 reset stage 末尾显式检查 `currentBuild.result` 并 `error()` 实现（`[人工决策-2026-08-07 17:53:41]`）——**不能只依赖 `sshPublisher` 的 `failOnError: true`**：它只把 build result 置为 FAILURE、不抛异常，declarative pipeline 会继续进入后续 stage，把前端构建等本地步骤白跑一遍，最后才在部署 stage 打印 `Current build result is [FAILURE], not going to run.`。
+
+该检查成立的前提是 **reset 必须是全流水线第一个接触目标机的 stage**——`currentBuild.result` 是全局的，若前面有别的 stage 把它标脏，这里就会误判中止。曾短暂加过一个 `[probe]` 连通性诊断 stage 放在 reset 之前，后被移除：它无法同时满足「可靠判定探测成败」与「不污染 result」——`failOnError: true` 会标脏 result 连累 reset 的检查，`failOnError: false` 则语义上失败不抛异常、`try/catch` 永远走成功分支从而输出错误结论；而绕开插件去读构建日志需要 `currentBuild.rawBuild`，其 javadoc 明确标注 *"Intentionally not Whitelisted"*，沙箱下会被拒绝。目标机负载等诊断信息改为并入 reset 远端命令的第一行输出（`[remote] <时间> load ...`），卡住时同样可见，且零额外风险。**在 reset 之前新增任何接触目标机的 stage 时，需重新评估这个前提。**
+
 > 首次使用前在目标机准备 `.env.reset`：
 > ```bash
 > mkdir -p /data/docker/qadmin/_reset

@@ -4,14 +4,21 @@ pipeline {
     // .env.${ENV} 含密钥（jwt/db/redis），不进仓库（.gitignore 忽略）、不经 Jenkins 传输：
     // 首次部署手动放到目标机 /data/docker/qadmin/rust/，常驻不动。deploy.sh 启动前校验其存在，缺失即报错退出。
 
-    // 整条流水线共享同一 workspace 的固定文件名(src_bundle.tar.gz、*.tar.zst)，并发构建会互相覆盖，必须串行
+    // 整条流水线共享同一 workspace 的固定文件名(*.tar.zst)，并发构建会互相覆盖，必须串行
     options {
         disableConcurrentBuilds()
     }
 
+    // [人工决策-2026-08-07 17:33:26] 只保留 image 模式，删掉 source(目标机 docker build)：
+    // 实测两次都失败——① 卡在拉/解压 rust:1-bookworm(211MB 层解压 214s ≈1MB/s)，未进编译即 30min 超时；
+    // ② 基础镜像已缓存后真正进了 cargo build，28.6min 编到 opendal-core 仍未完(后面还有 russh/各 mod_*/
+    // qadmin_app 本体)，被 execTimeout 掐断。目标机磁盘约 1MB/s、load 3.0，不适合 Rust 全量编译；
+    // 且 rust:1-bookworm 是滚动 tag，上游发 1.x 就要重拉 ~500MB 层，"装好一次就够"不成立。
+    // 留着 source 选项只会让人选错、白等 30min 超时，故直接移除(demo 流水线里 Rust 同样被强制 image，
+    // 见 server_data/demo_deploy/Jenkinsfile.demo 的 effectiveMode())。
     parameters {
         choice(name: 'ENV', choices: ['production'], description: '部署环境')
-        choice(name: 'MODE', choices: ['source', 'image'], description: '部署模式(默认 source): source=目标机构建 / image=Jenkins构建发镜像')
+        choice(name: 'MODE', choices: ['image'], description: '部署模式: image=Jenkins 构建镜像后传 tar.zst，目标机只 docker load 不编译(Rust 不支持目标机构建，原因见 Jenkinsfile 顶部注释)')
     }
 
     environment {
@@ -20,26 +27,9 @@ pipeline {
     }
 
     stages {
-        // ==================== source mode：打包源码，目标机 docker build ====================
-        stage('[source] 打包源码') {
-            when { expression { params.MODE == 'source' } }
-            steps {
-                dir('server_rust') {
-                    sh """
-                        tar -czf /tmp/src_bundle_${BUILD_NUMBER}.tar.gz \
-                            --exclude=target --exclude=codegen-output \
-                            --exclude='.env' --exclude='.env.*' --exclude='.git' --exclude='*.log' --exclude='*.md' .
-                        mv /tmp/src_bundle_${BUILD_NUMBER}.tar.gz src_bundle.tar.gz
-                        echo "=== source bundle: \$(du -h src_bundle.tar.gz | cut -f1) ==="
-                    """
-                }
-            }
-        }
-
         // ==================== image mode：Jenkins docker build + zstd 压缩 ====================
         // Rust 全量编译慢，BuildKit cache mount 缓存 cargo registry + target
         stage('[image] 构建镜像') {
-            when { expression { params.MODE == 'image' } }
             steps {
                 dir('server_rust') {
                     sh """
@@ -51,7 +41,6 @@ pipeline {
         }
 
         stage('[image] 导出镜像') {
-            when { expression { params.MODE == 'image' } }
             steps {
                 dir('server_rust') {
                     sh """
@@ -69,11 +58,12 @@ pipeline {
                 // sshPublisher 的 execTimeout 只管远端命令执行，不覆盖 SFTP 建连：会话僵死会让 stage
                 // 永久挂起而非失败（llysc 2026-07-14 两次: 僵尸会话挂 12 小时 + 卡在 cd）。
                 // 整体包 timeout 快速失败 + 自动重试一次；deploy.sh 自带蓝绿切换与回滚，重试安全。
-                // 30min = execTimeout 20min + 传输/建连余量：source 模式要在目标机全量 cargo build
+                // 25min 外层 / 15min execTimeout：目标机只 docker load 不编译(镜像已在 Jenkins 构建好)，
+                // 主要耗时是传 ~百 MB tar.zst + 解压导入；给足余量但不留 30min 那么宽，卡住时更快暴露
                 retry(2) {
-                    timeout(time: 30, unit: 'MINUTES') {
+                    timeout(time: 25, unit: 'MINUTES') {
                         script {
-                            def artifact = params.MODE == 'image' ? "server_rust/${IMAGE_NAME}.tar.zst" : "server_rust/src_bundle.tar.gz"
+                            def artifact = "server_rust/${IMAGE_NAME}.tar.zst"
                             def start = System.currentTimeMillis()
                             sshPublisher(
                                 failOnError: true,
@@ -88,7 +78,7 @@ pipeline {
                                                 removePrefix: 'server_rust/',
                                                 remoteDirectory: "${DEPLOY_DIR}",
                                                 execCommand: "cd ${DEPLOY_DIR} && chmod +x deploy.sh && bash deploy.sh ${IMAGE_NAME} ${BUILD_NUMBER} ${params.ENV} ${params.MODE}",
-                                                execTimeout: 1200000
+                                                execTimeout: 900000
                                             )
                                         ]
                                     )

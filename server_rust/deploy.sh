@@ -25,16 +25,17 @@ DEPLOY_MODE="${4:-image}"
 # 按固定容器名做 rename/stop/run，两份并发会互相抢 ${CONTAINER} 与 ${CONTAINER}_old。
 # 触发场景：Jenkins 超时重试(execTimeout 不覆盖 SFTP 建连)、手动重跑、多 job 并发。
 # 阻塞等待而非拒绝：部署幂等且自带蓝绿回滚，排队执行结果收敛。
-# 超时 40min：source 模式要在目标机全量 cargo build，比 Go 慢一个量级。
+# 超时 20min：本端只走 image 模式(docker load，不在目标机编译，见 Jenkinsfile 顶部
+# [人工决策-2026-08-07 17:33:26])，一次部署以传输+导入为主，不需要按全量编译估算。
 LOCK_FILE="/var/lock/qadmin_deploy_rust.lock"
 if command -v flock &> /dev/null; then
     # fd 持锁到进程退出(fd 关闭即释放)，无需 trap 清理，异常退出也不残留死锁。
     # 不用 `exec flock ... "$0" "$@"` 重入：$0 是调用方给的相对名(Jenkins 用
     # `bash deploy.sh` 调)，flock 走 execvp 会在 PATH 里找它而非当前目录，必然 ENOENT。
-    echo "acquiring deploy lock (${LOCK_FILE}, timeout 40min)..."
+    echo "acquiring deploy lock (${LOCK_FILE}, timeout 20min)..."
     exec 9>"$LOCK_FILE"
-    if ! flock -w 2400 9; then
-        echo "ERROR: 获取部署锁超时(40min)，另一次部署仍在进行中"
+    if ! flock -w 1200 9; then
+        echo "ERROR: 获取部署锁超时(20min)，另一次部署仍在进行中"
         exit 1
     fi
 else

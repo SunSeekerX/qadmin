@@ -22,7 +22,7 @@ pipeline {
 
     parameters {
         choice(name: 'BACKEND', choices: ['nestjs', 'go', 'rust', 'py', 'php', 'java', 'kotlin', 'csharp'], description: '部署哪个后端')
-        choice(name: 'MODE', choices: ['source', 'image'], description: '构建位置: source=目标机构建(Jenkins 免 Docker；但 BACKEND=go 例外，见下) / image=Jenkins 构建发镜像。【go 特例】source 时改为 Jenkins 下载+校验 Go 工具链并本地编译二进制、目标机仅装配瘦镜像，故 Jenkins 需 curl/wget + sha256sum/shasum 且能出网；不满足请选 image')
+        choice(name: 'MODE', choices: ['source', 'image'], description: '构建位置: source=目标机构建(Jenkins 免 Docker) / image=Jenkins 构建发镜像。两个后端不按此选择: 【rust】强制 image(选 source 也会被改回，目标机无法承担 Rust 全量编译，实测 28min 未完被超时) 【go】source 时改为 Jenkins 下载+校验 Go 工具链并本地编译二进制、目标机仅装配瘦镜像，需 Jenkins 有 curl/wget + sha256sum/shasum 且能出网，不满足请选 image')
         booleanParam(name: 'RESET_DATA', defaultValue: true, description: '清空 MySQL+Redis+ClickHouse 从种子重建(部署即全新)')
         choice(name: 'RUNTIME', choices: ['bun', 'node'], description: '[仅 nestjs] 运行时(默认 bun，对齐 server/Jenkinsfile): bun=Bun 单实例 / node=PM2 cluster')
         booleanParam(name: 'BUNDLE_UI', defaultValue: true, description: '[仅 nestjs] 合并前端进镜像(后端托管,单容器)')
@@ -45,47 +45,6 @@ pipeline {
     }
 
     stages {
-        // ==================== 目标机连通性探测(定位卡点用) ====================
-        // sshPublisher 建连过程在插件内部，外面插不了日志：日志停在 "SSH: Connecting session ..."
-        // 时无法区分「网络不通」「SSH 端口不通」「能连但慢」。故先用一次极短超时的握手探明，
-        // 每步带耗时输出；探测失败不阻断流水线(仅 echo)，真正的失败判定交给后面带 timeout 的 sshPublisher。
-        stage('[probe] 目标机连通性') {
-            steps {
-                script {
-                    def probe = { ->
-                        sshPublisher(
-                            failOnError: true,
-                            continueOnError: false,
-                            publishers: [
-                                sshPublisherDesc(
-                                    configName: SSH_TARGET,
-                                    verbose: true,
-                                    transfers: [
-                                        sshTransfer(
-                                            // 不传文件，只跑一条极轻的远端命令：能返回即说明 SSH+SFTP 通路正常
-                                            sourceFiles: '',
-                                            execCommand: 'echo "[probe] remote ok: $(date "+%Y-%m-%d %H:%M:%S") uptime:$(uptime | sed "s/.*load/load/")"',
-                                            execTimeout: 30000
-                                        )
-                                    ]
-                                )
-                            ]
-                        )
-                    }
-                    def start = System.currentTimeMillis()
-                    try {
-                        // 90s 足够：正常握手+echo 只需数秒。超时即判定为会话僵死/目标机不可达
-                        timeout(time: 90, unit: 'SECONDS') { probe() }
-                        echo "=== probe ok: ${(System.currentTimeMillis() - start) / 1000}s ==="
-                    } catch (err) {
-                        echo "=== probe FAILED after ${(System.currentTimeMillis() - start) / 1000}s: ${err.getMessage()} ==="
-                        echo "=== 目标机 SSH 不可达或握手僵死。后续 stage 仍会尝试(带 timeout 自动重试)，" +
-                             "若同样超时请检查目标机负载/磁盘/sshd，以及 Jenkins 到目标机的网络 ==="
-                    }
-                }
-            }
-        }
-
         // ==================== 数据重建(跨后端，一次) ====================
         // .env.reset 含连接信息(密钥)常驻目标机、不传输；init.sql/clickhouse_ddl.sql 不含密钥，随脚本一起传
         stage('[reset] 清空 MySQL+Redis+CH 重建') {
@@ -119,6 +78,9 @@ pipeline {
                                             // sshPublisher 保留 removePrefix 之后的子路径，故先把拍平的文件归位再执行
                                             execCommand: """
                                                 set -e
+                                                # 目标机状态先打一行：这是全流水线第一次接触目标机，卡住/失败时
+                                                # 靠它区分「机器负载高/磁盘慢」还是别的原因(原独立 probe stage 已移除)
+                                                echo "[remote] \$(date '+%Y-%m-%d %H:%M:%S') \$(uptime | sed 's/.*load/load/')"
                                                 cd ${RESET_DIR}
                                                 mv -f demo_deploy/reset_data.sh reset_data.sh
                                                 mv -f shared/mysql/init.sql init.sql
@@ -135,6 +97,24 @@ pipeline {
                         )
                         def elapsed = (System.currentTimeMillis() - start) / 1000
                         echo "=== reset data: ${elapsed}s ==="
+                        // [人工决策-2026-08-07 17:53:41] reset 失败必须真正中止流水线，而非只标 FAILURE。
+                        // sshPublisher 的 failOnError:true 只把 build result 置为 FAILURE、不抛异常，
+                        // declarative pipeline 于是继续进入后续 stage——实测(第 33 次构建)reset 失败后
+                        // 前端仍跑完整个 vite build(2642 modules)+6.7M 打包，最后才在部署 stage 里打印
+                        // "Current build result is [FAILURE], not going to run." 白跑一场。
+                        // 这也与 DEPLOY.md 声明的"reset 任一步失败即非零退出、流水线中止、不再部署后端"相悖。
+                        //
+                        // 判定依据是 currentBuild.result：远端 execCommand 带 set -e，reset_data.sh 非零退出
+                        // 会让整条远端命令非零，failOnError:true 随即把 result 标成 FAILURE。本 stage 是全流水线
+                        // 第一个接触目标机的步骤(原先在它前面的 [probe] 诊断 stage 已移除，正因为那个 stage
+                        // 无法既可靠判定成败又不污染 result)，故此处 result 若脏必定来自本 stage 自身，可直接采信。
+                        // 不用「读构建日志找完成标记」的办法：那要 currentBuild.rawBuild，而 RunWrapper 的
+                        // javadoc 明确写着 "Raw access to the internal build object. Intentionally not Whitelisted"，
+                        // 沙箱下会被拒绝、需管理员审批，落地即退化成 fallback。
+                        if (currentBuild.result != null && currentBuild.result != 'SUCCESS') {
+                            error("[reset] 数据重建失败(build result=${currentBuild.result})，中止流水线：数据为全后端共享，未成功重置不继续部署")
+                        }
+
                     }
                 }
             }
@@ -242,7 +222,8 @@ pipeline {
         // ==================== 其余 7 个后端(image): 构建镜像 + 导出 ====================
         // go/rust/py/php/java/kotlin/csharp 的镜像构建差异(build-arg / BUILDKIT)收敛进 backendConf
         stage('[backend][image] 构建镜像 + 导出') {
-            when { expression { params.BACKEND != 'nestjs' && params.MODE == 'image' } }
+            // effectiveMode: Rust 强制 image(目标机无法承担全量编译)，故选 source 时也会进这个 stage
+            when { expression { params.BACKEND != 'nestjs' && effectiveMode(params.BACKEND, params.MODE) == 'image' } }
             steps {
                 script {
                     def conf = backendConf(params.BACKEND)
@@ -372,10 +353,10 @@ pipeline {
         }
 
         // ==================== 其余后端(source): 打包源码 ====================
-        // 每个后端排除各自的构建产物目录(rust target / java build 等)，避免 bundle 过大
-        // Go 走上面的特例 stage，不进这里
+        // 每个后端排除各自的构建产物目录(java build 等)，避免 bundle 过大
+        // Go 走上面的特例 stage；Rust 被 effectiveMode 强制成 image，两者都不进这里
         stage('[backend][source] 打包源码') {
-            when { expression { params.BACKEND != 'nestjs' && params.BACKEND != 'go' && params.MODE == 'source' } }
+            when { expression { params.BACKEND != 'nestjs' && params.BACKEND != 'go' && effectiveMode(params.BACKEND, params.MODE) == 'source' } }
             steps {
                 script {
                     def conf = backendConf(params.BACKEND)
@@ -399,11 +380,13 @@ pipeline {
             steps {
                 script {
                     def conf = backendConf(params.BACKEND)
-                    def artifact = params.MODE == 'source' ? "${conf.dir}/src_bundle.tar.gz" : "${conf.dir}/${conf.image}.tar.zst"
+                    // Rust 被强制成 image；后续 artifact/超时/传给 deploy.sh 的模式参数一律用 mode 而非 params.MODE
+                    def mode = effectiveMode(params.BACKEND, params.MODE)
+                    def artifact = mode == 'source' ? "${conf.dir}/src_bundle.tar.gz" : "${conf.dir}/${conf.image}.tar.zst"
                     // Go 的 source 只在目标机跑一层 COPY(二进制已在 Jenkins 编好)，用不着 30min；
                     // 其余后端 source 要在目标机全量 build，保留 30min
                     def execTimeout
-                    if (params.MODE == 'source') {
+                    if (mode == 'source') {
                         execTimeout = params.BACKEND == 'go' ? 600000 : 1800000
                     } else {
                         execTimeout = 900000
@@ -424,7 +407,7 @@ pipeline {
                                                 sourceFiles: "${artifact}, ${conf.dir}/deploy.sh",
                                                 removePrefix: "${conf.dir}/",
                                                 remoteDirectory: "${BASE_DIR}/${conf.deployDir}",
-                                                execCommand: "cd ${BASE_DIR}/${conf.deployDir} && chmod +x deploy.sh && bash deploy.sh ${conf.image} ${BUILD_NUMBER} ${DEPLOY_ENV} ${params.MODE}",
+                                                execCommand: "cd ${BASE_DIR}/${conf.deployDir} && chmod +x deploy.sh && bash deploy.sh ${conf.image} ${BUILD_NUMBER} ${DEPLOY_ENV} ${mode}",
                                                 execTimeout: execTimeout
                                             )
                                         ]
@@ -457,6 +440,24 @@ pipeline {
         success { echo '部署成功' }
         failure { echo '部署失败' }
     }
+}
+
+// 实际生效的构建模式：Rust 强制 image，其余按用户选择。
+// [人工决策-2026-08-07 17:33:26] Rust 的 source(目标机 docker build) 在目标机上不可行，实测两次：
+//   ① 第 29 次构建卡在拉/解压 rust:1-bookworm 基础镜像(211MB 层解压 214s ≈1MB/s)，未进编译即 30min 超时；
+//   ② 第 36 次基础镜像已缓存(FROM 73s)，真正进了 cargo build，但编译 28.6min 到 opendal-core 仍未完，
+//      后面还有 russh/各 mod_* crate/qadmin_app 本体，被 execTimeout 30min 掐断。
+// 该目标机磁盘约 1MB/s、load 3.0，不适合承担 Rust 全量编译；且 rust:1-bookworm 是滚动 tag，
+// 上游发 1.x 就要重拉 ~500MB 层、解压 1.5GB+，即"首次装好就一劳永逸"不成立、会周期性复发。
+// image 模式把编译放 Jenkins(buildkit cache mount 在 Jenkins 侧持久复用)，目标机只 docker load 不编译。
+// Go 不需要强制：它走 source 时是「Jenkins 编译二进制 + 目标机一层 COPY」，本就不在目标机编译
+// (见 server_go/deploy.sh 的 [人工决策-2026-08-07 11:34:12])。
+def effectiveMode(backend, requestedMode) {
+    if (backend == 'rust' && requestedMode != 'image') {
+        echo "=== [rust] MODE 由 ${requestedMode} 强制改为 image：目标机无法承担 Rust 全量编译，详见 Jenkinsfile.demo 的 effectiveMode() 注释 ==="
+        return 'image'
+    }
+    return requestedMode
 }
 
 // 非 nestjs 后端的构建/部署配置表:

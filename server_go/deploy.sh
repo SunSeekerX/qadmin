@@ -5,7 +5,8 @@ set -euo pipefail
 # Go 后端部署脚本 -- Docker
 #
 # 用法: bash deploy.sh <IMAGE_NAME> <TAG> <ENV> <MODE>
-# MODE: source=从源码构建镜像 / image=加载预构建镜像
+# MODE: source=装配 Jenkins 编译好的二进制成瘦镜像 / image=加载预构建镜像
+#       （source 的语义与其余 11 后端不同，见下方 [人工决策-2026-08-07 11:34:12]）
 #
 # 示例: bash deploy.sh qadmin_go 42 production image
 #       bash deploy.sh qadmin_go 42 production source
@@ -68,11 +69,16 @@ fi
 # ==================== 1. build/load image (old container keeps running) ====================
 
 if [ "$DEPLOY_MODE" = "source" ]; then
-    echo "[1/4] extract source + docker build (old container keeps running)..."
+    # [人工决策-2026-08-07 11:34:12] Go 的 source 模式语义 = 「Jenkins 编译好的二进制 + 瘦镜像装配」，
+    # 不是其余 11 后端的「传源码目标机全量 build」。原做法在目标机从零编译整个依赖树（gin/gorm/go-redis…），
+    # 小配置机要好几分钟；Go 交叉编译零负担(CGO_ENABLED=0 静态)，编译放 Jenkins（workspace 的
+    # GOCACHE 跨构建持久、增量几十秒），目标机只跑一层 COPY。容器形态/蓝绿切换/entrypoint 日志轮转不变。
+    # bundle 内容：qadmin_go + docker-entrypoint.sh + Dockerfile(重命名自 Dockerfile.bin)。
+    echo "[1/4] assemble image from prebuilt binary (old container keeps running)..."
     rm -rf _src
     mkdir -p _src
-    # 蓝绿 rollback trap 尚未安装：本阶段(解压/构建)失败自清 _src/ + 源码包，避免残留在部署目录
-    trap 'echo "ERROR: source build failed"; rm -rf _src src_bundle.tar.gz; exit 1' ERR
+    # 蓝绿 rollback trap 尚未安装：本阶段(解压/构建)失败自清 _src/ + 包，避免残留在部署目录
+    trap 'echo "ERROR: binary assemble failed"; rm -rf _src src_bundle.tar.gz; exit 1' ERR
     tar -xzf src_bundle.tar.gz -C _src
     docker build -t "${IMAGE_NAME}:${IMAGE_TAG}" _src/
     trap - ERR

@@ -237,11 +237,15 @@ PUBLIC_DOMAIN=https://你的域名
 `server_data/demo_deploy/Jenkinsfile.demo` 是开源演示服务器专用流水线，一个 job 接管全部 8 个后端的发布（与前端切换器的 8 后端一一对齐）。参数：
 
 - `BACKEND`=nestjs/go/rust/py/php/java/kotlin/csharp（发哪个后端，一次发一个）
-- `MODE`=source/image（默认 source，目标机构建优先）
+- `MODE`=source/image（默认 source，目标机构建优先；Go 的 source 是特例，见下）
 - `RESET_DATA`=是否清空 MySQL+Redis+ClickHouse 从种子重建（默认 true，部署即全新）
 - `RUNTIME`=bun/node（默认 bun）、`BUNDLE_UI`=是否合并前端（仅 nestjs 用）
 
 **架构（跨域行为归上层 + 下层领域闭环）**：数据重建是跨后端的全局一次性动作（8 端共享同一 MySQL/Redis/CH），由流水线独立前置 stage 跑一次，与具体后端解耦；各后端构建/部署是各自闭环，复用其原版 `deploy.sh`（已统一契约 `bash deploy.sh <IMAGE> <TAG> <ENV> <MODE>`：`source`=目标机解压源码后 `docker build`、`image`=Jenkins 构建镜像后传 `.tar.zst`，蓝绿切换 + 回滚 + 健康检查、**不碰数据**）。NestJS 因前端合并 + node/bun 双运行时单列分支，其余 7 端由数据驱动的 `backendConf` 表收敛为统一构建/部署逻辑。
+
+**Go 的 `source` 是特例**（`[人工决策-2026-08-07 11:34:12]`，标记在 `server_go/deploy.sh`）：语义是「Jenkins 编译二进制 → 传二进制 → 目标机装配瘦镜像（`Dockerfile.bin`，只有一层 `COPY`）」，不是其余后端的「传源码 → 目标机全量 `docker build`」。原因是目标机上从零编译整个 Go 依赖树（gin/gorm/go-redis…）要好几分钟，而 Go 交叉编译零负担（`CGO_ENABLED=0` 纯静态，产物可直接跑 alpine），编译放 Jenkins 则 workspace 的 `GOCACHE` 跨构建持久、增量只几十秒。Go 工具链装在 `${WORKSPACE}/.go/`（Jenkins 跑在容器里，全局装的容器重建即丢）。**Jenkins 侧前提**：需 `curl` 或 `wget`（下工具链）+ `sha256sum` 或 `shasum`（校验），缺失即 fail-fast 并提示改用 `MODE=image`。
+
+**工具链信任模型**：编译器是发布产物的信任根，故缓存的是「已校验的 tarball」而不是「已安装」这个结论——每次构建都按仓库里的 `GO_SHA256` 复验 `.go/go<ver>.linux-amd64.tar.gz`，再由验证过的字节重新解压覆盖 `.go/go<ver>/`。这样篡改解压树会被覆盖、篡改 tarball 会被校验拦下；若只在首次下载时校验、之后凭 `go version` 匹配就跳过，一份同版本号的恶意 `go` 二进制被放进 workspace 后会长期生效。代价是每次多一次 sha256（66MB，约 0.3s）+ 一次解压（几秒），真正省时间的 `GOCACHE`/`GOMODCACHE` 不受影响。升 `GO_VERSION` 必须同步更新两处 Jenkinsfile 的 `GO_SHA256`（取自 `https://go.dev/dl/?mode=json` 对应版本的 `files[].sha256`），旧版本的 tarball 与解压树会在下次构建自动清掉。Rust **不**这么做：它动态链接（要静态得改造 musl target）、`target/` 增量缓存动辄数 GB，且 `server_rust/Dockerfile` 的 BuildKit `--mount=type=cache` 已让它增量命中；`server_go/Dockerfile`（含 builder stage，供 `image` 模式与本机自足验证用）也已补上同款 cache mount。
 
 **数据重建** `server_data/demo_deploy/reset_data.sh`：连接信息从 `.env.reset` 读（含密钥，常驻目标机 `/data/docker/qadmin/_reset/`、git 忽略、不经 Jenkins 传输；`init.sql`/`clickhouse_ddl.sql` 不含密钥，随脚本一起传）。
 

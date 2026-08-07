@@ -1,0 +1,32 @@
+# ============================================================
+# 瘦运行时镜像：只装配已编译好的二进制，不在镜像内编译
+#
+# 用途：Jenkins 侧 go build 产出 qadmin_go 后，目标机只跑 COPY（秒级），
+# 替代 Dockerfile 的「目标机从零编译整个依赖树」。容器形态/蓝绿切换/
+# entrypoint 日志轮转与 Dockerfile 完全一致，只是省掉 builder stage。
+#
+# 前置：构建上下文里必须已有编译好的 qadmin_go（CGO_ENABLED=0 静态链接，
+# 故可跑在 alpine 上，不依赖 glibc/musl）。
+#
+# Dockerfile（含 builder stage）保留不删：本机 docker build 单文件自足验证时仍用它。
+# ============================================================
+FROM alpine:3.20
+
+RUN apk add --no-cache ca-certificates tzdata curl
+
+WORKDIR /app
+
+COPY qadmin_go ./qadmin_go
+COPY docker-entrypoint.sh ./docker-entrypoint.sh
+
+# 容器内数据目录：日志 + 上传（与 nest 对齐，宿主机挂载到此）
+RUN chmod +x qadmin_go docker-entrypoint.sh && mkdir -p /app/data/logs /app/data/uploads
+
+ENV TZ=UTC
+
+# 生产 9722；config/config.${APP_ENV}.yaml 由宿主机挂载到 /app/config（含密钥，不进镜像）
+EXPOSE 9722
+
+# 靠 APP_ENV 选配置：docker run --env APP_ENV=production
+# entrypoint 负责日志落盘（tee 双写 app.log/err.log）+ copytruncate 轮转（50MB×5 gz）
+ENTRYPOINT ["./docker-entrypoint.sh"]

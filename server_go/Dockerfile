@@ -1,5 +1,10 @@
+# syntax=docker/dockerfile:1
 # ============================================================
 # Stage 1: build (纯 Go, CGO_ENABLED=0 静态编译)
+# BuildKit cache mount 缓存 GOMODCACHE + GOCACHE，避免每次构建从零编译整个依赖树
+# （COPY . . 之后层缓存必失效，没有 cache mount 时 gin/gorm/go-redis 等全部重编，
+#   目标机小配置上要好几分钟；对齐 server_rust/Dockerfile 的既有做法）
+# 构建需 BuildKit：DOCKER_BUILDKIT=1 docker build ...（Jenkins/新版 docker 默认开）
 # ============================================================
 FROM golang:1.26-alpine AS builder
 
@@ -7,12 +12,15 @@ WORKDIR /app
 
 # 先拷依赖清单，利用层缓存（依赖不变则不重新下载）
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
 
 COPY . .
 
 # 静态二进制，去符号表减小体积
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
     -ldflags="-s -w" \
     -o qadmin_go ./cmd/server
 

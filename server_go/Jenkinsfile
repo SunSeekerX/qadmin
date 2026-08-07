@@ -11,26 +11,143 @@ pipeline {
 
     parameters {
         choice(name: 'ENV', choices: ['production'], description: '部署环境')
-        choice(name: 'MODE', choices: ['source', 'image'], description: '部署模式(默认 source): source=目标机构建 / image=Jenkins构建发镜像')
+        choice(name: 'MODE', choices: ['source', 'image'], description: '部署模式(默认 source): source=Jenkins编译二进制+目标机装配瘦镜像，需 Jenkins 有 curl/wget + sha256sum/shasum 且能出网下 Go 工具链 / image=Jenkins构建整镜像发 tar(不需要 Jenkins 侧 Go)')
     }
 
     environment {
         IMAGE_NAME = 'qadmin_go'
         DEPLOY_DIR = '/data/docker/qadmin/go'
+        // 与 go.mod 的 go 1.26 及 Dockerfile 的 golang:1.26-alpine 对齐
+        // 改 GO_VERSION 必须同步改 GO_SHA256（linux-amd64 tarball 的官方 sha256，
+        // 取自 https://go.dev/dl/?mode=json 对应版本的 files[].sha256），否则校验必失败
+        GO_VERSION = '1.26.2'
+        GO_SHA256 = '990e6b4bbba816dc3ee129eaeaf4b42f17c2800b88a2166c265ac1a200262282'
     }
 
     stages {
-        // ==================== source mode：打包源码，目标机 docker build ====================
-        stage('[source] 打包源码') {
+        // ==================== source mode：Jenkins 编译二进制，目标机只装配瘦镜像 ====================
+        // [人工决策-2026-08-07 11:34:12] 见 deploy.sh 同标记：编译从目标机搬到 Jenkins。
+        // workspace 持久 → GOCACHE/GOMODCACHE 跨构建复用，增量编译几十秒；目标机零编译。
+        stage('[source] 准备 Go 工具链') {
+            when { expression { params.MODE == 'source' } }
+            steps {
+                // 装到 workspace 内而非全局：Jenkins 跑在容器里，全局装的东西容器重建即丢。
+                //
+                // 信任模型：编译器是发布产物的信任根，workspace 里的 GO_DIR 是长期持久状态，
+                // 「首次校验、之后永久信任」等于把它变成一次污染即长期生效的后门（同版本号的
+                // 恶意 go 二进制能骗过 `go version` 检查）。故不缓存"已安装"这个结论，只缓存
+                // 已校验的 tarball：每次构建都按仓库里的 GO_SHA256 复验 tarball，再由这份验证过的
+                // 字节重新解压覆盖 GO_DIR —— 篡改 GO_DIR 会被覆盖，篡改 tarball 会被校验拦下。
+                // 代价 = 一次 sha256(66MB, ~0.3s) + 一次解压(几秒)；真正省时间的 GOCACHE 不受影响。
+                //
+                // 两条硬前提显式 fail-fast，不等 curl/tar 自己报错：
+                //   ① 下载器：curl 或 wget 任一（精简 Jenkins 镜像可能都没装）
+                //   ② 校验器：sha256sum 或 shasum，缺失即拒绝——不接受未校验的编译器
+                sh '''
+                    set -eu
+                    GO_ROOT_DIR="${WORKSPACE}/.go"
+                    GO_DIR="${GO_ROOT_DIR}/go${GO_VERSION}"
+                    GO_TMP="${GO_ROOT_DIR}/_tmp"
+                    TARBALL="go${GO_VERSION}.linux-amd64.tar.gz"
+                    # tarball 常驻缓存：与 GO_DIR 同级，供每次构建复验 + 重解压
+                    TARBALL_CACHE="${GO_ROOT_DIR}/${TARBALL}"
+
+                    if command -v sha256sum >/dev/null 2>&1; then
+                        SUM="sha256sum"
+                    elif command -v shasum >/dev/null 2>&1; then
+                        SUM="shasum -a 256"
+                    else
+                        echo "ERROR: 需要 sha256sum 或 shasum 校验 Go 工具链完整性，两者均未安装"
+                        echo "  拒绝使用未校验的编译器（编译器是发布产物的信任根）"
+                        exit 1
+                    fi
+
+                    verify_tarball() {
+                        [ -f "${TARBALL_CACHE}" ] || return 1
+                        echo "${GO_SHA256}  ${TARBALL_CACHE}" | ${SUM} -c - >/dev/null 2>&1
+                    }
+
+                    mkdir -p "${GO_ROOT_DIR}"
+
+                    # 缓存的 tarball 校验不过（不存在/被篡改/升了版本）→ 重新下载
+                    if verify_tarball; then
+                        echo "=== Cached tarball verified: ${TARBALL} ==="
+                    else
+                        if [ -f "${TARBALL_CACHE}" ]; then
+                            echo "=== Cached tarball failed verification, re-downloading ==="
+                            echo "  期望: ${GO_SHA256}"
+                            echo "  实际: $(${SUM} "${TARBALL_CACHE}" | awk '{print $1}')"
+                            rm -f "${TARBALL_CACHE}"
+                        fi
+
+                        if command -v curl >/dev/null 2>&1; then
+                            DL="curl -fsSL -o"
+                        elif command -v wget >/dev/null 2>&1; then
+                            DL="wget -q -O"
+                        else
+                            echo "ERROR: 需要 curl 或 wget 下载 Go 工具链，两者均未安装"
+                            echo "  请在 Jenkins 镜像中预装其一，或改用 MODE=image(目标机 docker build，不需要 Jenkins 侧 Go)"
+                            exit 1
+                        fi
+
+                        echo "=== Downloading Go ${GO_VERSION} ==="
+                        rm -rf "${GO_TMP}"; mkdir -p "${GO_TMP}"
+                        # 先落 GO_TMP、校验通过才移入缓存：避免未校验的字节占住缓存位
+                        ${DL} "${GO_TMP}/${TARBALL}" "https://go.dev/dl/${TARBALL}" || {
+                            echo "ERROR: 下载 Go 工具链失败（检查 Jenkins 出网权限）"
+                            rm -rf "${GO_TMP}"; exit 1
+                        }
+                        echo "=== Verifying sha256 ==="
+                        echo "${GO_SHA256}  ${GO_TMP}/${TARBALL}" | ${SUM} -c - || {
+                            echo "ERROR: Go 工具链 sha256 校验失败，拒绝使用"
+                            echo "  期望: ${GO_SHA256}"
+                            echo "  实际: $(${SUM} "${GO_TMP}/${TARBALL}" | awk '{print $1}')"
+                            echo "  升 GO_VERSION 时须同步更新 GO_SHA256（取自 https://go.dev/dl/?mode=json）"
+                            rm -rf "${GO_TMP}"; exit 1
+                        }
+                        mv "${GO_TMP}/${TARBALL}" "${TARBALL_CACHE}"
+                        rm -rf "${GO_TMP}"
+                    fi
+
+                    # 每次都从已校验的 tarball 重新解压覆盖：GO_DIR 不作为可信持久状态
+                    echo "=== Extracting toolchain to ${GO_DIR} ==="
+                    rm -rf "${GO_TMP}"; mkdir -p "${GO_TMP}"
+                    tar -C "${GO_TMP}" -xzf "${TARBALL_CACHE}"
+                    rm -rf "${GO_DIR}"
+                    mv "${GO_TMP}/go" "${GO_DIR}"
+                    rm -rf "${GO_TMP}"
+                    "${GO_DIR}/bin/go" version
+
+                    # 清掉非当前版本的 tarball 与解压树：升版后旧版各占 66MB/500MB，只留在用的那份
+                    find "${GO_ROOT_DIR}" -maxdepth 1 -name 'go*.linux-amd64.tar.gz' ! -name "${TARBALL}" -exec rm -f {} + 2>/dev/null || true
+                    find "${GO_ROOT_DIR}" -maxdepth 1 -type d -name 'go[0-9]*' ! -name "go${GO_VERSION}" -exec rm -rf {} + 2>/dev/null || true
+                '''
+            }
+        }
+
+        stage('[source] 编译二进制 + 打包') {
             when { expression { params.MODE == 'source' } }
             steps {
                 dir('server_go') {
+                    // CGO_ENABLED=0 静态链接：产物不依赖 glibc/musl，可直接跑在 alpine 运行时镜像上
+                    // GOCACHE/GOMODCACHE 显式指到 workspace，跨构建复用（容器默认 HOME 可能不持久）
                     sh """
-                        tar -czf /tmp/src_bundle_${BUILD_NUMBER}.tar.gz \
-                            --exclude=tmp --exclude=bin --exclude=codegen-output \
-                            --exclude='config/config.*.yaml' --exclude='.git' --exclude='*.log' --exclude='*.md' .
+                        export PATH="\${WORKSPACE}/.go/go${GO_VERSION}/bin:\$PATH"
+                        export GOCACHE="\${WORKSPACE}/.go/cache"
+                        export GOMODCACHE="\${WORKSPACE}/.go/modcache"
+                        CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+                            -ldflags='-s -w' \
+                            -o qadmin_go ./cmd/server
+                        echo "=== binary size: \$(du -h qadmin_go | cut -f1) ==="
+
+                        # bundle 只含运行时三件套：二进制 + entrypoint + 瘦 Dockerfile(重命名成 Dockerfile 供 docker build 默认识别)
+                        rm -rf _bundle && mkdir -p _bundle
+                        cp qadmin_go docker-entrypoint.sh _bundle/
+                        cp Dockerfile.bin _bundle/Dockerfile
+                        tar -czf /tmp/src_bundle_${BUILD_NUMBER}.tar.gz -C _bundle .
                         mv /tmp/src_bundle_${BUILD_NUMBER}.tar.gz src_bundle.tar.gz
-                        echo "=== source bundle: \$(du -h src_bundle.tar.gz | cut -f1) ==="
+                        rm -rf _bundle
+                        echo "=== bundle: \$(du -h src_bundle.tar.gz | cut -f1) ==="
                     """
                 }
             }
@@ -41,8 +158,9 @@ pipeline {
             when { expression { params.MODE == 'image' } }
             steps {
                 dir('server_go') {
+                    // BUILDKIT 必开：Dockerfile 用 --mount=type=cache 缓存 GOMODCACHE/GOCACHE
                     sh """
-                        docker build --build-arg BUILD_TAG=${BUILD_NUMBER} -t ${IMAGE_NAME}:${BUILD_NUMBER} .
+                        DOCKER_BUILDKIT=1 docker build --build-arg BUILD_TAG=${BUILD_NUMBER} -t ${IMAGE_NAME}:${BUILD_NUMBER} .
                         echo "=== image size: \$(docker images ${IMAGE_NAME}:${BUILD_NUMBER} --format '{{.Size}}') ==="
                     """
                 }
@@ -97,7 +215,8 @@ pipeline {
 
     post {
         always {
-            sh "rm -rf server_go/src_bundle.tar.gz server_go/${IMAGE_NAME}.tar.zst"
+            // qadmin_go/_bundle 是 source 模式的编译产物；.go/ 下的工具链与 GOCACHE 故意保留（跨构建复用）
+            sh "rm -rf server_go/src_bundle.tar.gz server_go/${IMAGE_NAME}.tar.zst server_go/qadmin_go server_go/_bundle"
             sh "docker rmi ${IMAGE_NAME}:${BUILD_NUMBER} 2>/dev/null || true"
         }
         success { echo '部署成功' }

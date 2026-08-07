@@ -3,6 +3,11 @@ tmp/
 bin/
 *.exe
 *.log
+# Jenkins source 模式在 workspace 里编译出的二进制与 bundle 暂存目录：
+# 只用于 Dockerfile.bin 的瘦镜像装配（其上下文是解压出的 _src/，不受本文件影响），
+# 这里排掉是免得 image 模式(原 Dockerfile 有 builder stage 会自行编译)白传几十 MB 上下文
+qadmin_go
+_bundle/
 
 # 配置含密钥，走宿主机挂载，绝不进镜像
 config/config.*.yaml

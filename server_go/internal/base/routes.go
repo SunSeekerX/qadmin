@@ -20,7 +20,6 @@ import (
 	"server_go/internal/biz/sms"
 	"server_go/internal/biz/social"
 	"server_go/internal/biz/tenant"
-	"server_go/internal/biz/websocket"
 	rds "server_go/pkg/redis"
 	"server_go/pkg/types"
 	"server_go/pkg/utils"
@@ -348,8 +347,10 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 	// ========== 文件管理 ==========
 	file.RegisterRoutes(auth, db, perm)
 
-	// ========== WebSocket（websocket_enable: true 时生效）==========
-	websocket.RegisterRoutes(api, config.C.App.WebsocketEnable)
+	// WebSocket 不在此注册：ws 挂服务根 /ws（不带 api 前缀），统一由 internal/app/router.go 注册一次。
+	// 曾在此对 api 组重复注册一次（即 /api-go/ws）——nginx/vite 的 /ws-go 只反代到服务根 /ws，
+	// 那条路由无人可达，但 RegisterRoutes 内的 events.OnNotify 无去重，两次注册会让同一条站内信
+	// 被同进程消费两次、前端收到重复推送。[人工决策-2026-08-07 11:12:33]
 
 	// ========== 定时任务驱动（disable_cron 时不启动；与代理池 cron 一致用 ticker 自驱）==========
 	// mon_job：DB 驱动调度器，分钟桶分布式锁，跨后端恰好执行一次

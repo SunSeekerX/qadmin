@@ -17,6 +17,8 @@ app:
   token_period: 2592000
   disable_cron: true
   upload_path: ""
+  # WebSocket 站内信实时推送（关闭时前端退回 60s 轮询）。生产需 nginx 反代 /ws-go → 本端服务根 /ws
+  websocket_enable: false
   # 业务时区：日志时间戳、cron 触发、时间转换均使用此值，DB 始终存 UTC（默认 Asia/Shanghai）
   biz_timezone: "Asia/Shanghai"
 

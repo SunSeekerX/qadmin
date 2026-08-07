@@ -22,7 +22,7 @@ pipeline {
 
     parameters {
         choice(name: 'BACKEND', choices: ['nestjs', 'go', 'rust', 'py', 'php', 'java', 'kotlin', 'csharp'], description: '部署哪个后端')
-        choice(name: 'MODE', choices: ['source', 'image'], description: '构建位置: source=目标机构建(Jenkins 免 Docker) / image=Jenkins 构建发镜像')
+        choice(name: 'MODE', choices: ['source', 'image'], description: '构建位置: source=目标机构建(Jenkins 免 Docker；但 BACKEND=go 例外，见下) / image=Jenkins 构建发镜像。【go 特例】source 时改为 Jenkins 下载+校验 Go 工具链并本地编译二进制、目标机仅装配瘦镜像，故 Jenkins 需 curl/wget + sha256sum/shasum 且能出网；不满足请选 image')
         booleanParam(name: 'RESET_DATA', defaultValue: true, description: '清空 MySQL+Redis+ClickHouse 从种子重建(部署即全新)')
         choice(name: 'RUNTIME', choices: ['bun', 'node'], description: '[仅 nestjs] 运行时(默认 bun，对齐 server/Jenkinsfile): bun=Bun 单实例 / node=PM2 cluster')
         booleanParam(name: 'BUNDLE_UI', defaultValue: true, description: '[仅 nestjs] 合并前端进镜像(后端托管,单容器)')
@@ -37,6 +37,11 @@ pipeline {
         SSH_TARGET = 'us_1'
         BASE_DIR = '/data/docker/qadmin'
         RESET_DIR = '/data/docker/qadmin/_reset'
+        // [go][source] 编译用；与 server_go/go.mod 的 go 1.26 及 Dockerfile 的 golang:1.26-alpine 对齐。
+        // 改 GO_VERSION 必须同步改 GO_SHA256（linux-amd64 tarball 官方 sha256，取自
+        // https://go.dev/dl/?mode=json 对应版本的 files[].sha256），并与 server_go/Jenkinsfile 保持一致
+        GO_VERSION = '1.26.2'
+        GO_SHA256 = '990e6b4bbba816dc3ee129eaeaf4b42f17c2800b88a2166c265ac1a200262282'
     }
 
     stages {
@@ -195,10 +200,123 @@ pipeline {
             }
         }
 
-        // ==================== 其余 7 个后端(source): 打包源码 ====================
-        // 每个后端排除各自的构建产物目录(rust target / go tmp / java build 等)，避免 bundle 过大
+        // ==================== Go(source) 特例: Jenkins 编译二进制，不传源码 ====================
+        // [人工决策-2026-08-07 11:34:12] 见 server_go/deploy.sh 同标记。Go 的 source 语义是
+        // 「Jenkins 编译 + 目标机装配瘦镜像」，与其余 11 后端的「传源码目标机 build」不同：
+        // 目标机从零编译整个依赖树要好几分钟，而 Go 交叉编译零负担(CGO_ENABLED=0 静态)。
+        // Rust 不这么做（动态链接需 musl 改造 + target 缓存数 GB），它靠 Dockerfile 的 cache mount。
+        stage('[go][source] 编译二进制') {
+            when { expression { params.BACKEND == 'go' && params.MODE == 'source' } }
+            steps {
+                // 工具链装 workspace 内（Jenkins 在容器里跑，全局装的容器重建即丢）。
+                // 信任模型与 server_go/Jenkinsfile 逐字一致（两处必须同步，否则走不同 job 安全性不同）：
+                // 不缓存"已安装"这个结论，只缓存已校验的 tarball——每次构建复验 tarball 的 GO_SHA256，
+                // 再由验证过的字节重新解压覆盖 GO_DIR。「首次校验、之后永久信任」会让 workspace 里
+                // 一次被替换的同版本恶意 go 二进制长期生效（`go version` 骗得过），编译器是产物的信任根。
+                sh '''
+                    set -eu
+                    GO_ROOT_DIR="${WORKSPACE}/.go"
+                    GO_DIR="${GO_ROOT_DIR}/go${GO_VERSION}"
+                    GO_TMP="${GO_ROOT_DIR}/_tmp"
+                    TARBALL="go${GO_VERSION}.linux-amd64.tar.gz"
+                    TARBALL_CACHE="${GO_ROOT_DIR}/${TARBALL}"
+
+                    if command -v sha256sum >/dev/null 2>&1; then
+                        SUM="sha256sum"
+                    elif command -v shasum >/dev/null 2>&1; then
+                        SUM="shasum -a 256"
+                    else
+                        echo "ERROR: 需要 sha256sum 或 shasum 校验 Go 工具链完整性，两者均未安装"
+                        echo "  拒绝使用未校验的编译器（编译器是发布产物的信任根）"
+                        exit 1
+                    fi
+
+                    verify_tarball() {
+                        [ -f "${TARBALL_CACHE}" ] || return 1
+                        echo "${GO_SHA256}  ${TARBALL_CACHE}" | ${SUM} -c - >/dev/null 2>&1
+                    }
+
+                    mkdir -p "${GO_ROOT_DIR}"
+
+                    if verify_tarball; then
+                        echo "=== Cached tarball verified: ${TARBALL} ==="
+                    else
+                        if [ -f "${TARBALL_CACHE}" ]; then
+                            echo "=== Cached tarball failed verification, re-downloading ==="
+                            echo "  期望: ${GO_SHA256}"
+                            echo "  实际: $(${SUM} "${TARBALL_CACHE}" | awk '{print $1}')"
+                            rm -f "${TARBALL_CACHE}"
+                        fi
+
+                        if command -v curl >/dev/null 2>&1; then
+                            DL="curl -fsSL -o"
+                        elif command -v wget >/dev/null 2>&1; then
+                            DL="wget -q -O"
+                        else
+                            echo "ERROR: 需要 curl 或 wget 下载 Go 工具链，两者均未安装"
+                            echo "  请在 Jenkins 镜像中预装其一，或改用 MODE=image(目标机 docker build，不需要 Jenkins 侧 Go)"
+                            exit 1
+                        fi
+
+                        echo "=== Downloading Go ${GO_VERSION} ==="
+                        rm -rf "${GO_TMP}"; mkdir -p "${GO_TMP}"
+                        ${DL} "${GO_TMP}/${TARBALL}" "https://go.dev/dl/${TARBALL}" || {
+                            echo "ERROR: 下载 Go 工具链失败（检查 Jenkins 出网权限）"
+                            rm -rf "${GO_TMP}"; exit 1
+                        }
+                        echo "=== Verifying sha256 ==="
+                        echo "${GO_SHA256}  ${GO_TMP}/${TARBALL}" | ${SUM} -c - || {
+                            echo "ERROR: Go 工具链 sha256 校验失败，拒绝使用"
+                            echo "  期望: ${GO_SHA256}"
+                            echo "  实际: $(${SUM} "${GO_TMP}/${TARBALL}" | awk '{print $1}')"
+                            echo "  升 GO_VERSION 时须同步更新 GO_SHA256（取自 https://go.dev/dl/?mode=json）"
+                            rm -rf "${GO_TMP}"; exit 1
+                        }
+                        mv "${GO_TMP}/${TARBALL}" "${TARBALL_CACHE}"
+                        rm -rf "${GO_TMP}"
+                    fi
+
+                    # 每次都从已校验的 tarball 重新解压覆盖：GO_DIR 不作为可信持久状态
+                    echo "=== Extracting toolchain to ${GO_DIR} ==="
+                    rm -rf "${GO_TMP}"; mkdir -p "${GO_TMP}"
+                    tar -C "${GO_TMP}" -xzf "${TARBALL_CACHE}"
+                    rm -rf "${GO_DIR}"
+                    mv "${GO_TMP}/go" "${GO_DIR}"
+                    rm -rf "${GO_TMP}"
+                    "${GO_DIR}/bin/go" version
+
+                    # 清掉非当前版本的 tarball 与解压树：升版后旧版各占 66MB/500MB，只留在用的那份
+                    find "${GO_ROOT_DIR}" -maxdepth 1 -name 'go*.linux-amd64.tar.gz' ! -name "${TARBALL}" -exec rm -f {} + 2>/dev/null || true
+                    find "${GO_ROOT_DIR}" -maxdepth 1 -type d -name 'go[0-9]*' ! -name "go${GO_VERSION}" -exec rm -rf {} + 2>/dev/null || true
+                '''
+                dir('server_go') {
+                    sh """
+                        export PATH="\${WORKSPACE}/.go/go\${GO_VERSION}/bin:\$PATH"
+                        export GOCACHE="\${WORKSPACE}/.go/cache"
+                        export GOMODCACHE="\${WORKSPACE}/.go/modcache"
+                        CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+                            -ldflags='-s -w' \
+                            -o qadmin_go ./cmd/server
+                        echo "=== binary size: \$(du -h qadmin_go | cut -f1) ==="
+
+                        # bundle 只含运行时三件套；Dockerfile.bin 重命名成 Dockerfile 供 docker build 默认识别
+                        rm -rf _bundle && mkdir -p _bundle
+                        cp qadmin_go docker-entrypoint.sh _bundle/
+                        cp Dockerfile.bin _bundle/Dockerfile
+                        tar -czf /tmp/src_bundle_${BUILD_NUMBER}.tar.gz -C _bundle .
+                        mv /tmp/src_bundle_${BUILD_NUMBER}.tar.gz src_bundle.tar.gz
+                        rm -rf _bundle
+                        echo "=== bundle: \$(du -h src_bundle.tar.gz | cut -f1) ==="
+                    """
+                }
+            }
+        }
+
+        // ==================== 其余后端(source): 打包源码 ====================
+        // 每个后端排除各自的构建产物目录(rust target / java build 等)，避免 bundle 过大
+        // Go 走上面的特例 stage，不进这里
         stage('[backend][source] 打包源码') {
-            when { expression { params.BACKEND != 'nestjs' && params.MODE == 'source' } }
+            when { expression { params.BACKEND != 'nestjs' && params.BACKEND != 'go' && params.MODE == 'source' } }
             steps {
                 script {
                     def conf = backendConf(params.BACKEND)
@@ -252,6 +370,8 @@ pipeline {
         always {
             sh '''
                 rm -f server/qadmin_nest.tar.zst server/qadmin_nest_bun.tar.zst server/src_bundle.tar.gz
+                # server_go/qadmin_go 是 [go][source] 的编译产物；.go/ 下工具链与 GOCACHE 故意保留(跨构建复用)
+                rm -rf server_go/qadmin_go server_go/_bundle
                 rm -f server_go/qadmin_go.tar.zst server_go/src_bundle.tar.gz
                 rm -f server_rust/qadmin_rust.tar.zst server_rust/src_bundle.tar.gz
                 rm -f servers_ref/server_py/qadmin_py.tar.zst servers_ref/server_py/src_bundle.tar.gz
@@ -272,7 +392,7 @@ pipeline {
 //   buildArgs/buildEnv=image 模式的构建差异；srcExclude=source 模式打包时额外排除的构建产物目录
 def backendConf(backend) {
     def table = [
-        go:     [dir: 'server_go',                  deployDir: 'go',     image: 'qadmin_go',     buildArgs: "--build-arg BUILD_TAG=${BUILD_NUMBER}", buildEnv: '',                 srcExclude: "--exclude=tmp --exclude=bin"],
+        go:     [dir: 'server_go',                  deployDir: 'go',     image: 'qadmin_go',     buildArgs: "--build-arg BUILD_TAG=${BUILD_NUMBER}", buildEnv: 'DOCKER_BUILDKIT=1', srcExclude: "--exclude=tmp --exclude=bin"],
         rust:   [dir: 'server_rust',                deployDir: 'rust',   image: 'qadmin_rust',   buildArgs: '',                                       buildEnv: 'DOCKER_BUILDKIT=1', srcExclude: "--exclude=target"],
         py:     [dir: 'servers_ref/server_py',      deployDir: 'py',     image: 'qadmin_py',     buildArgs: '',                                       buildEnv: '',                 srcExclude: "--exclude=__pycache__ --exclude=.venv --exclude=venv --exclude='*.pyc'"],
         php:    [dir: 'servers_ref/server_php',     deployDir: 'php',    image: 'qadmin_php',    buildArgs: '',                                       buildEnv: '',                 srcExclude: "--exclude=vendor --exclude=runtime"],

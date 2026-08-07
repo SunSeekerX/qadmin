@@ -24,24 +24,22 @@ set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
-# 自举 flock：未持锁时用 flock 重入自身(-n 非阻塞，抢不到立即失败)
-# RESET_LOCKED 防止无限递归；flock 缺失时告警继续(不因缺工具阻断发布，但失去并发保护)
-# 注意不能写成 `exec flock ... || {报错}`：exec 成功即替换本进程，|| 分支永远执行不到，
-# 抢不到锁时的提示会丢失。故先用子进程探锁拿到退出码，确认能抢再 exec。
+# 并发互斥：fd 持锁，不重入自身。锁在 fd 9 上持有到进程退出(fd 关闭即自动释放)，
+# 无需 trap 清理，异常退出/被 kill 也不会残留死锁。
+# 刻意不用 `exec flock "$LOCK_FILE" "$0" "$@"` 重入：$0 是调用方给的相对名(Jenkins 用
+# `bash reset_data.sh` 调，$0 就是裸文件名)，flock 走 execvp 会在 PATH 里找它而不是当前目录，
+# 直接 "No such file or directory" 失败。fd 持锁没有这个问题，也不需要防递归的环境变量。
+# -n 非阻塞：抢不到即失败退出，不排队——数据重置不可回滚，排队只会让两次破坏性重置依次执行。
 LOCK_FILE="/var/lock/qadmin_reset_data.lock"
-if [ -z "${RESET_LOCKED:-}" ]; then
-    if command -v flock &> /dev/null; then
-        # fd 9 上探锁：抢得到立刻释放(子 shell 退出)，抢不到则 exit 1 走下面的报错分支
-        if ! ( flock -n 9 ) 9>"$LOCK_FILE"; then
-            echo "ERROR: 另一个 reset_data.sh 正在运行(锁: $LOCK_FILE)，拒绝并发执行"
-            echo "  数据重置不可回滚，并发会产生残缺的库。请确认上一次是否仍在跑，或已异常中断。"
-            exit 1
-        fi
-        export RESET_LOCKED=1
-        exec flock -n "$LOCK_FILE" "$0" "$@"
-    else
-        echo "WARN: flock 未安装，跳过并发保护(并发执行会导致数据残缺)"
+if command -v flock &> /dev/null; then
+    exec 9>"$LOCK_FILE"
+    if ! flock -n 9; then
+        echo "ERROR: 另一个 reset_data.sh 正在运行(锁: $LOCK_FILE)，拒绝并发执行"
+        echo "  数据重置不可回滚，并发会产生残缺的库。请确认上一次是否仍在跑，或已异常中断。"
+        exit 1
     fi
+else
+    echo "WARN: flock 未安装，跳过并发保护(并发执行会导致数据残缺)"
 fi
 ENV_FILE="${DIR}/.env.reset"
 INIT_SQL="${DIR}/init.sql"

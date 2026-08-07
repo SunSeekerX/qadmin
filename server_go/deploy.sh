@@ -29,10 +29,18 @@ DEPLOY_MODE="${4:-image}"
 # 与 reset_data.sh 的"拒绝"不同，这里阻塞等待：部署幂等且自带蓝绿回滚，排队执行结果收敛；
 # 超时上限 20min 防永久堆积。
 LOCK_FILE="/var/lock/qadmin_deploy_go.lock"
-if [ -z "${DEPLOY_LOCKED:-}" ] && command -v flock &> /dev/null; then
-    export DEPLOY_LOCKED=1
+if command -v flock &> /dev/null; then
+    # fd 持锁到进程退出(fd 关闭即释放)，无需 trap 清理，异常退出也不残留死锁。
+    # 不用 `exec flock ... "$0" "$@"` 重入：$0 是调用方给的相对名(Jenkins 用
+    # `bash deploy.sh` 调)，flock 走 execvp 会在 PATH 里找它而非当前目录，必然 ENOENT。
     echo "acquiring deploy lock (${LOCK_FILE}, timeout 20min)..."
-    exec flock -w 1200 "$LOCK_FILE" "$0" "$@"
+    exec 9>"$LOCK_FILE"
+    if ! flock -w 1200 9; then
+        echo "ERROR: 获取部署锁超时(20min)，另一次部署仍在进行中"
+        exit 1
+    fi
+else
+    echo "WARN: flock 未安装，跳过并发保护(并发部署会互相抢同一容器)"
 fi
 
 BASE_DIR="/data/docker/qadmin"

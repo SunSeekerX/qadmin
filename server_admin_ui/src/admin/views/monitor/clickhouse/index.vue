@@ -231,11 +231,12 @@
             </template>
           </el-table-column>
           <el-table-column label="表名" prop="tableName" min-width="280" show-overflow-tooltip />
+          <!-- 纯展示标签用 span + tag()：el-tag 渲染出来就是 <span class="el-tag">，class 一致视觉相同、0 组件实例 -->
           <el-table-column label="状态" width="100" align="center">
             <template #default="{ row }">
-              <el-tag :type="row.status === 'ok' ? 'success' : row.status === 'missing' ? 'danger' : 'warning'">
+              <span :class="tag({ type: row.status === 'ok' ? 'success' : row.status === 'missing' ? 'danger' : 'warning' })">
                 {{ row.status === 'ok' ? '一致' : row.status === 'missing' ? '缺失' : '漂移' }}
-              </el-tag>
+              </span>
             </template>
           </el-table-column>
           <el-table-column label="缺失列" width="80" align="right">
@@ -257,11 +258,12 @@
           <h4 class="text-sm font-semibold mt-4 mb-2">物化视图</h4>
           <el-table :data="schemaDiff.mvDiffs" border>
             <el-table-column label="视图名" prop="name" min-width="280" />
+            <!-- 纯展示标签用 span + tag()，同上 -->
             <el-table-column label="状态" width="100" align="center">
               <template #default="{ row }">
-                <el-tag :type="row.status === 'ok' ? 'success' : row.status === 'missing' ? 'danger' : 'warning'">
+                <span :class="tag({ type: row.status === 'ok' ? 'success' : row.status === 'missing' ? 'danger' : 'warning' })">
                   {{ row.status === 'ok' ? '一致' : row.status === 'missing' ? '缺失' : '漂移' }}
-                </el-tag>
+                </span>
               </template>
             </el-table-column>
             <el-table-column label="差异详情" min-width="400">
@@ -298,7 +300,10 @@
                 </el-table>
                 <h4 class="text-sm font-semibold mb-2">建表语句</h4>
                 <pre class="bg-gray-50 dark:bg-gray-800 p-3 rounded text-sm overflow-auto max-h-400px whitespace-pre-wrap">{{ row.createTableSql }}</pre>
-                <el-button class="mt-2" icon="CopyDocument" @click="copySchemaTable(row)">复制该表信息</el-button>
+                <!-- 纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
+                <div class="mt-2" @click="onSnapshotActionClick($event, row)">
+                  <button type="button" :class="btn()" data-act="copySchemaTable"><el-icon><CopyDocument /></el-icon><span>复制该表信息</span></button>
+                </div>
               </div>
             </template>
           </el-table-column>
@@ -336,9 +341,24 @@ import { formatDateTime } from '@/shared/libs/lib.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { copyToClipboard as copyToClipboardShared } from '@/admin/libs/modal.js'
 import useAppStore from '@/admin/store/modules/app.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
 
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
+
+// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+// 本页三张表无 tooltip / 行级二次确认（执行 DDL 的 popconfirm 在工具栏，不随行数增长），故不挂 TablePopperHost
+const { btn, tag } = useTablePopper(computed(() => appStore.size))
+
+// Schema 快照表展开区的动作委托（该表只有这一个动作）
+const onSnapshotActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl) return
+  if (actEl.classList.contains('is-disabled')) return
+  if (actEl.dataset.act === 'copySchemaTable') copySchemaTable(row)
+}
+
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
 const diffTableRef = ref(null)

@@ -58,18 +58,20 @@
           <span>{{ scope.row.expireTime ? formatDateTime(scope.row.expireTime) : '-' }}</span>
         </template>
       </el-table-column>
+      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
       <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-popconfirm v-if="hasPermiOr(['monitor:online:forceLogout'])" :title="`是否确认强退名称为&quot;${scope.row.userName}&quot;的用户?`" width="300" @confirm="handleForceLogout(scope.row)">
-            <template #reference>
-              <el-button type="danger" icon="Delete">强退</el-button>
-            </template>
-          </el-popconfirm>
+          <div @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['monitor:online:forceLogout'])" type="button" :class="btn({ type: 'danger' })" data-act="forceLogout"><el-icon><Delete /></el-icon><span>强退</span></button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
 
     <pagination v-show="total > 0" :total="total" v-model:page="pageNum" v-model:limit="pageSize" storage-key="monitor:online" />
+
+    <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
+    <TablePopperHost />
   </div>
 </template>
 
@@ -80,13 +82,32 @@ import * as pagePref from '@/admin/libs/page_pref.js'
 import * as modal from '@/admin/libs/modal.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import useAppStore from '@/admin/store/modules/app.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
+import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
 
 const { proxy } = getCurrentInstance()
 
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
-const isMobile = computed(() => useAppStore().device === 'mobile')
+const appStore = useAppStore()
+const isMobile = computed(() => appStore.device === 'mobile')
+
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+const { btn, openConfirm, resetTooltip, resetConfirm } = useTablePopper(computed(() => appStore.size))
+
+const actionHandlers = {
+  // 破坏性操作走共用单实例 popconfirm，文案与原 el-popconfirm 逐字一致
+  forceLogout: (row, el) => openConfirm(el, `是否确认强退名称为"${row.userName}"的用户?`, () => handleForceLogout(row), { width: 300 }),
+}
+
+const onActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl) return
+  if (actEl.classList.contains('is-disabled')) return
+  actionHandlers[actEl.dataset.act]?.(row, actEl)
+}
 
 const onlineList = ref([])
 const loading = ref(true)
@@ -117,6 +138,9 @@ const getList = async () => {
   const response = await initData(queryParams.value)
   loading.value = false
   if (!response) return
+  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  resetTooltip()
+  resetConfirm()
   onlineList.value = response.data.rows
   total.value = response.data.total
 }

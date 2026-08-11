@@ -81,21 +81,16 @@
           ></el-switch>
         </template>
       </el-table-column>
+      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
       <el-table-column width="280" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['monitor:job:edit'])">修改</el-button>
-          <el-popconfirm v-if="hasPermiOr(['monitor:job:remove'])" :title="`是否确认删除定时任务编号为&quot;${scope.row.jobId}&quot;的数据项?`" width="320" @confirm="handleDelete(scope.row)">
-            <template #reference>
-              <el-button type="danger" icon="Delete">删除</el-button>
-            </template>
-          </el-popconfirm>
-          <el-popconfirm v-if="hasPermiOr(['monitor:job:edit'])" :title="`确认要立即执行一次&quot;${scope.row.jobName}&quot;任务吗?`" width="300" @confirm="handleRun(scope.row)">
-            <template #reference>
-              <el-button type="info" icon="CaretRight">执行一次</el-button>
-            </template>
-          </el-popconfirm>
-          <el-button type="info" icon="View" @click="handleView(scope.row)" v-if="hasPermiOr(['monitor:job:query'])">任务详细</el-button>
-          <el-button type="info" icon="Operation" @click="handleJobLog(scope.row)" v-if="hasPermiOr(['monitor:job:query'])">调度日志</el-button>
+          <div @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['monitor:job:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="hasPermiOr(['monitor:job:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+            <button v-if="hasPermiOr(['monitor:job:edit'])" type="button" :class="btn({ type: 'info' })" data-act="run"><el-icon><CaretRight /></el-icon><span>执行一次</span></button>
+            <button v-if="hasPermiOr(['monitor:job:query'])" type="button" :class="btn({ type: 'info' })" data-act="view"><el-icon><View /></el-icon><span>任务详细</span></button>
+            <button v-if="hasPermiOr(['monitor:job:query'])" type="button" :class="btn({ type: 'info' })" data-act="jobLog"><el-icon><Operation /></el-icon><span>调度日志</span></button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -206,6 +201,9 @@
       </template>
     </el-dialog>
 
+    <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
+    <TablePopperHost />
+
     <el-dialog title="Cron表达式生成器" v-model="openCron" append-to-body destroy-on-close>
       <crontab ref="crontabRef" @hide="openCron = false" @fill="crontabFill" :expression="expression"></crontab>
     </el-dialog>
@@ -270,6 +268,8 @@ import * as pagePref from '@/admin/libs/page_pref.js'
 import * as modal from '@/admin/libs/modal.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import useAppStore from '@/admin/store/modules/app.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
+import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
 import { env } from '@/shared/libs/env.js'
 const router = useRouter()
@@ -277,7 +277,28 @@ const { proxy } = getCurrentInstance()
 const { sys_job_group, sys_job_status } = proxy.useDict('sys_job_group', 'sys_job_status')
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
-const isMobile = computed(() => useAppStore().device === 'mobile')
+const appStore = useAppStore()
+const isMobile = computed(() => appStore.device === 'mobile')
+
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+const { btn, openConfirm, resetTooltip, resetConfirm } = useTablePopper(computed(() => appStore.size))
+
+const actionHandlers = {
+  edit: (row) => handleUpdate(row),
+  view: (row) => handleView(row),
+  jobLog: (row) => handleJobLog(row),
+  // 破坏性/有副作用操作走共用单实例 popconfirm，文案与原 el-popconfirm 逐字一致
+  delete: (row, el) => openConfirm(el, `是否确认删除定时任务编号为"${row.jobId}"的数据项?`, () => handleDelete(row), { width: 320 }),
+  run: (row, el) => openConfirm(el, `确认要立即执行一次"${row.jobName}"任务吗?`, () => handleRun(row), { width: 300 }),
+}
+
+const onActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl) return
+  if (actEl.classList.contains('is-disabled')) return
+  actionHandlers[actEl.dataset.act]?.(row, actEl)
+}
 // 多租户开关：关闭时隐藏任务的租户范围选择
 const tenantEnable = env.tenantEnable
 
@@ -318,6 +339,9 @@ const getList = async () => {
   const response = await job.listJob(queryParams.value)
   loading.value = false
   if (!response) return
+  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  resetTooltip()
+  resetConfirm()
   jobList.value = response.data.rows
   total.value = response.data.total
 }

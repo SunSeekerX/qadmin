@@ -27,34 +27,35 @@
         <template #default="{ row }"><span class="cursor-pointer" @click="copy(row.name)">{{ row.name }}</span></template>
       </el-table-column>
       <el-table-column prop="description" label="描述" min-width="200" show-overflow-tooltip />
+      <!-- 纯展示标签用 span + tag()：el-tag 渲染出来就是 <span class="el-tag">，class 一致视觉相同、0 组件实例 -->
       <el-table-column label="状态" width="80">
         <template #default="{ row }">
-          <el-tag :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '启用' : '禁用' }}</el-tag>
+          <span :class="tag({ type: row.status === 1 ? 'success' : 'info' })">{{ row.status === 1 ? '启用' : '禁用' }}</span>
         </template>
       </el-table-column>
       <el-table-column label="内置" width="80">
         <template #default="{ row }">
-          <el-tag v-if="row.isBuiltin" type="warning">内置</el-tag>
+          <span v-if="row.isBuiltin" :class="tag({ type: 'warning' })">内置</span>
           <span v-else>-</span>
         </template>
       </el-table-column>
       <el-table-column prop="sort" label="排序" width="80" />
+      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
       <el-table-column label="操作" width="220" :fixed="isMobile ? false : 'right'">
         <template #default="{ row }">
-          <div class="action-btns space-y-1">
+          <div class="action-btns space-y-1" @click="onActionClick($event, row)">
             <div class="flex flex-wrap gap-1">
-              <el-button type="primary" @click="openDialog(row)" v-if="hasPermiOr(['biz:proxy:edit'])">编辑</el-button>
-              <el-button plain @click="openTestDialog(row)" v-if="hasPermiOr(['biz:proxy:edit'])">测试</el-button>
-              <el-popconfirm title="确定删除？" @confirm="handleDelete(row.id)" v-if="hasPermiOr(['biz:proxy:remove'])">
-                <template #reference>
-                  <el-button type="danger" plain>删除</el-button>
-                </template>
-              </el-popconfirm>
+              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit">编辑</button>
+              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ plain: true })" data-act="test">测试</button>
+              <button v-if="hasPermiOr(['biz:proxy:remove'])" type="button" :class="btn({ type: 'danger', plain: true })" data-act="delete">删除</button>
             </div>
           </div>
         </template>
       </el-table-column>
     </el-table>
+
+    <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
+    <TablePopperHost />
 
     <!-- 新增/编辑弹窗 -->
     <el-dialog v-model="dialogVisible" :title="editingId ? '编辑 TLS 指纹' : '新增 TLS 指纹'" :width="isMobile ? '95%' : '720px'">
@@ -166,12 +167,32 @@ import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import { copyToClipboard } from '@/admin/libs/modal.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
+import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
 import * as httpApis from '../http_api.js'
 
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
+
+// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+const { btn, tag, openConfirm, resetTooltip, resetConfirm } = useTablePopper(computed(() => appStore.size))
+
+const actionHandlers = {
+  edit: (row) => openDialog(row),
+  test: (row) => openTestDialog(row),
+  // 破坏性操作走共用单实例 popconfirm，文案与原 el-popconfirm 逐字一致
+  delete: (row, el) => openConfirm(el, '确定删除？', () => handleDelete(row.id), { width: 150, confirmButtonType: 'danger' }),
+}
+
+const onActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl) return
+  if (actEl.classList.contains('is-disabled')) return
+  actionHandlers[actEl.dataset.act]?.(row, actEl)
+}
 
 // [人工决策-2026-08-05 10:52:31] 复制收口到 admin/libs/modal.js 的 copyToClipboard(底层 shared/libs/clipboard.js)
 const copy = (val) => { if (val == null || val === '') return; copyToClipboard(String(val), { silent: true }) }
@@ -290,6 +311,9 @@ const fetchProfiles = async () => {
   const res = await httpApis.listTlsProfilesApi()
   loading.value = false
   if (!res) return
+  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  resetTooltip()
+  resetConfirm()
   if (res.data) profiles.value = res.data.rows ?? res.data ?? []
 }
 fetchProfiles()

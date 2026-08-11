@@ -93,14 +93,12 @@
       </el-table-column>
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])">修改</el-button>
-          <el-popconfirm v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:remove'])" :title="`是否确认删除角色编号为&quot;${scope.row.roleId}&quot;的数据项?`" width="320" @confirm="handleDelete(scope.row)">
-            <template #reference>
-              <el-button type="danger" icon="Delete">删除</el-button>
-            </template>
-          </el-popconfirm>
-          <el-button type="info" icon="CircleCheck" @click="handleDataScope(scope.row)" v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])">数据权限</el-button>
-          <el-button type="info" icon="User" @click="handleAuthUser(scope.row)" v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])">分配用户</el-button>
+          <div @click="onActionClick($event, scope.row)">
+            <button v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+            <button v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])" type="button" :class="btn({ type: 'info' })" data-act="dataScope"><el-icon><CircleCheck /></el-icon><span>数据权限</span></button>
+            <button v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])" type="button" :class="btn({ type: 'info' })" data-act="authUser"><el-icon><User /></el-icon><span>分配用户</span></button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -219,6 +217,9 @@
         </div>
       </template>
     </el-dialog>
+
+    <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
+    <TablePopperHost />
   </div>
 </template>
 
@@ -231,6 +232,8 @@ import * as modal from '@/admin/libs/modal.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
+import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
 
 const router = useRouter()
 const { proxy } = getCurrentInstance()
@@ -238,7 +241,27 @@ const { sys_normal_disable } = proxy.useDict('sys_normal_disable')
 
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
-const isMobile = computed(() => useAppStore().device === 'mobile')
+const appStore = useAppStore()
+const isMobile = computed(() => appStore.device === 'mobile')
+
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+const { btn, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
+
+const actionHandlers = {
+  edit: (row) => handleUpdate(row),
+  dataScope: (row) => handleDataScope(row),
+  authUser: (row) => handleAuthUser(row),
+  // 破坏性操作走共用单实例 popconfirm，文案与原 el-popconfirm 逐字一致
+  delete: (row, el) => openConfirm(el, `是否确认删除角色编号为"${row.roleId}"的数据项?`, () => handleDelete(row), { width: 320 }),
+}
+
+const onActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl) return
+  if (actEl.classList.contains('is-disabled')) return
+  actionHandlers[actEl.dataset.act]?.(row, actEl)
+}
 
 const roleList = ref([])
 const open = ref(false)
@@ -293,6 +316,8 @@ const getList = async () => {
   const response = await role.listRole(proxy.addDateRange(queryParams.value, dateRange.value))
   loading.value = false
   if (!response) return
+  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  resetConfirm()
   roleList.value = response.data.rows
   total.value = response.data.total
 }

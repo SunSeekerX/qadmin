@@ -84,9 +84,12 @@
           <span>{{ formatDateTime(scope.row.createTime) }}</span>
         </template>
       </el-table-column>
+      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
       <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="info" icon="View" @click="handleView(scope.row)" v-if="hasPermiOr(['monitor:job:query'])">详细</el-button>
+          <div @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['monitor:job:query'])" type="button" :class="btn({ type: 'info' })" data-act="view"><el-icon><View /></el-icon><span>详细</span></button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -142,6 +145,7 @@
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
 import { getJob } from '@/admin/libs/http_api.js'
 import { listJobLog, delJobLog, cleanJobLog } from '@/admin/libs/http_api.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
@@ -154,7 +158,24 @@ const { sys_common_status, sys_job_group } = proxy.useDict('sys_common_status', 
 
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
-const isMobile = computed(() => useAppStore().device === 'mobile')
+const appStore = useAppStore()
+const isMobile = computed(() => appStore.device === 'mobile')
+
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+// 本表无 tooltip / 二次确认，故不挂 TablePopperHost、不取 openConfirm
+const { btn } = useTablePopper(computed(() => appStore.size))
+
+const actionHandlers = {
+  view: (row) => handleView(row),
+}
+
+const onActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl) return
+  if (actEl.classList.contains('is-disabled')) return
+  actionHandlers[actEl.dataset.act]?.(row, actEl)
+}
 
 const jobLogList = ref([])
 const open = ref(false)

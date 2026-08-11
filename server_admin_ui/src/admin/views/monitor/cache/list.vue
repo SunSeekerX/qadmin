@@ -28,9 +28,12 @@
             ></el-table-column>
 
             <el-table-column label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
+            <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
             <el-table-column label="操作" align="center" class-name="small-padding fixed-width">
               <template #default="scope">
-                <el-button v-if="hasPermiOr(['monitor:cache:remove'])" type="danger" icon="Delete" @click="handleClearCacheName(scope.row)">删除</el-button>
+                <div @click="onNameActionClick($event, scope.row)">
+                  <button v-if="hasPermiOr(['monitor:cache:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="clearName"><el-icon><Delete /></el-icon><span>删除</span></button>
+                </div>
               </template>
             </el-table-column>
           </el-table>
@@ -56,9 +59,12 @@
             <el-table-column label="序号" width="60" type="index"></el-table-column>
             <el-table-column label="缓存键名" align="center" :show-overflow-tooltip="true" :formatter="keyFormatter">
             </el-table-column>
+            <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
             <el-table-column label="操作" align="center" class-name="small-padding fixed-width">
               <template #default="scope">
-                <el-button v-if="hasPermiOr(['monitor:cache:remove'])" type="danger" icon="Delete" @click="handleClearCacheKey(scope.row)">删除</el-button>
+                <div @click="onKeyActionClick($event, scope.row)">
+                  <button v-if="hasPermiOr(['monitor:cache:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="clearKey"><el-icon><Delete /></el-icon><span>删除</span></button>
+                </div>
               </template>
             </el-table-column>
           </el-table>
@@ -101,7 +107,31 @@
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import * as cache from '@/admin/libs/http_api.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
+import useAppStore from '@/admin/store/modules/app.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
 import * as modal from '@/admin/libs/modal.js'
+
+const appStore = useAppStore()
+
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+// 两张表无 tooltip / 二次确认（清理缓存原本就无二次确认），故不挂 TablePopperHost
+const { btn } = useTablePopper(computed(() => appStore.size))
+
+// 两张表各一套动作表：缓存名称表的行是对象、键名表的行是字符串
+const onNameActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl) return
+  if (actEl.classList.contains('is-disabled')) return
+  if (actEl.dataset.act === 'clearName') handleClearCacheName(row)
+}
+
+const onKeyActionClick = (event, cacheKey) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl) return
+  if (actEl.classList.contains('is-disabled')) return
+  if (actEl.dataset.act === 'clearKey') handleClearCacheKey(cacheKey)
+}
 
 const cacheNames = ref([])
 const cacheKeys = ref([])

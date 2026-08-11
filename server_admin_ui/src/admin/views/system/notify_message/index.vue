@@ -34,7 +34,7 @@
       <el-table-column label="内容" align="center" prop="templateContent" :show-overflow-tooltip="true" />
       <el-table-column label="状态" align="center" width="90">
         <template #default="scope">
-          <el-tag :type="scope.row.readStatus === '1' ? 'info' : 'danger'">{{ scope.row.readStatus === '1' ? '已读' : '未读' }}</el-tag>
+          <span :class="tag({ type: scope.row.readStatus === '1' ? 'info' : 'danger' })">{{ scope.row.readStatus === '1' ? '已读' : '未读' }}</span>
         </template>
       </el-table-column>
       <el-table-column label="时间" align="center" prop="createTime" width="210">
@@ -42,12 +42,10 @@
       </el-table-column>
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button v-if="scope.row.readStatus === '0'" type="info" @click="handleRead(scope.row)">标记已读</el-button>
-          <el-popconfirm title="是否确认删除该条消息？" width="240" @confirm="handleDelete(scope.row)">
-            <template #reference>
-              <el-button type="danger" icon="Delete">删除</el-button>
-            </template>
-          </el-popconfirm>
+          <div @click="onActionClick($event, scope.row)">
+            <button v-if="scope.row.readStatus === '0'" type="button" :class="btn({ type: 'info' })" data-act="read"><span>标记已读</span></button>
+            <button type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -60,6 +58,9 @@
       storage-key="system:notify_message"
       @pagination="getList"
     />
+
+    <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
+    <TablePopperHost />
   </div>
 </template>
 
@@ -70,12 +71,32 @@ import { formatDateTime } from '@/shared/libs/lib.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import useAppStore from '@/admin/store/modules/app.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
+import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
 
 const { proxy } = getCurrentInstance()
 
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
-const isMobile = computed(() => useAppStore().device === 'mobile')
+const appStore = useAppStore()
+const isMobile = computed(() => appStore.device === 'mobile')
+
+// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+const { btn, tag, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
+
+const actionHandlers = {
+  read: (row) => handleRead(row),
+  // 破坏性操作走共用单实例 popconfirm，文案与原 el-popconfirm 逐字一致
+  delete: (row, el) => openConfirm(el, '是否确认删除该条消息？', () => handleDelete(row), { width: 240 }),
+}
+
+const onActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl) return
+  if (actEl.classList.contains('is-disabled')) return
+  actionHandlers[actEl.dataset.act]?.(row, actEl)
+}
 
 const messageList = ref([])
 const loading = ref(true)
@@ -98,6 +119,8 @@ async function getList() {
   const response = await myNotifyList(queryParams.value)
   loading.value = false
   if (!response) return
+  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  resetConfirm()
   messageList.value = response.data.rows
   total.value = response.data.total
 }

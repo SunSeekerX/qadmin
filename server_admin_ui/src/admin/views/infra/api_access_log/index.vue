@@ -34,9 +34,10 @@
       <el-table-column label="请求地址" align="center" prop="requestUrl" :show-overflow-tooltip="true" />
       <el-table-column label="IP" align="center" prop="userIp" width="130" />
       <el-table-column label="HTTP" align="center" prop="status" width="70" />
+      <!-- 纯展示标签用 span + tag()：el-tag 渲染出来就是 <span class="el-tag">，class 一致视觉相同、0 组件实例 -->
       <el-table-column label="业务码" align="center" prop="resultCode" width="70">
         <template #default="scope">
-          <el-tag :type="scope.row.resultCode === 200 ? 'success' : 'danger'">{{ scope.row.resultCode }}</el-tag>
+          <span :class="tag({ type: scope.row.resultCode === 200 ? 'success' : 'danger' })">{{ scope.row.resultCode }}</span>
         </template>
       </el-table-column>
       <el-table-column label="耗时(ms)" align="center" prop="duration" width="90" />
@@ -63,13 +64,20 @@ import * as pagePref from '@/admin/libs/page_pref.js'
 import * as modal from '@/admin/libs/modal.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import useAppStore from '@/admin/store/modules/app.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
 
 const { proxy } = getCurrentInstance()
 
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
-const isMobile = computed(() => useAppStore().device === 'mobile')
+const appStore = useAppStore()
+const isMobile = computed(() => appStore.device === 'mobile')
+
+// 纯展示标签的 class [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+// 本表无行内按钮/tooltip/二次确认，故只取 tag、不挂 TablePopperHost
+const { tag } = useTablePopper(computed(() => appStore.size))
 
 const logList = ref([])
 const loading = ref(true)

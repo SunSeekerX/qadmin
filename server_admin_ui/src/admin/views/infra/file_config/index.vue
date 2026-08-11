@@ -20,33 +20,36 @@
     <el-table ref="tableRef" v-loading="loading" :data="configList" :max-height="tableMaxHeight">
       <el-table-column label="编号" align="center" prop="id" width="80" />
       <el-table-column label="配置名" align="center" prop="name" :show-overflow-tooltip="true" />
+      <!-- 纯展示标签用 span + tag()：el-tag 渲染出来就是 <span class="el-tag">，class 一致视觉相同、0 组件实例 -->
       <el-table-column label="存储类型" align="center" prop="storage" width="120">
         <template #default="scope">
-          <el-tag>{{ storageLabels[scope.row.storage] || scope.row.storage }}</el-tag>
+          <span :class="tag()">{{ storageLabels[scope.row.storage] || scope.row.storage }}</span>
         </template>
       </el-table-column>
       <el-table-column label="主配置" align="center" width="100">
         <template #default="scope">
-          <el-tag v-if="scope.row.master === '1'" type="success">主</el-tag>
-          <template v-else>
-            <el-button v-if="hasPermiOr(['infra:file-config:edit'])" type="primary" @click="handleSetMaster(scope.row)">设为主</el-button>
-          </template>
+          <span v-if="scope.row.master === '1'" :class="tag({ type: 'success' })">主</span>
+          <div v-else @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['infra:file-config:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="setMaster">设为主</button>
+          </div>
         </template>
       </el-table-column>
       <el-table-column label="创建时间" align="center" prop="createTime" width="210">
         <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
       </el-table-column>
+      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['infra:file-config:edit'])">修改</el-button>
-          <el-popconfirm v-if="hasPermiOr(['infra:file-config:remove'])" :title="`是否确认删除配置&quot;${scope.row.name}&quot;？`" width="280" @confirm="handleDelete(scope.row)">
-            <template #reference>
-              <el-button type="danger" icon="Delete">删除</el-button>
-            </template>
-          </el-popconfirm>
+          <div @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['infra:file-config:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="hasPermiOr(['infra:file-config:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
+
+    <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
+    <TablePopperHost />
 
     <pagination
       v-show="total > 0"
@@ -143,13 +146,34 @@ import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import * as modal from '@/admin/libs/modal.js'
 import useAppStore from '@/admin/store/modules/app.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
+import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
 
 const { proxy } = getCurrentInstance()
 
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
-const isMobile = computed(() => useAppStore().device === 'mobile')
+const appStore = useAppStore()
+const isMobile = computed(() => appStore.device === 'mobile')
+
+// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+const { btn, tag, openConfirm, resetTooltip, resetConfirm } = useTablePopper(computed(() => appStore.size))
+
+const actionHandlers = {
+  edit: (row) => handleUpdate(row),
+  setMaster: (row) => handleSetMaster(row),
+  // 破坏性操作走共用单实例 popconfirm，文案与原 el-popconfirm 逐字一致
+  delete: (row, el) => openConfirm(el, `是否确认删除配置"${row.name}"？`, () => handleDelete(row), { width: 280 }),
+}
+
+const onActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl) return
+  if (actEl.classList.contains('is-disabled')) return
+  actionHandlers[actEl.dataset.act]?.(row, actEl)
+}
 
 const storageLabels = { local: '本地', s3: 'S3 兼容', ftp: 'FTP', sftp: 'SFTP' }
 
@@ -179,6 +203,9 @@ async function getList() {
   const response = await listFileConfig(queryParams.value)
   loading.value = false
   if (!response) return
+  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  resetTooltip()
+  resetConfirm()
   configList.value = response.data.rows
   total.value = response.data.total
 }

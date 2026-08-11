@@ -24,7 +24,7 @@
       <el-table-column label="主题" align="center" prop="title" :show-overflow-tooltip="true" />
       <el-table-column label="状态" align="center" width="90">
         <template #default="scope">
-          <el-tag :type="statusTag(scope.row.sendStatus)">{{ statusLabel(scope.row.sendStatus) }}</el-tag>
+          <span :class="tag({ type: statusTag(scope.row.sendStatus) })">{{ statusLabel(scope.row.sendStatus) }}</span>
         </template>
       </el-table-column>
       <el-table-column label="失败原因" align="center" prop="errorMsg" :show-overflow-tooltip="true" />
@@ -49,11 +49,19 @@ import { listMailLog } from '@/admin/libs/http_api.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
+import useAppStore from '@/admin/store/modules/app.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
 
 const { proxy } = getCurrentInstance()
 
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
+const appStore = useAppStore()
+
+// 纯 HTML 标签的 class [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 本表只有状态标签一处、无 tooltip/popconfirm，故不引 TablePopperHost
+// tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+const { tag } = useTablePopper(computed(() => appStore.size))
 
 const logList = ref([])
 const loading = ref(true)

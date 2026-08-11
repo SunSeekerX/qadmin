@@ -71,17 +71,19 @@
           <span>{{ formatDateTime(scope.row.createTime) }}</span>
         </template>
       </el-table-column>
+      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
       <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['biz:nav:edit'])">修改</el-button>
-          <el-popconfirm v-if="hasPermiOr(['biz:nav:remove'])" :title="`是否确认删除&quot;${scope.row.id}&quot;的数据项？`" width="300" @confirm="handleDelete(scope.row)">
-            <template #reference>
-              <el-button type="danger" icon="Delete">删除</el-button>
-            </template>
-          </el-popconfirm>
+          <div @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['biz:nav:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="hasPermiOr(['biz:nav:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
+
+    <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
+    <TablePopperHost />
 
     <pagination
       v-show="total > 0"
@@ -135,6 +137,8 @@ import * as modal from '@/admin/libs/modal.js'
 import * as tab from '@/admin/libs/tab.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import useAppStore from '@/admin/store/modules/app.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
+import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
 import * as api from './http_api.js'
 
 const { proxy } = getCurrentInstance()
@@ -142,7 +146,25 @@ const { sys_normal_disable } = proxy.useDict('sys_normal_disable')
 
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
-const isMobile = computed(() => useAppStore().device === 'mobile')
+const appStore = useAppStore()
+const isMobile = computed(() => appStore.device === 'mobile')
+
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+const { btn, openConfirm, resetTooltip, resetConfirm } = useTablePopper(computed(() => appStore.size))
+
+const actionHandlers = {
+  edit: (row) => handleUpdate(row),
+  // 破坏性操作走共用单实例 popconfirm，文案与原 el-popconfirm 逐字一致
+  delete: (row, el) => openConfirm(el, `是否确认删除"${row.id}"的数据项？`, () => handleDelete(row), { width: 300 }),
+}
+
+const onActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl) return
+  if (actEl.classList.contains('is-disabled')) return
+  actionHandlers[actEl.dataset.act]?.(row, actEl)
+}
 
 const dataList = ref([])
 const open = ref(false)
@@ -189,6 +211,9 @@ async function getList() {
   const response = await api.listNavCategoryWebsites(route.params.id, queryParams.value)
   loading.value = false
   if (!response) return
+  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  resetTooltip()
+  resetConfirm()
   dataList.value = response.data.rows
   total.value = response.data.total
 }

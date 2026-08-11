@@ -38,9 +38,13 @@
         </el-table-column>
         <el-table-column label="自增值" prop="autoIncrement" width="120" align="right" sortable :sort-method="(a, b) => (Number(a.autoIncrement) || 0) - (Number(b.autoIncrement) || 0)" />
         <el-table-column label="注释" prop="tableComment" min-width="200" />
+        <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+             委托带 .stop：整表有 @row-click="openDetail"，与原 el-button 的 @click.stop 语义一致 -->
         <el-table-column label="操作" width="100" fixed="right">
           <template #default="{ row }">
-            <el-button plain @click.stop="showTrend(row.tableName)">趋势</el-button>
+            <div @click.stop="onActionClick($event, row)">
+              <button type="button" :class="btn({ plain: true })" data-act="trend">趋势</button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -241,9 +245,10 @@
 
       <el-table v-else-if="schemaDiff" :data="schemaDiff.statements" border :max-height="600">
         <el-table-column prop="index" label="#" width="60" align="center" />
+        <!-- 纯展示标签用 span + tag()：el-tag 渲染出来就是 <span class="el-tag">，class 一致视觉相同、0 组件实例 -->
         <el-table-column label="类型" width="110" align="center">
           <template #default="{ row }">
-            <el-tag :type="SCHEMA_DIFF_TAG[row.category] ?? 'info'">{{ SCHEMA_DIFF_LABEL[row.category] ?? row.category }}</el-tag>
+            <span :class="tag({ type: SCHEMA_DIFF_TAG[row.category] ?? 'info' })">{{ SCHEMA_DIFF_LABEL[row.category] ?? row.category }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="sql" label="语句" min-width="500">
@@ -268,11 +273,25 @@ import { formatDateTime, formatUtc } from '@/shared/libs/lib.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { copyToClipboard as copyToClipboardShared } from '@/admin/libs/modal.js'
 import useAppStore from '@/admin/store/modules/app.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
 
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
+
+// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+// 本页两张表无 tooltip / 二次确认，故不挂 TablePopperHost
+const { btn, tag } = useTablePopper(computed(() => appStore.size))
+
+// 表列表的动作委托（该表只有这一个动作）
+const onActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl) return
+  if (actEl.classList.contains('is-disabled')) return
+  if (actEl.dataset.act === 'trend') showTrend(row.tableName)
+}
 
 const viewMode = ref('tables')
 const loading = ref(false)

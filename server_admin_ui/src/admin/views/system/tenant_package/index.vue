@@ -31,9 +31,9 @@
       <el-table-column label="套餐名" align="center" prop="name" :show-overflow-tooltip="true" />
       <el-table-column label="状态" align="center" width="90">
         <template #default="scope">
-          <el-tag :type="scope.row.status === '0' ? 'success' : 'danger'">
+          <span :class="tag({ type: scope.row.status === '0' ? 'success' : 'danger' })">
             {{ scope.row.status === '0' ? '正常' : '停用' }}
-          </el-tag>
+          </span>
         </template>
       </el-table-column>
       <el-table-column label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
@@ -44,12 +44,10 @@
       </el-table-column>
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:tenant:edit'])">修改</el-button>
-          <el-popconfirm v-if="hasPermiOr(['system:tenant:remove'])" :title="`是否确认删除套餐&quot;${scope.row.name}&quot;？`" width="280" @confirm="handleDelete(scope.row)">
-            <template #reference>
-              <el-button type="danger" icon="Delete">删除</el-button>
-            </template>
-          </el-popconfirm>
+          <div @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['system:tenant:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="hasPermiOr(['system:tenant:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -99,6 +97,9 @@
         </div>
       </template>
     </el-dialog>
+
+    <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
+    <TablePopperHost />
   </div>
 </template>
 
@@ -111,12 +112,32 @@ import * as modal from '@/admin/libs/modal.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
+import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
 
 const { proxy } = getCurrentInstance()
 
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
-const isMobile = computed(() => useAppStore().device === 'mobile')
+const appStore = useAppStore()
+const isMobile = computed(() => appStore.device === 'mobile')
+
+// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+const { btn, tag, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
+
+const actionHandlers = {
+  edit: (row) => handleUpdate(row),
+  // 破坏性操作走共用单实例 popconfirm，文案与原 el-popconfirm 逐字一致
+  delete: (row, el) => openConfirm(el, `是否确认删除套餐"${row.name}"？`, () => handleDelete(row), { width: 280 }),
+}
+
+const onActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl) return
+  if (actEl.classList.contains('is-disabled')) return
+  actionHandlers[actEl.dataset.act]?.(row, actEl)
+}
 
 const packageList = ref([])
 const menuOptions = ref([])
@@ -148,6 +169,8 @@ async function getList() {
   const response = await listPackage(queryParams.value)
   loading.value = false
   if (!response) return
+  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  resetConfirm()
   packageList.value = response.data.rows
   total.value = response.data.total
 }

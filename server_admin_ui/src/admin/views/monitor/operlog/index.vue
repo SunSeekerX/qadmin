@@ -130,9 +130,12 @@
           <span>{{ scope.row.costTime }}毫秒</span>
         </template>
       </el-table-column>
+      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
       <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="info" icon="View" @click="handleView(scope.row, scope.index)" v-if="hasPermiOr(['monitor:operlog:query'])">详细</el-button>
+          <div @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['monitor:operlog:query'])" type="button" :class="btn({ type: 'info' })" data-act="view"><el-icon><View /></el-icon><span>详细</span></button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -202,6 +205,7 @@ import * as pagePref from '@/admin/libs/page_pref.js'
 import * as modal from '@/admin/libs/modal.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
 import ColumnSetting from '@/admin/components/ColumnSetting/index.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
 
@@ -209,7 +213,24 @@ const { proxy } = getCurrentInstance()
 const { sys_oper_type, sys_common_status } = proxy.useDict('sys_oper_type', 'sys_common_status')
 const operlogRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(operlogRef)
-const isMobile = computed(() => useAppStore().device === 'mobile')
+const appStore = useAppStore()
+const isMobile = computed(() => appStore.device === 'mobile')
+
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+// 本表无 tooltip / 行级二次确认（删除与清空的 popconfirm 在工具栏），故不挂 TablePopperHost
+const { btn } = useTablePopper(computed(() => appStore.size))
+
+const actionHandlers = {
+  view: (row) => handleView(row),
+}
+
+const onActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl) return
+  if (actEl.classList.contains('is-disabled')) return
+  actionHandlers[actEl.dataset.act]?.(row, actEl)
+}
 
 // 列设置：密集日志表列多，让用户自己收敛（选择列与操作列不可隐藏，故不进清单）。
 // storage-key 用 <域>:<位置> 风格，与分页器「按位置记忆」同口径

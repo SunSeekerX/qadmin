@@ -23,19 +23,23 @@
       <el-table-column label="方法" align="center" prop="requestMethod" width="80" />
       <el-table-column label="请求地址" align="center" prop="requestUrl" :show-overflow-tooltip="true" />
       <el-table-column label="异常类" align="center" prop="exceptionName" :show-overflow-tooltip="true" />
+      <!-- 纯展示标签用 span + tag()：el-tag 渲染出来就是 <span class="el-tag">，class 一致视觉相同、0 组件实例 -->
       <el-table-column label="处理状态" align="center" width="100">
         <template #default="scope">
-          <el-tag :type="processTag(scope.row.processStatus)">{{ processLabel(scope.row.processStatus) }}</el-tag>
+          <span :class="tag({ type: processTag(scope.row.processStatus) })">{{ processLabel(scope.row.processStatus) }}</span>
         </template>
       </el-table-column>
       <el-table-column label="时间" align="center" prop="createTime" width="210">
         <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
       </el-table-column>
+      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <el-button type="info" icon="View" @click="handleView(scope.row)">详情</el-button>
-          <el-button type="info" @click="handleProcess(scope.row, '1')" v-if="hasPermiOr(['infra:api-error-log:edit'])">已处理</el-button>
-          <el-button type="info" @click="handleProcess(scope.row, '2')" v-if="hasPermiOr(['infra:api-error-log:edit'])">忽略</el-button>
+          <div @click="onActionClick($event, scope.row)">
+            <button type="button" :class="btn({ type: 'info' })" data-act="view"><el-icon><View /></el-icon><span>详情</span></button>
+            <button v-if="hasPermiOr(['infra:api-error-log:edit'])" type="button" :class="btn({ type: 'info' })" data-act="processed">已处理</button>
+            <button v-if="hasPermiOr(['infra:api-error-log:edit'])" type="button" :class="btn({ type: 'info' })" data-act="ignored">忽略</button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -69,13 +73,33 @@ import * as pagePref from '@/admin/libs/page_pref.js'
 import * as modal from '@/admin/libs/modal.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
 
 const { proxy } = getCurrentInstance()
 
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
-const isMobile = computed(() => useAppStore().device === 'mobile')
+const appStore = useAppStore()
+const isMobile = computed(() => appStore.device === 'mobile')
+
+// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+// 本表无 tooltip / 二次确认，故不挂 TablePopperHost、不取 openConfirm
+const { btn, tag } = useTablePopper(computed(() => appStore.size))
+
+const actionHandlers = {
+  view: (row) => handleView(row),
+  processed: (row) => handleProcess(row, '1'),
+  ignored: (row) => handleProcess(row, '2'),
+}
+
+const onActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl) return
+  if (actEl.classList.contains('is-disabled')) return
+  actionHandlers[actEl.dataset.act]?.(row, actEl)
+}
 
 const logList = ref([])
 const loading = ref(true)

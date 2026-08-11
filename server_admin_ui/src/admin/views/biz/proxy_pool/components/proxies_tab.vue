@@ -59,7 +59,7 @@
                 </el-table-column>
                 <el-table-column label="熔断" width="100">
                   <template #default="{ row: s }">
-                    <el-tag :type="tools.CircuitStateMap[s.circuitState]?.type">{{ tools.CircuitStateMap[s.circuitState]?.label }}</el-tag>
+                    <span :class="tag({ type: tools.CircuitStateMap[s.circuitState]?.type })">{{ tools.CircuitStateMap[s.circuitState]?.label }}</span>
                   </template>
                 </el-table-column>
               </el-table>
@@ -90,11 +90,14 @@
                     <template #default="{ row: s }">{{ Number(s.errors) }}</template>
                   </el-table-column>
                 </el-table>
-                <el-button v-else @click="loadContextHistory(row)" :loading="row._chLoading">加载历史</el-button>
+                <!-- 展开区按钮同样走纯 HTML + 委托：expand 内容是懒建但展开后照样每行一份 -->
+                <div v-else @click="onActionClick($event, row)">
+                  <button type="button" :class="btn({ loading: row._chLoading })" data-act="loadContextHistory">加载历史</button>
+                </div>
               </div>
             </div>
-            <div v-else class="text-t-muted">
-              <el-button @click="loadContextStats(row)" :loading="row._contextLoading">加载统计</el-button>
+            <div v-else class="text-t-muted" @click="onActionClick($event, row)">
+              <button type="button" :class="btn({ loading: row._contextLoading })" data-act="loadContextStats">加载统计</button>
             </div>
           </div>
         </template>
@@ -107,7 +110,8 @@
       </el-table-column>
       <el-table-column label="等级" width="80">
         <template #default="{ row }">
-          <el-tag :type="tools.TierMap[row.tier]?.type">{{ tools.TierMap[row.tier]?.label ?? 'T' + row.tier }}</el-tag>
+          <!-- 纯展示标签用 span + tag()：el-tag 渲染出来就是 <span class="el-tag">，class 一致视觉相同、0 组件实例 -->
+          <span :class="tag({ type: tools.TierMap[row.tier]?.type })">{{ tools.TierMap[row.tier]?.label ?? 'T' + row.tier }}</span>
         </template>
       </el-table-column>
       <el-table-column label="权重" width="70">
@@ -115,7 +119,7 @@
       </el-table-column>
       <el-table-column label="分组" width="150">
         <template #default="{ row }">
-          <el-tag v-for="gid in (store.proxyGroupsMap.get(row.id) || [])" :key="gid" class="mr-1">{{ store.groupsMap.get(gid)?.name }}</el-tag>
+          <span v-for="gid in (store.proxyGroupsMap.get(row.id) || [])" :key="gid" :class="tag()" class="mr-1">{{ store.groupsMap.get(gid)?.name }}</span>
         </template>
       </el-table-column>
       <el-table-column label="状态" width="80">
@@ -124,13 +128,13 @@
             :model-value="row.status === 1"
             :loading="row._statusLoading"
             @change="(val) => handleToggleStatus(row, val)" />
-          <el-tag v-else-if="row.status !== 3" :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '启用' : '禁用' }}</el-tag>
-          <el-tag v-else type="danger">故障</el-tag>
+          <span v-else-if="row.status !== 3" :class="tag({ type: row.status === 1 ? 'success' : 'info' })">{{ row.status === 1 ? '启用' : '禁用' }}</span>
+          <span v-else :class="tag({ type: 'danger' })">故障</span>
         </template>
       </el-table-column>
       <el-table-column label="健康" width="80">
         <template #default="{ row }">
-          <el-tag :type="row.isHealthy === 1 ? 'success' : 'danger'">{{ row.isHealthy === 1 ? '健康' : '异常' }}</el-tag>
+          <span :class="tag({ type: row.isHealthy === 1 ? 'success' : 'danger' })">{{ row.isHealthy === 1 ? '健康' : '异常' }}</span>
         </template>
       </el-table-column>
       <el-table-column label="延迟" width="80">
@@ -142,22 +146,27 @@
       <el-table-column label="成功率" width="80">
         <template #default="{ row }">{{ tools.formatSuccessRate(row.totalRequests, row.successRequests) }}</template>
       </el-table-column>
+      <!-- 操作列用纯 HTML button + 整格委托 [人工决策-2026-08-08 12:54:53]
+           el-button 单个约 12+ 响应式单元(useDeprecated 的 watch + 3 次 inject + useFormSize/useFormItem
+           + 8 个 computed + useButtonCustomStyle)；渲染出来就是 <button class="el-button">，纯 HTML 挂同名
+           class 视觉逐像素一致(含 .el-button+.el-button 的 12px 间距)但 0 组件实例。
+           btn() 尺寸档位从 appStore.size 派生禁写死，否则导航栏尺寸开关对本列失效。
+           权限门禁 v-if="hasPermiOr([...])" 原样保留 —— 委托只改「怎么触发」，不碰「能不能看见」。
+           机制见 views/biz/libs/table_popper.js 头注释 -->
       <el-table-column label="操作" width="320" :fixed="isMobile ? false : 'right'">
         <template #default="{ row }">
-          <div class="action-btns space-y-1">
+          <div class="action-btns space-y-1" @click="onActionClick($event, row)">
             <div class="flex flex-wrap gap-1">
-              <el-button type="primary" @click="openDialog(row)" v-if="hasPermiOr(['biz:proxy:edit'])">编辑</el-button>
-              <el-button @click="handleCheckOne(row)" :loading="row._checking" v-if="hasPermiOr(['biz:proxy:edit'])">检查</el-button>
-              <el-button type="warning" @click="handleQualityCheck(row)" v-if="hasPermiOr(['biz:proxy:edit'])">质量检测</el-button>
+              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit">编辑</button>
+              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ loading: row._checking })" data-act="check">检查</button>
+              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ type: 'warning' })" data-act="qualityCheck">质量检测</button>
             </div>
             <div class="flex flex-wrap gap-1">
-              <el-button plain type="primary" @click="openStatsDialog(row)">统计</el-button>
-              <el-button plain type="success" @click="openStressDialog(row)" v-if="hasPermiOr(['biz:proxy:edit'])">压测</el-button>
-              <el-button plain @click="showHealthHistory(row)">健康历史</el-button>
-              <el-button v-if="row.status === 3 && hasPermiOr(['biz:proxy:edit'])" type="success" plain @click="handleRecoverProxy(row)">恢复</el-button>
-              <el-popconfirm title="确定删除？" @confirm="handleDelete(row.id)" v-if="hasPermiOr(['biz:proxy:remove'])">
-                <template #reference><el-button type="danger" plain>删除</el-button></template>
-              </el-popconfirm>
+              <button type="button" :class="btn({ type: 'primary', plain: true })" data-act="stats">统计</button>
+              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ type: 'success', plain: true })" data-act="stress">压测</button>
+              <button type="button" :class="btn({ plain: true })" data-act="healthHistory">健康历史</button>
+              <button v-if="row.status === 3 && hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ type: 'success', plain: true })" data-act="recover">恢复</button>
+              <button v-if="hasPermiOr(['biz:proxy:remove'])" type="button" :class="btn({ type: 'danger', plain: true })" data-act="delete">删除</button>
             </div>
           </div>
         </template>
@@ -194,8 +203,8 @@
           <el-table-column prop="url" label="URL" show-overflow-tooltip />
           <el-table-column label="健康" width="100">
             <template #default="{ row }">
-              <el-tag v-if="row._healthy === true" type="success">健康 {{ row._latencyMs }}ms</el-tag>
-              <el-tag v-else-if="row._healthy === false" type="danger">异常</el-tag>
+              <span v-if="row._healthy === true" :class="tag({ type: 'success' })">健康 {{ row._latencyMs }}ms</span>
+              <span v-else-if="row._healthy === false" :class="tag({ type: 'danger' })">异常</span>
               <span v-else class="text-t-muted text-sm">未检查</span>
             </template>
           </el-table-column>
@@ -346,7 +355,7 @@
           </el-table-column>
           <el-table-column label="状态" width="100">
             <template #default="{ row }">
-              <el-tag :type="qualityStatusType[row.status]">{{ qualityStatusLabel[row.status] }}</el-tag>
+              <span :class="tag({ type: qualityStatusType[row.status] })">{{ qualityStatusLabel[row.status] }}</span>
             </template>
           </el-table-column>
           <el-table-column label="HTTP" width="80">
@@ -421,6 +430,9 @@
       </div>
       </template>
     </el-dialog>
+
+    <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
+    <TablePopperHost />
   </div>
 </template>
 
@@ -434,6 +446,8 @@ import { formatDateTime, formatDateTimeShort } from '@/shared/libs/lib.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
+import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
 import * as httpApis from '../http_api.js'
 import { useProxyPoolStore } from '../store.js'
 import * as tools from '../tools.js'
@@ -446,6 +460,33 @@ const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
+
+// 操作列纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+// 本表没有 data-tip（无 el-tooltip 可收），故不取 tipDelegate；将来加提示时再接
+const { btn, tag, openConfirm, resetTooltip, resetConfirm } = useTablePopper(computed(() => appStore.size))
+
+const actionHandlers = {
+  edit: (row) => openDialog(row),
+  check: (row) => handleCheckOne(row),
+  qualityCheck: (row) => handleQualityCheck(row),
+  stats: (row) => openStatsDialog(row),
+  stress: (row) => openStressDialog(row),
+  healthHistory: (row) => showHealthHistory(row),
+  recover: (row) => handleRecoverProxy(row),
+  // 展开区（Per-Context 统计）的两个加载动作，与操作列共用同一张动作表
+  loadContextStats: (row) => loadContextStats(row),
+  loadContextHistory: (row) => loadContextHistory(row),
+  // 破坏性操作走共用单实例 popconfirm，文案与原 el-popconfirm 逐字一致
+  delete: (row, el) => openConfirm(el, '确定删除？', () => handleDelete(row.id), { width: 150, confirmButtonType: 'danger' }),
+}
+
+const onActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl) return
+  if (actEl.classList.contains('is-disabled')) return
+  actionHandlers[actEl.dataset.act]?.(row, actEl)
+}
 
 const selectedRows = ref([])
 const checkingAll = ref(false)
@@ -464,6 +505,14 @@ const filteredList = computed(() => {
     if (filterHealth.value !== '' && p.isHealthy !== filterHealth.value) return false
     return true
   })
+})
+
+// 行集合变化后清共用弹层的行内锚点：本表数据是 store 派生的 computed（没有本地 list.value = 赋值点），
+// 故靠 watch 行数/首尾 id 变化来兜。锚点是行内 DOM，行被卸载后成游离节点，
+// 弹层会留在原地或跳到左上角（tooltip 单实例的固有约束，见 views/biz/libs/table_popper.js）
+watch(() => filteredList.value.map(p => p.id).join(','), () => {
+  resetTooltip()
+  resetConfirm()
 })
 
 // 弹窗

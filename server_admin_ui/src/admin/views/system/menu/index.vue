@@ -60,13 +60,11 @@
       </el-table-column>
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width">
         <template #default="scope">
-          <el-button type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-if="hasPermiOr(['system:menu:edit'])">修改</el-button>
-          <el-button type="primary" icon="Plus" @click="handleAdd(scope.row)" v-if="hasPermiOr(['system:menu:add'])">新增</el-button>
-          <el-popconfirm v-if="hasPermiOr(['system:menu:remove'])" :title="`是否确认删除名称为&quot;${scope.row.menuName}&quot;的数据项?`" width="300" @confirm="handleDelete(scope.row)">
-            <template #reference>
-              <el-button type="danger" icon="Delete">删除</el-button>
-            </template>
-          </el-popconfirm>
+          <div @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['system:menu:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="hasPermiOr(['system:menu:add'])" type="button" :class="btn({ type: 'primary' })" data-act="add"><el-icon><Plus /></el-icon><span>新增</span></button>
+            <button v-if="hasPermiOr(['system:menu:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -258,6 +256,9 @@
         </div>
       </template>
     </el-dialog>
+
+    <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
+    <TablePopperHost />
   </div>
 </template>
 
@@ -268,10 +269,31 @@ import * as modal from '@/admin/libs/modal.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import IconSelect from '@/admin/components/IconSelect/index.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
+import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
+import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
 
 const { proxy } = getCurrentInstance()
-const isMobile = computed(() => useAppStore().device === 'mobile')
+const appStore = useAppStore()
+const isMobile = computed(() => appStore.device === 'mobile')
 const { sys_show_hide, sys_normal_disable } = proxy.useDict('sys_show_hide', 'sys_normal_disable')
+
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
+const { btn, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
+
+const actionHandlers = {
+  edit: (row) => handleUpdate(row),
+  add: (row) => handleAdd(row),
+  // 破坏性操作走共用单实例 popconfirm，文案与原 el-popconfirm 逐字一致
+  delete: (row, el) => openConfirm(el, `是否确认删除名称为"${row.menuName}"的数据项?`, () => handleDelete(row), { width: 300 }),
+}
+
+const onActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl) return
+  if (actEl.classList.contains('is-disabled')) return
+  actionHandlers[actEl.dataset.act]?.(row, actEl)
+}
 
 const menuList = ref([])
 const open = ref(false)
@@ -304,6 +326,8 @@ const getList = async () => {
   const response = await systemMenu.listMenu(queryParams.value)
   loading.value = false
   if (!response) return
+  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  resetConfirm()
   menuList.value = proxy.handleTree(response.data, 'menuId')
 }
 /** 查询菜单下拉树结构 */
@@ -367,6 +391,8 @@ function handleAdd(row) {
 }
 /** 展开/折叠操作 */
 function toggleExpandAll() {
+  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  resetConfirm()
   refreshTable.value = false
   isExpandAll.value = !isExpandAll.value
   nextTick(() => {

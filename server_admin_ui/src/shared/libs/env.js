@@ -25,4 +25,5 @@ export const env = {
   // 版本
   appVersion: import.meta.env.VITE_APP_VERSION,
   buildHash: import.meta.env.VITE_BUILD_HASH,
+  buildTime: import.meta.env.VITE_BUILD_TIME,
 }

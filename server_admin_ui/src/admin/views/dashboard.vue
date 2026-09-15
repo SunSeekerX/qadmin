@@ -293,15 +293,6 @@
     </el-row>
     </template>
     <el-empty v-else :image-size="120" description="欢迎使用，当前账号无监控查看权限" />
-
-    <!-- 右下角 Build Info -->
-    <div class="fixed bottom-4 right-4 z-50 bg-gradient-to-br from-slate-700 to-blue-500 text-white p-3 rounded-md shadow-lg min-w-48">
-      <div class="text-sm leading-6">
-        <p class="m-0 overflow-hidden text-ellipsis whitespace-nowrap">Version: {{ buildVersion }}</p>
-        <p class="m-0 overflow-hidden text-ellipsis whitespace-nowrap">Build Time: {{ buildTime }}</p>
-        <p class="m-0 overflow-hidden text-ellipsis whitespace-nowrap">Build Hash: {{ buildHash }}</p>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -314,11 +305,8 @@ import { getDashboardApi } from '@/admin/libs/http_api.js'
 import { storage, SysKeys } from '@/shared/libs/storage/index.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 
-const buildVersion = ref('Loading...')
-const buildTime = ref('Loading...')
 // 首页仪表盘暴露运维监控数据（server/mysql/redis/host/进程），需 monitor:dashboard:query；无权限则不拉取、显示欢迎态
 const hasDashboardPerm = hasPermiOr(['monitor:dashboard:query'])
-const buildHash = ref('Loading...')
 const server = ref({})
 const mysql = ref({})
 const redis = ref({})
@@ -637,26 +625,6 @@ const renderCharts = () => {
 
 // ========== 数据加载 ==========
 
-const parseBuildField = (text, key) => {
-  const line = text.split('\n').find((l) => l.startsWith(key + ':'))
-  return line ? line.slice(key.length + 1).trim() : null
-}
-
-const loadBuildInfo = () => {
-  fetch('/build-info.txt')
-    .then((response) => response.text())
-    .then((text) => {
-      buildVersion.value = parseBuildField(text, 'Version') || '-'
-      buildTime.value = parseBuildField(text, 'Build Time') || '-'
-      buildHash.value = parseBuildField(text, 'Build Hash') || '-'
-    })
-    .catch(() => {
-      buildVersion.value = 'Failed to load'
-      buildTime.value = 'Failed to load'
-      buildHash.value = 'Failed to load'
-    })
-}
-
 const loadData = async () => {
   const res = await getDashboardApi()
   if (!res) return
@@ -710,7 +678,6 @@ const startRefresh = () => { if (!refreshTimer) refreshTimer = setInterval(() =>
 const stopRefresh = () => { if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null } }
 
 onMounted(() => {
-  loadBuildInfo()
   window.addEventListener('resize', handleResize)
   // 无 monitor:dashboard:query 权限：不拉取也不轮询运维数据（后端同样已挂守卫，前端这里避免无谓 403 + 显示欢迎态）
   if (hasDashboardPerm) {

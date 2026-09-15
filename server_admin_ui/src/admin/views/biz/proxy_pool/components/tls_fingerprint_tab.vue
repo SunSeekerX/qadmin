@@ -109,7 +109,8 @@
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleSubmit" :loading="submitting">确定</el-button>
+        <el-button type="primary" plain @click="handleSubmit(false)" :loading="submitting">保存</el-button>
+        <el-button type="primary" @click="handleSubmit(true)" :loading="submitting">保存并且关闭</el-button>
       </template>
     </el-dialog>
 
@@ -345,7 +346,8 @@ const buildPayload = () => {
   return data
 }
 
-const handleSubmit = async () => {
+// closeAfter=true 保存后关弹窗；false 只保存、留在弹窗继续改（新建成功后切成编辑态）
+const handleSubmit = async (closeAfter = true) => {
   if (!form.value.name?.trim()) { ElMessage.error('请填写名称'); return }
   submitting.value = true
   const payload = buildPayload()
@@ -355,11 +357,12 @@ const handleSubmit = async () => {
   } else {
     const res = await httpApis.createTlsProfileApi(payload)
     if (!res || res.code !== 200) { submitting.value = false; return }
+    if (res.data?.id) editingId.value = res.data.id
   }
-  ElMessage.success('操作成功')
-  dialogVisible.value = false
+  ElMessage.success('保存成功')
   submitting.value = false
   fetchProfiles()
+  if (closeAfter) dialogVisible.value = false
 }
 
 // ========== 删除 ==========

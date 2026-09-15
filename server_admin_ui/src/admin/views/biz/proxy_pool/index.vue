@@ -42,7 +42,8 @@
         <TransportConfigForm v-model="transportForm" :inherited="{}" />
         <template #footer>
           <el-button @click="transportDialogVisible = false">取消</el-button>
-          <el-button type="primary" @click="handleSaveTransport" :loading="transportSaving">保存</el-button>
+          <el-button type="primary" plain @click="handleSaveTransport(false)" :loading="transportSaving">保存</el-button>
+          <el-button type="primary" @click="handleSaveTransport(true)" :loading="transportSaving">保存并且关闭</el-button>
         </template>
       </el-dialog>
     </template>
@@ -106,14 +107,15 @@ const openTransportDialog = () => {
   transportDialogVisible.value = true
 }
 
-const handleSaveTransport = async () => {
+// closeAfter=true 保存后关弹窗；false 只保存、留在弹窗继续改
+const handleSaveTransport = async (closeAfter = true) => {
   transportSaving.value = true
   const res = await httpApis.updateTransportConfigApi(transportForm.value)
   transportSaving.value = false
   if (res.code !== 200) return
   store.transportConfig = res.data ?? transportForm.value
   ElMessage.success('保存成功')
-  transportDialogVisible.value = false
+  if (closeAfter) transportDialogVisible.value = false
 }
 
 onMounted(() => {

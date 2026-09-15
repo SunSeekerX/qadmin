@@ -32,9 +32,9 @@
     </div>
 
     <!-- 表格 -->
-    <el-table :fit="false" ref="tableRef" :data="filteredList" :row-key="row => row.id" v-loading="store.initLoading" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" border>
-      <el-table-column type="selection" width="50" />
-      <el-table-column type="expand">
+    <el-table :fit="false" ref="tableRef" :data="filteredList" :row-key="row => row.id" v-loading="store.initLoading" :expand-row-keys="expandedRows" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" @expand-change="handleExpandChange" border>
+      <el-table-column type="selection" :width="TBL_SELECTION_WIDTH" />
+      <el-table-column type="expand" width="1" :class-name="TBL_EXPAND_HIDDEN_CLASS">
         <template #default="{ row }">
           <div class="px-4 py-3">
             <div v-if="row._contextStats || row._contextUnavailable" class="text-sm">
@@ -100,6 +100,11 @@
               <button type="button" :class="btn({ loading: row._contextLoading })" data-act="loadContextStats">加载统计</button>
             </div>
           </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="ID" :width="TBL_EXPAND_ID_WIDTH" align="center" :class-name="TBL_EXPAND_ID_CLASS" :label-class-name="TBL_EXPAND_ID_CLASS">
+        <template #default="{ row }">
+          <TableExpandId :id="row.id" :expanded="isRowExpanded(row.id)" @toggle="toggleRowExpand(row)" />
         </template>
       </el-table-column>
       <el-table-column prop="name" label="名称" min-width="120">
@@ -289,7 +294,8 @@
       <template #footer>
         <el-button text type="info" @click="resetProxyForm" class="!float-left">重置为默认</el-button>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleSubmit" :loading="submitting">确定</el-button>
+        <el-button type="primary" plain @click="handleSubmit(false)" :loading="submitting">保存</el-button>
+        <el-button type="primary" @click="handleSubmit(true)" :loading="submitting">保存并且关闭</el-button>
       </template>
     </el-dialog>
 
@@ -444,6 +450,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { echarts, chartDarkMode, getChartColors } from '@/shared/libs/echarts.js'
 import { formatDateTime, formatDateTimeShort } from '@/shared/libs/lib.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
+import { useTableExpand, TBL_SELECTION_WIDTH, TBL_EXPAND_ID_WIDTH, TBL_EXPAND_HIDDEN_CLASS, TBL_EXPAND_ID_CLASS } from '@/admin/libs/table_expand.js'
+import TableExpandId from '@/admin/components/TableExpandId/index.vue'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
@@ -459,6 +467,7 @@ const store = useProxyPoolStore()
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 const tableRef = ref(null)
+const { expandedRows, isRowExpanded, handleExpandChange, toggleRowExpand } = useTableExpand(tableRef)
 const tableMaxHeight = useTableMaxHeight(tableRef)
 
 // 操作列纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
@@ -682,7 +691,8 @@ const openDialog = (row) => {
   dialogVisible.value = true
 }
 
-const handleSubmit = async () => {
+// closeAfter=true 保存后关弹窗；false 只保存、留在弹窗继续改（新建成功后切成编辑态）
+const handleSubmit = async (closeAfter = true) => {
   if (!form.value.name?.trim()) { ElMessage.error('请填写名称'); return }
   if (!form.value.url?.trim()) { ElMessage.error('请填写 URL'); return }
 
@@ -699,6 +709,7 @@ const handleSubmit = async () => {
     const res = await httpApis.createProxyApi(data)
     if (res.code !== 200) ok = false
     proxyId = res.data?.id
+    if (proxyId) editingId.value = proxyId
   }
   if (!ok) { submitting.value = false; return }
   // setProxyGroups=edit 权限：无 edit 权限不发该请求（分组字段也已隐藏），消除半成功
@@ -707,10 +718,10 @@ const handleSubmit = async () => {
     const groupRes = await httpApis.setProxyGroupsApi(proxyId, groupIds)
     if (groupRes.code !== 200) groupOk = false
   }
-  groupOk ? ElMessage.success('操作成功') : ElMessage.warning('代理已保存，但分组设置失败')
-  dialogVisible.value = false
+  groupOk ? ElMessage.success('保存成功') : ElMessage.warning('代理已保存，但分组设置失败')
   submitting.value = false
   store.refreshInit()
+  if (closeAfter) dialogVisible.value = false
 }
 
 const handleDelete = async (id) => {

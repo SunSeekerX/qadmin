@@ -1,0 +1,323 @@
+// 表格多选 / 展开+ID 统一控件样式（亮/暗色与主题 token 自适应）
+// 多选：命中 EP 自带 .el-table-column--selection，全站 el-table 自动生效
+// 展开+ID：配合 TableExpandId 组件 + class tbl-expand-hidden / tbl-expand-id-col
+// 颜色一律走 --admin-* / --t-* / --el-color-primary*，禁止写死亮色 hex/rgba
+
+$tbl-ctrl-size: 29px;
+$tbl-ctrl-inner: 15px;
+$tbl-ctrl-check-w: 4px;
+$tbl-ctrl-check-h: 8px;
+
+// 热区：默认低调描边；hover/激活用主色但克制（暗色另压一档，见文末 html.dark）
+@mixin tbl-ctrl-chip {
+  background: var(--admin-bg-surface, var(--t-bg-surface, var(--el-bg-color)));
+  box-shadow: 0 0 0 1px var(--admin-border, var(--t-border, var(--el-border-color)));
+  transition: background-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+@mixin tbl-ctrl-chip-hover {
+  color: var(--el-color-primary);
+  box-shadow: 0 0 0 1px var(--el-color-primary-light-5, var(--el-color-primary));
+}
+
+@mixin tbl-ctrl-chip-active {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9, color-mix(in srgb, var(--el-color-primary) 14%, var(--admin-bg-surface, var(--t-bg-surface))));
+  box-shadow: 0 0 0 1px var(--el-color-primary-light-5, var(--el-color-primary));
+}
+
+// ---------- 多选圆形热区（全局） ----------
+.el-table {
+  .el-table-column--selection .cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    overflow: visible;
+  }
+
+  td.el-table-column--selection,
+  th.el-table-column--selection {
+    overflow: visible;
+  }
+
+  // small 档写死 height:24 / inner:12，必须带 .el-checkbox--small 提权
+  .el-table-column--selection .el-checkbox,
+  .el-table-column--selection .el-checkbox.el-checkbox--small {
+    --el-checkbox-height: #{$tbl-ctrl-size};
+    --el-checkbox-input-width: #{$tbl-ctrl-inner};
+    --el-checkbox-input-height: #{$tbl-ctrl-inner};
+    height: $tbl-ctrl-size !important;
+    width: $tbl-ctrl-size !important;
+    min-height: $tbl-ctrl-size;
+    margin: 0 !important;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    overflow: visible;
+    @include tbl-ctrl-chip;
+  }
+
+  .el-table-column--selection .el-checkbox:hover,
+  .el-table-column--selection .el-checkbox.el-checkbox--small:hover {
+    @include tbl-ctrl-chip-hover;
+  }
+
+  .el-table-column--selection .el-checkbox.is-checked,
+  .el-table-column--selection .el-checkbox.is-indeterminate,
+  .el-table-column--selection .el-checkbox.el-checkbox--small.is-checked,
+  .el-table-column--selection .el-checkbox.el-checkbox--small.is-indeterminate {
+    @include tbl-ctrl-chip-active;
+  }
+
+  .el-table-column--selection .el-checkbox__input {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 0;
+    height: $tbl-ctrl-inner;
+    width: $tbl-ctrl-inner;
+    margin: 0;
+    overflow: visible;
+  }
+
+  .el-table-column--selection .el-checkbox__inner,
+  .el-table-column--selection .el-checkbox--small .el-checkbox__inner {
+    width: $tbl-ctrl-inner !important;
+    height: $tbl-ctrl-inner !important;
+    border-radius: 3px;
+    box-sizing: border-box;
+  }
+
+  // EP after 用 top/left:50%+translate 居中，只放大勾尺寸，禁止写死 left/top
+  .el-table-column--selection .el-checkbox__inner::after,
+  .el-table-column--selection .el-checkbox--small .el-checkbox__inner::after {
+    width: $tbl-ctrl-check-w !important;
+    height: $tbl-ctrl-check-h !important;
+    border-width: 0 2px 2px 0 !important;
+  }
+
+  .el-table-column--selection .el-checkbox__input.is-indeterminate .el-checkbox__inner::before,
+  .el-table-column--selection .el-checkbox--small .el-checkbox__input.is-indeterminate .el-checkbox__inner::before {
+    top: 50% !important;
+    left: 0 !important;
+    right: 0 !important;
+    height: 2px !important;
+    transform: translateY(-50%) scaleX(0.55) !important;
+  }
+}
+
+// ---------- 展开列隐藏 + 自定义展开按钮 / ID ----------
+.el-table {
+  .tbl-expand-hidden,
+  .tbl-expand-hidden .cell {
+    width: 0 !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    overflow: hidden;
+  }
+
+  .tbl-expand-hidden .el-table__expand-icon {
+    display: none;
+  }
+
+  .tbl-expand-id-col .cell {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+}
+
+.tbl-expand-id-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.tbl-expand-id-label {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--admin-text-muted, var(--t-text-muted));
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tbl-expand-id-label:hover {
+  color: var(--el-color-primary);
+  text-decoration: underline;
+}
+
+.tbl-expand-id-label.is-static {
+  cursor: default;
+}
+
+.tbl-expand-id-label.is-static:hover {
+  color: var(--admin-text-muted, var(--t-text-muted));
+  text-decoration: none;
+}
+
+.tbl-expand-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: $tbl-ctrl-size;
+  height: $tbl-ctrl-size;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 9999px;
+  line-height: 0;
+  color: var(--admin-text-muted, var(--t-text-muted));
+  cursor: pointer;
+  @include tbl-ctrl-chip;
+}
+
+.tbl-expand-btn .el-icon {
+  transition: transform 0.15s ease;
+}
+
+.tbl-expand-btn:hover {
+  @include tbl-ctrl-chip-hover;
+}
+
+.tbl-expand-btn:active {
+  transform: scale(0.96);
+}
+
+.tbl-expand-btn.is-expanded {
+  @include tbl-ctrl-chip-active;
+}
+
+.tbl-expand-btn.is-expanded .el-icon {
+  transform: rotate(90deg);
+}
+
+
+// ---------- el-table-v2 手写勾选（无 type=selection，靠 class 对齐圆形热区） ----------
+.el-table-v2 .tbl-v2-check.el-checkbox,
+.el-table-v2 .tbl-v2-check.el-checkbox.el-checkbox--small {
+  --el-checkbox-height: #{$tbl-ctrl-size};
+  --el-checkbox-input-width: #{$tbl-ctrl-inner};
+  --el-checkbox-input-height: #{$tbl-ctrl-inner};
+  height: $tbl-ctrl-size !important;
+  width: $tbl-ctrl-size !important;
+  min-height: $tbl-ctrl-size;
+  margin: 0 !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  overflow: visible;
+  @include tbl-ctrl-chip;
+}
+.el-table-v2 .tbl-v2-check.el-checkbox:hover,
+.el-table-v2 .tbl-v2-check.el-checkbox.el-checkbox--small:hover {
+  @include tbl-ctrl-chip-hover;
+}
+.el-table-v2 .tbl-v2-check.el-checkbox.is-checked,
+.el-table-v2 .tbl-v2-check.el-checkbox.is-indeterminate,
+.el-table-v2 .tbl-v2-check.el-checkbox.el-checkbox--small.is-checked,
+.el-table-v2 .tbl-v2-check.el-checkbox.el-checkbox--small.is-indeterminate {
+  @include tbl-ctrl-chip-active;
+}
+.el-table-v2 .tbl-v2-check .el-checkbox__inner,
+.el-table-v2 .tbl-v2-check.el-checkbox--small .el-checkbox__inner {
+  width: $tbl-ctrl-inner !important;
+  height: $tbl-ctrl-inner !important;
+  border-radius: 3px;
+  box-sizing: border-box;
+}
+.el-table-v2 .tbl-v2-check .el-checkbox__inner::after,
+.el-table-v2 .tbl-v2-check.el-checkbox--small .el-checkbox__inner::after {
+  width: $tbl-ctrl-check-w !important;
+  height: $tbl-ctrl-check-h !important;
+  border-width: 0 2px 2px 0 !important;
+}
+.el-table-v2 .tbl-v2-check .el-checkbox__input.is-indeterminate .el-checkbox__inner::before,
+.el-table-v2 .tbl-v2-check.el-checkbox--small .el-checkbox__input.is-indeterminate .el-checkbox__inner::before {
+  top: 50% !important;
+  left: 0 !important;
+  right: 0 !important;
+  height: 2px !important;
+  transform: translateY(-50%) scaleX(0.55) !important;
+}
+
+// ---------- 暗色：中间档对比（比全透明淡描边更清晰，比亮底+强主色环更克制） ----------
+// 选择器对齐 tokens：html.dark[data-admin-theme]
+html.dark[data-admin-theme] {
+  .el-table {
+    .el-table-column--selection .el-checkbox,
+    .el-table-column--selection .el-checkbox.el-checkbox--small {
+      // 略抬起于行底，描边用满 border，保证能看清热区
+      background: var(--admin-bg-surface-alt, var(--t-bg-surface-alt));
+      box-shadow: 0 0 0 1px var(--admin-border, var(--t-border));
+      color: var(--admin-text-secondary, var(--t-text-secondary));
+    }
+
+    .el-table-column--selection .el-checkbox:hover,
+    .el-table-column--selection .el-checkbox.el-checkbox--small:hover {
+      color: var(--el-color-primary);
+      background: color-mix(in srgb, var(--el-color-primary) 10%, var(--admin-bg-surface-alt, var(--t-bg-surface-alt)));
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--el-color-primary) 55%, var(--admin-border, var(--t-border)));
+    }
+
+    .el-table-column--selection .el-checkbox.is-checked,
+    .el-table-column--selection .el-checkbox.is-indeterminate,
+    .el-table-column--selection .el-checkbox.el-checkbox--small.is-checked,
+    .el-table-column--selection .el-checkbox.el-checkbox--small.is-indeterminate {
+      color: var(--el-color-primary);
+      background: color-mix(in srgb, var(--el-color-primary) 18%, var(--admin-bg-surface, var(--t-bg-surface)));
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--el-color-primary) 55%, var(--admin-border, var(--t-border)));
+    }
+  }
+
+  .tbl-expand-btn {
+    background: var(--admin-bg-surface-alt, var(--t-bg-surface-alt));
+    color: var(--admin-text-secondary, var(--t-text-secondary, var(--t-text-muted)));
+    box-shadow: 0 0 0 1px var(--admin-border, var(--t-border));
+  }
+
+  .tbl-expand-btn:hover {
+    color: var(--el-color-primary);
+    background: color-mix(in srgb, var(--el-color-primary) 10%, var(--admin-bg-surface-alt, var(--t-bg-surface-alt)));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--el-color-primary) 55%, var(--admin-border, var(--t-border)));
+  }
+
+  .tbl-expand-btn.is-expanded {
+    color: var(--el-color-primary);
+    background: color-mix(in srgb, var(--el-color-primary) 18%, var(--admin-bg-surface, var(--t-bg-surface)));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--el-color-primary) 55%, var(--admin-border, var(--t-border)));
+  }
+
+  .tbl-expand-id-label:hover {
+    color: var(--el-color-primary);
+  }
+
+  .el-table-v2 .tbl-v2-check.el-checkbox,
+  .el-table-v2 .tbl-v2-check.el-checkbox.el-checkbox--small {
+    background: var(--admin-bg-surface-alt, var(--t-bg-surface-alt));
+    box-shadow: 0 0 0 1px var(--admin-border, var(--t-border));
+    color: var(--admin-text-secondary, var(--t-text-secondary));
+  }
+  .el-table-v2 .tbl-v2-check.el-checkbox:hover,
+  .el-table-v2 .tbl-v2-check.el-checkbox.el-checkbox--small:hover {
+    color: var(--el-color-primary);
+    background: color-mix(in srgb, var(--el-color-primary) 10%, var(--admin-bg-surface-alt, var(--t-bg-surface-alt)));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--el-color-primary) 55%, var(--admin-border, var(--t-border)));
+  }
+  .el-table-v2 .tbl-v2-check.el-checkbox.is-checked,
+  .el-table-v2 .tbl-v2-check.el-checkbox.is-indeterminate,
+  .el-table-v2 .tbl-v2-check.el-checkbox.el-checkbox--small.is-checked,
+  .el-table-v2 .tbl-v2-check.el-checkbox.el-checkbox--small.is-indeterminate {
+    color: var(--el-color-primary);
+    background: color-mix(in srgb, var(--el-color-primary) 18%, var(--admin-bg-surface, var(--t-bg-surface)));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--el-color-primary) 55%, var(--admin-border, var(--t-border)));
+  }
+}

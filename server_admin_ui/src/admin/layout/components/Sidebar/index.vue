@@ -21,7 +21,17 @@
         />
       </el-menu>
     </el-scrollbar>
-    <div class="sidebar-version" @click="onCheckUpdate">{{ isCollapse ? `v${appVersion}` : versionLabel }}</div>
+    <div class="sidebar-version" @click="onCheckUpdate">
+      <template v-if="isCollapse">v{{ appVersion }}</template>
+      <template v-else>
+        <div>v{{ appVersion }}</div>
+        <div v-if="buildTime || buildHash" class="sidebar-build-time">
+          <span v-if="buildTime">{{ buildTime }}</span>
+          <span v-if="buildTime && buildHash"> - </span>
+          <span v-if="buildHash">{{ buildHash }}</span>
+        </div>
+      </template>
+    </div>
   </div>
 </template>
 
@@ -32,7 +42,7 @@ import usePermissionStore from '@/admin/store/modules/permission.js'
 import { isExternal } from '@/admin/libs/validate.js'
 import { getNormalPath } from '@/admin/libs/utils.js'
 import { storage, SysKeys } from '@/shared/libs/storage/index.js'
-import { versionLabel, appVersion, checkForUpdates, useInlineVersion } from '@/shared/libs/version_check.js'
+import { appVersion, buildTime, buildHash, checkForUpdates, useInlineVersion } from '@/shared/libs/version_check.js'
 import Logo from './Logo.vue'
 import SidebarItem from './SidebarItem.vue'
 
@@ -128,5 +138,10 @@ const menuKey = computed(() => {
   opacity: 0.6;
   user-select: none;
   cursor: pointer;
+}
+.sidebar-build-time {
+  margin-top: 2px;
+  font-size: 12px;
+  opacity: 0.85;
 }
 </style>

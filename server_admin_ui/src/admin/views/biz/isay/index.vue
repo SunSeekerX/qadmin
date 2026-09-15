@@ -55,8 +55,9 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button type="primary" @click="submitForm">确定</el-button>
         <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" plain @click="submitForm(false)">保存</el-button>
+        <el-button type="primary" @click="submitForm(true)">保存并且关闭</el-button>
       </template>
     </el-dialog>
   </div>
@@ -132,15 +133,18 @@ const handleEdit = async (row) => {
   dialogVisible.value = true
 }
 
-const submitForm = () => {
+// closeAfter=true 保存后关弹窗；false 只保存、留在弹窗继续改（新建成功后切成编辑态）
+const submitForm = (closeAfter = true) => {
   formRef.value?.validate(async (valid) => {
     if (!valid) return
+    const isCreate = !form.id
     const api = form.id ? httpApis.updateIsayApi : httpApis.addIsayApi
     const res = await api({ ...form })
     if (!res) return
-    modal.msgSuccess(form.id ? '修改成功' : '发布成功')
-    dialogVisible.value = false
+    modal.msgSuccess('保存成功')
+    if (isCreate && res.data?.id) form.id = res.data.id
     getList()
+    if (closeAfter) dialogVisible.value = false
   })
 }
 

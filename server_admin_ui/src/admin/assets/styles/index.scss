@@ -5,6 +5,7 @@
 @use './sidebar';
 @use './btn';
 @use './utils';
+@use './table_ctrl'; // 表格多选/展开+ID 统一控件
 @use './dark'; // token 系统入口
 
 body {

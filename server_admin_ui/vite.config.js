@@ -20,10 +20,10 @@ export default defineConfig(({ mode, command }) => {
   const isProduction = mode === 'production'
   const { VITE_APP_ENV, VITE_BUILD_COMPRESS } = env
 
-  // dashboard 拉取的构建信息文件内容：构建时间按 VITE_BIZ_TIMEZONE 显示，hash 由 scripts/build.js 注入到 process.env
+  // 构建时间只算一次，define 与 build-info.txt 共用
+  const bizTz = env.VITE_BIZ_TIMEZONE || 'Asia/Shanghai'
+  const buildTime = new Date().toLocaleString('sv-SE', { timeZone: bizTz }).slice(0, 19)
   const buildInfoText = () => {
-    const bizTz = env.VITE_BIZ_TIMEZONE || 'Asia/Shanghai'
-    const buildTime = new Date().toLocaleString('sv-SE', { timeZone: bizTz }).slice(0, 19)
     const buildHash = process.env.VITE_BUILD_HASH || 'N/A'
     return `Version: ${pkg.version}\nBuild Time: ${buildTime}\nBuild Hash: ${buildHash}`
   }
@@ -164,6 +164,7 @@ export default defineConfig(({ mode, command }) => {
     define: {
       'import.meta.env.VITE_BUILD_HASH': JSON.stringify(process.env.VITE_BUILD_HASH || ''),
       'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version || ''),
+      'import.meta.env.VITE_BUILD_TIME': JSON.stringify(buildTime),
     },
     plugins,
     resolve: {

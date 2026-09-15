@@ -24,8 +24,14 @@ const currentHash = env.buildHash
 // package.json 版本号，发版时手动更新
 export const appVersion = env.appVersion
 
+// 本页构建时间（vite define 注入，与 build-info.txt 同源）
+export const buildTime = env.buildTime || ''
+
+// 本页构建 hash；空值/N/A 视为无效，侧栏不展示
+export const buildHash = env.buildHash && env.buildHash !== 'N/A' ? env.buildHash : ''
+
 // 界面展示用：生产带构建 hash(v1.0.0 (59c8cae))，开发只显示版本号(v1.0.0)
-export const versionLabel = env.isProd && currentHash ? `v${appVersion} (${currentHash})` : `v${appVersion}`
+export const versionLabel = env.isProd && buildHash ? `v${appVersion} (${buildHash})` : `v${appVersion}`
 
 // 客户端主题 CSS 变量注入：client 主题层(useTheme)在模块顶层注册当前 cssVars getter，
 // 供下面 notifyClient / notifyClientMessage 给玻璃提示套主题（shared 层据此套主题而不反向依赖 client 目录）。
@@ -69,6 +75,7 @@ const CHECK_INTERVAL = 5 * 60 * 1000
 
 let timer = null
 let notified = false
+let checking = false
 
 // 拉远端 build-info.txt 解析出最新版本信息，外部数据做容错；空值/N/A 视为无效
 const normalizeHash = (hash) => (hash && hash !== 'N/A' ? hash : null)
@@ -80,14 +87,28 @@ const parseField = (text, key) => {
 }
 
 // 返回 { version, hash, buildTime }，hash 走 normalize（空值/N/A → null）
+// 显式超时：避免请求悬挂导致 checking 永不释放、自动/手动检查永久卡住
+const FETCH_TIMEOUT_MS = 8000
 const fetchRemoteInfo = async () => {
-  const res = await fetch('/build-info.txt?t=' + Date.now(), { cache: 'no-store' }).catch(() => null)
-  if (!res || !res.ok) return null
-  const text = await res.text().catch(() => '')
-  return {
-    version: parseField(text, 'Version'),
-    hash: normalizeHash(parseField(text, 'Build Hash')),
-    buildTime: parseField(text, 'Build Time'),
+  const controller = new AbortController()
+  const abortTimer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+  try {
+    const res = await fetch('/build-info.txt?t=' + Date.now(), { cache: 'no-store', signal: controller.signal }).catch((e) => {
+      console.error(e)
+      return null
+    })
+    if (!res || !res.ok) return null
+    const text = await res.text().catch((e) => {
+      console.error(e)
+      return ''
+    })
+    return {
+      version: parseField(text, 'Version'),
+      hash: normalizeHash(parseField(text, 'Build Hash')),
+      buildTime: parseField(text, 'Build Time'),
+    }
+  } finally {
+    clearTimeout(abortTimer)
   }
 }
 
@@ -158,26 +179,35 @@ const notifyClientMessage = (message) => {
 // clientThemeVarsGetter 为空说明 client 主题层还没启动(理论上 client 页必经 useTheme)，
 // 此时玻璃类的 CSS 变量缺失会渲染成裸提示，宁可退回 Element 也不给用户一个没样式的框
 const notifyNewVersion = async (remote) => {
-  notified = true
   if (isClientShell() && clientThemeVarsGetter) return notifyClient(remote)
   await notifyAdmin(remote)
 }
 
 const check = async () => {
-  if (notified) return
-  const localHash = normalizeHash(currentHash)
-  // 本地无有效 hash 无从对比，跳过避免误报
-  if (!localHash) return
-  const remote = await fetchRemoteInfo()
-  if (remote?.hash && remote.hash !== localHash) {
-    // 先停轮询再 await 通知：notified 已在 notifyNewVersion 内置位，停轮询不依赖通知是否弹出成功；
-    // 反序会让「EP chunk 正在加载」这段时间里定时器继续跑
-    stopVersionCheck()
-    await notifyNewVersion(remote).catch((e) => console.error(e))
+  if (notified || checking) return
+  checking = true
+  try {
+    const localHash = normalizeHash(currentHash)
+    // 本地无有效 hash 无从对比，跳过避免误报
+    if (!localHash) return
+    const remote = await fetchRemoteInfo()
+    if (remote?.hash && remote.hash !== localHash) {
+      // 提示成功后才置位并停轮询; EP chunk 加载失败可下次重试
+      try {
+        await notifyNewVersion(remote)
+        notified = true
+        stopVersionCheck()
+      } catch (e) {
+        console.error(e)
+      }
+    }
+  } finally {
+    checking = false
   }
 }
 
-// 手动检查更新：拉远端对比给反馈；不受 notified 限制、不影响轮询。
+// 手动检查更新：拉远端对比给反馈；不受 notified 限制（可再次弹出）。
+// 与自动 check 共用 checking，避免并发双弹；发现新版本仍停轮询。
 // 轻提示同样按形态分流，client 侧不碰 EP（当前只有 admin 侧 Sidebar 在调，分流是为将来 client 加入口时不出错）
 const toast = async (kind, text) => {
   if (isClientShell() && clientThemeVarsGetter) return notifyClientMessage(text)
@@ -186,11 +216,23 @@ const toast = async (kind, text) => {
 }
 
 export const checkForUpdates = async ({ latestText, errorText } = {}) => {
-  const localHash = normalizeHash(currentHash)
-  const remote = await fetchRemoteInfo()
-  if (!remote?.hash || !localHash) return await toast('warning', errorText || '无法获取版本信息')
-  if (remote.hash !== localHash) return await notifyNewVersion(remote)
-  await toast('success', latestText || '已是最新版本')
+  // 等自动检测让出锁，避免与 check() 并发双弹
+  while (checking) await new Promise((resolve) => setTimeout(resolve, 50))
+  checking = true
+  try {
+    const localHash = normalizeHash(currentHash)
+    const remote = await fetchRemoteInfo()
+    if (!remote?.hash || !localHash) return await toast('warning', errorText || '无法获取版本信息')
+    if (remote.hash !== localHash) {
+      await notifyNewVersion(remote)
+      notified = true
+      stopVersionCheck()
+      return
+    }
+    await toast('success', latestText || '已是最新版本')
+  } finally {
+    checking = false
+  }
 }
 
 // check 是 async 且经事件/定时器触发，一律带 catch 防 unhandled rejection

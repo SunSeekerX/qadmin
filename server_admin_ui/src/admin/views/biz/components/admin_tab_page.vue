@@ -1,6 +1,6 @@
 <!-- src/views/biz/components/admin_tab_page.vue -->
 <!-- biz 管理页通用外壳: 顶部统计槽(可选) + 左侧折叠导航(SideTabNav) + 右侧内容槽 -->
-<!-- 桌面端固定高度各自滚动, 移动端正常文档流; headerOffset/固定高度/导航移动抽屉全部内置 -->
+<!-- 桌面端固定高度各自滚动, 移动端正常文档流; 固定高度/导航移动抽屉全部内置 -->
 <!-- 用法:
        <AdminTabPage :groups="navGroups" :active-tab="activeTab" nav-width="w-46" @switch="switchTab">
          <template #stats>...统计区(可选)...</template>
@@ -8,7 +8,7 @@
        </AdminTabPage>
        // 页面级弹窗作为兄弟根节点放在 <AdminTabPage> 之后(el-dialog teleport 到 body) -->
 <template>
-  <div class="admin-tab-page p-2 md:p-4" :style="{ '--header-offset': headerOffset }">
+  <div class="admin-tab-page p-2 md:p-4">
     <div v-if="$slots.stats" class="shrink-0">
       <slot name="stats" />
     </div>
@@ -25,9 +25,6 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
-
-import useSettingsStore from '@/admin/store/modules/settings.js'
 import SideTabNav from './side_tab_nav.vue'
 
 const props = defineProps({
@@ -36,19 +33,16 @@ const props = defineProps({
   navWidth: { type: String, default: 'w-40' },
 })
 const emit = defineEmits(['switch'])
-
-const settingsStore = useSettingsStore()
-// 头部高度: navbar 50px + tagsView 34px(可选), 用于桌面端固定高度
-const headerOffset = computed(() => settingsStore.tagsView ? '84px' : '50px')
 </script>
 
 <style scoped lang="scss">
 // 桌面端: 固定高度, 侧栏与内容各自独立滚动; 移动端: 正常文档流
+// --admin-header-height 由 layout/index.vue 按标签栏位置派生, 与 AppMain 的 padding-top 同一口径
 .admin-tab-page {
   display: flex;
   flex-direction: column;
   @media (min-width: 768px) {
-    height: calc(100vh - var(--header-offset, 84px) - 16px);
+    height: calc(100vh - var(--admin-header-height) - 16px);
     overflow: hidden;
   }
 }

@@ -6,7 +6,16 @@
       class="hamburger-container"
       @toggleClick="toggleSideBar"
     />
-    <breadcrumb id="breadcrumb-container" class="breadcrumb-container" v-if="!settingsStore.topNav" />
+    <breadcrumb
+      id="breadcrumb-container"
+      class="breadcrumb-container"
+      :class="{ 'with-tags': tagsInline }"
+      v-if="!settingsStore.topNav"
+    />
+    <template v-if="tagsInline">
+      <span class="shrink-0 w-px h-4 mx-2 bg-[var(--t-border)]" />
+      <tags-view inline />
+    </template>
     <top-nav id="topmenu-container" class="topmenu-container" v-if="settingsStore.topNav" />
 
     <div class="right-menu">
@@ -144,6 +153,7 @@ import logoImg from '@/admin/assets/logo/logo.webp'
 import useAppStore from '@/admin/store/modules/app.js'
 import useUserStore from '@/admin/store/modules/user.js'
 import useSettingsStore from '@/admin/store/modules/settings.js'
+import TagsView from './TagsView/index.vue'
 import { isDark, toggleDark } from '@/admin/libs/dark_mode.js'
 import { getTenantSimpleList } from '@/admin/libs/http_api.js'
 import { myNotifyList, notifyUnreadCount, readAllNotify } from '@/admin/libs/http_api.js'
@@ -155,6 +165,7 @@ const appStore = useAppStore()
 const userStore = useUserStore()
 const settingsStore = useSettingsStore()
 const router = useRouter()
+const tagsInline = computed(() => settingsStore.tagsViewPlacement === 'inline')
 
 // 站内信未读提醒：未读数轮询 + 下拉看最近 5 条
 const unreadCount = ref(0)
@@ -311,6 +322,15 @@ function setLayout() {
 
     &::-webkit-scrollbar {
       display: none;
+    }
+
+    // [人工决策-2026-09-26 15:03:03] 标签栏在面包屑右侧时面包屑定宽 320px(窄屏不超 40%)，切页标签起点不动，超长横滚到最深一级
+    // 宽度只由 flex-basis 决定不看内容；空间不足时与标签栏(同为 320px basis)等比收缩，不挤掉右侧菜单
+    // position: relative 让 breadcrumb-leave-active 的绝对定位项被本容器裁剪，不在切页动画时盖住标签
+    &.with-tags {
+      position: relative;
+      flex: 0 1 320px;
+      max-width: 40%;
     }
   }
 

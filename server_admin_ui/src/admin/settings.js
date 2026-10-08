@@ -1,5 +1,12 @@
 import { env } from '@/shared/libs/env.js'
 
+// [人工决策-2026-09-26 14:45:06] 标签栏位置三档合一: 关闭 / 面包屑右侧(默认) / 独立一行，自 llysc 同步
+export const TAGS_VIEW_MODE_OPTIONS = Object.freeze([
+  { label: '关闭', value: 'off' },
+  { label: '面包屑右侧', value: 'inline' },
+  { label: '独立一行', value: 'row' },
+])
+
 export default {
   /**
    * 网页标题
@@ -20,9 +27,9 @@ export default {
   topNav: false,
 
   /**
-   * 是否显示 tagsView
+   * tagsView 位置: off 关闭 / inline 面包屑右侧 / row navbar 下方独立一行
    */
-  tagsView: true,
+  tagsViewMode: 'inline',
 
   /**
    * 是否固定头部

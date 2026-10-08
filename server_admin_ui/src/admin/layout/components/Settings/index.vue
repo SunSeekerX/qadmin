@@ -36,11 +36,10 @@
     </div>
 
     <div class="drawer-item">
-      <span>开启 Tags-Views</span>
-      <span class="comp-style">
-        <el-switch v-model="tagsView" class="drawer-switch" />
-      </span>
+      <span>Tags-Views 位置</span>
     </div>
+    <el-segmented v-model="tagsViewMode" :options="TAGS_VIEW_MODE_OPTIONS" block class="tags-mode-segmented" />
+    <p class="text-sm text-t-muted mt-2 mb-2">开启 TopNav 或移动端时，面包屑右侧自动显示为独立一行</p>
 
     <div class="drawer-item">
       <span>固定 Header</span>
@@ -86,6 +85,7 @@
 
 <script setup>
 import { useDynamicTitle } from '@/admin/libs/dynamic_title.js'
+import { TAGS_VIEW_MODE_OPTIONS } from '@/admin/settings.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import useSettingsStore from '@/admin/store/modules/settings.js'
 import usePermissionStore from '@/admin/store/modules/permission.js'
@@ -112,11 +112,11 @@ const topNav = computed({
     }
   },
 })
-/** 是否需要tagview */
-const tagsView = computed({
-  get: () => storeSettings.value.tagsView,
+/** tagsView 位置: 关闭 / 面包屑右侧 / 独立一行 */
+const tagsViewMode = computed({
+  get: () => storeSettings.value.tagsViewMode,
   set: (val) => {
-    settingsStore.changeSetting({ key: 'tagsView', value: val })
+    settingsStore.changeSetting({ key: 'tagsViewMode', value: val })
   },
 })
 /**是否需要固定头部 */
@@ -243,6 +243,11 @@ defineExpose({
       color: var(--t-text-secondary);
     }
   }
+}
+
+// 默认等分会在放大挡位截断「面包屑右侧」, 改为按文字宽度分配后均分剩余
+.tags-mode-segmented :deep(.el-segmented__item) {
+  flex: 1 0 auto;
 }
 
 .drawer-item {

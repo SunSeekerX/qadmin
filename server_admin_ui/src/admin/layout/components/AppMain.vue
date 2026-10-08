@@ -23,23 +23,12 @@ const tagsViewStore = useTagsViewStore()
   position: relative;
   width: 100%;
 
-  /* 50= navbar  50  */
-  min-height: calc(100vh - 50px);
+  /* --admin-header-height 由 layout/index.vue 按标签栏位置派生 */
+  min-height: calc(100vh - var(--admin-header-height));
   overflow: hidden;
 }
 
 .fixed-header + .app-main {
-  padding-top: 50px;
-}
-
-.hasTagsView {
-  .app-main {
-    /* 84 = navbar + tags-view = 50 + 34 */
-    min-height: calc(100vh - 84px);
-  }
-
-  .fixed-header + .app-main {
-    padding-top: 84px;
-  }
+  padding-top: var(--admin-header-height);
 }
 </style>

@@ -102,6 +102,129 @@ h6 {
   overflow-x: hidden;
 }
 
+// ========== 弹窗定高标准件(与 llysc 同源) ==========
+.dialog-tall.el-dialog {
+  --dialog-tall-gap: 4vh;
+  margin: var(--dialog-tall-gap) auto !important;
+  height: calc(100vh - var(--dialog-tall-gap) * 2);
+  max-height: calc(100vh - var(--dialog-tall-gap) * 2);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.dialog-tall.el-dialog > .el-dialog__header,
+.dialog-tall.el-dialog > .el-dialog__footer {
+  flex-shrink: 0;
+}
+.dialog-tall.el-dialog > .el-dialog__body {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.dialog-tabs-fixed {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  flex: 1 1 auto;
+}
+.dialog-tabs-fixed > .el-tabs__header {
+  flex-shrink: 0;
+}
+.dialog-tabs-fixed > .el-tabs__content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.el-dialog:not(.dialog-tall) .dialog-tabs-fixed > .el-tabs__content {
+  height: min(var(--dialog-tabs-h, 760px), calc(100vh - 220px));
+  flex: none;
+}
+.dialog-tabs-fixed .el-tab-pane {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.dialog-tabs-fixed .el-tab-pane > .el-table,
+.dialog-tabs-fixed .el-tab-pane > pre {
+  flex: 1;
+  min-height: 0;
+}
+.dialog-tabs-fixed .el-tab-pane > pre {
+  overflow: auto;
+}
+.dialog-tabs-fixed .el-tab-pane > *:not(.el-table):not(pre) {
+  flex-shrink: 0;
+}
+.dialog-fill {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  height: 100%;
+}
+.dialog-fill > .el-table,
+.dialog-fill > .dialog-tabs-fixed,
+.dialog-fill > .dialog-fill,
+.dialog-fill > pre {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.dialog-fill > pre {
+  overflow: auto;
+}
+.dialog-fill > *:not(.el-table):not(.dialog-tabs-fixed):not(.dialog-fill):not(pre) {
+  flex-shrink: 0;
+}
+.dialog-tall.el-dialog > .el-dialog__body > .el-table,
+.dialog-tall.el-dialog > .el-dialog__body > .dialog-tabs-fixed,
+.dialog-tall.el-dialog > .el-dialog__body > .dialog-fill {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+@media (max-width: 767px) {
+  .dialog-tall.el-dialog {
+    --dialog-tall-gap: 8px;
+    height: auto;
+    max-height: calc(100vh - var(--dialog-tall-gap) * 2);
+    display: block;
+    overflow-y: auto;
+  }
+  .dialog-tall.el-dialog > .el-dialog__body {
+    display: block;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .dialog-tabs-fixed {
+    display: block;
+    height: auto;
+    flex: none;
+  }
+  .dialog-tabs-fixed > .el-tabs__content,
+  .el-dialog:not(.dialog-tall) .dialog-tabs-fixed > .el-tabs__content {
+    flex: none;
+    height: auto;
+    max-height: 60vh;
+  }
+  .dialog-tabs-fixed .el-tab-pane {
+    display: block;
+  }
+  .dialog-fill {
+    display: block;
+    height: auto;
+    flex: none;
+  }
+  .dialog-tall.el-dialog > .el-dialog__body > .el-table,
+  .dialog-tall.el-dialog > .el-dialog__body > .dialog-fill {
+    flex: none;
+    height: auto;
+  }
+}
+
 .el-table {
   .el-table__header-wrapper,
   .el-table__fixed-header-wrapper {

@@ -1,7 +1,8 @@
-import defaultSettings from '@/admin/settings.js'
+import defaultSettings, { TAGS_VIEW_MODE_OPTIONS } from '@/admin/settings.js'
+import useAppStore from '@/admin/store/modules/app.js'
 import { storage, SysKeys } from '@/shared/libs/storage/index.js'
 
-const { sideTheme, showSettings, topNav, tagsView, fixedHeader, sidebarLogo, dynamicTitle, menuUniqueOpened, menuExpandAll } =
+const { sideTheme, showSettings, topNav, tagsViewMode, fixedHeader, sidebarLogo, dynamicTitle, menuUniqueOpened, menuExpandAll } =
   defaultSettings
 
 const storageSetting = storage.get(SysKeys.layoutSetting, {})
@@ -10,6 +11,10 @@ const storageSetting = storage.get(SysKeys.layoutSetting, {})
 const storedExpandAll = storageSetting.menuExpandAll === undefined ? menuExpandAll : storageSetting.menuExpandAll
 const storedUniqueOpened = storageSetting.menuUniqueOpened === undefined ? menuUniqueOpened : storageSetting.menuUniqueOpened
 const normalizedUniqueOpened = storedExpandAll ? false : storedUniqueOpened
+// [人工决策-2026-09-26 14:45:06] 本地存储只认合法的 tagsViewMode，缺失或非法（含旧布尔 tagsView）一律取默认
+const storedTagsViewMode = TAGS_VIEW_MODE_OPTIONS.some((option) => option.value === storageSetting.tagsViewMode)
+  ? storageSetting.tagsViewMode
+  : tagsViewMode
 
 const useSettingsStore = defineStore('settings', {
   state: () => ({
@@ -18,13 +23,20 @@ const useSettingsStore = defineStore('settings', {
     sideTheme: storageSetting.sideTheme || sideTheme,
     showSettings: showSettings,
     topNav: storageSetting.topNav === undefined ? topNav : storageSetting.topNav,
-    tagsView: storageSetting.tagsView === undefined ? tagsView : storageSetting.tagsView,
+    tagsViewMode: storedTagsViewMode,
     fixedHeader: storageSetting.fixedHeader === undefined ? fixedHeader : storageSetting.fixedHeader,
     sidebarLogo: storageSetting.sidebarLogo === undefined ? sidebarLogo : storageSetting.sidebarLogo,
     dynamicTitle: storageSetting.dynamicTitle === undefined ? dynamicTitle : storageSetting.dynamicTitle,
     menuUniqueOpened: normalizedUniqueOpened,
     menuExpandAll: storedExpandAll,
   }),
+  getters: {
+    // [人工决策-2026-09-26 14:45:06] TopNav 占用面包屑位置或移动端时，面包屑右侧自动回落为独立一行，设置值不变
+    tagsViewPlacement() {
+      if (this.tagsViewMode !== 'inline') return this.tagsViewMode
+      return this.topNav || useAppStore().device === 'mobile' ? 'row' : 'inline'
+    },
+  },
   actions: {
     // 修改布局设置（自动持久化到 localStorage，主题/开关切换即时生效）
     changeSetting(data) {
@@ -36,7 +48,7 @@ const useSettingsStore = defineStore('settings', {
         dataTheme: this.dataTheme,
         sideTheme: this.sideTheme,
         topNav: this.topNav,
-        tagsView: this.tagsView,
+        tagsViewMode: this.tagsViewMode,
         fixedHeader: this.fixedHeader,
         sidebarLogo: this.sidebarLogo,
         dynamicTitle: this.dynamicTitle,

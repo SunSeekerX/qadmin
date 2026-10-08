@@ -2,10 +2,10 @@
   <div :class="classObj" class="app-wrapper">
     <div v-if="device === 'mobile' && sidebar.opened" class="drawer-bg" @click="handleClickOutside" />
     <sidebar v-if="!sidebar.hide" class="sidebar-container" />
-    <div :class="{ hasTagsView: needTagsView, sidebarHide: sidebar.hide }" class="main-container">
+    <div :class="{ hasTagsRow: tagsViewPlacement === 'row', sidebarHide: sidebar.hide }" class="main-container">
       <div :class="{ 'fixed-header': fixedHeader }">
         <navbar @setLayout="setLayout" />
-        <tags-view v-if="needTagsView" />
+        <tags-view v-if="tagsViewPlacement === 'row'" />
       </div>
       <app-main />
       <settings ref="settingRef" />
@@ -25,7 +25,7 @@ import { AppMain, Navbar, Settings, TagsView } from './components/index.js'
 const settingsStore = useSettingsStore()
 const sidebar = computed(() => useAppStore().sidebar)
 const device = computed(() => useAppStore().device)
-const needTagsView = computed(() => settingsStore.tagsView)
+const tagsViewPlacement = computed(() => settingsStore.tagsViewPlacement)
 const fixedHeader = computed(() => settingsStore.fixedHeader)
 
 const classObj = computed(() => ({
@@ -72,6 +72,15 @@ function setLayout() {
   height: 100%;
 
   @include clearfix;
+}
+
+// 头部总高唯一口径：AppMain 占位与各页面固定高度/移动抽屉偏移统一读 --admin-header-height
+.main-container {
+  --admin-header-height: var(--t-navbar-height);
+
+  &.hasTagsRow {
+    --admin-header-height: calc(var(--t-navbar-height) + var(--t-tagsview-height));
+  }
 }
 
 .drawer-bg {

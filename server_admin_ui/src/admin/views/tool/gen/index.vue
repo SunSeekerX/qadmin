@@ -107,8 +107,8 @@
       @pagination="getList"
     />
     <!-- 预览界面 -->
-    <el-dialog :title="preview.title" v-model="preview.open" width="80%" top="5vh" append-to-body class="scrollbar">
-      <el-tabs v-model="preview.activeName">
+    <el-dialog :title="preview.title" v-model="preview.open" width="80%" append-to-body class="dialog-tall">
+      <el-tabs v-model="preview.activeName" class="dialog-tabs-fixed">
         <el-tab-pane
           v-for="(value, key) in preview.data"
           :label="key.substring(key.lastIndexOf('/') + 1)"

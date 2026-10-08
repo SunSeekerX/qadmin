@@ -64,7 +64,6 @@ import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from
 import { Menu } from '@element-plus/icons-vue'
 import { Icon } from '@iconify/vue'
 
-import useSettingsStore from '@/admin/store/modules/settings.js'
 import MenuIcon from '@/admin/components/MenuIcon/index.vue'
 
 const props = defineProps({
@@ -74,9 +73,8 @@ const props = defineProps({
 })
 const emit = defineEmits(['switch'])
 
-const settingsStore = useSettingsStore()
-// 头部高度: navbar 50px + tagsView 34px(可选), 仅用于移动抽屉顶部偏移
-const headerOffsetStyle = computed(() => ({ top: settingsStore.tagsView ? '84px' : '50px' }))
+// 移动抽屉顶部偏移: --admin-header-height 由 layout/index.vue 按标签栏位置派生
+const headerOffsetStyle = { top: 'var(--admin-header-height)' }
 
 const navVisible = ref(false)
 // 默认全部展开, 按 groups key 派生(groups 为静态配置)

@@ -15,6 +15,7 @@
 
 <script setup>
 import { nextTick } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
 
 const route = useRoute()
 const router = useRouter()
@@ -29,6 +30,10 @@ function scrollToEnd() {
     if (scroller) scroller.scrollLeft = scroller.scrollWidth
   })
 }
+
+// 切换标签栏位置/窗口缩放/侧栏收展改变宽度但不触发路由更新，按容器尺寸变化重新定位到最深一级
+// 容器宽度由 navbar 的 flex 决定，面包屑内容变化不会触发
+useResizeObserver(breadcrumbRef, () => scrollToEnd())
 
 function getBreadcrumb() {
   // only show routes with meta.title

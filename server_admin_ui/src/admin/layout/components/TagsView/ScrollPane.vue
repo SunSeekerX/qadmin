@@ -5,8 +5,6 @@
 </template>
 
 <script setup>
-import useTagsViewStore from '@/admin/store/modules/tagsView.js'
-
 const tagAndTagSpacing = ref(4)
 const { proxy } = getCurrentInstance()
 
@@ -29,54 +27,31 @@ const emitScroll = () => {
   emits('scroll')
 }
 
-const tagsViewStore = useTagsViewStore()
-const visitedViews = computed(() => tagsViewStore.visitedViews)
-
-function moveToTarget(currentTag) {
-  const $container = proxy.$refs.scrollContainer.$el
-  const $containerWidth = $container.offsetWidth
+// revealNeighbors: 首尾标签贴边, 中间标签尽量露出左右邻居; 为 false 时只在当前标签不完整可见时最小滚动(容器尺寸变化用, 不打断手动滚动)
+// 最终以当前标签完整可见为准: 容器窄到放不下邻居时邻居让位, 比容器还宽时对齐左边
+// 标签按本容器 DOM 顺序取, 与 visitedViews 的 v-for 顺序一致
+function moveToTarget(currentTag, revealNeighbors) {
   const $scrollWrapper = scrollWrapper.value
+  const viewWidth = $scrollWrapper.clientWidth
+  const tagElements = [...$scrollWrapper.querySelectorAll('.tags-view-item')]
+  const currentIndex = tagElements.findIndex((element) => element.dataset.path === currentTag.path)
+  const currentElement = tagElements[currentIndex]
+  const prevElement = tagElements[currentIndex - 1]
+  const nextElement = tagElements[currentIndex + 1]
+  const leftEdge = (element) => element.offsetLeft - tagAndTagSpacing.value
+  const rightEdge = (element) => element.offsetLeft + element.offsetWidth + tagAndTagSpacing.value
 
-  let firstTag = null
-  let lastTag = null
-
-  // find first tag and last tag
-  if (visitedViews.value.length > 0) {
-    firstTag = visitedViews.value[0]
-    lastTag = visitedViews.value[visitedViews.value.length - 1]
+  let scrollLeft = $scrollWrapper.scrollLeft
+  if (revealNeighbors) {
+    if (!prevElement) scrollLeft = 0
+    else if (!nextElement) scrollLeft = $scrollWrapper.scrollWidth - viewWidth
+    else if (rightEdge(nextElement) > scrollLeft + viewWidth) scrollLeft = rightEdge(nextElement) - viewWidth
+    else if (leftEdge(prevElement) < scrollLeft) scrollLeft = leftEdge(prevElement)
   }
 
-  if (firstTag === currentTag) {
-    $scrollWrapper.scrollLeft = 0
-  } else if (lastTag === currentTag) {
-    $scrollWrapper.scrollLeft = $scrollWrapper.scrollWidth - $containerWidth
-  } else {
-    const tagListDom = document.getElementsByClassName('tags-view-item')
-    const currentIndex = visitedViews.value.findIndex((item) => item === currentTag)
-    let prevTag = null
-    let nextTag = null
-    for (const k in tagListDom) {
-      if (k !== 'length' && Object.hasOwnProperty.call(tagListDom, k)) {
-        if (tagListDom[k].dataset.path === visitedViews.value[currentIndex - 1].path) {
-          prevTag = tagListDom[k]
-        }
-        if (tagListDom[k].dataset.path === visitedViews.value[currentIndex + 1].path) {
-          nextTag = tagListDom[k]
-        }
-      }
-    }
-
-    // the tag's offsetLeft after of nextTag
-    const afterNextTagOffsetLeft = nextTag.offsetLeft + nextTag.offsetWidth + tagAndTagSpacing.value
-
-    // the tag's offsetLeft before of prevTag
-    const beforePrevTagOffsetLeft = prevTag.offsetLeft - tagAndTagSpacing.value
-    if (afterNextTagOffsetLeft > $scrollWrapper.scrollLeft + $containerWidth) {
-      $scrollWrapper.scrollLeft = afterNextTagOffsetLeft - $containerWidth
-    } else if (beforePrevTagOffsetLeft < $scrollWrapper.scrollLeft) {
-      $scrollWrapper.scrollLeft = beforePrevTagOffsetLeft
-    }
-  }
+  if (rightEdge(currentElement) > scrollLeft + viewWidth) scrollLeft = rightEdge(currentElement) - viewWidth
+  if (leftEdge(currentElement) < scrollLeft) scrollLeft = leftEdge(currentElement)
+  $scrollWrapper.scrollLeft = scrollLeft
 }
 
 defineExpose({

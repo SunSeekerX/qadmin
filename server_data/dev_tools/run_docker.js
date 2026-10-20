@@ -1,30 +1,59 @@
-// docker 入口统一包装：先探测 docker 是否可用，可用才执行后面拼来的命令；
-// 不可用(没装/没启动)时只打印一行中文提示并 exit 0——既不抛 docker compose 的晦涩 pipe 报错，
-// 也不留 bun/npm 的 "script exited with code 1" 退出错误（这就是“只提示、不报错”）。
+// docker 入口统一包装:未就绪时启动 Docker Desktop,等待守护进程就绪后执行命令;
+// 没装、启动失败或等待超时时打印中文提示并 exit 0.
 // 用法: node run_docker.js "docker compose ... [&& npm run xxx]"
 const { spawnSync } = require("node:child_process");
+const { setTimeout: delay } = require("node:timers/promises");
 
 const tty = process.stderr.isTTY;
 const yellow = (s) => (tty ? `\x1b[33m${s}\x1b[0m` : s);
 
-// docker version 一次同时探测 客户端在不在(ENOENT) 与 守护进程起没起(Server 段拿不到则非 0)
-const probe = spawnSync("docker", ["version", "--format", "{{.Server.Version}}"], {
-  stdio: ["ignore", "ignore", "ignore"],
+// 同时探测客户端是否存在和守护进程是否就绪,限制单次探测耗时.
+const probeDocker = (timeout = 5000) => spawnSync("docker", ["version", "--format", "{{.Server.Version}}"], {
+  stdio: "ignore",
+  timeout,
 });
 
-// ENOENT = 连 docker 命令都找不到（没装或不在 PATH）
-if (probe.error && probe.error.code === "ENOENT") {
-  console.error(yellow("\n[Docker] 没检测到 docker 命令，请先安装 Docker Desktop 并确认它在 PATH 里：\n  https://www.docker.com/products/docker-desktop/\n"));
-  process.exit(0);
-}
+const main = async () => {
+  let probe = probeDocker();
 
-// 非 0 = docker 装了但守护进程没起（Docker Desktop 没开或还没就绪）
-if (probe.status !== 0) {
-  console.error(yellow("\n[Docker] Docker 没启动，请先打开 Docker Desktop，等它就绪后再重试。\n"));
-  process.exit(0);
-}
+  if (probe.error && probe.error.code === "ENOENT") {
+    console.error(yellow("\n[Docker] 没检测到 docker 命令,请先安装 Docker Desktop 并确认它在 PATH 里:\n  https://www.docker.com/products/docker-desktop/\n"));
+    return;
+  }
 
-// docker 就绪：把后面的命令交给系统 shell 执行(Windows=cmd, *nix=/bin/sh，都认 && 和 npm)，原样透传退出码
-const command = process.argv.slice(2).join(" ");
-const run = spawnSync(command, { shell: true, stdio: "inherit" });
-process.exit(run.status === null ? 1 : run.status);
+  if (probe.status !== 0) {
+    console.error(yellow("\n[Docker] Docker 未就绪,正在启动 Docker Desktop..."));
+    const start = spawnSync("docker", ["desktop", "start", "--detach"], {
+      stdio: ["ignore", "pipe", "pipe"],
+      encoding: "utf8",
+      timeout: 15000,
+    });
+    if (start.status !== 0) {
+      console.error(yellow("\n[Docker] 自动启动 Docker Desktop 失败,请手动打开后重试."), start.error ?? start.stderr);
+      return;
+    }
+
+    console.error(yellow("[Docker] 等待 Docker 就绪,最多 120 秒..."));
+    const deadline = Date.now() + 120000;
+    while (Date.now() < deadline) {
+      probe = probeDocker(Math.max(1, Math.min(5000, deadline - Date.now())));
+      if (probe.status === 0) break;
+      await delay(Math.min(2000, Math.max(0, deadline - Date.now())));
+    }
+    if (probe.status !== 0) {
+      console.error(yellow("\n[Docker] 等待 Docker 就绪超时,请检查 Docker Desktop 状态后重试.\n"));
+      return;
+    }
+    console.error("[Docker] Docker 已就绪,继续执行命令.\n");
+  }
+
+  // docker 就绪:交给系统 shell 执行,原样透传退出码.
+  const command = process.argv.slice(2).join(" ");
+  const run = spawnSync(command, { shell: true, stdio: "inherit" });
+  process.exit(run.status === null ? 1 : run.status);
+};
+
+main().catch((error) => {
+  console.error("[Docker] 执行失败:", error);
+  process.exitCode = 1;
+});

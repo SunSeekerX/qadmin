@@ -3,7 +3,7 @@
 #app {
   .main-container {
     position: relative;
-    margin-left: $base-sidebar-width;
+    margin-left: var(--admin-sidebar-width);
     transition: margin-left 0.28s;
     background: var(--t-bg-page);
     min-height: 100vh;
@@ -21,7 +21,7 @@
     top: 0;
     bottom: 0;
     left: 0;
-    width: $base-sidebar-width !important;
+    width: var(--admin-sidebar-width) !important;
     height: 100%;
     overflow: hidden;
     transition: width 0.28s;
@@ -64,11 +64,11 @@
     }
 
     .menu-icon {
-      margin-right: 16px;
+      margin-right: calc(16px * var(--admin-density-scale));
     }
 
     .svg-icon {
-      margin-right: 16px;
+      margin-right: calc(16px * var(--admin-density-scale));
     }
 
     .el-menu {
@@ -80,6 +80,11 @@
       --el-menu-active-color: var(--t-sidebar-text-active);
       --el-menu-bg-color: var(--t-sidebar-bg);
       --el-menu-hover-bg-color: var(--t-sidebar-bg-hover);
+      --el-menu-item-height: calc(56px * var(--admin-density-scale));
+      --el-menu-sub-item-height: calc(56px * var(--admin-density-scale));
+      --el-menu-base-level-padding: calc(20px * var(--admin-density-scale));
+      --el-menu-level-padding: calc(20px * var(--admin-density-scale));
+      --el-menu-item-font-size: var(--admin-font-base);
     }
 
     .el-menu-item,
@@ -97,7 +102,7 @@
     .el-menu-item,
     .el-sub-menu__title {
       border-radius: var(--t-radius);
-      margin: 2px 8px;
+      margin: calc(2px * var(--admin-density-scale)) calc(8px * var(--admin-density-scale));
       transition: all var(--t-transition-fast) ease;
     }
 
@@ -132,7 +137,7 @@
 
     .nest-menu .el-sub-menu > .el-sub-menu__title,
     .el-sub-menu .el-menu-item {
-      min-width: $base-sidebar-width !important;
+      min-width: var(--admin-sidebar-width) !important;
       background-color: var(--t-sidebar-bg-sub) !important;
 
       &:hover {
@@ -149,11 +154,11 @@
 
   .hideSidebar {
     .sidebar-container {
-      width: 54px !important;
+      width: var(--admin-sidebar-collapsed-width) !important;
     }
 
     .main-container {
-      margin-left: 54px;
+      margin-left: var(--admin-sidebar-collapsed-width);
     }
 
     .submenu-title-noDropdown {
@@ -215,7 +220,7 @@
   }
 
   .el-menu--collapse .el-menu .el-sub-menu {
-    min-width: $base-sidebar-width !important;
+    min-width: var(--admin-sidebar-width) !important;
   }
 
   // mobile responsive
@@ -225,13 +230,13 @@
     }
 
     .sidebar-container {
-      width: $base-sidebar-width !important;
+      width: var(--admin-sidebar-width) !important;
       transition: transform 0.28s;
     }
 
     &.hideSidebar {
       .sidebar-container {
-        transform: translate3d(-$base-sidebar-width, 0, 0);
+        transform: translate3d(-var(--admin-sidebar-width), 0, 0);
         transition-duration: 0.3s;
         pointer-events: none;
       }
@@ -251,7 +256,7 @@
   & > .el-menu {
     .menu-icon,
     .svg-icon {
-      margin-right: 16px;
+      margin-right: calc(16px * var(--admin-density-scale));
     }
   }
 

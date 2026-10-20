@@ -43,8 +43,8 @@
                 <span v-if="row._contextWorkerId" class="text-sm text-t-muted font-normal ml-2">Worker: {{ row._contextWorkerId }}</span>
               </div>
               <el-alert v-if="row._contextUnavailable" type="warning" :closable="false" title="Per-Context 统计暂不可用（运行态快照获取失败）" />
-              <el-table :data="row._contextStats" border v-else-if="row._contextStats.length">
-                <el-table-column prop="contextKey" label="Context" width="120" />
+              <el-table :data="row._contextStats" border v-else-if="row._contextStats.length" class="max-w-[656px]">
+                <el-table-column prop="contextKey" label="Context" width="120"  show-overflow-tooltip/>
                 <el-table-column label="动态权重" width="100">
                   <template #default="{ row: s }">{{ s.weight }}</template>
                 </el-table-column>
@@ -75,8 +75,8 @@
                   </el-radio-group>
                 </div>
                 <el-alert v-if="row._chUnavailable" type="warning" :closable="false" title="历史统计暂不可用（ClickHouse）" />
-                <el-table v-else-if="row._contextHistory" :data="row._contextHistory" border v-loading="row._chLoading">
-                  <el-table-column prop="context_key" label="Context" width="120" />
+                <el-table v-else-if="row._contextHistory" :data="row._contextHistory" border v-loading="row._chLoading" class="max-w-[560px]">
+                  <el-table-column prop="context_key" label="Context" width="120"  show-overflow-tooltip/>
                   <el-table-column label="请求数" width="100">
                     <template #default="{ row: s }">{{ tools.formatNumber(Number(s.requests)) }}</template>
                   </el-table-column>

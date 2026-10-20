@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div class="max-w-[1040px]">
     <div class="mb-4 flex gap-2">
       <el-button type="primary" @click="openDialog()" v-if="hasPermiOr(['biz:proxy:add'])">新增配置</el-button>
       <el-popconfirm v-if="hasPermiOr(['biz:proxy:remove'])" :title="`确定删除选中的 ${selectedRows.length} 条？`" @confirm="batchDelete">
@@ -18,12 +18,12 @@
       </el-dropdown>
     </div>
 
-    <el-table ref="tableRef" :data="profiles" v-loading="loading" border :max-height="tableMaxHeight" @selection-change="onSelectionChange">
+    <el-table ref="tableRef" :data="profiles" v-loading="loading" border :max-height="tableMaxHeight" @selection-change="onSelectionChange" class="max-w-[976px]">
       <el-table-column type="selection" width="45" />
-      <el-table-column prop="id" label="ID" width="80">
+      <el-table-column prop="id" label="ID" width="80" show-overflow-tooltip>
         <template #default="{ row }"><span class="cursor-pointer" @click="copy(row.id)">{{ row.id }}</span></template>
       </el-table-column>
-      <el-table-column prop="name" label="名称" min-width="150">
+      <el-table-column prop="name" label="名称" min-width="150" show-overflow-tooltip>
         <template #default="{ row }"><span class="cursor-pointer" @click="copy(row.name)">{{ row.name }}</span></template>
       </el-table-column>
       <el-table-column prop="description" label="描述" min-width="200" show-overflow-tooltip />
@@ -39,7 +39,7 @@
           <span v-else>-</span>
         </template>
       </el-table-column>
-      <el-table-column prop="sort" label="排序" width="80" />
+      <el-table-column prop="sort" label="排序" width="80"  show-overflow-tooltip/>
       <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
       <el-table-column label="操作" width="220" :fixed="isMobile ? false : 'right'">
         <template #default="{ row }">

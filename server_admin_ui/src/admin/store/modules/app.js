@@ -1,4 +1,5 @@
 import { storage, SysKeys } from '@/shared/libs/storage/index.js'
+import { DEFAULT_ADMIN_BASE_FONT_SIZE, normalizeAdminBaseFontSize } from '@/admin/libs/font_settings.js'
 
 const useAppStore = defineStore('app', {
   state: () => ({
@@ -10,6 +11,7 @@ const useAppStore = defineStore('app', {
     device: 'desktop',
     // 组件尺寸: main.js 的 app.use(ElementPlus, computed) 读它驱动全站 EP 组件与函数式弹层, 见该处注释
     size: storage.get(SysKeys.size, 'small'),
+    baseFontSize: normalizeAdminBaseFontSize(storage.get(SysKeys.baseFontSize, DEFAULT_ADMIN_BASE_FONT_SIZE)),
   }),
   actions: {
     toggleSideBar(withoutAnimation) {
@@ -31,6 +33,10 @@ const useAppStore = defineStore('app', {
     setSize(size) {
       this.size = size
       storage.set(SysKeys.size, size)
+    },
+    setBaseFontSize(value) {
+      this.baseFontSize = normalizeAdminBaseFontSize(value)
+      storage.set(SysKeys.baseFontSize, this.baseFontSize)
     },
     toggleSideBarHide(status) {
       this.sidebar.hide = status

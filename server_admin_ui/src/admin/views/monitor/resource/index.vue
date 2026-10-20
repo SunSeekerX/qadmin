@@ -22,11 +22,11 @@
       </div>
 
       <el-table ref="tableRef" :data="filteredTables" v-loading="tableLoading" border @row-click="openDetail"
-        highlight-current-row class="cursor-pointer"
+        highlight-current-row class="cursor-pointer max-w-[1136px]"
         :max-height="tableMaxHeight" row-key="tableName"
         :default-sort="{ prop: 'tableName', order: 'ascending' }">
         <el-table-column label="表名" prop="tableName" min-width="240" sortable show-overflow-tooltip />
-        <el-table-column label="引擎" prop="engine" width="100" sortable />
+        <el-table-column label="引擎" prop="engine" width="100" sortable  show-overflow-tooltip/>
         <el-table-column label="行数" width="100" align="right" sortable :sort-method="(a, b) => (Number(a.tableRows) || 0) - (Number(b.tableRows) || 0)">
           <template #default="{ row }">{{ formatNum(row.tableRows) }}</template>
         </el-table-column>
@@ -36,8 +36,8 @@
         <el-table-column label="索引大小" width="120" align="right" sortable :sort-method="(a, b) => (Number(a.indexLength) || 0) - (Number(b.indexLength) || 0)">
           <template #default="{ row }">{{ formatSize(row.indexLength) }}</template>
         </el-table-column>
-        <el-table-column label="自增值" prop="autoIncrement" width="120" align="right" sortable :sort-method="(a, b) => (Number(a.autoIncrement) || 0) - (Number(b.autoIncrement) || 0)" />
-        <el-table-column label="注释" prop="tableComment" min-width="200" />
+        <el-table-column label="自增值" prop="autoIncrement" width="120" align="right" sortable :sort-method="(a, b) => (Number(a.autoIncrement) || 0) - (Number(b.autoIncrement) || 0)"  show-overflow-tooltip/>
+        <el-table-column label="注释" prop="tableComment" min-width="200"  show-overflow-tooltip/>
         <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
              委托带 .stop：整表有 @row-click="openDetail"，与原 el-button 的 @click.stop 语义一致 -->
         <el-table-column label="操作" width="100" fixed="right">
@@ -70,28 +70,28 @@
         <el-tabs v-model="activeTab" @tab-change="onTabChange">
           <el-tab-pane label="列信息" name="columns">
             <el-button class="mb-2" icon="CopyDocument" @click="copyColumns">复制列信息</el-button>
-            <el-table v-loading="columnsLoading" :data="dbColumns">
-              <el-table-column label="列名" prop="columnName" width="200" />
-              <el-table-column label="类型" prop="columnType" width="180" />
-              <el-table-column label="可空" prop="isNullable" width="80" />
-              <el-table-column label="默认值" prop="columnDefault" width="140" />
-              <el-table-column label="Key" prop="columnKey" width="80" />
-              <el-table-column label="Extra" prop="extra" width="180" />
-              <el-table-column label="注释" prop="columnComment" min-width="200" />
+            <el-table v-loading="columnsLoading" :data="dbColumns" class="max-w-[1104px]">
+              <el-table-column label="列名" prop="columnName" width="200"  show-overflow-tooltip/>
+              <el-table-column label="类型" prop="columnType" width="180"  show-overflow-tooltip/>
+              <el-table-column label="可空" prop="isNullable" width="80"  show-overflow-tooltip/>
+              <el-table-column label="默认值" prop="columnDefault" width="140"  show-overflow-tooltip/>
+              <el-table-column label="Key" prop="columnKey" width="80"  show-overflow-tooltip/>
+              <el-table-column label="Extra" prop="extra" width="180"  show-overflow-tooltip/>
+              <el-table-column label="注释" prop="columnComment" min-width="200"  show-overflow-tooltip/>
             </el-table>
           </el-tab-pane>
 
           <el-tab-pane label="索引" name="indexes">
             <el-button class="mb-2" icon="CopyDocument" @click="copyIndexes">复制索引信息</el-button>
-            <el-table v-loading="indexesLoading" :data="indexes">
-              <el-table-column label="索引名" prop="Key_name" width="200" />
-              <el-table-column label="列名" prop="Column_name" width="200" />
+            <el-table v-loading="indexesLoading" :data="indexes" class="max-w-[832px]">
+              <el-table-column label="索引名" prop="Key_name" width="200"  show-overflow-tooltip/>
+              <el-table-column label="列名" prop="Column_name" width="200"  show-overflow-tooltip/>
               <el-table-column label="唯一" width="80">
                 <template #default="{ row }">{{ row.Non_unique === 0 ? 'YES' : 'NO' }}</template>
               </el-table-column>
-              <el-table-column label="类型" prop="Index_type" width="120" />
-              <el-table-column label="序号" prop="Seq_in_index" width="80" />
-              <el-table-column label="基数" prop="Cardinality" width="120" />
+              <el-table-column label="类型" prop="Index_type" width="120"  show-overflow-tooltip/>
+              <el-table-column label="序号" prop="Seq_in_index" width="80"  show-overflow-tooltip/>
+              <el-table-column label="基数" prop="Cardinality" width="120"  show-overflow-tooltip/>
             </el-table>
           </el-tab-pane>
 
@@ -200,12 +200,12 @@
 
       <template v-if="redisSnapshot?.topKeys?.length">
         <h4 class="text-sm font-semibold mb-2">Top {{ redisSnapshot.topKeys.length }} 大 Key</h4>
-        <el-table :data="redisSnapshot.topKeys" border :max-height="300">
+        <el-table :data="redisSnapshot.topKeys" border :max-height="300" class="max-w-[656px]">
           <el-table-column prop="key" label="Key" min-width="300" show-overflow-tooltip />
           <el-table-column label="大小" width="120" align="right">
             <template #default="{ row }">{{ formatBytes(row.bytes) }}</template>
           </el-table-column>
-          <el-table-column prop="type" label="类型" width="100" align="center" />
+          <el-table-column prop="type" label="类型" width="100" align="center"  show-overflow-tooltip/>
           <el-table-column label="TTL" width="100" align="right">
             <template #default="{ row }">{{ row.ttl === -1 ? '无' : row.ttl === -2 ? '已过期' : row.ttl + 's' }}</template>
           </el-table-column>
@@ -214,9 +214,9 @@
 
       <template v-if="redisSnapshot?.prefixStats?.length">
         <h4 class="text-sm font-semibold mt-4 mb-2">前缀分布 (采样)</h4>
-        <el-table :data="redisSnapshot.prefixStats" border :max-height="300">
+        <el-table :data="redisSnapshot.prefixStats" border :max-height="300" class="max-w-[528px]">
           <el-table-column prop="prefix" label="前缀" min-width="250" show-overflow-tooltip />
-          <el-table-column prop="count" label="Key 数量" width="120" align="right" />
+          <el-table-column prop="count" label="Key 数量" width="120" align="right"  show-overflow-tooltip/>
           <el-table-column label="占用" width="120" align="right">
             <template #default="{ row }">{{ formatBytes(row.totalBytes) }}</template>
           </el-table-column>
@@ -243,15 +243,15 @@
 
       <el-empty v-if="schemaDiff && !schemaDiff.total" description="无结构漂移：实体与库完全一致" />
 
-      <el-table v-else-if="schemaDiff" :data="schemaDiff.statements" border :max-height="600">
-        <el-table-column prop="index" label="#" width="60" align="center" />
+      <el-table v-else-if="schemaDiff" :data="schemaDiff.statements" border :max-height="600" class="max-w-[704px]">
+        <el-table-column prop="index" label="#" width="60" align="center"  show-overflow-tooltip/>
         <!-- 纯展示标签用 span + tag()：el-tag 渲染出来就是 <span class="el-tag">，class 一致视觉相同、0 组件实例 -->
         <el-table-column label="类型" width="110" align="center">
           <template #default="{ row }">
             <span :class="tag({ type: SCHEMA_DIFF_TAG[row.category] ?? 'info' })">{{ SCHEMA_DIFF_LABEL[row.category] ?? row.category }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="sql" label="语句" min-width="500">
+        <el-table-column prop="sql" label="语句" min-width="500" show-overflow-tooltip>
           <template #default="{ row }">
             <code class="text-xs break-all">{{ row.sql }}</code>
           </template>

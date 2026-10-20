@@ -58,13 +58,13 @@
             <template v-if="pr.error"><span class="text-red-500">{{ pr.workerId || 'unknown' }}: {{ pr.error }}</span></template>
             <template v-else>worker: {{ pr.workerId }} · 样本 {{ pr.totalSamples }} · GC {{ pr.special?.gcPct }}% · 空闲 {{ pr.special?.idlePct }}%</template>
           </div>
-          <el-table v-if="pr.hot" :data="pr.hot" border max-height="500">
+          <el-table v-if="pr.hot" :data="pr.hot" border max-height="500" class="max-w-[832px]">
             <el-table-column label="自身占比" width="160" align="left">
               <template #default="{ row }">
                 <el-progress :percentage="Math.min(100, row.pct)" :stroke-width="14" :format="() => row.pct + '%'" :status="row.pct > 30 ? 'exception' : row.pct > 10 ? 'warning' : ''" />
               </template>
             </el-table-column>
-            <el-table-column label="耗时(ms)" width="100" align="right" prop="ms" />
+            <el-table-column label="耗时(ms)" width="100" align="right" prop="ms"  show-overflow-tooltip/>
             <el-table-column label="函数" min-width="220" prop="fn" show-overflow-tooltip>
               <template #default="{ row }"><span class="font-mono text-sm">{{ row.fn }}</span></template>
             </el-table-column>

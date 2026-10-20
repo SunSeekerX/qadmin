@@ -1,5 +1,5 @@
 <template>
-  <div class="app-container">
+  <div class="app-container max-w-[1440px]">
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch" label-width="68px">
       <el-form-item label="字典名称" prop="dictName">
         <el-input
@@ -70,18 +70,18 @@
       <!-- <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar> -->
     </el-row>
 
-    <el-table ref="tableRef" v-loading="loading" :data="dataList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange">
+    <el-table ref="tableRef" v-loading="loading" :data="dataList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" class="max-w-[1376px]">
       <el-table-column type="selection" width="55" align="center" />
       <el-table-column width="100" label="id" align="center" prop="id" :show-overflow-tooltip="true" />
       <el-table-column width="160" label="分类名称" align="center" prop="name" :show-overflow-tooltip="true" />
-      <el-table-column prop="sort" label="排序" width="200"></el-table-column>
+      <el-table-column prop="sort" label="排序" width="200" show-overflow-tooltip></el-table-column>
       <el-table-column width="200" label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
-      <el-table-column label="创建时间" align="center" prop="createTime" width="210">
+      <el-table-column label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
         <template #default="scope">
           <span>{{ formatDateTime(scope.row.createTime) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="修改时间" align="center" prop="updateTime" width="210">
+      <el-table-column label="修改时间" align="center" prop="updateTime" width="210" show-overflow-tooltip>
         <template #default="scope">
           <span>{{ formatDateTime(scope.row.updateTime) }}</span>
         </template>

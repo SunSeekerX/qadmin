@@ -1,6 +1,111 @@
 import { defineConfig, presetUno, presetIcons, presetTypography, transformerDirectives, transformerVariantGroup } from 'unocss'
+import type { CSSEntries, Postprocessor } from 'unocss'
+
+// 管理端间距工具类统一跟随布局大小: 组件尺寸负责 EP 控件, 这里负责页面 p-/m-/gap-/rounded- 布局.
+const adminDensityUtilities: Postprocessor = (util) => {
+  if (util.selector.includes('::')) return
+  const spacing: CSSEntries = []
+  const margins: CSSEntries = []
+  const radii: CSSEntries = []
+  for (const [property, rawValue] of util.entries) {
+    const rawText = String(rawValue)
+    const match = rawText.match(/^(-?\d*\.?\d+)(px|rem)(\s*!important)?$/)
+    if (!match || Number(match[1]) === 0) continue
+    const value = `${match[1]}${match[2]}`
+    const important = match[3] ?? ''
+    if (/^(padding(?:-(?:top|right|bottom|left))?|gap|row-gap|column-gap)$/.test(property)) {
+      spacing.push([property, `calc(${value} * var(--admin-density-scale, 1))${important}`])
+    } else if (/^margin(?:-(?:top|right|bottom|left))?$/.test(property)) {
+      margins.push([property, `calc(${value} * var(--admin-density-scale, 1))${important}`])
+    } else if (/^border(?:-(?:top-left|top-right|bottom-left|bottom-right))?-radius$/.test(property)) {
+      radii.push([property, `calc(${value} * var(--admin-density-scale, 1))${important}`])
+    }
+  }
+  if (!spacing.length && !margins.length && !radii.length) return
+  const selector = `:where(html[data-admin-theme]) :is(${util.selector})`
+  const densityRule = { ...util, sort: (util.sort ?? 0) + 0.03, noMerge: true }
+  return [
+    util,
+    ...(spacing.length ? [{ ...densityRule, selector, entries: spacing }] : []),
+    ...(margins.length
+      ? [{ ...densityRule, selector: `${selector}:where(:not(.fixed):not(.absolute):not([data-admin-fixed-spacing]))`, entries: margins }]
+      : []),
+    ...(radii.length ? [{ ...densityRule, selector, entries: radii }] : []),
+  ]
+}
+
+const clientDisplayUtilities: Postprocessor = (util) => {
+  if (util.selector.includes('::')) return
+  const typographyAndSpacing: CSSEntries = []
+  const padding: CSSEntries = []
+  const margins: CSSEntries = []
+  const controlSizes: CSSEntries = []
+  for (const [property, rawValue] of util.entries) {
+    // space-x/space-y 的间距藏在 calc 中, 保留 Uno 的正反方向计算.
+    const rawText = String(rawValue)
+    if (property === 'font-size' && rawText.startsWith('var(')) {
+      const match = util.selector.match(/text-(xs|sm|base|lg|xl)(?:$|[:\s])/)
+      const sizes: Record<string, number> = { xs: 12, sm: 14, base: 16, lg: 18, xl: 20 }
+      if (match) typographyAndSpacing.push([property, `max(0px, calc(${sizes[match[1]]}px + var(--client-font-offset, 0px)))`])
+      continue
+    }
+    if (property === '--un-shadow' && /-?\d*\.?\d+(?:px|rem)/.test(rawText)) {
+      typographyAndSpacing.push([property, rawText.replace(/-?\d*\.?\d+(?:px|rem)/g, (length) => `calc(${length} * var(--client-shadow-scale, 1))`)])
+      continue
+    }
+    if (property.startsWith('margin') && rawText.includes('--un-space-') && rawText.startsWith('calc(')) {
+      const important = /\s*!important$/.test(rawText) ? ' !important' : ''
+      const expression = rawText.replace(/\s*!important$/, '')
+      margins.push([property, `calc(${expression} * var(--client-spacing-scale, 1))${important}`])
+      continue
+    }
+    const match = rawText.match(/^(-?\d*\.?\d+)(px|rem)(\s*!important)?$/)
+    if (!match || Number(match[1]) === 0) continue
+    const value = `${match[1]}${match[2]}`
+    const important = match[3] ?? ''
+    if (property === 'font-size') {
+      typographyAndSpacing.push([property, `max(0px, calc(${value} + var(--client-font-offset, 0px)))${important}`])
+    } else if (/^(padding(?:-(?:top|right|bottom|left))?|gap|row-gap|column-gap)$/.test(property)) {
+      if (property.startsWith('padding')) {
+        padding.push([property, `calc(${value} * var(--client-spacing-scale, 1))${important}`])
+        controlSizes.push([property, `max(0px, calc(${value} + var(--client-spacing-offset, 0px)))${important}`])
+      } else {
+        typographyAndSpacing.push([property, `calc(${value} * var(--client-spacing-scale, 1))${important}`])
+      }
+    } else if (/^margin(?:-(?:top|right|bottom|left))?$/.test(property)) {
+      margins.push([property, `calc(${value} * var(--client-spacing-scale, 1))${important}`])
+    } else if (/^border(?:-(?:top-left|top-right|bottom-left|bottom-right))?-radius$/.test(property)) {
+      typographyAndSpacing.push([property, `calc(${value} * var(--client-radius-scale, 1))${important}`])
+    } else if (/^border(?:-(?:top|right|bottom|left))?-width$/.test(property)) {
+      typographyAndSpacing.push([property, `calc(${value} * var(--client-border-scale, 1))${important}`])
+    } else if (property === 'height' || property === 'width') {
+      controlSizes.push([property, `max(min(${value}, 24px), calc(${value} + var(--client-control-size-offset, 0px)))${important}`])
+    }
+  }
+  const selector = `:where(html[data-client-theme]) :is(${util.selector})`
+  // Uno 会按 sort 再按选择器排序, 必须显式让覆盖项位于原规则之后.
+  const clientRule = { ...util, sort: (util.sort ?? 0) + 0.01, noMerge: true }
+  return [
+    util,
+    ...(typographyAndSpacing.length ? [{ ...clientRule, selector, entries: typographyAndSpacing }] : []),
+    ...(padding.length ? [{ ...clientRule, selector: `${selector}:where(:not([data-client-fixed-spacing]))`, entries: padding }] : []),
+    // 固定导航的占位留白和浮层定位间距由各自布局负责.
+    ...(margins.length ? [{ ...clientRule, selector: `${selector}:where(:not(.absolute):not(.fixed):not([data-client-fixed-spacing]))`, entries: margins }] : []),
+    ...(controlSizes.length ? [{
+      ...clientRule,
+      sort: (util.sort ?? 0) + 0.02,
+      selector: `${selector}:where(button, a, input:not([type='checkbox']):not([type='radio']), select, textarea, [role='button'], [role='tab'], .t-btn, .t-btn-active, .t-btn-primary, .t-btn-danger):where(:not(.glass-card):not(.t-card):not(.home-card))`,
+      entries: controlSizes,
+    }] : []),
+  ]
+}
 
 export default defineConfig({
+  postprocess: (util) => {
+    const admin = adminDensityUtilities(util)
+    const client = clientDisplayUtilities(util)
+    return [...(Array.isArray(admin) ? admin : [util]), ...(Array.isArray(client) ? client.slice(1) : [])]
+  },
   presets: [
     // 原 tailwind.config.js 设了 corePlugins.preflight=false(无 reset), 迁移保持一致: 关闭 unocss preflight
     presetUno({ dark: 'class', preflight: false }),
@@ -16,6 +121,14 @@ export default defineConfig({
   ],
   transformers: [transformerDirectives(), transformerVariantGroup()],
   theme: {
+    fontFamily: { sans: 'var(--t-font-family)', mono: 'var(--t-font-mono, monospace)' },
+    fontSize: {
+      xs: 'var(--el-font-size-extra-small)',
+      sm: 'var(--admin-font-fixed-base)',
+      base: 'var(--admin-font-base)',
+      lg: 'var(--el-font-size-medium)',
+      xl: 'var(--el-font-size-large)',
+    },
     // 对齐原 tailwind.config.js 的 screens, 保持现有响应式断点不变
     breakpoints: {
       sm: '640px',

@@ -1,5 +1,5 @@
 <template>
-  <div class="app-container">
+  <div class="app-container max-w-[1216px]">
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
       <el-form-item label="手机号" prop="mobile">
         <el-input v-model="queryParams.mobile" placeholder="请输入手机号" clearable style="width: calc(200px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
@@ -17,9 +17,9 @@
       </el-form-item>
     </el-form>
 
-    <el-table ref="tableRef" v-loading="loading" :data="logList" :max-height="tableMaxHeight">
-      <el-table-column label="编号" align="center" prop="id" width="80" />
-      <el-table-column label="手机号" align="center" prop="mobile" width="140" />
+    <el-table ref="tableRef" v-loading="loading" :data="logList" :max-height="tableMaxHeight" class="max-w-[1152px]">
+      <el-table-column label="编号" align="center" prop="id" width="80"  show-overflow-tooltip/>
+      <el-table-column label="手机号" align="center" prop="mobile" width="140"  show-overflow-tooltip/>
       <el-table-column label="模板编码" align="center" prop="templateCode" width="140" :show-overflow-tooltip="true" />
       <el-table-column label="内容" align="center" prop="content" :show-overflow-tooltip="true" />
       <el-table-column label="状态" align="center" width="90">
@@ -28,7 +28,7 @@
         </template>
       </el-table-column>
       <el-table-column label="失败原因" align="center" prop="errorMsg" :show-overflow-tooltip="true" />
-      <el-table-column label="时间" align="center" prop="createTime" width="210">
+      <el-table-column label="时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
         <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
       </el-table-column>
     </el-table>

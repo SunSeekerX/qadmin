@@ -117,20 +117,6 @@ export const dynamicRoutes = [
     ],
   },
   {
-    path: '/admin/system/dict-data',
-    component: Layout,
-    hidden: true,
-    permissions: ['system:dict:list'],
-    children: [
-      {
-        path: 'index/:dictId(\\d+)',
-        component: () => import('@/admin/views/system/dict/data.vue'),
-        name: 'Data',
-        meta: { title: '字典数据', activeMenu: '/admin/system/dict' },
-      },
-    ],
-  },
-  {
     path: '/admin/biz/nav/websites',
     component: Layout,
     hidden: true,

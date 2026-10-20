@@ -1,5 +1,5 @@
 <template>
-  <div class="app-container">
+  <div class="app-container max-w-[1344px]">
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
       <el-form-item label="任务名称" prop="jobName">
         <el-input
@@ -60,11 +60,11 @@
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
-    <el-table ref="tableRef" v-loading="loading" :data="jobList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange">
+    <el-table ref="tableRef" v-loading="loading" :data="jobList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" class="max-w-[1280px]">
       <el-table-column type="selection" width="55" align="center" />
-      <el-table-column label="任务编号" width="100" align="center" prop="jobId" />
+      <el-table-column label="任务编号" width="100" align="center" prop="jobId"  show-overflow-tooltip/>
       <el-table-column width="160" label="任务名称" align="center" prop="jobName" :show-overflow-tooltip="true" />
-      <el-table-column width="160" label="任务组名" align="center" prop="jobGroup">
+      <el-table-column width="160" label="任务组名" align="center" prop="jobGroup" show-overflow-tooltip>
         <template #default="scope">
           <dict-tag :options="sys_job_group" :value="scope.row.jobGroup" />
         </template>

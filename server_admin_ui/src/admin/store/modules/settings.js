@@ -1,8 +1,9 @@
 import defaultSettings, { TAGS_VIEW_MODE_OPTIONS } from '@/admin/settings.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { storage, SysKeys } from '@/shared/libs/storage/index.js'
+import { DEFAULT_ADMIN_FONT_FAMILY, normalizeAdminFontFamily } from '@/admin/libs/font_settings.js'
 
-const { sideTheme, showSettings, topNav, tagsViewMode, fixedHeader, sidebarLogo, dynamicTitle, menuUniqueOpened, menuExpandAll } =
+const { sideTheme, showSettings, topNav, tagsViewMode, fontFamily, fixedHeader, sidebarLogo, dynamicTitle, menuUniqueOpened, menuExpandAll } =
   defaultSettings
 
 const storageSetting = storage.get(SysKeys.layoutSetting, {})
@@ -24,6 +25,7 @@ const useSettingsStore = defineStore('settings', {
     showSettings: showSettings,
     topNav: storageSetting.topNav === undefined ? topNav : storageSetting.topNav,
     tagsViewMode: storedTagsViewMode,
+    fontFamily: normalizeAdminFontFamily(storageSetting.fontFamily || fontFamily || DEFAULT_ADMIN_FONT_FAMILY),
     fixedHeader: storageSetting.fixedHeader === undefined ? fixedHeader : storageSetting.fixedHeader,
     sidebarLogo: storageSetting.sidebarLogo === undefined ? sidebarLogo : storageSetting.sidebarLogo,
     dynamicTitle: storageSetting.dynamicTitle === undefined ? dynamicTitle : storageSetting.dynamicTitle,
@@ -49,6 +51,7 @@ const useSettingsStore = defineStore('settings', {
         sideTheme: this.sideTheme,
         topNav: this.topNav,
         tagsViewMode: this.tagsViewMode,
+        fontFamily: this.fontFamily,
         fixedHeader: this.fixedHeader,
         sidebarLogo: this.sidebarLogo,
         dynamicTitle: this.dynamicTitle,

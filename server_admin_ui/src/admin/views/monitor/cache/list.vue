@@ -16,7 +16,7 @@
             highlight-current-row
             @row-click="getCacheKeys"
             style="width: 100%"
-          >
+           class="max-w-[736px]">
             <el-table-column label="序号" width="60" type="index"></el-table-column>
 
             <el-table-column
@@ -29,7 +29,7 @@
 
             <el-table-column label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
             <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
-            <el-table-column label="操作" align="center" class-name="small-padding fixed-width">
+            <el-table-column label="操作" align="center" class-name="small-padding fixed-width" min-width="160">
               <template #default="scope">
                 <div @click="onNameActionClick($event, scope.row)">
                   <button v-if="hasPermiOr(['monitor:cache:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="clearName"><el-icon><Delete /></el-icon><span>删除</span></button>
@@ -55,12 +55,12 @@
             highlight-current-row
             @row-click="handleCacheValue"
             style="width: 100%"
-          >
+           class="max-w-[464px]">
             <el-table-column label="序号" width="60" type="index"></el-table-column>
             <el-table-column label="缓存键名" align="center" :show-overflow-tooltip="true" :formatter="keyFormatter">
             </el-table-column>
             <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
-            <el-table-column label="操作" align="center" class-name="small-padding fixed-width">
+            <el-table-column label="操作" align="center" class-name="small-padding fixed-width" min-width="160">
               <template #default="scope">
                 <div @click="onKeyActionClick($event, scope.row)">
                   <button v-if="hasPermiOr(['monitor:cache:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="clearKey"><el-icon><Delete /></el-icon><span>删除</span></button>

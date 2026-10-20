@@ -3,6 +3,9 @@ import { ref, computed, watchEffect } from 'vue'
 
 import { setClientThemeVars } from '@/shared/libs/version_check.js'
 import { env } from '@/shared/libs/env.js'
+import { storage as preferenceStorage, ClientDisplayKeys } from '@/shared/libs/storage/index.js'
+import { getDisplayPalette } from '@/shared/libs/display_preferences.js'
+import { useDisplaySettings } from './display.js'
 import { themes, defaultTheme } from './themes.js'
 import { getLuminance, getTagTextColor, clampAlpha, computeCssVars } from './utils.js'
 
@@ -17,7 +20,10 @@ const setStorage = (key, value) => storage?.setItem(key, value)
 
 // 模块级别的响应式状态（所有组件共享）
 const currentTheme = ref(getStorage('keyQueryTheme', defaultTheme))
-const isDark = ref(getStorage('keyQueryDark', 'false') === 'true')
+const display = useDisplaySettings()
+const storedMode = preferenceStorage.get(ClientDisplayKeys.colorMode, getStorage('keyQueryDark', 'false') === 'true' ? 'dark' : 'light')
+const colorMode = ref(['auto', 'light', 'dark'].includes(storedMode) ? storedMode : 'light')
+const isDark = computed(() => colorMode.value === 'auto' ? display.systemDark.value : colorMode.value === 'dark')
 
 // 布局模式
 const layoutMode = ref(getStorage('keyQueryLayout', 'dashboard'))
@@ -34,9 +40,21 @@ if (!hasTheme(currentTheme.value)) {
 }
 
 // 当前主题配置
-const theme = computed(() => {
+const baseTheme = computed(() => {
   const t = hasTheme(currentTheme.value) ? themes[currentTheme.value] : themes[defaultTheme]
   return isDark.value ? t.dark : t.light
+})
+const theme = computed(() => {
+  const base = baseTheme.value
+  const palette = getDisplayPalette(display.contrastEnhanced.value ? isDark.value : isDark.value || getLuminance(base.textPrimary) >= 128)
+  if (display.contrastEnhanced.value) return {
+    ...base, primary: palette.accent, secondary: palette.secondary, accent: palette.accent,
+    textPrimary: palette.primary, textSecondary: palette.secondary, glassBg: palette.surface,
+    glassBorder: palette.border, gradientStart: palette.page, gradientMid: palette.page,
+    gradientEnd: palette.page, tabActiveBg: palette.selected, tabActiveColor: palette.primary, noBlur: true,
+  }
+  if (display.transparency.value === 'theme') return base
+  return { ...base, glassBg: display.transparency.value === 'solid' ? palette.surface : clampAlpha(base.glassBg, 0.96) }
 })
 
 // 是否浅色背景（通过文字颜色亮度判断，支持 hex/rgb/rgba）
@@ -49,7 +67,15 @@ const isLightBg = computed(() => {
 const themeConfig = computed(() => hasTheme(currentTheme.value) ? themes[currentTheme.value] : themes[defaultTheme])
 
 // CSS 变量
-const cssVars = computed(() => computeCssVars(theme.value, isDark.value, isLightBg.value, themeConfig.value.morphology))
+const cssVars = computed(() => {
+  const vars = { ...computeCssVars(theme.value, isDark.value, isLightBg.value, themeConfig.value.morphology), ...display.displayVars.value }
+  if (display.transparency.value !== 'theme') vars['--glass-bg-dialog'] = theme.value.glassBg
+  if (display.contrastEnhanced.value) {
+    const palette = getDisplayPalette(isDark.value)
+    Object.assign(vars, { '--text-muted': palette.muted, '--btn-bg': palette.subtle, '--btn-bg-hover': palette.hover, '--btn-bg-active': palette.selected, '--btn-active-color': palette.primary, '--code-bg': palette.subtle, '--input-bg': palette.surface, '--border-color': palette.border })
+  }
+  return vars
+})
 
 // 弹窗背景：glassBg 的高不透明度版本，供 inline-style dialog 使用（glass-card dialog 通过 CSS 变量覆盖）
 const dialogBg = computed(() => clampAlpha(theme.value.glassBg, 0.82))
@@ -62,6 +88,7 @@ watchEffect(() => {
   if (typeof document === 'undefined') return
   document.documentElement.setAttribute('data-client-theme', currentTheme.value)
   document.documentElement.classList.toggle('data-client-dark', isDark.value)
+  for (const [name, value] of Object.entries(cssVars.value)) document.documentElement.style.setProperty(name, value)
 })
 
 // 背景渐变样式（neonHK 图片由 BgLayer 组件处理）
@@ -92,7 +119,12 @@ const setTheme = (key) => {
 
 // 切换暗色模式（支持传入布尔值或切换）
 const toggleDark = (val) => {
-  isDark.value = typeof val === 'boolean' ? val : !isDark.value
+  setColorMode((typeof val === 'boolean' ? val : !isDark.value) ? 'dark' : 'light')
+}
+const setColorMode = (value) => {
+  if (!['auto', 'light', 'dark'].includes(value)) return
+  colorMode.value = value
+  preferenceStorage.set(ClientDisplayKeys.colorMode, value)
   setStorage('keyQueryDark', isDark.value)
 }
 
@@ -110,6 +142,8 @@ const logoIcon = siteBadge ? `client-logo-${siteBadge.toLowerCase()}` : 'client-
 
 // composable 函数
 export const useTheme = () => ({
+  colorMode,
+  setColorMode,
   themes,
   currentTheme,
   isDark,

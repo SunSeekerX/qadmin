@@ -1,5 +1,5 @@
 <template>
-  <div class="app-container">
+  <div class="app-container max-w-[1376px]">
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
       <el-form-item label="请求地址" prop="requestUrl">
         <el-input v-model="queryParams.requestUrl" placeholder="请输入请求地址" clearable style="width: calc(220px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
@@ -17,10 +17,10 @@
       </el-form-item>
     </el-form>
 
-    <el-table ref="tableRef" v-loading="loading" :data="logList" :max-height="tableMaxHeight">
-      <el-table-column label="编号" align="center" prop="id" width="80" />
-      <el-table-column label="用户" align="center" prop="userId" width="80" />
-      <el-table-column label="方法" align="center" prop="requestMethod" width="80" />
+    <el-table ref="tableRef" v-loading="loading" :data="logList" :max-height="tableMaxHeight" class="max-w-[1312px]">
+      <el-table-column label="编号" align="center" prop="id" width="80"  show-overflow-tooltip/>
+      <el-table-column label="用户" align="center" prop="userId" width="80"  show-overflow-tooltip/>
+      <el-table-column label="方法" align="center" prop="requestMethod" width="80"  show-overflow-tooltip/>
       <el-table-column label="请求地址" align="center" prop="requestUrl" :show-overflow-tooltip="true" />
       <el-table-column label="异常类" align="center" prop="exceptionName" :show-overflow-tooltip="true" />
       <!-- 纯展示标签用 span + tag()：el-tag 渲染出来就是 <span class="el-tag">，class 一致视觉相同、0 组件实例 -->
@@ -29,11 +29,11 @@
           <span :class="tag({ type: processTag(scope.row.processStatus) })">{{ processLabel(scope.row.processStatus) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="时间" align="center" prop="createTime" width="210">
+      <el-table-column label="时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
         <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
       </el-table-column>
       <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'" min-width="160">
         <template #default="scope">
           <div @click="onActionClick($event, scope.row)">
             <button type="button" :class="btn({ type: 'info' })" data-act="view"><el-icon><View /></el-icon><span>详情</span></button>

@@ -1,5 +1,5 @@
 <template>
-  <div class="app-container">
+  <div class="app-container max-w-[960px]">
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
       <el-form-item label="配置名" prop="name">
         <el-input v-model="queryParams.name" placeholder="请输入配置名" clearable style="width: calc(220px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
@@ -17,11 +17,11 @@
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
-    <el-table ref="tableRef" v-loading="loading" :data="configList" :max-height="tableMaxHeight">
-      <el-table-column label="编号" align="center" prop="id" width="80" />
+    <el-table ref="tableRef" v-loading="loading" :data="configList" :max-height="tableMaxHeight" class="max-w-[896px]">
+      <el-table-column label="编号" align="center" prop="id" width="80"  show-overflow-tooltip/>
       <el-table-column label="配置名" align="center" prop="name" :show-overflow-tooltip="true" />
       <!-- 纯展示标签用 span + tag()：el-tag 渲染出来就是 <span class="el-tag">，class 一致视觉相同、0 组件实例 -->
-      <el-table-column label="存储类型" align="center" prop="storage" width="120">
+      <el-table-column label="存储类型" align="center" prop="storage" width="120" show-overflow-tooltip>
         <template #default="scope">
           <span :class="tag()">{{ storageLabels[scope.row.storage] || scope.row.storage }}</span>
         </template>
@@ -34,11 +34,11 @@
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="创建时间" align="center" prop="createTime" width="210">
+      <el-table-column label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
         <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
       </el-table-column>
       <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'" min-width="160">
         <template #default="scope">
           <div @click="onActionClick($event, scope.row)">
             <button v-if="hasPermiOr(['infra:file-config:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>

@@ -1,5 +1,5 @@
 <template>
-  <div class="app-container">
+  <div class="app-container max-w-[1424px]">
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
       <el-form-item label="表名称" prop="tableName">
         <el-input
@@ -66,7 +66,7 @@
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
-    <el-table ref="tableRef" v-loading="loading" :data="tableList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange">
+    <el-table ref="tableRef" v-loading="loading" :data="tableList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" class="max-w-[1360px]">
       <el-table-column type="selection" align="center" width="55"></el-table-column>
       <el-table-column label="序号" type="index" width="50" align="center">
         <template #default="scope">
@@ -76,10 +76,10 @@
       <el-table-column width="160" label="表名称" align="center" prop="tableName" :show-overflow-tooltip="true" />
       <el-table-column width="200" label="表描述" align="center" prop="tableComment" :show-overflow-tooltip="true" />
       <el-table-column width="150" label="实体" align="center" prop="className" :show-overflow-tooltip="true" />
-      <el-table-column label="创建时间" align="center" prop="createTime" width="210">
+      <el-table-column label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
         <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
       </el-table-column>
-      <el-table-column label="更新时间" align="center" prop="updateTime" width="210">
+      <el-table-column label="更新时间" align="center" prop="updateTime" width="210" show-overflow-tooltip>
         <template #default="scope"><span>{{ formatDateTime(scope.row.updateTime) }}</span></template>
       </el-table-column>
       <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->

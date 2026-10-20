@@ -18,8 +18,11 @@
   <!-- inline-flex + align-middle: 与同格里的 el-tag / 其他文本基线对齐，不把行高顶高 -->
   <span
     class="copy-text inline-flex items-start gap-1 max-w-full align-middle"
-    :class="hasValue ? 'copy-text--clickable' : ''"
-    :title="hasValue ? title : ''"
+    :class="hasValue && preferences.interaction === 'copy' ? 'copy-text--clickable' : ''"
+    :title="hasValue ? preferences.interaction === 'select' ? display : title : ''"
+    :role="hasValue && preferences.interaction === 'copy' ? 'button' : undefined"
+    :tabindex="hasValue && preferences.interaction === 'copy' ? 0 : undefined"
+    @keydown="onKeyDown"
     @mousedown="onMouseDown"
     @click.stop="onClick"
   >
@@ -27,7 +30,8 @@
     <span class="break-all">{{ display }}</span>
     <!-- 空值不给复制入口：复制一个 '-' 占位符没有意义，还会让人以为复制成功了
          (判据用 hasValue 而不是 display，display 是补了占位符之后的展示值) -->
-    <el-icon v-if="hasValue" class="copy-text__icon shrink-0 mt-0.5">
+    <el-button v-if="hasValue && preferences.interaction === 'select'" plain class="shrink-0" @mousedown.stop @click.stop="copyTextValue">复制</el-button>
+    <el-icon v-if="hasValue && preferences.interaction === 'copy'" class="copy-text__icon shrink-0 mt-0.5">
       <CopyDocument />
     </el-icon>
   </span>
@@ -37,7 +41,10 @@
 import { computed } from 'vue'
 
 import { copyToClipboard } from '@/admin/libs/modal.js'
+import { useAdminDisplay } from '@/admin/libs/display.js'
+import { hasTextSelection } from '@/shared/libs/display_preferences.js'
 
+const { preferences } = useAdminDisplay()
 const props = defineProps({
   // 要复制的值。number 也收：表格里的 id/数量列同样有复制需求，调用方不必自己 String()
   value: { type: [String, Number], default: '' },
@@ -64,7 +71,15 @@ const onMouseDown = (e) => {
   downY = e.clientY
 }
 
+const copyTextValue = () => { if (hasValue.value) copyToClipboard(text.value, { silent: props.silent }) }
+const onKeyDown = (event) => {
+  if (event.target !== event.currentTarget || preferences.interaction !== 'copy' || !['Enter', ' '].includes(event.key)) return
+  event.preventDefault()
+  event.stopPropagation()
+  copyTextValue()
+}
 const onClick = (e) => {
+  if (preferences.interaction === 'select' || e.detail > 1 || hasTextSelection(e.currentTarget)) return
   if (!hasValue.value) return
   if (Math.abs(e.clientX - downX) > DRAG_THRESHOLD_PX || Math.abs(e.clientY - downY) > DRAG_THRESHOLD_PX) return
   copyToClipboard(text.value, { silent: props.silent })

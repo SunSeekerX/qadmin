@@ -1,0 +1,37 @@
+{
+  "family": "Varela Round",
+  "retrieved": "2026-10-19",
+  "note": "Original normal WOFF2, only native weight 400. CSS source: https://fonts.googleapis.com/css2?family=Varela+Round&display=swap",
+  "files": [
+    {
+      "file": "varela_round_hebrew.woff2",
+      "source": "https://fonts.gstatic.com/s/varelaround/v21/w8gdH283Tvk__Lua32TysjIfpcuPP9g.woff2",
+      "bytes": 8012,
+      "sha256": "61f49780c3763145a924f538636d2e4aa190d614ea44a190758260896e4d804d"
+    },
+    {
+      "file": "varela_round_vietnamese.woff2",
+      "source": "https://fonts.gstatic.com/s/varelaround/v21/w8gdH283Tvk__Lua32TysjIfqMuPP9g.woff2",
+      "bytes": 8504,
+      "sha256": "99fe501c5c31ba94cc52b45db669eacaea2a9d64d21485af7eb7c812f28c0c4c"
+    },
+    {
+      "file": "varela_round_latin_ext.woff2",
+      "source": "https://fonts.gstatic.com/s/varelaround/v21/w8gdH283Tvk__Lua32TysjIfqcuPP9g.woff2",
+      "bytes": 20328,
+      "sha256": "b202eb1657f0ff59ca39e37ff7be696f55f261cdd410ac990dc970aeae47c014"
+    },
+    {
+      "file": "varela_round_latin.woff2",
+      "source": "https://fonts.gstatic.com/s/varelaround/v21/w8gdH283Tvk__Lua32TysjIfp8uP.woff2",
+      "bytes": 22948,
+      "sha256": "03871f86c86fc776f89d0cb947502f3957181b63327fecaec724bc39d082319f"
+    },
+    {
+      "file": "OFL.txt",
+      "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/varelaround/OFL.txt",
+      "bytes": 4465,
+      "sha256": "45446732635812510428bf1bad902a8b133f3c7348ad8593ecca90895595b278"
+    }
+  ]
+}

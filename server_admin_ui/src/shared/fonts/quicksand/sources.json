@@ -1,0 +1,31 @@
+{
+  "family": "Quicksand",
+  "retrieved": "2026-10-19",
+  "note": "Original variable normal WOFF2, weights 300-700. CSS source: https://fonts.googleapis.com/css2?family=Quicksand:wght@300..700&display=swap",
+  "files": [
+    {
+      "file": "quicksand_vietnamese.woff2",
+      "source": "https://fonts.gstatic.com/s/quicksand/v37/6xKtdSZaM9iE8KbpRA_hJFQNcOM.woff2",
+      "bytes": 8840,
+      "sha256": "602d23d1e2cb8d416e336f184720c07d06497674c2876d05821f7839bba3e6c8"
+    },
+    {
+      "file": "quicksand_latin_ext.woff2",
+      "source": "https://fonts.gstatic.com/s/quicksand/v37/6xKtdSZaM9iE8KbpRA_hJVQNcOM.woff2",
+      "bytes": 26616,
+      "sha256": "b5a37861949c4489894ff1e76d3657819830e91316b40effa16c5a6923bc0928"
+    },
+    {
+      "file": "quicksand_latin.woff2",
+      "source": "https://fonts.gstatic.com/s/quicksand/v37/6xKtdSZaM9iE8KbpRA_hK1QN.woff2",
+      "bytes": 28244,
+      "sha256": "2add7d60b1cd2ab84c9967e23d5ec08eb3fc9635c46855b17d59404dec6b410e"
+    },
+    {
+      "file": "OFL.txt",
+      "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/quicksand/OFL.txt",
+      "bytes": 4445,
+      "sha256": "14d28541780d90f6577bb7abcc6f005bf6969614294e75c82abb8758a696ad46"
+    }
+  ]
+}

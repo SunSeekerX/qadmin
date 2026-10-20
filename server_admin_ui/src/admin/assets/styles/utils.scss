@@ -246,11 +246,11 @@ h6 {
 
 /** 表单布局 **/
 .form-header {
-  margin: 8px 10px 25px;
-  padding-bottom: 5px;
+  margin: calc(8px * var(--admin-density-scale)) calc(10px * var(--admin-density-scale)) calc(25px * var(--admin-density-scale));
+  padding-bottom: calc(5px * var(--admin-density-scale));
   border-bottom: 1px solid var(--admin-border);
   color: #6379bb;
-  font-size: 15px;
+  font-size: var(--admin-font-base);
 }
 
 /** 表格布局 **/
@@ -258,13 +258,13 @@ h6 {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  padding: 15px 16px 10px;
+  padding: calc(15px * var(--admin-density-scale)) calc(16px * var(--admin-density-scale)) calc(10px * var(--admin-density-scale));
 }
 
 /* tree border */
 .tree-border {
   width: 100%;
-  margin-top: 5px;
+  margin-top: calc(5px * var(--admin-density-scale));
   border: 1px solid var(--admin-border);
   border-radius: 4px;
   background: var(--admin-bg-surface) none;
@@ -293,7 +293,7 @@ h6 {
 
 .el-table .el-dropdown,
 .el-icon-arrow-down {
-  font-size: 14px;
+  font-size: var(--admin-font-tag);
 }
 
 .el-tree-node__content > .el-checkbox {
@@ -314,11 +314,11 @@ h6 {
 }
 
 .list-group-item {
-  margin-bottom: -1px;
-  padding: 11px 0;
+  margin-bottom: calc(-1px * var(--admin-density-scale));
+  padding: calc(11px * var(--admin-density-scale)) 0;
   border-top: 1px solid var(--admin-border);
   border-bottom: 1px solid var(--admin-border);
-  font-size: 14px;
+  font-size: var(--admin-font-table-header);
 }
 
 .pull-right {
@@ -335,9 +335,9 @@ h6 {
 }
 
 .card-box {
-  margin-bottom: 10px;
-  padding-right: 15px;
-  padding-left: 15px;
+  margin-bottom: calc(var(--t-density-gap) * var(--admin-density-scale));
+  padding-right: calc(var(--t-density-padding) * 0.75 * var(--admin-density-scale));
+  padding-left: calc(var(--t-density-padding) * 0.75 * var(--admin-density-scale));
 }
 
 /* button color */

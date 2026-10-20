@@ -1,5 +1,5 @@
 <template>
-  <div class="app-container">
+  <div class="app-container max-w-[1152px]">
     <el-form :model="queryParams" ref="queryRef" v-show="showSearch" :inline="true" label-width="68px">
       <el-form-item label="角色名称" prop="roleName">
         <el-input
@@ -70,12 +70,12 @@
     </el-row>
 
     <!-- 表格数据 -->
-    <el-table ref="tableRef" v-loading="loading" :data="roleList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange">
+    <el-table ref="tableRef" v-loading="loading" :data="roleList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" class="max-w-[1088px]">
       <el-table-column type="selection" width="55" align="center" />
-      <el-table-column label="角色编号" prop="roleId" width="120" />
+      <el-table-column label="角色编号" prop="roleId" width="120"  show-overflow-tooltip/>
       <el-table-column label="角色名称" prop="roleName" :show-overflow-tooltip="true" width="150" />
       <el-table-column label="权限字符" prop="roleKey" :show-overflow-tooltip="true" width="150" />
-      <el-table-column label="显示顺序" prop="roleSort" width="100" />
+      <el-table-column label="显示顺序" prop="roleSort" width="100"  show-overflow-tooltip/>
       <el-table-column label="状态" align="center" width="100">
         <template #default="scope">
           <el-switch
@@ -86,12 +86,12 @@
           ></el-switch>
         </template>
       </el-table-column>
-      <el-table-column label="创建时间" align="center" prop="createTime" width="210">
+      <el-table-column label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
         <template #default="scope">
           <span>{{ formatDateTime(scope.row.createTime) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'" min-width="160">
         <template #default="scope">
           <div @click="onActionClick($event, scope.row)">
             <button v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>

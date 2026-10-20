@@ -1,0 +1,441 @@
+@import '../fonts/nunito/nunito.css';
+@import '../fonts/maple_mono/maple_mono.css';
+@import '../fonts/jetbrains_mono/jetbrains_mono.css';
+@import '../fonts/varela_round/varela_round.css';
+@import '../fonts/quicksand/quicksand.css';
+
+html[data-display-scope]:not([data-display-font-family='theme'])
+  :is(body, input, textarea, select, button, .font-sans):not(.font-mono):not(.t-code):not(:where(.monaco-editor *)) {
+  font-family: var(--t-font-family) !important;
+}
+
+/* 显式偏好覆盖主题特效,未选择的项目继续使用各页面原有样式. */
+html[data-display-scope][data-display-text-shadow='off'] *,
+html[data-display-scope][data-display-text-shadow='off'] *::before,
+html[data-display-scope][data-display-text-shadow='off'] *::after {
+  text-shadow: none !important;
+}
+html[data-display-scope]:not([data-display-font-weight='theme']) {
+  --t-font-weight: var(--display-font-weight);
+  --t-font-weight-normal: var(--display-font-weight);
+  --t-font-weight-medium: var(--display-font-weight);
+}
+html[data-display-scope]:not([data-display-font-weight='theme'])
+  :is(body, input, textarea, select, button, .t-text, .t-text-secondary, .t-text-muted) {
+  font-weight: var(--display-font-weight) !important;
+}
+html[data-display-scope] :is(pre, code, .font-mono, .t-code) {
+  font-family: var(--t-font-mono) !important;
+  font-weight: var(--display-font-weight, 500) !important;
+}
+
+html[data-display-selection='strong'] ::selection,
+html[data-display-contrast='enhanced'] ::selection {
+  color: var(--display-selection-text);
+  background: var(--display-selection);
+  text-shadow: none;
+}
+html[data-display-interaction='select'] :is(.copy-text, .click-copy-text) {
+  cursor: text !important;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+html[data-display-motion='reduced'] *,
+html[data-display-motion='reduced'] *::before,
+html[data-display-motion='reduced'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0ms !important;
+  scroll-behavior: auto !important;
+}
+
+html[data-display-scope][data-display-contrast='enhanced'],
+.chat-high-contrast {
+  --text-primary: var(--display-primary) !important;
+  --text-secondary: var(--display-secondary) !important;
+  --text-muted: var(--display-muted) !important;
+  --glass-bg: var(--display-surface) !important;
+  --glass-bg-dialog: var(--display-surface) !important;
+  --glass-border: var(--display-border) !important;
+  --glass-blur: none !important;
+  --code-bg: var(--display-subtle) !important;
+  --input-bg: var(--display-surface) !important;
+  --input-bg-focus: var(--display-subtle) !important;
+  --btn-bg: var(--display-subtle) !important;
+  --btn-bg-hover: var(--display-hover) !important;
+  --btn-bg-active: var(--display-selected) !important;
+  --btn-active-color: var(--display-primary) !important;
+  --border-color: var(--display-border) !important;
+  --liquid-dialog-tint-bg: var(--display-surface) !important;
+}
+html[data-admin-theme][data-display-contrast='enhanced'] {
+  --t-bg-page: var(--display-page) !important;
+  --t-bg-surface: var(--display-surface) !important;
+  --t-bg-surface-alt: var(--display-subtle) !important;
+  --t-bg-hover: var(--display-hover) !important;
+  --t-bg-active: var(--display-selected) !important;
+  --t-text-primary: var(--display-primary) !important;
+  --t-text-secondary: var(--display-secondary) !important;
+  --t-text-muted: var(--display-muted) !important;
+  --t-border: var(--display-border) !important;
+  --t-border-light: var(--display-border) !important;
+  --t-table-header-bg: var(--display-subtle) !important;
+  --t-table-header-text: var(--display-primary) !important;
+  --admin-text-primary: var(--display-primary) !important;
+  --admin-text-secondary: var(--display-secondary) !important;
+  --el-bg-color: var(--display-surface) !important;
+  --el-bg-color-page: var(--display-page) !important;
+  --el-bg-color-overlay: var(--display-surface) !important;
+  --el-text-color-primary: var(--display-primary) !important;
+  --el-text-color-regular: var(--display-secondary) !important;
+  --el-text-color-secondary: var(--display-muted) !important;
+  --el-text-color-placeholder: var(--display-muted) !important;
+  --el-border-color: var(--display-border) !important;
+  --el-border-color-light: var(--display-border) !important;
+  --el-border-color-lighter: var(--display-border) !important;
+  --el-border-color-extra-light: var(--display-border) !important;
+  --el-fill-color: var(--display-subtle) !important;
+  --el-fill-color-light: var(--display-subtle) !important;
+  --el-fill-color-lighter: var(--display-subtle) !important;
+  --el-fill-color-blank: var(--display-surface) !important;
+  --el-table-bg-color: var(--display-surface) !important;
+  --el-table-tr-bg-color: var(--display-surface) !important;
+  --el-table-header-bg-color: var(--display-subtle) !important;
+  --el-color-primary: var(--display-accent) !important;
+  --el-color-primary-light-9: var(--display-selected) !important;
+  --el-color-primary-light-8: var(--display-selected) !important;
+  --el-color-primary-dark-2: var(--display-accent) !important;
+  --el-color-success: var(--display-green) !important;
+  --el-color-danger: var(--display-red) !important;
+  --el-color-warning: var(--display-amber) !important;
+  --el-color-info: var(--display-muted) !important;
+}
+
+:is(html[data-display-contrast='enhanced'], .chat-high-contrast) .t-text {
+  color: var(--display-primary) !important;
+}
+:is(html[data-display-contrast='enhanced'], .chat-high-contrast) .t-text-secondary {
+  color: var(--display-secondary) !important;
+  opacity: 1;
+}
+:is(html[data-display-contrast='enhanced'], .chat-high-contrast) .t-text-muted {
+  color: var(--display-muted) !important;
+  opacity: 1;
+}
+html[data-client-theme][data-display-contrast='enhanced'] :is(.t-btn-primary, .t-btn-primary:hover) {
+  color: var(--display-accent-text) !important;
+  background: var(--display-accent) !important;
+}
+html[data-client-theme][data-display-contrast='enhanced'] .t-btn-primary span {
+  color: inherit !important;
+}
+
+/* 各主题的玻璃底色同时覆盖普通卡片与 body 下的弹层. */
+html[data-client-theme][data-display-scope]:not([data-display-transparency='theme'])
+  :is(
+    .glass-card,
+    .t-card,
+    .cute-select-panel,
+    .cute-select-trigger,
+    .pagination-btn,
+    .t-input,
+    .t-btn,
+    .t-item-bg,
+    .data-table thead th,
+    .user-sticky-bar,
+    .key-sticky-bar.is-stuck
+  ) {
+  background: var(--glass-bg) !important;
+}
+html[data-display-scope]:not([data-display-transparency='theme'])
+  :is(.liquid-dialog__shine, .glass-card::before, .glass-card::after) {
+  display: none !important;
+}
+html[data-display-scope][data-display-transparency='solid']
+  :is(
+    .glass-card,
+    .t-card,
+    .liquid-dialog__effect,
+    .cute-select-panel,
+    .cute-select-trigger,
+    .pagination-btn,
+    .data-table thead th,
+    .user-sticky-bar,
+    .key-sticky-bar.is-stuck
+  ) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html[data-admin-theme][data-display-scope]:not([data-display-transparency='theme']) {
+  --t-bg-surface: var(--display-panel-bg) !important;
+  --el-bg-color: var(--display-panel-bg) !important;
+  --el-bg-color-overlay: var(--display-panel-bg) !important;
+}
+html[data-admin-theme][data-display-scope]:not([data-display-transparency='theme'])
+  :is(
+    .el-dialog,
+    .el-drawer,
+    .el-popper,
+    .el-message-box,
+    .el-card,
+    .el-table,
+    .el-table th.el-table__cell,
+    .el-select__wrapper,
+    .el-input__wrapper
+  ),
+html[data-admin-theme][data-theme='liquid_glass'][data-display-scope]:not([data-display-transparency='theme'])
+  :is(
+    .sidebar-container,
+    .navbar,
+    .tags-view-container:not(.is-inline),
+    .tags-view-container:not(.is-inline) .tags-view-wrapper,
+    .admin-bottom-dock
+  ) {
+  background: var(--display-panel-bg) !important;
+}
+html[data-admin-theme][data-display-scope][data-display-transparency='solid']
+  :is(
+    .el-dialog,
+    .el-drawer,
+    .el-popper,
+    .el-message-box,
+    .el-card,
+    .el-table,
+    .el-select__wrapper,
+    .el-input__wrapper
+  ),
+html[data-admin-theme][data-theme='liquid_glass'][data-display-transparency='solid']
+  :is(.sidebar-container, .navbar, .tags-view-container, .tags-view-wrapper, .admin-bottom-dock) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html[data-display-contrast='enhanced'] :is(input, textarea)::placeholder {
+  color: var(--display-muted) !important;
+  opacity: 1;
+}
+html[data-display-contrast='enhanced'] :is(button, a, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--display-accent) !important;
+  outline-offset: 2px;
+}
+html[data-display-contrast='enhanced']
+  :is(.data-table thead th, .data-table tbody td, .cute-select-trigger, .pagination-btn, .t-input, .t-btn) {
+  border-color: var(--display-border) !important;
+}
+
+html[data-display-table-style='striped'] table tbody tr:nth-child(even) > td {
+  background: var(--display-stripe) !important;
+}
+html[data-display-table-style='grid'] table :is(td, th) {
+  border: 1px solid var(--display-border) !important;
+}
+html[data-display-table-hover='strong'] table tbody tr:hover > td,
+html[data-display-table-hover='strong'] .el-table__body tr.hover-row > td {
+  background: var(--display-hover) !important;
+}
+html[data-display-scope]:not([data-display-table-style='theme']) .el-table__body tr.current-row > td {
+  background: var(--display-selected) !important;
+}
+
+html[data-display-scope]:not([data-display-line-height='theme']) :is(.md-body, .ann-markdown, .reading-content),
+html[data-display-scope]:not([data-display-line-height='theme']) :is(.md-body, .ann-markdown, .reading-content) :is(p, li, blockquote),
+html[data-display-scope]:not([data-display-line-height='theme']) .chat-message-prose {
+  line-height: var(--display-line-height) !important;
+}
+html[data-display-reading-width='comfortable'] :is(.ann-markdown, .reading-content, .chat-reading-content) {
+  max-width: min(100%, 80ch) !important;
+  margin-inline: auto;
+}
+html[data-display-reading-width='wide'] :is(.ann-markdown, .reading-content, .chat-reading-content) {
+  max-width: 100% !important;
+}
+html[data-display-code-wrap='wrap'] pre,
+html[data-display-code-wrap='wrap'] pre code {
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+html[data-display-code-wrap='scroll'] pre,
+html[data-display-code-wrap='scroll'] pre code {
+  white-space: pre !important;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+html[data-display-scope]:not([data-display-code-wrap='theme']) pre {
+  overflow-x: auto;
+}
+html[data-display-contrast='enhanced'] :is(pre, .hljs, .hljs span) {
+  color: var(--display-primary) !important;
+  background-color: var(--display-subtle);
+}
+html[data-display-contrast='enhanced'] .hljs :is(.hljs-keyword, .hljs-title, .hljs-built_in) {
+  color: var(--display-blue) !important;
+}
+html[data-display-contrast='enhanced'] .hljs :is(.hljs-string, .hljs-literal) {
+  color: var(--display-green) !important;
+}
+html[data-display-contrast='enhanced'] .hljs .hljs-number {
+  color: var(--display-amber) !important;
+}
+html[data-display-contrast='enhanced'] .hljs .hljs-comment {
+  color: var(--display-muted) !important;
+}
+
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark] {
+  --t-color-primary: var(--display-accent) !important;
+  --t-color-success: var(--display-green) !important;
+  --t-color-danger: var(--display-red) !important;
+  --t-color-warning: var(--display-amber) !important;
+  --t-color-info: var(--display-muted) !important;
+}
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
+  :is(
+    .t-btn,
+    .t-input,
+    .cute-select-trigger,
+    .pagination-btn,
+    .el-button:not(.is-disabled),
+    .el-input__wrapper,
+    .el-select__wrapper,
+    .el-textarea__inner
+  ) {
+  color: var(--display-primary) !important;
+  background: var(--display-surface) !important;
+  border-color: var(--display-border) !important;
+  box-shadow: 0 0 0 1px var(--display-border) inset !important;
+  filter: none !important;
+}
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
+  :is(.t-btn-active, .cute-select-option.active, .el-button.is-plain, .tags-view-item.active) {
+  color: var(--display-primary) !important;
+  background: var(--display-selected) !important;
+}
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
+  :is(.t-btn-primary, .el-button--primary:not(.is-plain):not(.is-link):not(.is-text):not(.is-disabled)) {
+  color: var(--display-accent-text) !important;
+  background: var(--display-accent) !important;
+}
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
+  :is(.t-btn-primary, .el-button--primary:not(.is-plain):not(.is-link):not(.is-text):not(.is-disabled))
+  span {
+  color: var(--display-accent-text) !important;
+}
+html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark]
+  :is(.el-button--success, .el-button--danger, .el-button--warning, .el-button--info):not(.is-plain):not(.is-link):not(
+    .is-text
+  ):not(.is-disabled) {
+  color: var(--display-accent-text) !important;
+  background: var(--display-button-color) !important;
+}
+html[data-display-contrast='enhanced'] :is(.el-button--success, .el-tag--success, .el-alert--success) {
+  --display-button-color: var(--display-green);
+}
+html[data-display-contrast='enhanced'] :is(.el-button--danger, .el-tag--danger, .el-alert--error) {
+  --display-button-color: var(--display-red);
+}
+html[data-display-contrast='enhanced'] :is(.el-button--warning, .el-tag--warning, .el-alert--warning) {
+  --display-button-color: var(--display-amber);
+}
+html[data-display-contrast='enhanced'] :is(.el-button--info, .el-tag--info, .el-alert--info) {
+  --display-button-color: var(--display-muted);
+}
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
+  :is(.el-button.is-link, .el-button.is-text) {
+  color: var(--display-button-color, var(--display-accent)) !important;
+  background: var(--display-surface) !important;
+  box-shadow: none !important;
+}
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark] :is(.el-tag, .el-alert) {
+  color: var(--display-button-color, var(--display-primary)) !important;
+  background: var(--display-subtle) !important;
+  border-color: var(--display-border) !important;
+}
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark] .el-button.is-plain {
+  color: var(--display-button-color, var(--display-accent)) !important;
+  background: var(--display-surface) !important;
+}
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark] .t-btn-danger {
+  color: var(--display-red) !important;
+  background: var(--display-subtle) !important;
+  border-color: var(--display-red) !important;
+}
+html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark] .el-segmented {
+  --el-segmented-color: var(--display-secondary);
+  --el-segmented-bg-color: var(--display-subtle);
+  --el-segmented-item-selected-color: var(--display-accent-text);
+  --el-segmented-item-selected-bg-color: var(--display-accent);
+  --el-segmented-item-hover-color: var(--display-primary);
+  --el-segmented-item-hover-bg-color: var(--display-hover);
+}
+html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark]
+  :is(
+    .el-radio-button.is-active .el-radio-button__inner,
+    .el-checkbox-button.is-checked .el-checkbox-button__inner,
+    .el-pager li.is-active
+  ) {
+  color: var(--display-accent-text) !important;
+  background: var(--display-accent) !important;
+}
+html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark]
+  .el-checkbox__input.is-checked
+  .el-checkbox__inner::after {
+  border-color: var(--display-accent-text);
+}
+html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark]
+  :is(
+    .el-radio__input.is-checked .el-radio__inner::after,
+    .el-checkbox__input.is-indeterminate .el-checkbox__inner::before,
+    .el-switch.is-checked .el-switch__action
+  ) {
+  background: var(--display-accent-text);
+}
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
+  :is(.app-wrapper, .main-container, .app-main) {
+  background: var(--display-page) !important;
+}
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
+  :is(.sidebar-container, .navbar, .admin-bottom-dock) {
+  --t-sidebar-text: var(--display-secondary);
+  --t-sidebar-text-active: var(--display-primary);
+  --t-sidebar-bg: var(--display-surface);
+  background: var(--display-surface) !important;
+  color: var(--display-primary);
+}
+html[data-display-scope]:not([data-display-transparency='theme']) .liquid-dialog__tint {
+  background: var(--glass-bg-dialog) !important;
+}
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
+  :is(.tooltip-inner, .col-setting-panel, .cute-dr-panel) {
+  color: var(--display-primary) !important;
+  background: var(--display-surface) !important;
+  border-color: var(--display-border) !important;
+}
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark] .tooltip-arrow {
+  background: var(--display-surface) !important;
+}
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark] :is(.data-table th, .data-table td) {
+  color: var(--display-secondary) !important;
+  border-color: var(--display-border) !important;
+}
+html[data-display-scope][data-display-table-style='striped'][data-admin-theme]
+  .el-table__body
+  tr:nth-child(even)
+  > td.el-table__cell {
+  background: var(--display-stripe) !important;
+}
+html[data-display-scope][data-display-table-hover='strong'][data-display-dark]
+  :is(table tbody tr:hover, .el-table__body tr.hover-row)
+  > td {
+  background: var(--display-hover) !important;
+}
+
+@media (forced-colors: active) {
+  html[data-display-scope] ::selection {
+    background: Highlight;
+    color: HighlightText;
+  }
+  html[data-display-scope] :focus-visible {
+    outline-color: Highlight !important;
+  }
+}

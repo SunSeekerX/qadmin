@@ -1,5 +1,5 @@
 <template>
-  <div class="app-container">
+  <div class="app-container max-w-[1120px]">
     <!-- 搜索栏 -->
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
       <el-form-item label="套餐名" prop="name">
@@ -26,8 +26,8 @@
     </el-row>
 
     <!-- 表格 -->
-    <el-table ref="tableRef" v-loading="loading" :data="packageList" :max-height="tableMaxHeight">
-      <el-table-column label="套餐编号" align="center" prop="packageId" width="100" />
+    <el-table ref="tableRef" v-loading="loading" :data="packageList" :max-height="tableMaxHeight" class="max-w-[1056px]">
+      <el-table-column label="套餐编号" align="center" prop="packageId" width="100"  show-overflow-tooltip/>
       <el-table-column label="套餐名" align="center" prop="name" :show-overflow-tooltip="true" />
       <el-table-column label="状态" align="center" width="90">
         <template #default="scope">
@@ -37,12 +37,12 @@
         </template>
       </el-table-column>
       <el-table-column label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
-      <el-table-column label="创建时间" align="center" prop="createTime" width="210">
+      <el-table-column label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
         <template #default="scope">
           <span>{{ formatDateTime(scope.row.createTime) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'" min-width="160">
         <template #default="scope">
           <div @click="onActionClick($event, scope.row)">
             <button v-if="hasPermiOr(['system:tenant:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>

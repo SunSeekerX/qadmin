@@ -1,5 +1,5 @@
 <template>
-  <div class="app-container">
+  <div class="app-container max-w-[1088px]">
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
       <el-form-item label="邮箱" prop="mail">
         <el-input v-model="queryParams.mail" placeholder="请输入邮箱" clearable style="width: calc(220px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
@@ -23,18 +23,18 @@
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
-    <el-table ref="tableRef" v-loading="loading" :data="accountList" :max-height="tableMaxHeight">
-      <el-table-column label="编号" align="center" prop="id" width="80" />
+    <el-table ref="tableRef" v-loading="loading" :data="accountList" :max-height="tableMaxHeight" class="max-w-[1024px]">
+      <el-table-column label="编号" align="center" prop="id" width="80"  show-overflow-tooltip/>
       <el-table-column label="别名" align="center" prop="name" :show-overflow-tooltip="true" />
       <el-table-column label="发件邮箱" align="center" prop="mail" :show-overflow-tooltip="true" />
       <el-table-column label="SMTP主机" align="center" prop="host" :show-overflow-tooltip="true" />
-      <el-table-column label="端口" align="center" prop="port" width="80" />
+      <el-table-column label="端口" align="center" prop="port" width="80"  show-overflow-tooltip/>
       <el-table-column label="状态" align="center" width="90">
         <template #default="scope">
           <span :class="tag({ type: scope.row.status === '0' ? 'success' : 'danger' })">{{ scope.row.status === '0' ? '正常' : '停用' }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'" min-width="160">
         <template #default="scope">
           <div @click="onActionClick($event, scope.row)">
             <button v-if="hasPermiOr(['system:mail-account:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>

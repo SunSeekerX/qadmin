@@ -1,4 +1,5 @@
 import { env } from '@/shared/libs/env.js'
+import { DEFAULT_ADMIN_FONT_FAMILY } from '@/admin/libs/font_settings.js'
 
 // [人工决策-2026-09-26 14:45:06] 标签栏位置三档合一: 关闭 / 面包屑右侧(默认) / 独立一行，自 llysc 同步
 export const TAGS_VIEW_MODE_OPTIONS = Object.freeze([
@@ -30,6 +31,11 @@ export default {
    * tagsView 位置: off 关闭 / inline 面包屑右侧 / row navbar 下方独立一行
    */
   tagsViewMode: 'inline',
+
+  /**
+   * 后台字体家族
+   */
+  fontFamily: DEFAULT_ADMIN_FONT_FAMILY,
 
   /**
    * 是否固定头部

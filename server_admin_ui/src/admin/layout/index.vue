@@ -100,12 +100,12 @@ function setLayout() {
   z-index: 9;
   top: 0;
   right: 0;
-  width: calc(100% - #{$base-sidebar-width});
+  width: calc(100% - var(--admin-sidebar-width));
   transition: width 0.28s;
 }
 
 .hideSidebar .fixed-header {
-  width: calc(100% - 54px);
+  width: calc(100% - var(--admin-sidebar-collapsed-width));
 }
 
 .sidebarHide .fixed-header {

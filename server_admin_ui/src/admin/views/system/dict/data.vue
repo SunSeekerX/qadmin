@@ -1,11 +1,7 @@
 <template>
-  <div class="app-container">
-    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
-      <el-form-item label="字典名称" prop="dictType">
-        <el-select v-model="queryParams.dictType" style="width: calc(200px * var(--admin-field-scale))">
-          <el-option v-for="item in typeOptions" :key="item.dictId" :label="item.dictName" :value="item.dictType" />
-        </el-select>
-      </el-form-item>
+  <div class="dialog-fill">
+    <div class="mb-3 break-all text-[var(--el-text-color-secondary)]">字典类型: {{ dictType }}</div>
+    <el-form :model="queryParams" ref="queryRef" :inline="!isMobile" :label-position="isMobile ? 'top' : 'left'" v-show="showSearch">
       <el-form-item label="字典标签" prop="dictLabel">
         <el-input
           v-model="queryParams.dictLabel"
@@ -16,7 +12,7 @@
         />
       </el-form-item>
       <el-form-item label="状态" prop="status">
-        <el-select v-model="queryParams.status" placeholder="数据状态" clearable style="width: calc(200px * var(--admin-field-scale))">
+        <el-select v-model="queryParams.status" filterable placeholder="数据状态" clearable style="width: calc(200px * var(--admin-field-scale))" @change="handleQuery">
           <el-option v-for="dict in sys_normal_disable" :key="dict.value" :label="dict.label" :value="dict.value" />
         </el-select>
       </el-form-item>
@@ -52,16 +48,13 @@
           >导出</el-button
         >
       </el-col>
-      <el-col :span="1.5">
-        <el-button type="warning" plain icon="Close" @click="handleClose">关闭</el-button>
-      </el-col>
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
-    <el-table ref="tableRef" v-loading="loading" :data="dataList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange">
+    <el-table v-loading="loading" :data="dataList" :height="isMobile ? undefined : '100%'" @selection-change="handleSelectionChange">
       <el-table-column type="selection" width="55" align="center" />
       <el-table-column width="120" label="字典编码" align="center" prop="dictCode" />
-      <el-table-column width="150" label="字典标签" align="center" prop="dictLabel">
+      <el-table-column width="150" label="字典标签" align="center" prop="dictLabel" show-overflow-tooltip>
         <template #default="scope">
           <span v-if="!scope.row.listClass || scope.row.listClass == 'default'">{{ scope.row.dictLabel }}</span>
           <span v-else :class="tag({ type: scope.row.listClass == 'primary' ? 'primary' : scope.row.listClass })">{{
@@ -69,7 +62,7 @@
           }}</span>
         </template>
       </el-table-column>
-      <el-table-column width="200" label="字典键值" align="center" prop="dictValue" />
+      <el-table-column width="200" label="字典键值" align="center" prop="dictValue" show-overflow-tooltip />
       <el-table-column width="110" label="字典排序" align="center" prop="dictSort" />
       <el-table-column width="110" label="状态" align="center" prop="status">
         <template #default="scope">
@@ -98,6 +91,7 @@
       v-model:page="queryParams.pageNum"
       v-model:limit="queryParams.pageSize"
       storage-key="system:dict_data"
+      :auto-scroll="false"
       @pagination="getList"
     />
 
@@ -120,7 +114,7 @@
           <el-input-number v-model="form.dictSort" controls-position="right" :min="0" />
         </el-form-item>
         <el-form-item label="回显样式" prop="listClass">
-          <el-select v-model="form.listClass">
+          <el-select v-model="form.listClass" filterable>
             <el-option
               v-for="item in listClassOptions"
               :key="item.value"
@@ -157,20 +151,19 @@
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import useDictStore from '@/admin/store/modules/dict.js'
 import useAppStore from '@/admin/store/modules/app.js'
-import { optionselect as getDictOptionselect, getType } from '@/admin/libs/http_api.js'
 import * as dictData from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
-import * as tab from '@/admin/libs/tab.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
-import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
 import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
 import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
 
+const props = defineProps({
+  dictType: { type: String, required: true },
+})
+
 const { proxy } = getCurrentInstance()
 const { sys_normal_disable } = proxy.useDict('sys_normal_disable')
-const tableRef = ref(null)
-const tableMaxHeight = useTableMaxHeight(tableRef)
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
@@ -200,9 +193,6 @@ const single = ref(true)
 const multiple = ref(true)
 const total = ref(0)
 const title = ref('')
-const defaultDictType = ref('')
-const typeOptions = ref([])
-const route = useRoute()
 // 数据标签回显样式
 const listClassOptions = ref([
   { value: 'default', label: '默认' },
@@ -218,8 +208,8 @@ const data = reactive({
   queryParams: {
     pageNum: 1,
     pageSize: pagePref.initPageSize('system:dict_data', 10),
-    dictName: undefined,
-    dictType: undefined,
+    dictLabel: undefined,
+    dictType: props.dictType,
     status: undefined,
   },
   rules: {
@@ -231,21 +221,6 @@ const data = reactive({
 
 const { queryParams, form, rules } = toRefs(data)
 
-/** 查询字典类型详细 */
-const getTypes = async (dictId) => {
-  const response = await getType(dictId)
-  if (!response) return
-  queryParams.value.dictType = response.data.dictType
-  defaultDictType.value = response.data.dictType
-  getList()
-}
-
-/** 查询字典类型列表 */
-const getTypeList = async () => {
-  const response = await getDictOptionselect()
-  if (!response) return
-  typeOptions.value = response.data
-}
 /** 查询字典数据列表 */
 const getList = async () => {
   loading.value = true
@@ -281,15 +256,9 @@ function handleQuery() {
   queryParams.value.pageNum = 1
   getList()
 }
-/** 返回按钮操作 */
-function handleClose() {
-  const obj = { path: '/admin/system/dict' }
-  tab.closeOpenPage(obj)
-}
 /** 重置按钮操作 */
 function resetQuery() {
   proxy.resetForm('queryRef')
-  queryParams.value.dictType = defaultDictType.value
   handleQuery()
 }
 /** 新增按钮操作 */
@@ -361,6 +330,6 @@ function handleExport() {
     })
 }
 
-getTypes(route.params && route.params.dictId)
-getTypeList()
+onBeforeUnmount(resetConfirm)
+getList()
 </script>

@@ -2,6 +2,7 @@
 // (App.vue 的 onMounted+nextTick 套用偏晚, 非默认主题首屏会先闪 EP 默认色)
 // 必须作为 main.js 的第一个 import, 早于 element-plus
 import { applyTheme } from '@/admin/libs/theme_tokens.js'
+import { applyAdminFontSettings, DEFAULT_ADMIN_BASE_FONT_SIZE } from '@/admin/libs/font_settings.js'
 import { storage, SysKeys } from '@/shared/libs/storage/index.js'
 
 // admin-only 应用, index.html 静态带 data-admin-theme, 无需判断公共页
@@ -11,3 +12,6 @@ const isDark = darkRaw === 'dark' || ((darkRaw === null || darkRaw === 'auto') &
 
 const setting = storage.get(SysKeys.layoutSetting, {})
 applyTheme(setting.dataTheme || 'slate', isDark)
+applyAdminFontSettings(setting.fontFamily, storage.get(SysKeys.baseFontSize, DEFAULT_ADMIN_BASE_FONT_SIZE))
+const size = storage.get(SysKeys.size, 'small')
+if (['small', 'default', 'large'].includes(size)) document.documentElement.setAttribute('data-admin-size', size)

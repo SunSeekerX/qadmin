@@ -25,17 +25,17 @@
       @selection-change="handleSelectionChange"
       :max-height="tableMaxHeight"
       :data="roles.slice((pageNum - 1) * pageSize, pageNum * pageSize)"
-    >
+     class="max-w-[880px]">
       <el-table-column label="序号" width="55" type="index" align="center">
         <template #default="scope">
           <span>{{ (pageNum - 1) * pageSize + scope.$index + 1 }}</span>
         </template>
       </el-table-column>
       <el-table-column type="selection" :reserve-selection="true" width="55"></el-table-column>
-      <el-table-column label="角色编号" align="center" prop="roleId" />
-      <el-table-column label="角色名称" align="center" prop="roleName" />
-      <el-table-column label="权限字符" align="center" prop="roleKey" />
-      <el-table-column label="创建时间" align="center" prop="createTime" width="210">
+      <el-table-column label="角色编号" align="center" prop="roleId"  show-overflow-tooltip/>
+      <el-table-column label="角色名称" align="center" prop="roleName"  show-overflow-tooltip/>
+      <el-table-column label="权限字符" align="center" prop="roleKey"  show-overflow-tooltip/>
+      <el-table-column label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
         <template #default="scope">
           <span>{{ formatDateTime(scope.row.createTime) }}</span>
         </template>

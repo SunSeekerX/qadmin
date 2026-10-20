@@ -1,6 +1,6 @@
 <template>
-  <div class="app-container">
-    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch" label-width="68px">
+  <div class="app-container max-w-[1472px]">
+    <el-form :model="queryParams" ref="queryRef" :inline="!isMobile" :label-position="isMobile ? 'top' : 'left'" v-show="showSearch" label-width="68px">
       <el-form-item label="字典名称" prop="dictName">
         <el-input
           v-model="queryParams.dictName"
@@ -75,32 +75,40 @@
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
-    <el-table ref="tableRef" v-loading="loading" :data="typeList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange">
+    <el-table ref="tableRef" v-loading="loading" :data="typeList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" class="max-w-[1408px]">
       <el-table-column type="selection" width="55" align="center" />
-      <el-table-column label="字典编号" align="center" prop="dictId" />
+      <el-table-column label="字典编号" align="center" prop="dictId"  show-overflow-tooltip/>
       <el-table-column label="字典名称" align="center" prop="dictName" :show-overflow-tooltip="true" />
       <el-table-column label="字典类型" align="center" :show-overflow-tooltip="true">
         <template #default="scope">
-          <router-link :to="'/admin/system/dict-data/index/' + scope.row.dictId" class="link-type">
-            <span>{{ scope.row.dictType }}</span>
-          </router-link>
+          <button
+            v-if="hasPermiOr(['system:dict:query'])"
+            type="button"
+            :class="btn({ type: 'primary', link: true })"
+            class="border-0 bg-transparent p-0 text-[var(--el-color-primary)] cursor-pointer hover:underline"
+            @click="handleData(scope.row)"
+          >
+            {{ scope.row.dictType }}
+          </button>
+          <span v-else>{{ scope.row.dictType }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="状态" align="center" prop="status">
+      <el-table-column label="状态" align="center" prop="status" show-overflow-tooltip>
         <template #default="scope">
           <dict-tag :options="sys_normal_disable" :value="scope.row.status" />
         </template>
       </el-table-column>
       <el-table-column label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
-      <el-table-column label="创建时间" align="center" prop="createTime" width="210">
+      <el-table-column label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
         <template #default="scope">
           <span>{{ formatDateTime(scope.row.createTime) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+      <el-table-column label="操作" align="center" width="210" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <div @click="onActionClick($event, scope.row)">
+          <div class="flex flex-wrap gap-1 justify-center" @click="onActionClick($event, scope.row)">
             <button v-if="hasPermiOr(['system:dict:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="hasPermiOr(['system:dict:query'])" type="button" :class="btn({ type: 'primary', plain: true })" data-act="data"><span>数据</span></button>
             <button v-if="hasPermiOr(['system:dict:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
           </div>
         </template>
@@ -115,6 +123,17 @@
       storage-key="system:dict"
       @pagination="getList"
     />
+
+    <el-dialog
+      v-model="dataOpen"
+      :title="'字典数据 - ' + (selectedDict?.dictName ?? '')"
+      width="min(1400px, 96vw)"
+      class="dialog-tall !flex !flex-col !overflow-hidden"
+      append-to-body
+      destroy-on-close
+    >
+      <DictData v-if="dataOpen" :key="selectedDict.dictId" :dict-type="selectedDict.dictType" />
+    </el-dialog>
 
     <!-- 添加或修改参数配置对话框 -->
     <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '500px'" append-to-body>
@@ -160,6 +179,7 @@ import * as pagePref from '@/admin/libs/page_pref.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
 import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
 import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import DictData from '@/admin/views/system/dict/data.vue'
 
 const { proxy } = getCurrentInstance()
 const { sys_normal_disable } = proxy.useDict('sys_normal_disable')
@@ -175,6 +195,7 @@ const { btn, openConfirm, resetConfirm } = useTablePopper(computed(() => appStor
 
 const actionHandlers = {
   edit: (row) => handleUpdate(row),
+  data: (row) => handleData(row),
   // 破坏性操作走共用单实例 popconfirm，文案与原 el-popconfirm 逐字一致
   delete: (row, el) => openConfirm(el, `是否确认删除字典编号为"${row.dictId}"的数据项？`, () => handleDelete(row), { width: 320 }),
 }
@@ -188,6 +209,8 @@ const onActionClick = (event, row) => {
 
 const typeList = ref([])
 const open = ref(false)
+const dataOpen = ref(false)
+const selectedDict = ref(null)
 const loading = ref(true)
 const showSearch = ref(true)
 const ids = ref([])
@@ -213,6 +236,11 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+
+const handleData = (row) => {
+  selectedDict.value = row
+  dataOpen.value = true
+}
 
 /** 查询字典类型列表 */
 const getList = async () => {

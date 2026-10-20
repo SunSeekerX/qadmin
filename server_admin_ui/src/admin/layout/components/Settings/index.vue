@@ -1,5 +1,5 @@
 <template>
-  <el-drawer v-model="showSettings" :withHeader="false" direction="rtl" size="300px">
+  <el-drawer v-model="showSettings" :withHeader="false" direction="rtl" size="min(440px, 100vw)">
     <div class="mb-4">
       <h2 class="text-lg font-bold text-[var(--admin-text-primary)] mb-2">布局设置</h2>
       <p class="text-sm leading-normal text-[var(--admin-text-secondary)]">以下配置仅保存在当前浏览器本地，清除缓存或更换浏览器后会恢复默认</p>
@@ -27,6 +27,8 @@
     <el-divider />
 
     <h3 class="text-sm font-bold text-[var(--admin-text-primary)] mb-3">系统布局配置</h3>
+
+    <DisplaySettings />
 
     <div class="drawer-item">
       <span>开启 TopNav</span>
@@ -85,6 +87,7 @@
 
 <script setup>
 import { useDynamicTitle } from '@/admin/libs/dynamic_title.js'
+import DisplaySettings from '@/admin/components/display_settings.vue'
 import { TAGS_VIEW_MODE_OPTIONS } from '@/admin/settings.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import useSettingsStore from '@/admin/store/modules/settings.js'
@@ -171,6 +174,7 @@ function saveSetting() {
 function resetSetting() {
   modal.loading('正在清除设置缓存并刷新，请稍候...')
   storage.remove(SysKeys.layoutSetting)
+  storage.remove(SysKeys.baseFontSize)
   localStorage.removeItem('admin-dark-mode')
   // 侧边栏展开记忆单独存放, 重置时一并清掉(见 Sidebar/index.vue OPENED_KEY)
   storage.remove(SysKeys.sidebarOpened)

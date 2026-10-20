@@ -1,0 +1,25 @@
+{
+  "family": "Maple Mono",
+  "retrieved": "2026-10-19",
+  "note": "Official v7.9 variable WOFF2, normal and italic; Chinese uses the local system fallback.",
+  "files": [
+    {
+      "file": "maple_mono_variable.woff2",
+      "source": "https://raw.githubusercontent.com/subframe7536/maple-font/v7.9/woff2/var/MapleMono%5Bwght%5D-VF.woff2",
+      "bytes": 130908,
+      "sha256": "e7080ef37fa8b3a38f71446e53e546634c27ce2cfe97673478cafc029d6344ee"
+    },
+    {
+      "file": "maple_mono_italic_variable.woff2",
+      "source": "https://raw.githubusercontent.com/subframe7536/maple-font/v7.9/woff2/var/MapleMono-Italic%5Bwght%5D-VF.woff2",
+      "bytes": 152816,
+      "sha256": "6ee68f909d35b832b804649c8ddf2baadac0c00a035294b2b0eeef95990641ef"
+    },
+    {
+      "file": "OFL.txt",
+      "source": "https://raw.githubusercontent.com/subframe7536/maple-font/v7.9/OFL.txt",
+      "bytes": 4394,
+      "sha256": "eb2d28d2e565a0757e3d64e34ebb452e75a0cad87c0ab3faf4e08ba7596de902"
+    }
+  ]
+}

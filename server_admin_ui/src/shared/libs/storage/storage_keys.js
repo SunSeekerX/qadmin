@@ -31,6 +31,9 @@ export const SysKeys = {
   // version 1 = 默认挡位从 default 改 small: 后台设计语言是紧凑档(写死的 239 处几乎全是 small),
   // 存量显式存下的 default 会让老用户仍看到宽松档, 失效回落新默认 small, 用户可再手动切回
   size: { name: 'sys:size', version: 1 },
+  // number: 后台基准字号(px), 与组件尺寸独立保存
+  baseFontSize: { name: 'sys:base_font_size', version: 1 },
+  displayPreferences: { name: 'sys:display_preferences', version: 1 },
   // string: dashboard worker tab(dashboard.vue)
   dashboardWorkerTab: { name: 'sys:dashboard_worker_tab' },
   // string|number: 多租户当前 tenantId
@@ -43,6 +46,15 @@ export const SysKeys = {
   clientBackendChoice: { name: 'sys:client_backend_choice' },
   // string: client 自定义后端地址(优先于 clientBackendChoice)
   clientBackendCustomUrl: { name: 'sys:client_backend_custom_url' },
+}
+
+// ========== 公开页显示 ==========
+
+export const ClientDisplayKeys = {
+  preferences: { name: 'client:display_preferences', version: 1 },
+  baseFontSize: { name: 'client:base_font_size', version: 1 },
+  displayDensity: { name: 'client:display_density', version: 1 },
+  colorMode: { name: 'client:color_mode', version: 1 },
 }
 
 // ========== 登录(记住密码, 30 天) ==========

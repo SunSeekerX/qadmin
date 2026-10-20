@@ -1,0 +1,15 @@
+@font-face {
+  font-family: 'Maple Mono';
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('./maple_mono_variable.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Maple Mono';
+  font-style: italic;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('./maple_mono_italic_variable.woff2') format('woff2');
+}

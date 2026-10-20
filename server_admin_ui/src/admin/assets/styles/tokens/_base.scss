@@ -22,6 +22,53 @@ html[data-admin-size='small'] { --admin-field-scale: 1; }
 html[data-admin-size='default'] { --admin-field-scale: 1.25; }
 html[data-admin-size='large'] { --admin-field-scale: 1.35; }
 
+// 基准字号与组件尺寸独立: 组件尺寸只控制控件密度, 基准字号控制文字和 EP 字号变量.
+:root {
+  --admin-font-reference: 16px;
+  --admin-font-fixed-base: var(--admin-font-reference);
+  --admin-font-control-small: calc(var(--admin-font-reference) - 2px);
+  --admin-font-control-default: var(--admin-font-reference);
+  --admin-font-control-large: calc(var(--admin-font-reference) + 2px);
+  --admin-font-base: var(--admin-font-reference);
+  --admin-font-xs: max(10px, calc(var(--admin-font-reference) - 4px));
+  --admin-font-sm: max(11px, calc(var(--admin-font-reference) - 2px));
+  --admin-font-lg: calc(var(--admin-font-reference) + 2px);
+  --admin-font-xl: calc(var(--admin-font-reference) + 4px);
+  --admin-font-tag: calc(var(--admin-font-reference) - 2px);
+  --admin-font-table-header: calc(var(--admin-font-reference) - 1px);
+  --admin-line-height-base: 14px;
+  --admin-density-scale: 1;
+  --admin-sidebar-width: 200px;
+  --admin-sidebar-collapsed-width: 54px;
+}
+
+html[data-admin-size='small'] {
+  --admin-font-base: var(--admin-font-reference);
+  --admin-font-tag: calc(var(--admin-font-reference) - 2px);
+  --admin-font-table-header: calc(var(--admin-font-reference) - 1px);
+  --admin-line-height-base: 14px;
+}
+
+html[data-admin-size='default'] {
+  --admin-font-base: calc(var(--admin-font-reference) + 1px);
+  --admin-font-tag: calc(var(--admin-font-reference) - 1px);
+  --admin-font-table-header: var(--admin-font-reference);
+  --admin-line-height-base: 15px;
+  --admin-density-scale: 1.08;
+  --admin-sidebar-width: 216px;
+  --admin-sidebar-collapsed-width: 58px;
+}
+
+html[data-admin-size='large'] {
+  --admin-font-base: calc(var(--admin-font-reference) + 2px);
+  --admin-font-tag: var(--admin-font-reference);
+  --admin-font-table-header: calc(var(--admin-font-reference) + 1px);
+  --admin-line-height-base: 16px;
+  --admin-density-scale: 1.16;
+  --admin-sidebar-width: 228px;
+  --admin-sidebar-collapsed-width: 62px;
+}
+
 :root[data-admin-theme] {
   // ========== 全局常量（不随主题变化）==========
   --t-radius-full: 9999px;
@@ -71,6 +118,14 @@ html.dark[data-admin-theme] {
 
   // 字体
   --el-font-family: var(--t-font-family);
+  --el-font-size-extra-small: calc(var(--admin-font-reference) - 2px);
+  --el-font-size-small: calc(var(--admin-font-reference) - 1px);
+  --el-font-size-base: var(--admin-font-base);
+  --el-font-size-medium: calc(var(--admin-font-reference) + 2px);
+  --el-font-size-large: calc(var(--admin-font-reference) + 4px);
+  --el-font-size-extra-large: calc(var(--admin-font-reference) + 6px);
+  --t-tag-font-size: var(--admin-font-tag);
+  --t-table-header-font-size: var(--admin-font-table-header);
 
   // 阴影
   --el-box-shadow: var(--t-shadow);

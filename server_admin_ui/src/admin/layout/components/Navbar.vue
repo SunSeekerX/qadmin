@@ -27,6 +27,9 @@
         <el-tooltip content="布局大小" effect="dark" placement="bottom">
           <size-select id="size-select" class="right-menu-item hover-effect" />
         </el-tooltip>
+        <el-tooltip content="基准字号" effect="dark" placement="bottom">
+          <font-size-select class="right-menu-item hover-effect" />
+        </el-tooltip>
       </template>
 
       <!-- 后端切换：移动端也常驻 -->
@@ -122,6 +125,22 @@
                 <el-dropdown-item command="size:small" :disabled="appStore.size === 'small'">布局：紧凑</el-dropdown-item>
                 <el-dropdown-item command="size:default" :disabled="appStore.size === 'default'">布局：标准</el-dropdown-item>
                 <el-dropdown-item command="size:large" :disabled="appStore.size === 'large'">布局：宽松</el-dropdown-item>
+                <el-dropdown-item
+                  v-for="fontSize in ADMIN_BASE_FONT_SIZES"
+                  :key="`font-size-${fontSize}`"
+                  :command="`font-size:${fontSize}`"
+                  :disabled="appStore.baseFontSize === fontSize"
+                >
+                  字号：{{ fontSize }}px
+                </el-dropdown-item>
+                <el-dropdown-item
+                  v-for="option in ADMIN_FONT_FAMILY_OPTIONS"
+                  :key="`font-family-${option.value}`"
+                  :command="`font-family:${option.value}`"
+                  :disabled="settingsStore.fontFamily === option.value"
+                >
+                  字体：{{ option.label }}
+                </el-dropdown-item>
               </template>
 
               <el-dropdown-item divided command="setLayout" v-if="settingsStore.showSettings">
@@ -147,6 +166,7 @@ import TopNav from '@/admin/components/TopNav/index.vue'
 import Hamburger from '@/admin/components/Hamburger/index.vue'
 import Screenfull from '@/admin/components/Screenfull/index.vue'
 import SizeSelect from '@/admin/components/SizeSelect/index.vue'
+import FontSizeSelect from '@/admin/components/FontSizeSelect/index.vue'
 import HeaderSearch from '@/admin/components/HeaderSearch/index.vue'
 import BackendSwitcher from '@/admin/components/BackendSwitcher/index.vue'
 import logoImg from '@/admin/assets/logo/logo.webp'
@@ -160,6 +180,7 @@ import { myNotifyList, notifyUnreadCount, readAllNotify } from '@/admin/libs/htt
 import { connectWebsocket, onWsEvent } from '@/admin/libs/websocket.js'
 import { storage, SysKeys } from '@/shared/libs/storage/index.js'
 import { env } from '@/shared/libs/env.js'
+import { ADMIN_BASE_FONT_SIZES, ADMIN_FONT_FAMILY_OPTIONS } from '@/admin/libs/font_settings.js'
 
 const appStore = useAppStore()
 const userStore = useUserStore()
@@ -248,6 +269,8 @@ function handleCommand(command) {
   // 个人中心等未传 command 的项点击会回传 undefined，先挡掉非字符串，避免 startsWith 抛错
   if (typeof command !== 'string') return
   if (command.startsWith('size:')) return setSize(command.slice(5))
+  if (command.startsWith('font-size:')) return appStore.setBaseFontSize(Number(command.slice(10)))
+  if (command.startsWith('font-family:')) return settingsStore.changeSetting({ key: 'fontFamily', value: command.slice(12) })
   switch (command) {
     case 'setLayout':
       setLayout()

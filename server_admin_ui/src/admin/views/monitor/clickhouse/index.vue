@@ -20,7 +20,7 @@
       </div>
 
       <el-table :fit="false" ref="tableRef" :data="filteredTables" v-loading="tableLoading" border @row-click="openDetail"
-        highlight-current-row class="cursor-pointer"
+        highlight-current-row class="cursor-pointer max-w-[1232px]"
         :max-height="tableMaxHeight" row-key="tableName"
         :default-sort="{ prop: 'tableName', order: 'ascending' }">
         <el-table-column label="表名" prop="tableName" min-width="280" sortable show-overflow-tooltip />
@@ -31,7 +31,7 @@
         <el-table-column label="磁盘大小" width="120" align="right" sortable :sort-method="(a, b) => a.diskBytes - b.diskBytes">
           <template #default="{ row }">{{ formatSize(row.diskBytes) }}</template>
         </el-table-column>
-        <el-table-column label="分区数" prop="partitionCount" width="90" align="right" sortable />
+        <el-table-column label="分区数" prop="partitionCount" width="90" align="right" sortable  show-overflow-tooltip/>
         <el-table-column label="排序键" prop="sortingKey" min-width="200" show-overflow-tooltip />
         <el-table-column label="修改时间" width="210">
           <template #default="{ row }">{{ formatDateTime(row.metadataModificationTime) }}</template>
@@ -46,10 +46,10 @@
         <el-tabs v-model="activeTab" @tab-change="onTabChange">
           <el-tab-pane label="列信息" name="columns">
             <el-button class="mb-2" icon="CopyDocument" @click="copyColumns">复制列信息</el-button>
-            <el-table v-loading="columnsLoading" :data="chColumns">
-              <el-table-column label="列名" prop="columnName" width="200" />
-              <el-table-column label="类型" prop="columnType" width="220" />
-              <el-table-column label="默认类型" prop="defaultKind" width="100" />
+            <el-table v-loading="columnsLoading" :data="chColumns" class="max-w-[992px]">
+              <el-table-column label="列名" prop="columnName" width="200"  show-overflow-tooltip/>
+              <el-table-column label="类型" prop="columnType" width="220"  show-overflow-tooltip/>
+              <el-table-column label="默认类型" prop="defaultKind" width="100"  show-overflow-tooltip/>
               <el-table-column label="默认表达式" prop="defaultExpression" min-width="200" show-overflow-tooltip />
               <el-table-column label="排序键" width="80" align="center">
                 <template #default="{ row }">{{ row.isInSortingKey ? 'Y' : '' }}</template>
@@ -184,7 +184,7 @@
           <span v-if="schemaDiff.unexpectedMvs?.length">&nbsp;| DDL 外的视图: {{ schemaDiff.unexpectedMvs.join(', ') }}</span>
         </div>
 
-        <el-table ref="diffTableRef" :data="schemaDiff.diffs" border row-key="tableName" :max-height="diffTableMaxHeight">
+        <el-table ref="diffTableRef" :data="schemaDiff.diffs" border row-key="tableName" :max-height="diffTableMaxHeight" class="max-w-[800px]">
           <el-table-column type="expand">
             <template #default="{ row }">
               <div class="p-4" v-if="row.status !== 'ok'">
@@ -256,8 +256,8 @@
         <!-- 物化视图 diff -->
         <template v-if="schemaDiff.mvDiffs?.length">
           <h4 class="text-sm font-semibold mt-4 mb-2">物化视图</h4>
-          <el-table :data="schemaDiff.mvDiffs" border>
-            <el-table-column label="视图名" prop="name" min-width="280" />
+          <el-table :data="schemaDiff.mvDiffs" border class="max-w-[816px]">
+            <el-table-column label="视图名" prop="name" min-width="280"  show-overflow-tooltip/>
             <!-- 纯展示标签用 span + tag()，同上 -->
             <el-table-column label="状态" width="100" align="center">
               <template #default="{ row }">
@@ -292,10 +292,10 @@
             <template #default="{ row }">
               <div class="p-4">
                 <h4 class="text-sm font-semibold mb-2">列信息 ({{ row.columns.length }} 列)</h4>
-                <el-table :data="row.columns" border class="mb-4">
-                  <el-table-column label="列名" prop="name" width="200" />
-                  <el-table-column label="类型" prop="type" width="220" />
-                  <el-table-column label="默认类型" prop="defaultKind" width="100" />
+                <el-table :data="row.columns" border class="mb-4 max-w-[752px]">
+                  <el-table-column label="列名" prop="name" width="200"  show-overflow-tooltip/>
+                  <el-table-column label="类型" prop="type" width="220"  show-overflow-tooltip/>
+                  <el-table-column label="默认类型" prop="defaultKind" width="100"  show-overflow-tooltip/>
                   <el-table-column label="默认表达式" prop="defaultExpression" min-width="200" show-overflow-tooltip />
                 </el-table>
                 <h4 class="text-sm font-semibold mb-2">建表语句</h4>

@@ -1,5 +1,5 @@
 <template>
-  <div class="app-container">
+  <div class="app-container max-w-[1120px]">
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
       <el-form-item label="状态" prop="readStatus">
         <el-select v-model="queryParams.readStatus" placeholder="是否已读" clearable style="width: calc(160px * var(--admin-field-scale))">
@@ -27,20 +27,20 @@
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
-    <el-table ref="tableRef" v-loading="loading" :data="messageList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange">
+    <el-table ref="tableRef" v-loading="loading" :data="messageList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" class="max-w-[1056px]">
       <el-table-column type="selection" width="50" align="center" />
-      <el-table-column label="分类" align="center" prop="templateType" width="100" />
-      <el-table-column label="发送人" align="center" prop="templateNickname" width="120" />
+      <el-table-column label="分类" align="center" prop="templateType" width="100"  show-overflow-tooltip/>
+      <el-table-column label="发送人" align="center" prop="templateNickname" width="120"  show-overflow-tooltip/>
       <el-table-column label="内容" align="center" prop="templateContent" :show-overflow-tooltip="true" />
       <el-table-column label="状态" align="center" width="90">
         <template #default="scope">
           <span :class="tag({ type: scope.row.readStatus === '1' ? 'info' : 'danger' })">{{ scope.row.readStatus === '1' ? '已读' : '未读' }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="时间" align="center" prop="createTime" width="210">
+      <el-table-column label="时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
         <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
       </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'" min-width="160">
         <template #default="scope">
           <div @click="onActionClick($event, scope.row)">
             <button v-if="scope.row.readStatus === '0'" type="button" :class="btn({ type: 'info' })" data-act="read"><span>标记已读</span></button>

@@ -138,7 +138,7 @@
       padding: 0 14px;
       border-radius: var(--t-radius, 4px);
       border: none;
-      font-size: 14px;
+      font-size: var(--admin-font-base);
       font-weight: var(--t-font-weight-normal, 500);
       color: var(--t-text-muted);
       transition: all var(--t-transition, 200ms) ease;
@@ -155,4 +155,263 @@
       }
     }
   }
+}
+
+// EP 组件根上的局部变量和编译期字号需要在原组件作用域覆盖.
+// 字号与尺寸分开: 控件高度和 padding 仍由 EP size 控制.
+html[data-admin-theme] {
+  $font-controls: (
+    button, input, textarea, select, cascader, radio, checkbox, radio-button,
+    checkbox-button, form-item, dropdown-menu, descriptions, switch,
+    input-tag, input-otp, range-editor, pagination
+  );
+
+  // 使用组件实际的尺寸类, 兼容弹层和组件内部显式指定的 size.
+  @each $component in $font-controls {
+    .el-#{$component} {
+      --admin-control-font-size: var(--admin-font-control-default);
+    }
+  }
+
+  @each $size in (small, large) {
+    @each $component in $font-controls {
+      .el-#{$component}--#{$size} {
+        --admin-control-font-size: var(--admin-font-control-#{$size});
+      }
+    }
+  }
+
+  .el-button,
+  .el-input,
+  .el-textarea,
+  .el-cascader,
+  .el-radio,
+  .el-checkbox,
+  .el-switch,
+  .el-descriptions,
+  .el-select .el-select__wrapper,
+  .el-radio-button .el-radio-button__inner,
+  .el-checkbox-button .el-checkbox-button__inner,
+  .el-checkbox .el-checkbox__label,
+  .el-checkbox.is-bordered .el-checkbox__label,
+  .el-radio .el-radio__label,
+  .el-radio.is-bordered .el-radio__label,
+  .el-dropdown-menu .el-dropdown-menu__item,
+  .el-descriptions .el-descriptions__body .el-descriptions__table .el-descriptions__cell,
+  .el-range-editor .el-range-input,
+  .el-range-editor .el-range-separator,
+  .el-switch .el-switch__label,
+  .el-switch .el-switch__label * {
+    font-size: var(--admin-control-font-size);
+  }
+
+  .el-input-group__append .el-button,
+  .el-input-group__append .el-input,
+  .el-input-group__prepend .el-button,
+  .el-input-group__prepend .el-input {
+    font-size: inherit;
+  }
+
+  .el-textarea__inner {
+    line-height: calc(var(--admin-line-height-base) * 1.5);
+  }
+
+  // 按钮式单选/复选没有固定高度, 保留原文字行盒以免字号撑高按钮.
+  .el-radio-button__inner,
+  .el-checkbox-button__inner {
+    line-height: var(--admin-line-height-base);
+  }
+
+  :where(.el-radio-button--small) .el-radio-button__inner,
+  :where(.el-checkbox-button--small) .el-checkbox-button__inner {
+    line-height: 12px;
+  }
+
+  .el-tag {
+    --el-tag-font-size: var(--admin-font-tag);
+  }
+
+  .el-pagination {
+    --el-pagination-font-size: var(--admin-control-font-size);
+    --el-pagination-font-size-small: var(--admin-font-control-small);
+  }
+
+  .el-checkbox {
+    --el-checkbox-font-size: var(--admin-control-font-size);
+  }
+
+  .el-radio {
+    --el-radio-font-size: var(--admin-control-font-size);
+  }
+
+  .el-alert {
+    --el-alert-title-font-size: var(--admin-font-fixed-base);
+    --el-alert-description-font-size: var(--admin-font-fixed-base);
+    --el-alert-title-with-description-font-size: var(--el-font-size-medium);
+    --el-alert-close-customed-font-size: var(--admin-font-fixed-base);
+  }
+
+  .el-dialog {
+    --el-dialog-content-font-size: var(--admin-font-base);
+  }
+
+  .el-message-box {
+    --el-messagebox-error-font-size: var(--el-font-size-extra-small);
+  }
+
+  .el-notification {
+    --el-notification-title-font-size: var(--el-font-size-medium);
+  }
+
+  .el-popover {
+    --el-popover-title-font-size: var(--el-font-size-medium);
+  }
+
+  .el-tour {
+    --el-tour-font-size: var(--admin-font-fixed-base);
+    --el-tour-title-font-size: var(--el-font-size-medium);
+  }
+
+  .el-collapse {
+    --el-collapse-content-font-size: var(--el-font-size-small);
+    --el-collapse-header-font-size: var(--el-font-size-small);
+  }
+
+  .el-badge {
+    --el-badge-font-size: var(--el-font-size-extra-small);
+  }
+
+  .el-anchor {
+    --el-anchor-font-size: var(--el-font-size-extra-small);
+  }
+
+  .el-input-tag {
+    --el-input-tag-font-size: var(--admin-control-font-size);
+  }
+
+  .el-input-otp {
+    --el-input-otp-font-size: var(--admin-control-font-size);
+  }
+
+  .el-form-item {
+    --font-size: var(--admin-control-font-size);
+  }
+
+  .el-table {
+    font-size: var(--admin-font-base);
+  }
+
+  // 固定字号跟随基准字号, 不随全局尺寸档位重复增加.
+  .el-breadcrumb {
+    font-size: var(--admin-font-fixed-base);
+  }
+
+  .el-message__content,
+  .el-divider__text,
+  .el-upload-dragger .el-upload__text,
+  .el-upload-list__item,
+  .el-upload-cover__title,
+  .el-loading-spinner .el-loading-text,
+  .el-image__error,
+  .el-picker-panel__shortcut,
+  .el-time-range-picker__header,
+  .time-select-item {
+    font-size: var(--admin-font-fixed-base);
+  }
+
+  .el-drawer__title,
+  .el-descriptions .el-descriptions__header .el-descriptions__title,
+  .el-date-picker__header-label,
+  .el-date-range-picker__header div,
+  .el-date-range-picker__header-label {
+    font-size: var(--el-font-size-medium);
+  }
+
+  .el-descriptions--small .el-descriptions__header .el-descriptions__title {
+    font-size: var(--admin-font-fixed-base);
+  }
+
+  .el-date-table,
+  .el-month-table,
+  .el-year-table,
+  .el-date-picker__time-header,
+  .el-date-range-picker__time-header,
+  .el-time-spinner__item,
+  .el-time-panel__btn,
+  .el-picker-panel__btn,
+  .el-popper {
+    font-size: var(--el-font-size-extra-small);
+  }
+
+  .el-popover.el-popper {
+    font-size: var(--el-popover-font-size);
+  }
+
+  .el-switch__core .el-switch__inner-wrapper {
+    font-size: var(--el-font-size-extra-small);
+    line-height: 14px;
+  }
+
+  // small 内部文字原占 12px, 扩到轨道内高 14px 后仍保持外部尺寸不变.
+  .el-switch--small .el-switch__core .el-switch__inner {
+    height: 14px;
+  }
+
+  // 紧凑开关的轨道内高只有 14px, 基准字号增大时避免文字被裁切.
+  .el-switch--small .el-switch__core .el-switch__inner-wrapper {
+    font-size: min(var(--el-font-size-extra-small), 14px);
+  }
+
+  // 穿梭框标题是独立的标题字号, 不继承小号复选框的正文大小.
+  .el-transfer-panel .el-transfer-panel__header .el-checkbox .el-checkbox__label {
+    font-size: var(--el-font-size-medium);
+  }
+
+  .el-transfer-panel__filter .el-input__inner {
+    font-size: inherit;
+  }
+
+  .el-transfer__button span {
+    font-size: inherit;
+  }
+
+  .el-form-item__error,
+  .el-upload__tip,
+  .el-input .el-input__count,
+  .el-textarea .el-input__count,
+  .el-select-group__title,
+  .el-menu-item-group__title,
+  .el-step__description,
+  .el-transfer-panel .el-transfer-panel__header-count {
+    font-size: var(--el-font-size-extra-small);
+  }
+}
+
+// ElMessage / ElNotification: 只覆盖缓动曲线, 不写 transform
+// placement 的定位 transform(居中 -50% / 左右滑入) 仍走 EP 原生, 强制写死会错位
+// cubic-bezier(0.32, 0.72, 0, 1) 对齐 iOS 系统减速曲线
+.el-message-fade-enter-active,
+.el-message-fade-leave-active {
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1) !important;
+  transition-duration: 0.36s !important;
+}
+
+.el-message {
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+.el-notification-fade-enter-active {
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1) !important;
+  transition-duration: 0.38s !important;
+}
+
+.el-notification-fade-leave-active {
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1) !important;
+  transition-duration: 0.28s !important;
+}
+
+.el-notification {
+  will-change: transform, opacity;
+  backface-visibility: hidden;
 }

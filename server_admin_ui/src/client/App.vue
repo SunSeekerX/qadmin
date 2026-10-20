@@ -4,13 +4,20 @@ import { useRoute } from 'vue-router'
 
 import { startVersionCheck, versionLabel, hasInlineVersionFor } from '@/shared/libs/version_check.js'
 import BackendUnavailable from '@/client/components/backend_unavailable.vue'
+import DisplaySettings from '@/client/components/display_settings.vue'
+import { useTheme } from '@/client/theme/index.js'
+import { useDisplaySettings } from '@/client/theme/display.js'
+import { useDisplayRoot } from '@/shared/libs/use_display_preferences.js'
 
 const route = useRoute()
+const { isDark } = useTheme()
+useDisplayRoot('client', useDisplaySettings(), isDark)
 onMounted(() => startVersionCheck())
 </script>
 
 <template>
   <router-view />
+  <div class="fixed bottom-4 left-4 z-[80]"><DisplaySettings /></div>
   <span v-if="!hasInlineVersionFor(route.path)" class="client-version-badge">{{ versionLabel }}</span>
   <!-- 后端故障蒙层常驻：故障态由各页请求实例上的 gateHttp 置位，自身 Teleport 到 body 且平时不渲染 -->
   <BackendUnavailable />
@@ -24,7 +31,7 @@ onMounted(() => startVersionCheck())
   bottom: 10px;
   padding: 2px 8px;
   color: var(--text-secondary, #909399);
-  font-size: 14px;
+  font-size: var(--client-base-font-size, 14px);
   opacity: 0.55;
   user-select: none;
   pointer-events: none;
@@ -54,7 +61,7 @@ html {
 }
 
 body {
-  font-size: 14px;
+  font-size: var(--client-base-font-size, 14px);
   font-feature-settings: 'tnum';
   text-shadow: var(--admin-text-shadow);
   text-rendering: optimizeLegibility;

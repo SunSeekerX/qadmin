@@ -23,3 +23,6 @@ server_data/shared/uploads/
 Thumbs.db
 node_modules
 .pnpm-store
+
+# 临时任务检查产物
+.agent_tmp/

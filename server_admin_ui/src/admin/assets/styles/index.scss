@@ -12,11 +12,41 @@ body {
   height: 100%;
   margin: 0;
   font-family: var(--t-font-family);
+  font-size: var(--admin-font-base);
   font-weight: 500;
   text-shadow: var(--admin-text-shadow);
   -moz-osx-font-smoothing: grayscale;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizelegibility;
+}
+
+// 管理系统主题作用域：背景、字体和工具类字号统一跟随 token。
+html[data-admin-theme],
+html[data-admin-theme] body {
+  background-color: var(--t-bg-page);
+  font-family: var(--t-font-family);
+}
+
+html[data-admin-theme] body {
+  font-size: var(--admin-font-base);
+}
+
+html[data-admin-theme] {
+  .text-xs {
+    font-size: var(--el-font-size-extra-small);
+  }
+
+  .text-sm {
+    font-size: var(--admin-font-fixed-base);
+  }
+
+  .\!text-xs {
+    font-size: var(--el-font-size-extra-small) !important;
+  }
+
+  .\!text-sm {
+    font-size: var(--admin-font-fixed-base) !important;
+  }
 }
 
 html[data-admin-theme] label {
@@ -133,10 +163,10 @@ html[data-admin-theme] aside {
 
 //main-container全局样式
 html[data-admin-theme] .app-container {
-  padding: calc(var(--t-density-padding) * 0.6);
+  padding: calc(var(--t-density-padding) * 0.6 * var(--admin-density-scale));
 
   @media (min-width: 768px) {
-    padding: var(--t-density-padding);
+    padding: calc(var(--t-density-padding) * var(--admin-density-scale));
   }
 }
 
@@ -202,27 +232,49 @@ html[data-admin-theme] .app-container {
 
 // 全局滚动条 — 由主题 token 驱动（& 让视口主滚动条与内部滚动条同一套宽度/配色）
 html[data-admin-theme] {
-  // 滚动条槽位常驻：弹层锁 body 滚动时视口宽度不变，防 dialog/drawer 打开页面横向抖动
+  // 原生条跟 color-scheme 走
+  color-scheme: light;
+  // 滚动条槽位常驻:弹层锁 body 滚动时视口宽度不变,防 dialog/drawer 打开页面横向抖动
   scrollbar-gutter: stable;
+  // Firefox: 滑轨第二色必须 transparent,否则轨道色和 --t-bg-page 不一致会露出一条异色带
+  scrollbar-width: thin;
+  scrollbar-color: var(--t-scrollbar-thumb, #c1c1c1) var(--t-bg-page);
 
   &::-webkit-scrollbar,
   ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+    width: 16px;
+    height: 16px;
+    // 整条铺页面底,避免白底透出系统黑轨
+    background-color: var(--t-bg-page);
   }
   &::-webkit-scrollbar-track,
-  ::-webkit-scrollbar-track {
-    background: var(--t-scrollbar-track);
-    border-radius: 5px;
+  ::-webkit-scrollbar-track,
+  &::-webkit-scrollbar-track-piece,
+  ::-webkit-scrollbar-track-piece {
+    background-color: var(--t-bg-page);
   }
   &::-webkit-scrollbar-thumb,
   ::-webkit-scrollbar-thumb {
-    background: var(--t-scrollbar-thumb);
-    border-radius: 5px;
+    background: var(--t-scrollbar-thumb, #c1c1c1);
+    border-radius: 6px;
+    border: 4px solid var(--t-bg-page);
+    background-clip: padding-box;
   }
   &::-webkit-scrollbar-thumb:hover,
   ::-webkit-scrollbar-thumb:hover {
-    background: var(--t-scrollbar-thumb-hover);
+    background: var(--t-scrollbar-thumb-hover, #a1a1a1);
+  }
+  &.dark {
+    color-scheme: dark;
+    scrollbar-color: var(--t-scrollbar-thumb, #4b5563) var(--t-bg-page);
+  }
+  &.dark::-webkit-scrollbar-thumb,
+  &.dark ::-webkit-scrollbar-thumb {
+    background: var(--t-scrollbar-thumb, #4b5563);
+  }
+  &.dark::-webkit-scrollbar-thumb:hover,
+  &.dark ::-webkit-scrollbar-thumb:hover {
+    background: var(--t-scrollbar-thumb-hover, #6b7280);
   }
   &::-webkit-scrollbar-corner,
   ::-webkit-scrollbar-corner {
@@ -230,8 +282,8 @@ html[data-admin-theme] {
   }
 }
 
-// Element Plus lock-scroll 打开弹层时给 body 设内联 width: calc(100% - 滚动条宽) 做补偿；
-// 上面 gutter 已常驻占位，再补偿会反向偏移，支持 gutter 的浏览器中和之（老浏览器保留 EP 原生补偿）
+// Element Plus lock-scroll 打开弹层时给 body 设内联 width: calc(100% - 滚动条宽) 做补偿;
+// 上面 gutter 已常驻占位,再补偿会反向偏移,支持 gutter 的浏览器中和之(老浏览器保留 EP 原生补偿)
 @supports (scrollbar-gutter: stable) {
   html[data-admin-theme] body.el-popup-parent--hidden {
     width: 100% !important;

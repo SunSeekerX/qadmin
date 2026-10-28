@@ -1,21 +1,23 @@
 <script setup>
-import { onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { startVersionCheck, versionLabel, hasInlineVersionFor } from '@/shared/libs/version_check.js'
 import BackendUnavailable from '@/client/components/backend_unavailable.vue'
 import DisplaySettings from '@/client/components/display_settings.vue'
+import BgLayer from '@/client/components/bg_layer.vue'
 import { useTheme } from '@/client/theme/index.js'
 import { useDisplaySettings } from '@/client/theme/display.js'
 import { useDisplayRoot } from '@/shared/libs/use_display_preferences.js'
 
 const route = useRoute()
-const { isDark } = useTheme()
-useDisplayRoot('client', useDisplaySettings(), isDark)
+const { isLightBg } = useTheme()
+useDisplayRoot('client', useDisplaySettings(), computed(() => !isLightBg.value))
 onMounted(() => startVersionCheck())
 </script>
 
 <template>
+  <BgLayer />
   <router-view />
   <div class="fixed bottom-4 left-4 z-[80]"><DisplaySettings /></div>
   <span v-if="!hasInlineVersionFor(route.path)" class="client-version-badge">{{ versionLabel }}</span>

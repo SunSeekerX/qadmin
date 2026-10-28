@@ -1,4 +1,5 @@
 import { handleThemeStyle, getLightColor, getDarkColor } from '@/admin/libs/theme.js'
+import { beginThemeChange } from '@/shared/libs/theme_transition.js'
 
 // 主题预设 - 每套主题的品牌色
 export const THEME_PRESETS = {
@@ -44,6 +45,12 @@ export const THEME_PRESETS = {
     dark: { primary: '#0A84FF', success: '#30D158', warning: '#FF9F0A', danger: '#FF453A', info: '#98989D' },
     preview: { sidebar: '#f2f2f2', page: '#F5F5F7', accent: '#007AFF' },
   },
+  liquid_glass: {
+    label: 'Liquid Glass',
+    light: { primary: '#007AFF', success: '#34C759', warning: '#FF9500', danger: '#FF3B30', info: '#8E8E93' },
+    dark: { primary: '#0A84FF', success: '#30D158', warning: '#FF9F0A', danger: '#FF453A', info: '#98989D' },
+    preview: { sidebar: 'rgba(232,241,255,0.7)', page: '#EEF6FF', accent: '#5AC8FA' },
+  },
   smartisan: {
     label: 'Smartisan',
     light: { primary: '#C0392B', success: '#27AE60', warning: '#F39C12', danger: '#E74C3C', info: '#95A5A6' },
@@ -84,6 +91,8 @@ const applyColorScale = (name, hex, isDark) => {
 export const applyTheme = (themeName, isDark) => {
   const preset = THEME_PRESETS[themeName]
   if (!preset) return
+
+  beginThemeChange()
 
   // 1. 设置 data-theme 属性（slate 是默认值，不需要属性）
   if (themeName === 'slate') {

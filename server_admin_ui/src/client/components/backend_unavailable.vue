@@ -49,7 +49,7 @@
           <div class="px-6 pt-4 pb-6">
             <!-- 自动探测在后台持续跑，按钮上带出下一轮倒计时，用户知道不点也会自己恢复 -->
             <button type="button"
-              class="t-btn-primary border-none w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-medium cursor-pointer"
+              class="t-btn-primary t-control w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-medium cursor-pointer"
               :class="busy ? 'opacity-70 cursor-not-allowed' : ''"
               :disabled="busy"
               @click="retry">

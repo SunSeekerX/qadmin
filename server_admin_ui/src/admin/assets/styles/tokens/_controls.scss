@@ -1,0 +1,95 @@
+// Shared interaction surfaces keep theme colors and Element Plus size inheritance.
+html[data-admin-theme][data-theme] {
+  --t-control-line: color-mix(in srgb, var(--t-text-primary) 14%, transparent);
+  --t-control-hover-line: color-mix(in srgb, var(--t-color-primary) 24%, transparent);
+  --t-control-accent-text: color-mix(in srgb, var(--t-color-primary) 50%, var(--t-text-primary));
+  --el-text-color-secondary: color-mix(in srgb, var(--t-text-muted) 40%, var(--t-text-primary));
+  --el-text-color-regular: color-mix(in srgb, var(--t-text-secondary) 75%, var(--t-text-primary));
+  --el-text-color-placeholder: var(--el-text-color-secondary);
+  --t-action-bg: color-mix(in srgb, var(--t-color-primary) 65%, #000);
+  --el-input-hover-border-color: var(--t-control-hover-line);
+  --el-select-border-color-hover: var(--t-control-hover-line);
+}
+html[data-admin-theme][data-theme='slate'] { --t-action-bg: #5558d9; }
+html[data-admin-theme][data-theme='azure'] { --t-action-bg: #2563eb; }
+html[data-admin-theme][data-theme='zinc'] { --t-action-bg: #48484f; }
+html[data-admin-theme][data-theme='emerald'] { --t-action-bg: #047857; }
+html[data-admin-theme][data-theme='classic'] { --t-action-bg: #216bc5; }
+html[data-admin-theme][data-theme='muted'] { --t-action-bg: #78716c; }
+html[data-admin-theme][data-theme='macos'],
+html[data-admin-theme][data-theme='liquid_glass'] { --t-action-bg: #0066d6; }
+html[data-admin-theme][data-theme='smartisan'] { --t-action-bg: #b3372b; }
+
+html[data-admin-theme][data-theme] {
+  .el-button {
+    border-width: 1px;
+    transition: background-color 150ms, color 150ms, border-color 150ms, box-shadow 150ms, translate 150ms;
+    transform: none;
+  }
+  .el-button:not(:is(.el-button--primary, .el-button--success, .el-button--warning, .el-button--danger, .el-button--info)):not(.is-link):not(.is-text):not(.is-disabled) {
+    border-color: var(--t-control-line);
+    color: var(--t-text-primary);
+  }
+  .el-button:not(:is(.el-button--primary, .el-button--success, .el-button--warning, .el-button--danger, .el-button--info)):not(.is-link):not(.is-text):hover:not(:disabled):not(.is-disabled) {
+    border-color: var(--t-control-hover-line);
+    box-shadow: 0 2px 6px color-mix(in srgb, var(--t-text-primary) 7%, transparent);
+  }
+  .el-button--primary { --t-button-fill: var(--t-action-bg); --t-button-tint: var(--t-color-primary); }
+  .el-button--success { --t-button-fill: color-mix(in srgb, var(--t-color-success) 52%, #000); --t-button-tint: var(--t-color-success); }
+  .el-button--warning { --t-button-fill: color-mix(in srgb, var(--t-color-warning) 53%, #000); --t-button-tint: var(--t-color-warning); }
+  .el-button--danger { --t-button-fill: color-mix(in srgb, var(--t-color-danger) 60%, #000); --t-button-tint: var(--t-color-danger); }
+  .el-button--info { --t-button-fill: color-mix(in srgb, var(--t-color-info) 65%, #000); --t-button-tint: var(--t-color-info); }
+  .el-button.is-plain:not(.is-disabled) {
+    color: color-mix(in srgb, var(--t-button-tint, var(--t-color-primary)) 55%, var(--t-text-primary));
+    background: color-mix(in srgb, var(--t-button-tint, var(--t-color-primary)) 8%, var(--t-bg-surface));
+    border-color: var(--t-control-hover-line);
+  }
+  .el-button:is(.is-link, .is-text):not(.is-disabled) {
+    color: color-mix(in srgb, var(--t-button-tint, var(--t-color-primary)) 55%, var(--t-text-primary));
+  }
+  .el-button:is(.el-button--primary, .el-button--success, .el-button--warning, .el-button--danger, .el-button--info):not(.is-plain):not(.is-link):not(.is-text):not(.is-disabled) {
+    background: var(--t-button-fill);
+    color: #fff;
+    border-color: color-mix(in srgb, var(--t-button-fill) 50%, transparent);
+    box-shadow: 0 2px 7px color-mix(in srgb, var(--t-button-fill) 15%, transparent), inset 0 1px 0 rgb(255 255 255 / .16);
+    filter: none;
+  }
+  :is(.el-input__wrapper, .el-select__wrapper, .el-textarea__inner) {
+    box-shadow: 0 0 0 1px var(--t-control-line) inset;
+    transition: background-color 150ms, box-shadow 150ms;
+  }
+  :is(.el-input__wrapper, .el-select__wrapper, .el-textarea__inner):hover {
+    box-shadow: 0 0 0 1px var(--t-control-hover-line) inset;
+  }
+  :is(.el-input__wrapper.is-focus, .el-input__wrapper:focus-within, .el-select__wrapper.is-focused, .el-textarea__inner:focus) {
+    box-shadow: 0 0 0 1px var(--t-control-accent-text) inset;
+  }
+  :is(.el-input__wrapper, .el-select__wrapper):has(input:focus-visible),
+  .el-textarea__inner:focus-visible,
+  .el-button:focus-visible,
+  .el-radio-button__original-radio:focus-visible + .el-radio-button__inner {
+    outline: 2px solid var(--t-control-accent-text);
+    outline-offset: 2px;
+  }
+  .el-select-dropdown__item.is-selected {
+    color: var(--t-control-accent-text);
+    background: var(--t-bg-active);
+    border-radius: min(10px, var(--t-radius-sm));
+  }
+  :is(table, .el-table, [role='tablist'], .el-pagination) .el-button,
+  .el-radio-button__inner {
+    transform: none;
+    translate: none;
+  }
+  .el-form-item.is-error :is(.el-input__wrapper, .el-select__wrapper, .el-textarea__inner) {
+    outline-color: var(--el-color-danger);
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  html[data-admin-theme][data-theme] .el-button:where(:hover:not(:disabled):not(.is-disabled):not(.is-link):not(.is-text)) { translate: 0 -1px; }
+  html[data-admin-theme][data-theme] :is(table, .el-table, [role='tablist'], .el-pagination) .el-button:hover { translate: none; }
+}
+html[data-admin-theme][data-display-motion='reduced'] .el-button { translate: none; }
+@media (prefers-reduced-motion: reduce) {
+  html[data-admin-theme][data-theme] :is(.el-button, .el-input__wrapper, .el-select__wrapper, .el-textarea__inner) { transition: none; translate: none; }
+}

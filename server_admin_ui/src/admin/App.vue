@@ -13,6 +13,11 @@ import VersionBadge from '@/admin/components/VersionBadge/index.vue'
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 useDisplayRoot('admin', useAdminDisplay(), isDark)
+watch(
+  () => settingsStore.menuItemHeight,
+  (height) => document.documentElement.style.setProperty('--admin-menu-item-height', `${height}px`),
+  { immediate: true },
+)
 
 // 档位同时驱动 CSS 侧的控件宽度缩放(html[data-admin-size] → --admin-field-scale → field-w-N)
 // 换档时 EP 的横向 padding 与字号一起长, 宽度不跟着放大会截断文本; 推导见 tokens/_base.scss
@@ -58,7 +63,7 @@ html[data-admin-theme] #app {
 
 // 默认字重保持 500, 但把规则降为零优先级, 让 font-bold/font-semibold 以及组件自身字重生效
 :where(html[data-admin-theme] *) {
-  font-family: var(--t-font-family);
+  font-family: inherit;
   font-weight: var(--display-font-weight, 500);
   font-feature-settings: 'tnum';
   text-shadow: var(--admin-text-shadow);

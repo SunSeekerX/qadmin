@@ -1,4 +1,4 @@
-# 版本: <260703.0>
+# 版本: <261023.0>
 
 tests/ 是 qadmin 多语言同构后端的跨端 API 健壮性 + 返回格式一致性测试目录。
 本文件只放本目录的约定/原则/铁律；"怎么跑、目录结构、断言口径表"等操作内容见同目录 README.md，单文件实现细节看文件头注释，不在此重抄。
@@ -21,7 +21,9 @@ tests/ 是 qadmin 多语言同构后端的跨端 API 健壮性 + 返回格式一
 ## 铁律
 
 ### 1. 运行环境（Windows + bun）
-本环境是 Windows：用 bun 运行测试（bun run test:go/bun run test:rust/bun run test:nestjs/bun run test:compare），bun 兼容 package.json scripts 且更快。需装/删依赖告诉用户自行执行（tests 属前端栈，用 pnpm 装依赖）。
+本环境是 Windows：用 Windows bun 运行测试（bun run test:go/bun run test:rust/bun run test:nestjs/bun run test:compare）。tests 属前端栈，依赖使用 Windows pnpm 管理；Agent 可从 WSL 调用 Windows 工具完成任务所需的安装和测试，无需逐项确认，不用 Linux 工具重装 Windows 依赖。
+
+执行前核对 package.json 实际脚本、目标服务与数据库；包含 seed、flush:redis 或共享数据清理的入口仍须符合专项授权，不能把此类操作视为纯只读对拍。保留下文的测试数据隔离、串行执行与外部 key 边界。
 
 proxy_pool runtime 测试须知：biz.proxy_pool.runtime lifecycle 的第一个步骤 boot_local_proxy_env 会用 lib/local_proxy_env.ts 在 Node 进程内起本地 socks5+HTTP 服务（无需外部进程）。但 stress_test_start 步骤会对被测后端发大量请求，可能导致 ECONNRESET 中断后续 suite——这是测试稳定性问题（重跑可消除），不是后端 bug。
 

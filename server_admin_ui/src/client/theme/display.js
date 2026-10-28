@@ -7,6 +7,7 @@ import { createDisplayPreferences } from '@/shared/libs/use_display_preferences.
 export const CLIENT_FONT_SIZES = Object.freeze([12, 14, 15, 16, 17, 18])
 export const CLIENT_DENSITIES = Object.freeze(['compact', 'standard', 'comfortable'])
 export const DEFAULT_CLIENT_FONT_SIZE = 14
+export const DEFAULT_CLIENT_DENSITY = 'standard'
 
 const densityOffsets = {
   compact: { spacing: -4, control: -8, scale: 0.5, radius: 0.6, border: 0.75, shadow: 0.6 },
@@ -14,10 +15,10 @@ const densityOffsets = {
   comfortable: { spacing: 0, control: 0, scale: 5 / 6, radius: 1, border: 1, shadow: 1 },
 }
 const normalizeFontSize = (value) => (CLIENT_FONT_SIZES.includes(value) ? value : DEFAULT_CLIENT_FONT_SIZE)
-const normalizeDensity = (value) => (CLIENT_DENSITIES.includes(value) ? value : 'standard')
+const normalizeDensity = (value) => (CLIENT_DENSITIES.includes(value) ? value : DEFAULT_CLIENT_DENSITY)
 
 const baseFontSize = ref(normalizeFontSize(storage.get(ClientDisplayKeys.baseFontSize, DEFAULT_CLIENT_FONT_SIZE)))
-const density = ref(normalizeDensity(storage.get(ClientDisplayKeys.displayDensity, 'standard')))
+const density = ref(normalizeDensity(storage.get(ClientDisplayKeys.displayDensity, DEFAULT_CLIENT_DENSITY)))
 const preferences = createDisplayPreferences(ClientDisplayKeys.displayPreferences)
 const displayRevision = computed(
   () =>
@@ -44,7 +45,7 @@ const setDensity = (value) => {
 }
 const resetDisplay = () => {
   setBaseFontSize(DEFAULT_CLIENT_FONT_SIZE)
-  setDensity('standard')
+  setDensity(DEFAULT_CLIENT_DENSITY)
   preferences.resetPreferences()
 }
 

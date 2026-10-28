@@ -432,6 +432,7 @@ import { ref, watch, onMounted, computed, onUnmounted, onActivated, onDeactivate
 
 import { getDashboardApi } from '@/admin/libs/http_api.js'
 import { storage, SysKeys } from '@/shared/libs/storage/index.js'
+import { createRealtimeUpdater } from '@/shared/libs/realtime_flash.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 
 // 首页仪表盘暴露运维监控数据（server/mysql/redis/host/进程），需 monitor:dashboard:query；无权限则不拉取、显示欢迎态
@@ -821,15 +822,18 @@ const getHitRateClass = (rate) => {
 
 // ========== 数据加载 ==========
 
+const updateDashboard = createRealtimeUpdater()
 const loadData = async () => {
   const res = await getDashboardApi()
   if (!res) return
-  server.value = res.data.server ?? {}
-  mysql.value = res.data.mysql ?? {}
-  redis.value = res.data.redis ?? {}
-  clickhouse.value = res.data.clickhouse ?? {}
-  rawPm.value = res.data.process ?? {}
-  if (res.data.cluster) clusterData.value = res.data.cluster
+  updateDashboard(() => {
+    server.value = res.data.server ?? {}
+    mysql.value = res.data.mysql ?? {}
+    redis.value = res.data.redis ?? {}
+    clickhouse.value = res.data.clickhouse ?? {}
+    rawPm.value = res.data.process ?? {}
+    if (res.data.cluster) clusterData.value = res.data.cluster
+  })
 
   // 选中的 worker 已下线 → 回退集群
   if (activeWorkerTab.value !== 'cluster') {

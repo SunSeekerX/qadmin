@@ -8,7 +8,17 @@ export const TAGS_VIEW_MODE_OPTIONS = Object.freeze([
   { label: '独立一行', value: 'row' },
 ])
 
+export const MENU_ITEM_HEIGHT = Object.freeze({
+  default: 38,
+  min: 28,
+  presets: [{ label: '紧凑', value: 34 }, { label: '标准', value: 38 }, { label: '宽松', value: 42 }],
+})
+
+export const normalizeMenuItemHeight = (value) =>
+  Number.isFinite(value) && value >= MENU_ITEM_HEIGHT.min ? Math.round(value) : MENU_ITEM_HEIGHT.default
+
 export default {
+  menuItemHeight: MENU_ITEM_HEIGHT.default,
   /**
    * 网页标题
    */

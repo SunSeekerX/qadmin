@@ -178,6 +178,7 @@ import { isDark, toggleDark } from '@/admin/libs/dark_mode.js'
 import { getTenantSimpleList } from '@/admin/libs/http_api.js'
 import { myNotifyList, notifyUnreadCount, readAllNotify } from '@/admin/libs/http_api.js'
 import { connectWebsocket, onWsEvent } from '@/admin/libs/websocket.js'
+import { createRealtimeUpdater } from '@/shared/libs/realtime_flash.js'
 import { storage, SysKeys } from '@/shared/libs/storage/index.js'
 import { env } from '@/shared/libs/env.js'
 import { ADMIN_BASE_FONT_SIZES, ADMIN_FONT_FAMILY_OPTIONS } from '@/admin/libs/font_settings.js'
@@ -192,10 +193,11 @@ const tagsInline = computed(() => settingsStore.tagsViewPlacement === 'inline')
 const unreadCount = ref(0)
 const recentList = ref([])
 let notifyTimer = null
+const updateUnread = createRealtimeUpdater()
 
 function loadUnread() {
   notifyUnreadCount().then((res) => {
-    unreadCount.value = res.data || 0
+    updateUnread(() => { unreadCount.value = res.data || 0 })
   })
 }
 

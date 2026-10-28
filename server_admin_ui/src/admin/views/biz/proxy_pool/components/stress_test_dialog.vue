@@ -267,6 +267,7 @@ import { Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 
 import { echarts, getChartColors } from '@/shared/libs/echarts.js'
+import { createRealtimeUpdater } from '@/shared/libs/realtime_flash.js'
 import { formatUtc } from '@/shared/libs/lib.js'
 import { getBaseApi } from '@/shared/libs/backend_config.js'
 import * as httpApis from '../http_api.js'
@@ -434,13 +435,14 @@ const connectSSE = (tid, ticket) => {
   disconnectSSE()
   currentTicket.value = ticket
   const gen = ++sseGeneration
+  const updateProgress = createRealtimeUpdater()
   const url = `${getBaseApi()}/proxy/stress-test/stream/${tid}?ticket=${ticket}`
   eventSource = new EventSource(url)
   eventSource.onmessage = (event) => {
     if (gen !== sseGeneration) return
     try {
       const snap = JSON.parse(event.data)
-      handleSnapshot(snap)
+      updateProgress(() => handleSnapshot(snap))
     } catch {}
   }
   eventSource.onerror = () => {

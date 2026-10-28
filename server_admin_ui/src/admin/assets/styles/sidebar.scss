@@ -1,5 +1,9 @@
 @use './variables.module' as *;
 
+html[data-admin-theme] {
+  --admin-menu-item-height: 38px;
+}
+
 #app {
   .main-container {
     position: relative;
@@ -80,8 +84,8 @@
       --el-menu-active-color: var(--t-sidebar-text-active);
       --el-menu-bg-color: var(--t-sidebar-bg);
       --el-menu-hover-bg-color: var(--t-sidebar-bg-hover);
-      --el-menu-item-height: calc(56px * var(--admin-density-scale));
-      --el-menu-sub-item-height: calc(56px * var(--admin-density-scale));
+      --el-menu-item-height: var(--admin-menu-item-height);
+      --el-menu-sub-item-height: var(--admin-menu-item-height);
       --el-menu-base-level-padding: calc(20px * var(--admin-density-scale));
       --el-menu-level-padding: calc(20px * var(--admin-density-scale));
       --el-menu-item-font-size: var(--admin-font-base);
@@ -137,7 +141,7 @@
 
     .nest-menu .el-sub-menu > .el-sub-menu__title,
     .el-sub-menu .el-menu-item {
-      min-width: var(--admin-sidebar-width) !important;
+      min-width: 0 !important;
       background-color: var(--t-sidebar-bg-sub) !important;
 
       &:hover {
@@ -269,6 +273,8 @@
 
   // the scroll bar appears when the sub-menu is too long
   > .el-menu--popup {
+    --el-menu-item-height: var(--admin-menu-item-height);
+    --el-menu-sub-item-height: var(--admin-menu-item-height);
     max-height: 100vh;
     overflow-y: auto;
     background-color: var(--t-sidebar-bg-sub) !important;

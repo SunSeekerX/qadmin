@@ -1,0 +1,9 @@
+:root {
+  --realtime-flash-color: rgba(59, 130, 246, 0.22);
+}
+
+html.dark,
+html.data-client-dark,
+html[data-display-dark='true'] {
+  --realtime-flash-color: rgba(96, 165, 250, 0.3);
+}

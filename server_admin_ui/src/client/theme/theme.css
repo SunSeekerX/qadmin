@@ -1,31 +1,134 @@
 /* theme/theme.css - 主题公共样式 */
 
+html[data-client-theme] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 保留局部交互过渡; 切主题时由 shared/theme_transition 统一暂停. */
+html[data-client-theme] body,
+html[data-client-theme] .glass-card,
+html[data-client-theme] .t-card,
+html[data-client-theme] .t-btn,
+html[data-client-theme] .t-btn-active,
+html[data-client-theme] .t-btn-primary,
+html[data-client-theme] .t-input,
+html[data-client-theme] .t-text,
+html[data-client-theme] .t-text-secondary,
+html[data-client-theme] .t-text-muted,
+html[data-client-theme] .client-bottom-dock,
+html[data-client-theme] .floating-dock-shell .rounded-full,
+html[data-client-theme] .floating-dock-shell__handle,
+html[data-client-theme] .nav-item,
+html[data-client-theme] [class*='min-h-screen'] {
+  transition:
+    color 0.4s ease,
+    background-color 0.4s ease,
+    background 0.4s ease,
+    border-color 0.4s ease,
+    box-shadow 0.4s ease,
+    fill 0.4s ease,
+    stroke 0.4s ease,
+    filter 0.35s ease,
+    backdrop-filter 0.35s ease,
+    -webkit-backdrop-filter 0.35s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-client-theme],
+  html[data-client-theme] body,
+  html[data-client-theme] .glass-card,
+  html[data-client-theme] .t-card,
+  html[data-client-theme] .t-btn,
+  html[data-client-theme] .t-btn-active,
+  html[data-client-theme] .t-btn-primary,
+  html[data-client-theme] .t-input,
+  html[data-client-theme] .t-text,
+  html[data-client-theme] .t-text-secondary,
+  html[data-client-theme] .t-text-muted,
+  html[data-client-theme] .client-bottom-dock,
+  html[data-client-theme] .floating-dock-shell .rounded-full,
+  html[data-client-theme] .floating-dock-shell__handle,
+  html[data-client-theme] .nav-item,
+  html[data-client-theme] [class*='min-h-screen'] {
+    transition: none !important;
+  }
+}
+
 /* 玻璃卡片 */
 .glass-card {
   background-color: var(--glass-bg);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
   border-radius: var(--t-radius-lg);
-  padding: 24px;
+  padding: calc(24px * var(--client-spacing-scale, 1));
   border: var(--t-border-width) var(--t-border-style) var(--glass-border);
   box-shadow: var(--glass-shadow);
   transition: all var(--t-transition);
+}
+/* 低 specificity: position/overflow 放 :where, 让 fixed/absolute、overflow-auto 等工具类能覆盖.
+   曾用 .glass-card{overflow:hidden} (0,1,0) 且 theme 在 uno 之后加载, 盖掉模板 overflow-auto/y-auto,
+   弹层长内容/定价表等同 class 滚动容器变成裁切无法滚. */
+:where(.glass-card) {
+  position: relative;
   overflow: hidden;
 }
-/* 低 specificity 的 position: relative，让 fixed/absolute 等工具类能覆盖 */
-:where(.glass-card) { position: relative; }
-/* 弹窗中的 glass-card 用高不透明度背景（页面卡片底下是实色渐变没问题，
-   弹窗底下是 bg-black/50 遮罩，双层半透明导致内容穿透） */
-.fixed > .glass-card { background-color: var(--glass-bg-dialog); }
+/* 弹窗中的 glass-card 用高不透明度背景(页面卡片底下是实色渐变没问题,
+   弹窗底下是 bg-black/50 遮罩,双层半透明导致内容穿透) */
+.fixed > .glass-card,
+.fixed [data-mask-lock-wrap] > .glass-card {
+  background-color: var(--glass-bg-dialog);
+}
+/* CuteDialog 液态分层: 默认隐藏, liquid_glass 在 theme_fx 启用;
+   文字必须在 __content, 避免被 effect 滤镜扭曲 */
+.liquid-dialog__effect,
+.liquid-dialog__tint,
+.liquid-dialog__shine {
+  display: none;
+  pointer-events: none;
+}
+.liquid-dialog__content {
+  position: relative;
+  z-index: 3;
+  min-height: 0;
+}
+/* 移动端弹窗卡片相对弹层(fixed inset:0 即可视区域)封顶: 调用方的 max-h-[88vh] 等按 vh 算,
+   手机上 vh 含地址栏/底部工具栏,卡片会超出可视区,底部保存按钮被盖住.
+   CuteDialog/LiquidOverlay 根节点与自造居中弹层同为 fixed inset-0 items-center,一条选择器覆盖其直接子卡片;
+   只认居中弹层: 非居中的 fixed 全屏容器可能靠子元素撑高滚动,不能封顶.特异性 (0,3,0) 压过 max-h-* 工具类 */
+@media (max-width: 767px) {
+  .fixed.inset-0.items-center > * {
+    max-height: 100%;
+  }
+}
+/* 卡片高度相对内容区封顶,禁止 92vh/85vh 越过提示条 */
+[data-mask-lock-wrap] > * {
+  max-height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+}
 
 /* 文字颜色 */
-.t-text { color: var(--text-primary); }
-.t-text-secondary { color: var(--text-secondary); }
-.t-text-muted { color: var(--text-muted); }
-.hover\:t-text:hover { color: var(--text-primary); }
-.hover\:t-text-secondary:hover { color: var(--text-secondary); }
-.group:hover .group-hover\:t-text { color: var(--text-primary); }
-.group:hover .group-hover\:t-text-secondary { color: var(--text-secondary); }
+.t-text {
+  color: var(--text-primary);
+}
+.t-text-secondary {
+  color: var(--text-secondary);
+}
+.t-text-muted {
+  color: var(--text-muted);
+}
+.hover\:t-text:hover {
+  color: var(--text-primary);
+}
+.hover\:t-text-secondary:hover {
+  color: var(--text-secondary);
+}
+.group:hover .group-hover\:t-text {
+  color: var(--text-primary);
+}
+.group:hover .group-hover\:t-text-secondary {
+  color: var(--text-secondary);
+}
 .t-text::placeholder {
   color: var(--text-muted) !important;
   opacity: 1;
@@ -37,14 +140,21 @@
   color: var(--text-primary);
   border: var(--t-border-width) var(--t-border-style) var(--glass-border);
   box-shadow: var(--t-shadow-sm);
-  transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    box-shadow 0.2s;
 }
-.t-input::placeholder { color: var(--text-muted); }
+.t-input::placeholder {
+  color: var(--text-muted);
+}
 .t-input:focus {
   outline: none;
   background: var(--input-bg-focus);
   border-color: var(--input-border-focus);
-  box-shadow: var(--t-shadow-sm), 0 0 0 3px var(--input-ring);
+  box-shadow:
+    var(--t-shadow-sm),
+    0 0 0 calc(3px * var(--client-shadow-scale, 1)) var(--input-ring);
 }
 
 /* 按钮 */
@@ -55,23 +165,51 @@
   transition: background 0.2s;
   font-weight: var(--t-font-weight);
 }
-.t-btn:hover { background: var(--btn-bg-hover); }
-.t-btn-hover { background: var(--btn-bg-hover); }
-.hover\:t-btn-hover:hover { background: var(--btn-bg-hover); }
+.t-btn:hover {
+  background: var(--btn-bg-hover);
+}
+.t-btn-hover {
+  background: var(--btn-bg-hover);
+}
+.hover\:t-btn-hover:hover {
+  background: var(--btn-bg-hover);
+}
 .t-btn-active {
   background: var(--btn-bg-active);
   color: var(--btn-active-color);
   box-shadow: var(--btn-active-shadow);
   border: none;
 }
-.t-btn-active .t-text { color: var(--btn-active-color); }
-:where(.t-btn-active) { position: relative; }
+.t-btn-active .t-text {
+  color: var(--btn-active-color);
+}
+:where(.t-btn-active) {
+  position: relative;
+}
+/* 充值套餐选中: 不用 t-btn-active(它会 border:none 冲掉描边) */
+.pay-plan-selected {
+  border-color: var(--primary);
+  background: var(--btn-bg-active);
+  box-shadow:
+    0 0 0 calc(3px * var(--client-shadow-scale, 1)) color-mix(in srgb, var(--primary) 28%, transparent),
+    var(--btn-active-shadow);
+}
+.pay-chip-selected {
+  border-color: var(--primary);
+  background: var(--btn-bg-active);
+  color: var(--btn-active-color);
+  box-shadow:
+    0 0 0 calc(2px * var(--client-shadow-scale, 1)) color-mix(in srgb, var(--primary) 24%, transparent),
+    var(--btn-active-shadow);
+}
 .t-btn-primary {
   background: var(--accent);
   color: var(--btn-primary-color, white);
   box-shadow: var(--t-shadow-sm);
 }
 .t-btn-primary:hover {
+  background: var(--accent);
+  color: var(--btn-primary-color, white);
   filter: brightness(1.1);
   box-shadow: var(--t-shadow);
 }
@@ -80,10 +218,43 @@
   color: var(--btn-primary-color, white) !important;
   -webkit-tap-highlight-color: transparent;
 }
+/* 按钮统一手型光标(本项目无 @unocss/reset, preflight 不给 button 设 cursor) */
+.t-btn,
+.t-btn-active,
+.t-btn-primary,
+.t-btn-danger {
+  cursor: pointer;
+}
+.t-btn:disabled,
+.t-btn-active:disabled,
+.t-btn-primary:disabled,
+.t-btn-danger:disabled {
+  cursor: not-allowed;
+}
+
+.t-btn-danger {
+  background: rgba(220, 38, 38, 0.12);
+  color: #dc2626;
+  border: calc(1px * var(--client-border-scale, 1)) solid rgba(220, 38, 38, 0.28);
+  transition: background 0.2s;
+}
+.t-btn-danger:hover {
+  background: rgba(220, 38, 38, 0.2);
+}
 
 /* 进度条/背景 */
-.t-progress-bg { background: var(--progress-bg); }
-.t-item-bg { background: var(--card-item-bg); }
+.t-progress-bg {
+  background: var(--progress-bg);
+}
+.t-item-bg {
+  background: var(--card-item-bg);
+}
+.hover\:t-item-bg:hover {
+  background: var(--card-item-bg);
+}
+.group:hover .group-hover\:t-item-bg {
+  background: var(--card-item-bg);
+}
 
 /* 代码块 */
 .t-code {
@@ -91,27 +262,70 @@
   transition: background var(--t-transition);
   border-radius: var(--t-radius-sm);
 }
-.t-code:hover, .t-code:focus { background: var(--code-bg-hover); }
+.t-code:hover,
+.t-code:focus {
+  background: var(--code-bg-hover);
+}
 
 /* 统计数字颜色 */
-.t-stat-total { color: var(--stat-total); }
-.t-stat-purple { color: var(--stat-purple); }
-.t-stat-orange { color: var(--stat-orange); }
-.t-stat-pink { color: var(--stat-pink); }
-.t-stat-cyan { color: var(--stat-cyan); }
-.t-stat-teal { color: var(--stat-teal); }
-.t-stat-blue { color: var(--stat-blue); }
-.hover\:t-stat-blue:hover { color: var(--stat-blue); }
-.t-stat-yellow { color: var(--stat-yellow); }
-.t-stat-green { color: var(--stat-green); }
-.t-stat-red { color: var(--stat-red); }
+.t-stat-total {
+  color: var(--stat-total);
+}
+.t-stat-purple {
+  color: var(--stat-purple);
+}
+.t-stat-orange {
+  color: var(--stat-orange);
+}
+.t-stat-pink {
+  color: var(--stat-pink);
+}
+.t-stat-cyan {
+  color: var(--stat-cyan);
+}
+.t-stat-teal {
+  color: var(--stat-teal);
+}
+.t-stat-blue {
+  color: var(--stat-blue);
+}
+.hover\:t-stat-blue:hover {
+  color: var(--stat-blue);
+}
+.t-stat-emerald {
+  color: var(--stat-emerald);
+}
+.t-stat-yellow {
+  color: var(--stat-yellow);
+}
+.t-stat-green {
+  color: var(--stat-green);
+}
+.t-stat-red {
+  color: var(--stat-red);
+}
 
 /* 状态标签 */
-.t-status-green { background: var(--status-green-bg); color: var(--stat-green); }
-.t-status-red { background: var(--status-red-bg); color: var(--stat-red); }
-.t-status-amber { background: var(--status-amber-bg); color: var(--stat-yellow); }
-.t-status-blue { background: var(--status-blue-bg); color: var(--stat-blue); }
-.t-status-gray { background: var(--status-gray-bg); color: var(--stat-gray); }
+.t-status-green {
+  background: var(--status-green-bg);
+  color: var(--stat-green);
+}
+.t-status-red {
+  background: var(--status-red-bg);
+  color: var(--stat-red);
+}
+.t-status-amber {
+  background: var(--status-amber-bg);
+  color: var(--stat-yellow);
+}
+.t-status-blue {
+  background: var(--status-blue-bg);
+  color: var(--stat-blue);
+}
+.t-status-gray {
+  background: var(--status-gray-bg);
+  color: var(--stat-gray);
+}
 
 /* 内部卡片 */
 .t-card {
@@ -123,15 +337,17 @@
   transition: all var(--t-transition);
 }
 
-/* 复选框 — 边框不跟 morphology，固定 1px solid，无边框主题也有清晰轮廓 */
+/* 复选框 - 边框不跟 morphology,固定 1px solid,无边框主题也有清晰轮廓 */
 .t-checkbox {
   appearance: none;
   -webkit-appearance: none;
   cursor: pointer;
   background: var(--input-bg);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--t-radius-sm, 4px);
-  transition: all var(--t-transition, 0.2s) ease;
+  border: calc(1px * var(--client-border-scale, 1)) solid var(--glass-border);
+  border-radius: var(--t-radius-sm, calc(4px * var(--client-radius-scale, 1)));
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
   position: relative;
   flex-shrink: 0;
 }
@@ -144,29 +360,57 @@
   position: absolute;
   inset: 0;
   background: var(--btn-primary-color, white);
-  mask: url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M3.5 8.5L6.5 11.5L12.5 4.5' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/70% no-repeat;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M3.5 8.5L6.5 11.5L12.5 4.5' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/70% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M3.5 8.5L6.5 11.5L12.5 4.5' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center/70% no-repeat;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M3.5 8.5L6.5 11.5L12.5 4.5' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center/70% no-repeat;
 }
 .t-checkbox:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
+.t-checkbox:focus,
+.t-checkbox:active {
+  outline: none;
+}
 .t-checkbox:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px var(--input-ring);
+  box-shadow: 0 0 0 calc(3px * var(--client-shadow-scale, 1)) var(--input-ring);
+}
+html[data-client-theme] label:focus,
+html[data-client-theme] label:focus-within,
+html[data-client-theme] label:active,
+html[data-client-theme] button:focus,
+html[data-client-theme] button:active,
+html[data-client-theme] a:focus,
+html[data-client-theme] a:active,
+html[data-client-theme] [role='button']:focus,
+html[data-client-theme] [role='button']:active {
+  outline: none;
+}
+/* 鼠标点击走 :focus 不亮圈;键盘 Tab 走 :focus-visible,用 outline 避免和 t-btn 的 box-shadow 互盖 */
+html[data-client-theme] button:focus-visible,
+html[data-client-theme] a:focus-visible,
+html[data-client-theme] [role='button']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
-/* 开关 — 与 t-checkbox 同系，off 用 input-bg + glass-border，on 用 accent */
+/* 开关 - 与 t-checkbox 同系,off 用 input-bg + glass-border,on 用 accent */
 .t-switch {
+  --client-switch-offset: calc(var(--client-control-size-offset, 0px) / 2);
   position: relative;
-  width: 36px;
-  height: 20px;
-  border-radius: 10px;
+  width: calc(36px + var(--client-switch-offset));
+  height: calc(20px + var(--client-switch-offset));
+  border-radius: calc(10px * var(--client-radius-scale, 1));
   background: var(--input-bg);
-  border: 1px solid var(--glass-border);
+  border: calc(1px * var(--client-border-scale, 1)) solid var(--glass-border);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    box-shadow 0.2s;
 }
 .t-switch.is-on {
   background: var(--accent);
@@ -176,67 +420,247 @@
   opacity: 0.4;
   cursor: not-allowed;
 }
+.t-switch:focus,
+.t-switch:active {
+  outline: none;
+}
 .t-switch:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px var(--input-ring);
+  box-shadow: 0 0 0 calc(3px * var(--client-shadow-scale, 1)) var(--input-ring);
 }
 .t-switch-knob {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 14px;
-  height: 14px;
+  width: calc(14px + var(--client-switch-offset, 0px));
+  height: calc(14px + var(--client-switch-offset, 0px));
   border-radius: 50%;
   background: var(--text-secondary);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
-  transition: transform 0.2s, background 0.2s;
+  box-shadow: 0 calc(1px * var(--client-shadow-scale, 1)) calc(3px * var(--client-shadow-scale, 1)) rgba(0, 0, 0, 0.15);
+  transition:
+    transform 0.2s,
+    background 0.2s;
 }
 .t-switch.is-on .t-switch-knob {
   background: var(--btn-primary-color, white);
 }
 .t-switch.t-switch-sm {
-  width: 28px;
-  height: 16px;
-  border-radius: 8px;
+  --client-switch-offset: max(-2px, calc(var(--client-control-size-offset, 0px) / 2));
+  width: calc(28px + var(--client-switch-offset));
+  height: calc(16px + var(--client-switch-offset));
+  border-radius: calc(8px * var(--client-radius-scale, 1));
 }
 .t-switch.t-switch-sm .t-switch-knob {
-  width: 10px;
-  height: 10px;
+  width: calc(10px + var(--client-switch-offset));
+  height: calc(10px + var(--client-switch-offset));
   top: 2px;
   left: 2px;
 }
 
+/* DEC_20260908_151602 点遮罩不关: 遮罩文案 + 晃动 */
+@keyframes dialog-mask-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+.dialog-mask-shaking:not([data-mask-lock-wrap]) {
+  animation: dialog-mask-shake 0.4s ease-in-out;
+}
+/* 晃加在卡片上,不在中间层:中间层 transform 会变成 position:fixed 子孙的定位参照,Playground 拖动后会跳位 */
+[data-mask-lock-wrap].dialog-mask-shaking > * {
+  animation: dialog-mask-shake 0.4s ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialog-mask-shaking:not([data-mask-lock-wrap]),
+  [data-mask-lock-wrap].dialog-mask-shaking > * {
+    animation: none;
+  }
+}
+
+/* use_body_scroll_lock.js: 与裸写 body.style.overflow 的弹层正交, 互不拆锁 */
+html.client-body-scroll-lock {
+  overflow: hidden !important;
+}
+
+/* body 高度为 100%, 保留内容溢出以维持页面滚动范围; 视口滚动由 html 锁定 */
+html.client-body-scroll-lock body {
+  overflow: visible !important;
+}
+
 /* 入场动画 */
 @keyframes fade-in-up {
-  from { opacity: 0; transform: translateY(20px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 .animate-fade-in-up {
   animation: fade-in-up 0.5s cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
-/* 修复全局 a:hover { color: inherit } 覆盖主题色（:where 保持低优先级，显式 text 颜色类可覆盖） */
-a:where(.t-btn):hover { color: var(--text-primary); }
-a:where(.t-text):hover { color: var(--text-primary); }
-a:where(.t-text-secondary):hover { color: var(--text-secondary); }
-a:where(.t-text-muted):hover { color: var(--text-muted); }
+/* ========== 全站顶层页面过渡(App.vue page + appear) ========== */
+/* 只用 opacity: 父级 transform 会让页内 position:fixed(坞/Dock)参照错位 */
+.page-surface {
+  min-height: 100%;
+  width: 100%;
+}
+.page-enter-active {
+  transition: opacity 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.page-leave-active {
+  transition: opacity 0.22s ease;
+}
+.page-enter-from,
+.page-leave-to {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-enter-active,
+  .page-leave-active {
+    transition: opacity 0.15s ease;
+  }
+}
 
-/* 滚动条美化: relay_client 页面 + Teleport 出去的弹窗统一; html[data-client-theme] 限定作用域, 不影响 admin 后台 */
-html[data-client-theme] ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+/* 首页入口共用皮肤, 间距与字号沿用 client 显示偏好. */
+.home-card {
+  color: var(--text-primary);
+  background: var(--glass-bg);
+  border: calc(1px * var(--client-border-scale, 1)) solid var(--glass-border);
+  border-radius: var(--t-radius-sm, calc(10px * var(--client-radius-scale, 1)));
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease;
 }
-html[data-client-theme] ::-webkit-scrollbar-track {
-  background: var(--scrollbar-track);
-  border-radius: 5px;
+.home-card:hover {
+  background: var(--btn-bg-hover);
+  border-color: var(--primary);
 }
-html[data-client-theme] ::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb);
-  border-radius: 5px;
+.home-card:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
 }
-html[data-client-theme] ::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover);
+
+/* tab 内容切换(key/user/faka layout 共用)
+ * 只用 opacity: 父级 transform 会让页内未 Teleport 的 position:fixed 弹窗参照错位
+ * (切入后动画未结束点编辑, 遮罩/弹窗先相对容器定位, 结束后再跳回视口)
+ * 禁止 overflow-x:hidden: 会把 overflow-y 算成 auto, host 变滚动容器,
+ * 内部 StickySubBar(我的渠道/代理/企业等)不再相对页面吸顶 */
+.tab-pane-host {
+  position: relative;
+  width: 100%;
 }
-html[data-client-theme] ::-webkit-scrollbar-corner {
+.tab-pane-surface {
+  width: 100%;
+}
+.tab-pane-next-enter-active,
+.tab-pane-prev-enter-active {
+  transition: opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tab-pane-next-leave-active,
+.tab-pane-prev-leave-active {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  pointer-events: none;
+  transition: opacity 0.24s ease;
+}
+.tab-pane-next-enter-from,
+.tab-pane-next-leave-to,
+.tab-pane-prev-enter-from,
+.tab-pane-prev-leave-to {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-pane-next-enter-active,
+  .tab-pane-next-leave-active,
+  .tab-pane-prev-enter-active,
+  .tab-pane-prev-leave-active {
+    transition: opacity 0.15s ease;
+  }
+  /* leave 仍 absolute: 若改 static, 新旧面板短暂双占文档流, 内容先堆在下方再跳顶 */
+}
+
+/* 修复全局 a:hover { color: inherit } 覆盖主题色(:where 保持低优先级,显式 text 颜色类可覆盖) */
+a:where(.t-btn):hover {
+  color: var(--text-primary);
+}
+a:where(.t-text):hover {
+  color: var(--text-primary);
+}
+a:where(.t-text-secondary):hover {
+  color: var(--text-secondary);
+}
+a:where(.t-text-muted):hover {
+  color: var(--text-muted);
+}
+
+/* 滚动条静态结构兜底(宽度/gutter/透明滑轨/默认 thumb)
+ * 禁止在这里写死 scrollbar-color 的轨道色 -- 会在 CSS 级联里盖过
+ * permission/apply_scrollbar 注入的运行时 style(主题 trackSolid),导致滑轨又跟主题底不一致
+ * 精确 scrollbar-color / html 背景只由 apply_scrollbar.js 写入
+ */
+html[data-client-theme] {
+  color-scheme: light;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+html[data-client-theme].data-client-dark {
+  color-scheme: dark;
+}
+html[data-client-theme]::-webkit-scrollbar,
+html[data-client-theme] *::-webkit-scrollbar {
+  width: 16px;
+  height: 16px;
+  background: transparent;
+}
+html[data-client-theme]::-webkit-scrollbar-track,
+html[data-client-theme] *::-webkit-scrollbar-track,
+html[data-client-theme]::-webkit-scrollbar-track-piece,
+html[data-client-theme] *::-webkit-scrollbar-track-piece {
+  background: transparent;
+}
+html[data-client-theme]::-webkit-scrollbar-thumb,
+html[data-client-theme] *::-webkit-scrollbar-thumb {
+  background-color: #c1c1c1;
+  border-radius: 8px;
+  border: 4px solid transparent;
+  background-clip: padding-box;
+}
+html[data-client-theme]::-webkit-scrollbar-thumb:hover,
+html[data-client-theme] *::-webkit-scrollbar-thumb:hover {
+  background-color: #a1a1a1;
+}
+html[data-client-theme].data-client-dark::-webkit-scrollbar-thumb,
+html[data-client-theme].data-client-dark *::-webkit-scrollbar-thumb {
+  background-color: #4b5563;
+}
+html[data-client-theme].data-client-dark::-webkit-scrollbar-thumb:hover,
+html[data-client-theme].data-client-dark *::-webkit-scrollbar-thumb:hover {
+  background-color: #6b7280;
+}
+html[data-client-theme]::-webkit-scrollbar-corner,
+html[data-client-theme] *::-webkit-scrollbar-corner {
   background: transparent;
 }

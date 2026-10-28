@@ -1,6 +1,6 @@
 // Emerald 主题 - 自然绿
 
-[data-admin-theme][data-theme="emerald"] {
+[data-admin-theme][data-theme='emerald'] {
   --t-color-primary: #059669;
   --t-color-primary-hover: #047857;
   --t-color-primary-light: rgba(5, 150, 105, 0.1);
@@ -51,7 +51,7 @@
   --t-sidebar-shadow: 2px 0 6px rgba(5, 150, 105, 0.08);
 }
 
-[data-admin-theme][data-theme="emerald"].dark {
+[data-admin-theme][data-theme='emerald'].dark {
   --t-color-primary: #34d399;
   --t-color-primary-hover: #6ee7b7;
   --t-color-primary-light: rgba(52, 211, 153, 0.15);
@@ -86,9 +86,9 @@
 
   --t-auth-gradient: linear-gradient(135deg, #052e16, #14532d, #052e16);
 
-  --t-scrollbar-track: #14532d;
-  --t-scrollbar-thumb: #166534;
-  --t-scrollbar-thumb-hover: #059669;
+  --t-scrollbar-track: transparent;
+  --t-scrollbar-thumb: #4ade80;
+  --t-scrollbar-thumb-hover: #86efac;
 
   --t-sidebar-bg: #052e16;
   --t-sidebar-bg-sub: #022c22;

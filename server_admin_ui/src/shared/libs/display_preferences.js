@@ -45,12 +45,14 @@ export const DISPLAY_FIELDS = Object.freeze([
     key: 'fontWeight',
     label: '字重',
     group: 'text',
-    default: '500',
+    default: '600',
     options: [
       option('theme', '跟随主题'),
+      option('300', '偏细 (300)', 'weight_light'),
       option('400', '普通 (400)', 'weight_regular'),
       option('500', '中等 (500)', 'weight_medium'),
       option('600', '偏粗 (600)', 'weight_semibold'),
+      option('700', '粗体 (700)', 'weight_bold'),
     ],
   },
   {

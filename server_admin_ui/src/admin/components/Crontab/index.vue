@@ -286,7 +286,7 @@ onMounted(() => {
   height: 30px;
   overflow: hidden;
   border: 1px solid #e8e8e8;
-  font-family: arial;
+  font-family: var(--t-font-family);
   line-height: 30px;
   white-space: nowrap;
 }

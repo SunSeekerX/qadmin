@@ -1,0 +1,42 @@
+html[data-client-theme] {
+  --client-control-line: color-mix(in srgb, var(--text-primary) 14%, transparent);
+  --client-control-hover: color-mix(in srgb, var(--accent) 24%, transparent);
+  --client-control-focus: color-mix(in srgb, var(--primary) 55%, var(--text-primary));
+  --client-control-height: max(28px, calc(36px + var(--client-control-size-offset, 0px)), calc(26px + var(--client-font-offset, 0px)));
+}
+html[data-client-theme] .t-control {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--client-control-height);
+  border: 1px solid var(--client-control-line);
+  border-radius: min(12px, var(--t-radius));
+  font-size: calc(14px + var(--client-font-offset, 0px));
+  padding-block: 0;
+  transition: background-color 150ms, border-color 150ms, color 150ms, box-shadow 150ms, translate 150ms;
+}
+html[data-client-theme] .t-control:hover:not(:disabled) { border-color: var(--client-control-hover); }
+html[data-client-theme] :is(.t-input, .cute-select-trigger):focus { box-shadow: none; }
+html[data-client-theme] .cute-select-trigger {
+  border: 1px solid var(--client-control-line);
+  color: var(--text-primary);
+  transform: none;
+  box-shadow: 0 1px 4px rgb(0 0 0 / .04);
+  transition: background-color 150ms, border-color 150ms, box-shadow 150ms;
+}
+html[data-client-theme] .cute-select-trigger:hover:not(:disabled) { transform: none; border-color: var(--client-control-hover); box-shadow: 0 2px 7px rgb(0 0 0 / .06); }
+html[data-client-theme] .size-md .cute-select-trigger { height: var(--client-control-height); }
+html[data-client-theme] .size-sm .cute-select-trigger { height: max(26px, calc(32px + var(--client-control-size-offset, 0px)), calc(26px + var(--client-font-offset, 0px))); }
+html[data-client-theme][data-client-density] .t-btn-primary { background: var(--btn-primary-bg); color: #fff; filter: none; }
+html[data-client-theme][data-client-density] .t-btn-primary:hover { background: var(--btn-primary-bg); color: #fff; filter: none; }
+html[data-client-theme] .t-text-muted { color: color-mix(in srgb, var(--text-muted) 55%, var(--text-primary)); }
+html[data-client-theme] .cute-select-option { color: var(--text-primary); }
+html[data-client-theme][data-client-density] .cute-select-option.active { color: var(--control-selected-color); background: color-mix(in srgb, var(--primary) 10%, var(--glass-bg-dialog, var(--glass-bg))); }
+html[data-client-theme] :is(.cute-select-label.is-placeholder, .cute-select-group, .cute-select-more, .cute-select-empty) { color: color-mix(in srgb, var(--text-muted) 55%, var(--text-primary)); }
+html[data-client-theme] .cute-select-search::placeholder { color: color-mix(in srgb, var(--text-muted) 55%, var(--text-primary)); opacity: 1; }
+html[data-client-theme][data-client-density] :is(.t-control, .cute-select-trigger, .t-checkbox, .seg-tabs button):focus-visible { outline: 2px solid var(--client-control-focus); outline-offset: 2px; box-shadow: none; }
+html[data-client-theme] .isay-card:hover { transform: none; filter: none; }
+@media (hover: hover) and (pointer: fine) { html[data-client-theme] a.t-control:where(:hover) { translate: 0 -1px; } }
+html[data-client-theme][data-display-motion='reduced'] a.t-control { translate: none; }
+@media (prefers-reduced-motion: reduce) { html[data-client-theme] a.t-control { translate: none; } }

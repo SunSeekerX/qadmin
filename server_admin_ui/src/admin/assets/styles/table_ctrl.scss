@@ -140,7 +140,7 @@ $tbl-ctrl-check-h: 8px;
 
 .tbl-expand-id-label {
   display: block;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--t-font-family);
   font-size: 11px;
   line-height: 1.2;
   color: var(--admin-text-muted, var(--t-text-muted));

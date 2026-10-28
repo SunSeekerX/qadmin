@@ -6,7 +6,7 @@ export const hexToRgb = (hex) => {
   return result ? `${parseInt(result[1], 16)}, ${parseInt(result[2], 16)}, ${parseInt(result[3], 16)}` : '255, 255, 255'
 }
 
-// 解析颜色为 [r, g, b] 数组，支持 hex（#rgb/#rrggbb）、rgb()、rgba()
+// 解析颜色为 [r, g, b] 数组,支持 hex(#rgb/#rrggbb),rgb(),rgba()
 export const parseColor = (color) => {
   if (!color) return [128, 128, 128]
   // hex 格式
@@ -16,7 +16,12 @@ export const parseColor = (color) => {
     if (fullHex) return [parseInt(fullHex[1], 16), parseInt(fullHex[2], 16), parseInt(fullHex[3], 16)]
     // 简写 hex (#rgb)
     const shortHex = /^#?([a-f\d])([a-f\d])([a-f\d])$/i.exec(color)
-    if (shortHex) return [parseInt(shortHex[1] + shortHex[1], 16), parseInt(shortHex[2] + shortHex[2], 16), parseInt(shortHex[3] + shortHex[3], 16)]
+    if (shortHex)
+      return [
+        parseInt(shortHex[1] + shortHex[1], 16),
+        parseInt(shortHex[2] + shortHex[2], 16),
+        parseInt(shortHex[3] + shortHex[3], 16),
+      ]
     return [128, 128, 128]
   }
   // rgb/rgba 格式
@@ -25,17 +30,46 @@ export const parseColor = (color) => {
   return [128, 128, 128]
 }
 
-// 计算颜色亮度 (0-255)
 export const getLuminance = (color) => {
   const rgb = parseColor(color)
   return (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000
 }
 
 // 根据背景色亮度返回文字颜色
-export const getTagTextColor = (bgColor) => getLuminance(bgColor || '#6b7280') > 160 ? '#1a1a1a' : '#ffffff'
+export const getTagTextColor = (bgColor) => (getLuminance(bgColor || '#6b7280') > 160 ? '#1a1a1a' : '#ffffff')
 
-// 把 rgba 字符串的 alpha 抬到不低于 minAlpha，用于弹窗背景（页面卡片底下是实色渐变，
-// glassBg 半透明没问题；弹窗底下是 bg-black/50 遮罩，双层半透明导致内容穿透）
+const relativeLuminance = (rgb) => rgb.map(value => value / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0)
+
+const actionBackground = (color) => {
+  let rgb = parseColor(color)
+  while (1.05 / (relativeLuminance(rgb) + 0.05) < 4.6) rgb = rgb.map(value => Math.floor(value * 0.96))
+  return `rgb(${rgb.join(',')})`
+}
+
+// Keep the visible glass hue when a popup needs an opaque surface.
+const compositeSurface = (surface, background) => {
+  const channels = parseColor(surface), base = parseColor(background)
+  const match = surface.match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\s*\)$/)
+  const alpha = match ? Number(match[1]) : 1
+  return `rgb(${channels.map((value, index) => Math.round(value * alpha + base[index] * (1 - alpha))).join(',')})`
+}
+
+const readableForeground = (foreground, primary, backgrounds) => {
+  const start = parseColor(compositeSurface(foreground, backgrounds[0])), target = parseColor(primary)
+  let channels = start
+  for (let step = 0; step <= 20; step += 1) {
+    channels = start.map((value, index) => Math.round(value + (target[index] - value) * step / 20))
+    const text = relativeLuminance(channels)
+    if (backgrounds.every(background => {
+      const surface = relativeLuminance(parseColor(background))
+      return (Math.max(text, surface) + 0.05) / (Math.min(text, surface) + 0.05) >= 4.6
+    })) break
+  }
+  return `rgb(${channels.join(',')})`
+}
+
+// 把 rgba 字符串的 alpha 抬到不低于 minAlpha,用于弹窗背景(页面卡片底下是实色渐变,
+// glassBg 半透明没问题;弹窗底下是 bg-black/50 遮罩,双层半透明导致内容穿透)
 export const clampAlpha = (rgba, minAlpha = 0.82) => {
   const m = rgba?.match(/rgba?\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+))?\s*\)/)
   if (!m) return rgba
@@ -44,44 +78,67 @@ export const clampAlpha = (rgba, minAlpha = 0.82) => {
   return `rgba(${m[1]}, ${m[2]}, ${m[3]}, ${minAlpha})`
 }
 
-// 计算 CSS 变量
-export const computeCssVars = (theme, isDark, isLightBg, morphology) => {
+export const computeCssVars = (theme, isDark, isLightBg, morphology, themeKey = '') => {
   const t = theme
   const primaryRgb = hexToRgb(t.primary)
   const accentRgb = hexToRgb(t.accent)
   const lightBg = isLightBg
   const noBorder = morphology?.borderStyle === 'none' || morphology?.borderWidth === '0px'
 
-  return {
+  const vars = {
     // 玻璃态
-    '--glass-bg': t.glassBg || (lightBg ? 'rgba(255,255,255,0.65)' : (isDark ? `rgba(${primaryRgb}, 0.12)` : `rgba(${primaryRgb}, 0.15)`)),
-    '--glass-bg-dialog': clampAlpha(t.glassBg || (lightBg ? 'rgba(255,255,255,0.65)' : (isDark ? `rgba(${primaryRgb}, 0.12)` : `rgba(${primaryRgb}, 0.15)`)), 0.82),
+    '--glass-bg':
+      t.glassBg ||
+      (lightBg ? 'rgba(255,255,255,0.65)' : isDark ? `rgba(${primaryRgb}, 0.12)` : `rgba(${primaryRgb}, 0.15)`),
+    '--glass-bg-dialog': compositeSurface(
+      t.glassBg ||
+        (lightBg ? 'rgba(255,255,255,0.65)' : isDark ? `rgba(${primaryRgb}, 0.12)` : `rgba(${primaryRgb}, 0.15)`),
+      t.gradientStart,
+    ),
     '--glass-border': t.glassBorder || (isDark ? `rgba(${accentRgb}, 0.2)` : `rgba(${accentRgb}, 0.35)`),
-    '--glass-shadow': t.glassShadow ?? (morphology?.shadow ?? '0 8px 32px rgba(0,0,0,0.15)'),
+    '--glass-shadow': t.glassShadow ?? morphology?.shadow ?? '0 8px 32px rgba(0,0,0,0.15)',
     '--glass-blur': t.noBlur ? 'none' : `blur(${morphology?.blur ?? '20px'})`,
     // 文字
     '--text-primary': t.textPrimary,
     '--text-secondary': t.textSecondary,
-    '--text-muted': lightBg ? 'rgba(0,0,0,0.4)' : (isDark ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.6)'),
+    '--text-muted': `rgba(${parseColor(t.textPrimary).join(',')},0.68)`,
     // 主题色
     '--accent': t.accent,
     '--primary': t.primary,
     '--secondary': t.secondary,
     // 输入框
-    '--input-bg': lightBg ? 'rgba(255,255,255,0.5)' : (isDark ? `rgba(${primaryRgb}, 0.15)` : `rgba(${primaryRgb}, 0.2)`),
-    '--input-bg-focus': lightBg ? 'rgba(255,255,255,0.7)' : (isDark ? `rgba(${primaryRgb}, 0.25)` : `rgba(${primaryRgb}, 0.3)`),
+    '--input-bg': lightBg ? 'rgba(255,255,255,0.5)' : isDark ? `rgba(${primaryRgb}, 0.15)` : `rgba(${primaryRgb}, 0.2)`,
+    '--input-bg-focus': lightBg
+      ? 'rgba(255,255,255,0.7)'
+      : isDark
+        ? `rgba(${primaryRgb}, 0.25)`
+        : `rgba(${primaryRgb}, 0.3)`,
     '--input-border-focus': t.accent,
     '--input-ring': lightBg ? `rgba(${accentRgb}, 0.2)` : 'rgba(255, 255, 255, 0.1)',
-    // 按钮（无边框主题用更深背景补偿边界感）
-    '--btn-bg': lightBg ? (noBorder ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.4)') : (isDark ? `rgba(${primaryRgb}, 0.2)` : `rgba(${primaryRgb}, 0.25)`),
-    '--btn-bg-hover': lightBg ? (noBorder ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.6)') : (isDark ? `rgba(${primaryRgb}, 0.3)` : `rgba(${primaryRgb}, 0.35)`),
-    '--btn-bg-active': t.tabActiveBg || (lightBg ? 'white' : (isDark ? `rgba(${accentRgb}, 0.35)` : `rgba(${accentRgb}, 0.4)`)),
+    // 按钮(无边框主题用更深背景补偿边界感)
+    '--btn-bg': lightBg
+      ? noBorder
+        ? 'rgba(0,0,0,0.06)'
+        : 'rgba(255,255,255,0.4)'
+      : isDark
+        ? `rgba(${primaryRgb}, 0.2)`
+        : `rgba(${primaryRgb}, 0.25)`,
+    '--btn-bg-hover': lightBg
+      ? noBorder
+        ? 'rgba(0,0,0,0.1)'
+        : 'rgba(255,255,255,0.6)'
+      : isDark
+        ? `rgba(${primaryRgb}, 0.3)`
+        : `rgba(${primaryRgb}, 0.35)`,
+    '--btn-bg-active':
+      t.tabActiveBg || (lightBg ? 'white' : isDark ? `rgba(${accentRgb}, 0.35)` : `rgba(${accentRgb}, 0.4)`),
     '--btn-active-color': t.tabActiveColor || (lightBg ? t.primary : t.textPrimary),
     '--btn-active-shadow': t.tabActiveShadow || 'none',
-    '--btn-primary-color': getLuminance(t.accent) > 180 ? t.secondary : 'white',
+    '--btn-primary-color': '#ffffff',
+    '--btn-primary-bg': actionBackground(t.accent),
     // 进度条/卡片
-    '--progress-bg': lightBg ? 'rgba(0,0,0,0.06)' : (isDark ? `rgba(${primaryRgb}, 0.15)` : `rgba(${primaryRgb}, 0.2)`),
-    '--card-item-bg': lightBg ? 'rgba(0,0,0,0.04)' : (isDark ? `rgba(${primaryRgb}, 0.1)` : `rgba(${primaryRgb}, 0.12)`),
+    '--progress-bg': lightBg ? 'rgba(0,0,0,0.06)' : isDark ? `rgba(${primaryRgb}, 0.15)` : `rgba(${primaryRgb}, 0.2)`,
+    '--card-item-bg': lightBg ? 'rgba(0,0,0,0.04)' : isDark ? `rgba(${primaryRgb}, 0.1)` : `rgba(${primaryRgb}, 0.12)`,
     '--tag-bg': lightBg ? 'rgba(0,0,0,0.06)' : 'rgba(0,0,0,0.3)',
     '--code-bg': lightBg ? 'rgba(0,0,0,0.06)' : 'rgba(0,0,0,0.2)',
     '--code-bg-hover': lightBg ? 'rgba(0,0,0,0.1)' : 'rgba(0,0,0,0.3)',
@@ -96,6 +153,7 @@ export const computeCssVars = (theme, isDark, isLightBg, morphology) => {
     '--stat-cyan': lightBg ? '#0891b2' : '#67e8f9',
     '--stat-teal': lightBg ? '#0d9488' : '#5eead4',
     '--stat-blue': lightBg ? '#2563eb' : '#93c5fd',
+    '--stat-emerald': lightBg ? '#059669' : '#6ee7b7',
     '--stat-yellow': lightBg ? '#ca8a04' : '#fde047',
     '--stat-green': lightBg ? '#16a34a' : '#86efac',
     '--stat-red': lightBg ? '#dc2626' : '#fca5a5',
@@ -122,4 +180,69 @@ export const computeCssVars = (theme, isDark, isLightBg, morphology) => {
     '--t-font-weight': morphology?.fontWeight ?? '500',
     '--t-blur': t.noBlur ? '0px' : (morphology?.blur ?? '20px'),
   }
+
+  // liquid_glass: 控件变量写进 cssVars(会挂 html style), 才能压过默认值;
+  // 只写 theme_fx 选择器会被行内变量盖掉(CuteSelect/Pagination/t-item-bg 等吃变量)
+  if (themeKey === 'liquid_glass') {
+    if (isDark) {
+      Object.assign(vars, {
+        '--glass-bg-dialog': 'rgba(22, 32, 48, 0.92)',
+        '--btn-bg': 'rgba(255, 255, 255, 0.1)',
+        '--btn-bg-hover': 'rgba(255, 255, 255, 0.16)',
+        '--btn-bg-active': 'rgba(10, 132, 255, 0.28)',
+        '--btn-active-color': '#7adbff',
+        '--btn-active-shadow':
+          '0 4px 16px rgba(10, 132, 255, 0.25), inset 0 1px 0 rgba(200, 230, 255, 0.14)',
+        '--input-bg': 'rgba(255, 255, 255, 0.08)',
+        '--input-bg-focus': 'rgba(255, 255, 255, 0.12)',
+        '--input-ring': 'rgba(10, 132, 255, 0.28)',
+        '--card-item-bg': 'rgba(255, 255, 255, 0.08)',
+        '--progress-bg': 'rgba(255, 255, 255, 0.08)',
+        '--code-bg': 'rgba(0, 0, 0, 0.28)',
+        '--code-bg-hover': 'rgba(0, 0, 0, 0.36)',
+        '--tag-bg': 'rgba(255, 255, 255, 0.1)',
+        '--border-color': 'rgba(180, 210, 255, 0.22)',
+        '--text-muted': 'rgba(194, 208, 230, 0.62)',
+      })
+    } else {
+      Object.assign(vars, {
+        '--glass-bg-dialog': 'rgba(255, 255, 255, 0.9)',
+        '--btn-bg': 'rgba(255, 255, 255, 0.55)',
+        '--btn-bg-hover': 'rgba(255, 255, 255, 0.78)',
+        '--btn-bg-active': 'rgba(0, 122, 255, 0.16)',
+        '--btn-active-color': '#0066d6',
+        '--btn-active-shadow':
+          '0 4px 14px rgba(0, 122, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.75)',
+        '--input-bg': 'rgba(255, 255, 255, 0.58)',
+        '--input-bg-focus': 'rgba(255, 255, 255, 0.82)',
+        '--input-ring': 'rgba(0, 122, 255, 0.22)',
+        '--card-item-bg': 'rgba(255, 255, 255, 0.42)',
+        '--progress-bg': 'rgba(15, 40, 80, 0.08)',
+        '--code-bg': 'rgba(15, 40, 80, 0.06)',
+        '--code-bg-hover': 'rgba(15, 40, 80, 0.1)',
+        '--tag-bg': 'rgba(255, 255, 255, 0.5)',
+        '--border-color': 'rgba(160, 175, 195, 0.38)',
+        '--text-muted': 'rgba(30, 45, 70, 0.62)',
+      })
+    }
+  }
+
+  const surfaces = [t.gradientStart, t.gradientMid, t.gradientEnd].filter(Boolean).flatMap(background => [compositeSurface(vars['--glass-bg'], background), compositeSurface(vars['--glass-bg-dialog'], background)])
+  const panels = surfaces.flatMap(surface => [surface, compositeSurface(vars['--card-item-bg'], surface)])
+  const controlBackgrounds = panels.flatMap(surface => [surface, ...['--input-bg', '--input-bg-focus', '--btn-bg', '--btn-bg-hover'].map(key => compositeSurface(vars[key], surface))])
+  vars['--text-secondary'] = readableForeground(t.textSecondary, t.textPrimary, controlBackgrounds)
+  vars['--text-muted'] = readableForeground(vars['--text-muted'], t.textPrimary, controlBackgrounds)
+  vars['--control-selected-color'] = readableForeground(t.primary, t.textPrimary, [compositeSurface(`rgba(${primaryRgb},0.1)`, vars['--glass-bg-dialog'])])
+  vars['--client-control-focus'] = readableForeground(t.accent, t.textPrimary, controlBackgrounds)
+
+  // 形态跟随界面密度, 各主题原有配色/无边框语义保持不变.
+  const scaleLengths = (value, scale) => value.replace(/-?\d*\.?\d+px/g, (length) => `calc(${length} * var(${scale}, 1))`)
+  for (const key of ['--t-radius-sm', '--t-radius', '--t-radius-lg']) {
+    vars[key] = scaleLengths(vars[key], '--client-radius-scale')
+  }
+  vars['--t-border-width'] = scaleLengths(vars['--t-border-width'], '--client-border-scale')
+  for (const key of ['--glass-shadow', '--t-shadow-sm', '--t-shadow', '--btn-active-shadow']) {
+    vars[key] = scaleLengths(vars[key], '--client-shadow-scale')
+  }
+  return vars
 }

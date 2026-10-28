@@ -1,5 +1,23 @@
 # qadmin 项目规则
-# 版本: 2026-09-13
+
+## 浏览器自动化与文件权限偏好 (2026-10-27)
+
+- 截图和 UI 验证复用统一托管入口, 不临时裸启 Chrome/Edge 后只靠 child.kill() 收尾。沿用 Windows Node/pnpm 和现有依赖, 不为截图另装运行时或浏览器。
+- Windows 侧用 Job Object 托管本任务进程树并设置总超时, 覆盖正常结束、异常、超时及宿主被强杀。脚本仍在 finally 中有界关闭 CDP/Browser.close, 不只依赖 WSL timeout 或退出回调。
+- 每次使用独立 profile 和随机调试端口, 记录任务、PID、日志位置; 结束后核验本任务进程已退出。真实浏览器和其他任务实例不在回收范围, 不以全机 chrome.exe 清零作为验收条件。
+- 自动回收仅限本任务明确拥有的进程树; 历史或归属不明进程先只读列出证据, 获得对应授权后再处理。禁止按进程名批量强杀或仅凭年龄结束其他任务, 默认不注册全局定时清理。
+- 文件权限只处理本次实际修改的精确路径。禁止对仓库根、Windows 挂载盘、node_modules 或依赖缓存执行 chmod -R/chown -R; 目录变量须非空且核验真实路径, 切目录失败立即停止, 不退回当前目录继续操作。
+- profile、截图及日志放目标项目已忽略的 .agent_tmp/日期_任务名/, 附用途和验证结果; 未获清理授权不删除历史产物。此偏好只约束开发验证, 不改变产品浏览器、登录或常驻实例的生命周期。
+- 本机统一入口为 D:/code/ssx/llysc/server_data/dev_tools/browser/run.mjs, 用 Windows Node 执行, --cwd 指定目标项目, -- 后传脚本和参数; 使用说明见同目录 README.md。其他机器按实际仓库位置定位。
+
+## Node.js 与 pnpm 偏好 (2026-10-27)
+
+- 自有 JavaScript/TypeScript 项目统一使用 Node.js LTS 运行、pnpm 管理依赖。开发、测试、构建、CI 和部署均不依赖 Bun/bunx，不新增 Bun 专用入口、安装步骤或回退分支；存量入口在相关任务授权范围内迁移。
+- 本地沿用 Windows Node/pnpm、已有项目目录与缓存；锁文件由 pnpm 维护，不混用 Bun/npm 安装依赖。生产切换运行时、部署、重启和数据写入仍需该次操作的明确授权。
+- Bun 问题记录: 2026-10-27 Windows 实测，1.3.14 重放新版 Cursor CLI 配方报 ERR_SSL_NO_CIPHER_MATCH；升级 1.4.4 后仍因不支持 X448、ffdhe2048、ffdhe3072 报 ERR_CRYPTO_OPERATION_FAILED。Node 24.22.1 的 Cursor CLI/IDE 参数重放均通过；本地重放不等于完整 TLS 指纹一致或真实上游验证。
+- 不为绕过运行时限制删减官方采样的 cipher/curve/ALPN。第三方官方客户端内嵌的 Bun、原始协议字段、指纹样本与不可变历史资料保持原样，它们不属于本项目的宿主运行时依赖。
+
+# 版本: 2026-10-23
 
 任务开始先读取 AGENTS.md；按当前任务读取 CLAUDE_GLOBAL.md、本文件及命中的目录规则，不预加载无关章节。本文件及下列目录规则是 qadmin 技术约束的权威入口，不依赖个人目录中的全局文件。
 
@@ -8,7 +26,7 @@
 qadmin 是开源通用管理后台底座。部署即全新：每次发布清空 MySQL + Redis + ClickHouse，从 init.sql + clickhouse_ddl.sql 重建。因此不存在增量迁移——所有表结构、种子数据直接维护在 server_data/shared/mysql/init.sql，新功能的建表/改表/种子一律改 init.sql 本体，禁止另建迁移文件。
 
 - NestJS server/ 是业务与协议的唯一真值源；Go server_go/、Rust server_rust/ 全量同构，其余 servers_ref/ 后端按当前实现进度与明确能力差异处理。
-- server_admin_ui/ 为 Vue 前端。后端 server/ 用 bun 管理依赖，前端用 pnpm；安装由用户执行。
+- server_admin_ui/ 为 Vue 前端。JavaScript/TypeScript 前后端统一使用 Node.js LTS 和 Windows pnpm；Agent 可从 WSL 调用对应 Windows 工具完成任务所需的依赖管理。
 - 共享 MySQL、Redis 和仅用于分析的 ClickHouse；共享契约须同步受影响的全部后端。不得把 llysc 的 Go 优先或增量迁移规则套到本项目。
 
 ## qadmin 后端契约与项目锚点
@@ -38,7 +56,7 @@ qadmin 是开源通用管理后台底座。部署即全新：每次发布清空 
 - 配置与时间库入口：业务配置单一入口 NestJS server/src/common/env.ts（process.env 只在此读，dotenv 引导在 main.ts、进程身份 SHARD_ID 用 NODE_APP_INSTANCE/pid 属例外）、前端 server_admin_ui/src/shared/libs/env.js（import.meta.env 只在此读）；时间库统一 luxon，server 从 src/common/libs.ts 导入 DateTime/luxonFrom、前端从 shared/libs/lib.js 导入 DateTime 与 formatDateTime/formatDateTimeShort/formatDate/formatUtc 助手，禁止直接 import luxon
 - [人工决策-2026-06-14 04:46:46] server_php 共存与架构决策：运行时 Webman(Workerman) 常驻 worker；所有后端共享同一套 Redis key（admin:/sys:/captcha: 用于 session/缓存/在线，qadmin: 用于协同层 worker 注册+cron 锁）；定时任务全端从 Bull 改分布式锁调度(方案 A，锁 key qadmin:lock:cron:{jobId}:{unixMinute} NX PX90s，分钟粒度，NestJS 已去 Bull 用法)；代码生成器产出 Vue+PHP(Webman) 模板
 - [人工决策-2026-06-28 19:17:54] Redis key 前缀统一为 qadmin: 全前缀，推翻 [人工决策-2026-06-14 04:46:46] 中"session/缓存/在线用裸 admin:/sys:/captcha:"的部分（该决策的 cron 锁/worker 注册/方案A/代码生成器部分仍有效）。原文字与 NestJS 真值源代码(sys_redis_keys.ts 早已全 qadmin: 前缀 + snake_case 段名，如 qadmin:admin:token/qadmin:admin:nick_name/qadmin:sys:config/qadmin:sys:dict/qadmin:captcha:{uuid})矛盾，导致 java/php/csharp(裸前缀阵营)与 NestJS/go/rust/kotlin(qadmin:阵营)共库时登录态互不可见。已统一 java/php/csharp 对齐 NestJS（含散落硬编码点：online strip/cache 监控分组 pattern/config·dict SCAN pattern；注意 clearCacheAll 须只清 qadmin:admin/captcha/sys 排除 workers/lock 运行态）
-- 包管理分栈：后端 server/（及 llysc/pi 等同构后端）用 bun 装依赖（bun add/bun remove，不是 pnpm）；前端 server_admin_ui/ 用 pnpm。需安装/卸载的依赖照旧告诉用户、由用户自行执行
+- 本仓 JavaScript/TypeScript 子项目统一使用 Windows pnpm 管理依赖及 Node.js LTS 运行。Agent 可直接完成任务所需的安装、更新或移除并同步清单与 pnpm-lock.yaml；存量 Bun 入口按实际任务范围迁移，不继续新增 Bun 依赖。
 - 定时任务显式时区（通用规则「定时任务」的本项目落地）：NestJS @Cron({ timeZone })、Spring @Scheduled(zone)；多端同一 cron 抢锁细节见「多后端架构与协同契约」
 
 ### 多后端架构与协同契约
@@ -93,7 +111,7 @@ qadmin 是开源通用管理后台底座。部署即全新：每次发布清空 
 
 ## qadmin 开发与部署约定
 
-涉及运行环境、端口、部署交付、Jenkins 或开发编排时读取。本节中的命令和历史决策是说明，不构成安装、启动、部署或清库授权。
+涉及运行环境、端口、部署交付、Jenkins 或开发编排时读取。任务所需的 Windows 本地依赖管理、构建和测试按 CLAUDE_GLOBAL.md 默认允许，可从 WSL 发起；本节中的命令和历史决策不构成服务启停、数据库重建/清库或部署授权。
 
 - 开发环境用 docker-compose 启动 MySQL、Redis 和 ClickHouse，见 README.md
 - [人工决策-2026-07-25 11:31:56] dev MySQL 内存封顶：dev 容器 glibc malloc arena 碎片可累积到 18GB（与其他 WSL 容器共用同一 32GB 虚拟机），靠 MALLOC_ARENA_MAX=2 治因 + mem_limit=3g 兜底，根因与实测数据见 llysc/server_data/dev_tools/dev_env.compose.yml mysql 服务注释；llysc / pi_node_manager 同源同配。
@@ -113,3 +131,20 @@ qadmin 是开源通用管理后台底座。部署即全新：每次发布清空 
 - Java：servers_ref/server_java/CLAUDE.md；Kotlin：servers_ref/server_kotlin/CLAUDE.md。
 - 测试设计、修改或执行：tests/CLAUDE.md。测试说明不等于执行授权；写/动作/破坏性套件的串行限制不能被只读对拍替代。
 - 进入其他业务目录后读取目标路径上已有的 CLAUDE.md / AGENTS.md；只读本次命中的目录规则与资料，不预加载全部引用。
+
+## 业务域归属与命名
+
+- 业务域拥有自身实体、状态、业务规则和写入入口。表、代码目录、接口、菜单、权限、配置项及 Redis key 应体现同一真实归属；跨域调用走所属模块的公开契约，不直接接管另一业务的数据写入。
+- 持久化对象沿用本项目现有命名规范，并包含可辨认的业务域；采用 biz_ 前缀的项目使用 biz_<业务域>_<实体>。系统、监控及其他已有独立分类保留各自约定，不把所有表机械归到同一前缀。外部标准参数与路径保持官方契约。
+- 只有与具体业务无关且存在真实跨域消费者的能力才放共用层；共用能力使用独立命名空间，消费者通过接口传入业务上下文。多处调用不能成为搬走业务实体或流程的理由，也不因此新增独立进程或服务。
+- 名称调整须核对实体映射、查询、迁移或初始化入口及直接相关端；存量结构按本项目既有发布与迁移制度处理。规则同步不自动触发历史表重命名、迁移执行或生产变更。
+
+## 构建、脚本输出与插件发布偏好 (2026-10-27)
+
+- 构建优先用当前开发操作系统的原生工具链,包括本机交叉编译;能本机完成就不默认套 Docker/WSL。区分宿主与产物目标,本机确实不满足目标要求时再说明原因并使用隔离环境,仍遵守项目工具链和授权边界。
+- 脚本输出以人类可读性和操作便利性为先:显示插件、版本、宿主/目标、步骤、耗时、产物和日志位置及下一步操作。默认不倾倒内部 JSON、容器 ID 或冗长构建日志;详细内容落盘,需要时提供详细输出选项。
+- 失败时清楚说明失败阶段、关键原因和可执行的处理办法,完整错误与堆栈保留到日志。不要把无关历史产物混入本次成功摘要,也不要把编译成功说成已部署或已通过目标环境运行验收。
+- 同一插件的命令连续分组,统一为 <域>:<插件>:<操作>,例如 sidecar:count:version:major、sidecar:count:build:rust。没有 package.json 的项目沿用自身命令入口,不为统一形式新增包管理器。
+- 有插件独立发布需求时,插件版本分开维护,同一插件不同实现可共用版本。采用 x.y.z,默认只增加 x 并把 y/z 归零;构建不隐式升版,也不连带修改应用或其他插件版本。
+- 发布名和产物名用 _ 连接插件前缀、实现、版本及必要的平台/架构,例如 claude_count_rust_1.0.0_linux_amd64。操作顺序为先插件升版、再编译、后上传、最后手动选择目标发布;上传不自动部署。
+- 这些偏好用于当前涉及的构建、脚本输出和插件发布功能,不因此改写无关版本体系或既有部署流程;运行验证仍遵守项目目标平台及隔离要求,生产变更须另获明确授权。

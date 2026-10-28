@@ -1,4 +1,4 @@
-import defaultSettings, { TAGS_VIEW_MODE_OPTIONS } from '@/admin/settings.js'
+import defaultSettings, { TAGS_VIEW_MODE_OPTIONS, normalizeMenuItemHeight } from '@/admin/settings.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { storage, SysKeys } from '@/shared/libs/storage/index.js'
 import { DEFAULT_ADMIN_FONT_FAMILY, normalizeAdminFontFamily } from '@/admin/libs/font_settings.js'
@@ -31,6 +31,7 @@ const useSettingsStore = defineStore('settings', {
     dynamicTitle: storageSetting.dynamicTitle === undefined ? dynamicTitle : storageSetting.dynamicTitle,
     menuUniqueOpened: normalizedUniqueOpened,
     menuExpandAll: storedExpandAll,
+    menuItemHeight: normalizeMenuItemHeight(storageSetting.menuItemHeight),
   }),
   getters: {
     // [人工决策-2026-09-26 14:45:06] TopNav 占用面包屑位置或移动端时，面包屑右侧自动回落为独立一行，设置值不变
@@ -44,7 +45,7 @@ const useSettingsStore = defineStore('settings', {
     changeSetting(data) {
       const { key, value } = data
       if (Reflect.has(this, key)) {
-        this[key] = value
+        this[key] = key === 'menuItemHeight' ? normalizeMenuItemHeight(value) : value
       }
       const layoutSetting = {
         dataTheme: this.dataTheme,
@@ -57,6 +58,7 @@ const useSettingsStore = defineStore('settings', {
         dynamicTitle: this.dynamicTitle,
         menuUniqueOpened: this.menuUniqueOpened,
         menuExpandAll: this.menuExpandAll,
+        menuItemHeight: this.menuItemHeight,
       }
       storage.set(SysKeys.layoutSetting, layoutSetting)
     },

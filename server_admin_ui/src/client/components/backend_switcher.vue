@@ -35,10 +35,10 @@
           <div class="text-sm mb-1.5 t-text-muted">{{ t('t_backend_custom_label') }}</div>
           <div class="flex gap-1.5">
             <input v-model="urlInput" type="text" placeholder="http://ip:port/api"
-              class="flex-1 px-2 py-1 rounded-lg text-sm min-w-0 border-none outline-none t-text"
+              class="t-input t-control flex-1 px-2 py-1 rounded-lg text-sm min-w-0 outline-none t-text"
               :style="{ background: inputBg }"
               @keyup.enter="applyCustomUrl" />
-            <button class="px-2 py-1 rounded-lg text-sm flex-shrink-0 border-none cursor-pointer transition-all t-text-secondary"
+            <button class="t-btn t-control px-2 py-1 rounded-lg text-sm flex-shrink-0 cursor-pointer transition-all t-text-secondary"
               :style="{ background: btnBg }"
               @click="applyCustomUrl">{{ t('t_backend_custom_apply') }}</button>
           </div>

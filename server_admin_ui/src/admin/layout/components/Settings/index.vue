@@ -30,6 +30,24 @@
 
     <DisplaySettings />
 
+    <div class="drawer-item flex flex-wrap items-center justify-between gap-2">
+      <span>菜单行高</span>
+      <div class="flex flex-wrap items-center gap-2">
+        <el-segmented v-model="menuItemHeight" :options="MENU_ITEM_HEIGHT.presets" aria-label="菜单行高预设" />
+        <el-input-number
+          v-model="menuItemHeight"
+          :min="MENU_ITEM_HEIGHT.min"
+          :step="2"
+          :precision="0"
+          controls-position="right"
+          class="field-w-28"
+          aria-label="菜单行高"
+        />
+        <span>px</span>
+      </div>
+    </div>
+    <p class="text-xs text-t-muted mb-4">所有主题的侧栏和浮层菜单通用, 默认 38px, 调整后立即生效。</p>
+
     <div class="drawer-item">
       <span>开启 TopNav</span>
       <span class="comp-style">
@@ -88,7 +106,7 @@
 <script setup>
 import { useDynamicTitle } from '@/admin/libs/dynamic_title.js'
 import DisplaySettings from '@/admin/components/display_settings.vue'
-import { TAGS_VIEW_MODE_OPTIONS } from '@/admin/settings.js'
+import { TAGS_VIEW_MODE_OPTIONS, MENU_ITEM_HEIGHT } from '@/admin/settings.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import useSettingsStore from '@/admin/store/modules/settings.js'
 import usePermissionStore from '@/admin/store/modules/permission.js'
@@ -103,6 +121,10 @@ const permissionStore = usePermissionStore()
 const showSettings = ref(false)
 const dataTheme = ref(settingsStore.dataTheme)
 const storeSettings = computed(() => settingsStore)
+const menuItemHeight = computed({
+  get: () => settingsStore.menuItemHeight,
+  set: (value) => settingsStore.changeSetting({ key: 'menuItemHeight', value }),
+})
 
 /** 是否需要topnav */
 const topNav = computed({

@@ -332,7 +332,7 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 40px;
   color: #fff;
-  font-family: Arial;
+  font-family: var(--t-font-family);
   font-size: 14px;
   letter-spacing: 1px;
   line-height: 40px;

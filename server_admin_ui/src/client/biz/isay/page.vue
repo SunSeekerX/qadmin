@@ -12,24 +12,24 @@
     </div>
 
     <div class="max-w-700px mx-auto sticky top-0 z-20 backdrop-blur-12px py-3 px-3 mb-6 rounded-12px bg-[var(--glass-bg)]">
-      <div class="flex items-center gap-2">
-        <div class="flex-1 relative">
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="basis-full sm:basis-0 flex-1 min-w-0 relative">
           <input
             v-model="keyword"
-            class="t-input w-full py-2 pl-3.5 pr-8 text-sm rounded-lg"
+            class="t-input t-control w-full py-2 pl-3.5 pr-8 text-sm rounded-lg"
             :placeholder="t('t_isay_search_placeholder')"
             @keyup.enter="handleSearch"
           />
           <button v-if="keyword" class="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center text-sm t-text-muted hover:t-text-secondary cursor-pointer bg-transparent border-none" @click="keyword = ''; handleSearch()">x</button>
         </div>
         <button class="isay-icon-btn" :title="t('t_isay_search')" @click="handleSearch">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4.5 h-4.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4.5 h-4.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span>{{ t('t_isay_search') }}</span>
         </button>
         <button class="isay-icon-btn" :class="{ 'isay-spinning': refreshing }" :title="t('t_isay_refresh')" @click="handleRefresh">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4.5 h-4.5"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4.5 h-4.5"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg><span>{{ t('t_isay_refresh') }}</span>
         </button>
         <router-link to="/" class="isay-icon-btn" :title="t('t_isay_home')">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4.5 h-4.5"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4.5 h-4.5"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg><span>{{ t('t_isay_home') }}</span>
         </router-link>
       </div>
     </div>
@@ -147,13 +147,14 @@ onBackendRecovered(clientBackendUnavailable, handleSearch)
 
 <style scoped>
 .isay-icon-btn {
-  width: 36px;
-  height: 36px;
+  min-height: var(--client-control-height);
+  padding: 0 10px;
+  gap: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 8px;
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--client-control-line);
   background: var(--glass-bg);
   color: var(--text-secondary);
   cursor: pointer;

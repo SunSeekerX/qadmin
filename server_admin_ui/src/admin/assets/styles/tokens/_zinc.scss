@@ -1,6 +1,6 @@
-// Zinc 主题 - 极简 shadcn/ui 风格，浅色侧边栏
+// Zinc 主题 - 极简 shadcn/ui 风格,浅色侧边栏
 
-[data-admin-theme][data-theme="zinc"] {
+[data-admin-theme][data-theme='zinc'] {
   --t-color-primary: #18181b;
   --t-color-primary-hover: #27272a;
   --t-color-primary-light: rgba(24, 24, 27, 0.06);
@@ -52,7 +52,7 @@
   --t-sidebar-shadow: none;
 }
 
-[data-admin-theme][data-theme="zinc"].dark {
+[data-admin-theme][data-theme='zinc'].dark {
   --t-color-primary: #71717a;
   --t-color-primary-hover: #a1a1aa;
   --t-color-primary-light: rgba(113, 113, 122, 0.15);
@@ -87,9 +87,9 @@
 
   --t-auth-gradient: linear-gradient(135deg, #09090b, #18181b, #09090b);
 
-  --t-scrollbar-track: #18181b;
-  --t-scrollbar-thumb: #3f3f46;
-  --t-scrollbar-thumb-hover: #52525b;
+  --t-scrollbar-track: transparent;
+  --t-scrollbar-thumb: #71717a;
+  --t-scrollbar-thumb-hover: #a1a1aa;
 
   --t-sidebar-bg: #09090b;
   --t-sidebar-bg-sub: #09090b;

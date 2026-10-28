@@ -4,11 +4,6 @@
 @import '../fonts/varela_round/varela_round.css';
 @import '../fonts/quicksand/quicksand.css';
 
-html[data-display-scope]:not([data-display-font-family='theme'])
-  :is(body, input, textarea, select, button, .font-sans):not(.font-mono):not(.t-code):not(:where(.monaco-editor *)) {
-  font-family: var(--t-font-family) !important;
-}
-
 /* 显式偏好覆盖主题特效,未选择的项目继续使用各页面原有样式. */
 html[data-display-scope][data-display-text-shadow='off'] *,
 html[data-display-scope][data-display-text-shadow='off'] *::before,
@@ -24,9 +19,16 @@ html[data-display-scope]:not([data-display-font-weight='theme'])
   :is(body, input, textarea, select, button, .t-text, .t-text-secondary, .t-text-muted) {
   font-weight: var(--display-font-weight) !important;
 }
-html[data-display-scope] :is(pre, code, .font-mono, .t-code) {
+/* 列表路径、ID 和数字属于界面文本; tabular-nums 保留数字纵向对齐. */
+html[data-display-scope] :is(code, kbd, samp, .font-mono) {
+  font-family: var(--t-font-family) !important;
+  font-variant-numeric: tabular-nums;
+}
+/* 长代码和编辑输入独立设置, 子节点不被界面字体或高亮标签覆盖. */
+html[data-display-scope] :is(pre, .t-code, textarea.font-mono, .font-mono textarea),
+html[data-display-scope] :is(pre, .t-code) * {
   font-family: var(--t-font-mono) !important;
-  font-weight: var(--display-font-weight, 500) !important;
+  font-weight: var(--display-font-weight, 600) !important;
 }
 
 html[data-display-selection='strong'] ::selection,
@@ -132,16 +134,16 @@ html[data-client-theme][data-display-contrast='enhanced'] .t-btn-primary span {
   color: inherit !important;
 }
 
-/* 各主题的玻璃底色同时覆盖普通卡片与 body 下的弹层. */
+/* 普通表面跟随透明度偏好, 主按钮和选中态保留成对的前景与背景. */
 html[data-client-theme][data-display-scope]:not([data-display-transparency='theme'])
   :is(
     .glass-card,
     .t-card,
     .cute-select-panel,
     .cute-select-trigger,
-    .pagination-btn,
+    .pagination-btn:where(:not(.pagination-btn-active)),
     .t-input,
-    .t-btn,
+    .t-btn:where(:not(.t-btn-primary, .t-btn-active, .t-btn-danger)),
     .t-item-bg,
     .data-table thead th,
     .user-sticky-bar,
@@ -177,7 +179,7 @@ html[data-admin-theme][data-display-scope]:not([data-display-transparency='theme
   :is(
     .el-dialog,
     .el-drawer,
-    .el-popper,
+    .el-popper.is-light,
     .el-message-box,
     .el-card,
     .el-table,
@@ -282,14 +284,14 @@ html[data-display-contrast='enhanced'] .hljs .hljs-comment {
   color: var(--display-muted) !important;
 }
 
-html[data-display-scope][data-display-contrast='enhanced'][data-display-dark] {
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark='true'] {
   --t-color-primary: var(--display-accent) !important;
   --t-color-success: var(--display-green) !important;
   --t-color-danger: var(--display-red) !important;
   --t-color-warning: var(--display-amber) !important;
   --t-color-info: var(--display-muted) !important;
 }
-html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark='true']
   :is(
     .t-btn,
     .t-input,
@@ -306,22 +308,22 @@ html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
   box-shadow: 0 0 0 1px var(--display-border) inset !important;
   filter: none !important;
 }
-html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
-  :is(.t-btn-active, .cute-select-option.active, .el-button.is-plain, .tags-view-item.active) {
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark='true']
+  :is(.t-btn-active, .pagination-btn-active, .cute-select-option.active, .el-button.is-plain, .tags-view-item.active) {
   color: var(--display-primary) !important;
   background: var(--display-selected) !important;
 }
-html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark='true']
   :is(.t-btn-primary, .el-button--primary:not(.is-plain):not(.is-link):not(.is-text):not(.is-disabled)) {
   color: var(--display-accent-text) !important;
   background: var(--display-accent) !important;
 }
-html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark='true']
   :is(.t-btn-primary, .el-button--primary:not(.is-plain):not(.is-link):not(.is-text):not(.is-disabled))
   span {
   color: var(--display-accent-text) !important;
 }
-html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark]
+html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark='true']
   :is(.el-button--success, .el-button--danger, .el-button--warning, .el-button--info):not(.is-plain):not(.is-link):not(
     .is-text
   ):not(.is-disabled) {
@@ -340,27 +342,27 @@ html[data-display-contrast='enhanced'] :is(.el-button--warning, .el-tag--warning
 html[data-display-contrast='enhanced'] :is(.el-button--info, .el-tag--info, .el-alert--info) {
   --display-button-color: var(--display-muted);
 }
-html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark='true']
   :is(.el-button.is-link, .el-button.is-text) {
   color: var(--display-button-color, var(--display-accent)) !important;
   background: var(--display-surface) !important;
   box-shadow: none !important;
 }
-html[data-display-scope][data-display-contrast='enhanced'][data-display-dark] :is(.el-tag, .el-alert) {
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark='true'] :is(.el-tag, .el-alert) {
   color: var(--display-button-color, var(--display-primary)) !important;
   background: var(--display-subtle) !important;
   border-color: var(--display-border) !important;
 }
-html[data-display-scope][data-display-contrast='enhanced'][data-display-dark] .el-button.is-plain {
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark='true'] .el-button.is-plain {
   color: var(--display-button-color, var(--display-accent)) !important;
   background: var(--display-surface) !important;
 }
-html[data-display-scope][data-display-contrast='enhanced'][data-display-dark] .t-btn-danger {
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark='true'] .t-btn-danger {
   color: var(--display-red) !important;
   background: var(--display-subtle) !important;
   border-color: var(--display-red) !important;
 }
-html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark] .el-segmented {
+html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark='true'] .el-segmented {
   --el-segmented-color: var(--display-secondary);
   --el-segmented-bg-color: var(--display-subtle);
   --el-segmented-item-selected-color: var(--display-accent-text);
@@ -368,7 +370,7 @@ html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark] .el-
   --el-segmented-item-hover-color: var(--display-primary);
   --el-segmented-item-hover-bg-color: var(--display-hover);
 }
-html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark]
+html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark='true']
   :is(
     .el-radio-button.is-active .el-radio-button__inner,
     .el-checkbox-button.is-checked .el-checkbox-button__inner,
@@ -377,24 +379,36 @@ html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark]
   color: var(--display-accent-text) !important;
   background: var(--display-accent) !important;
 }
-html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark]
+html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark='true']
   .el-checkbox__input.is-checked
   .el-checkbox__inner::after {
   border-color: var(--display-accent-text);
 }
-html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark]
+/* 增强对比度的语义底色偏浅, 内部文字和开关滑块使用对应的深色前景. */
+html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark='true'] .el-switch {
+  --el-switch-off-color: var(--display-border);
+}
+html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark='true']
+  :is(.el-badge__content, .el-progress-bar__innerText, .el-switch__core .el-switch__inner-wrapper) {
+  color: var(--display-accent-text);
+}
+html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark='true']
+  .el-switch.is-disabled .el-switch__inner-wrapper {
+  color: var(--t-control-disabled-mark, var(--display-accent-text));
+}
+html[data-admin-theme][data-display-contrast='enhanced'][data-display-dark='true']
   :is(
     .el-radio__input.is-checked .el-radio__inner::after,
     .el-checkbox__input.is-indeterminate .el-checkbox__inner::before,
-    .el-switch.is-checked .el-switch__action
+    .el-switch__action
   ) {
   background: var(--display-accent-text);
 }
-html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark='true']
   :is(.app-wrapper, .main-container, .app-main) {
   background: var(--display-page) !important;
 }
-html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark='true']
   :is(.sidebar-container, .navbar, .admin-bottom-dock) {
   --t-sidebar-text: var(--display-secondary);
   --t-sidebar-text-active: var(--display-primary);
@@ -405,16 +419,16 @@ html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
 html[data-display-scope]:not([data-display-transparency='theme']) .liquid-dialog__tint {
   background: var(--glass-bg-dialog) !important;
 }
-html[data-display-scope][data-display-contrast='enhanced'][data-display-dark]
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark='true']
   :is(.tooltip-inner, .col-setting-panel, .cute-dr-panel) {
   color: var(--display-primary) !important;
   background: var(--display-surface) !important;
   border-color: var(--display-border) !important;
 }
-html[data-display-scope][data-display-contrast='enhanced'][data-display-dark] .tooltip-arrow {
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark='true'] .tooltip-arrow {
   background: var(--display-surface) !important;
 }
-html[data-display-scope][data-display-contrast='enhanced'][data-display-dark] :is(.data-table th, .data-table td) {
+html[data-display-scope][data-display-contrast='enhanced'][data-display-dark='true'] :is(.data-table th, .data-table td) {
   color: var(--display-secondary) !important;
   border-color: var(--display-border) !important;
 }
@@ -424,7 +438,7 @@ html[data-display-scope][data-display-table-style='striped'][data-admin-theme]
   > td.el-table__cell {
   background: var(--display-stripe) !important;
 }
-html[data-display-scope][data-display-table-hover='strong'][data-display-dark]
+html[data-display-scope][data-display-table-hover='strong'][data-display-dark='true']
   :is(table tbody tr:hover, .el-table__body tr.hover-row)
   > td {
   background: var(--display-hover) !important;

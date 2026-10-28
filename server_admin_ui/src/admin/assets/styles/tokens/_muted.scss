@@ -1,6 +1,6 @@
-// Muted 主题 - 性冷淡，极低对比度、几乎无圆角无阴影、纤细字重，追求绝对克制的视觉表达
+// Muted 主题 - 性冷淡,极低对比度,几乎无圆角无阴影,纤细字重,追求绝对克制的视觉表达
 
-[data-admin-theme][data-theme="muted"] {
+[data-admin-theme][data-theme='muted'] {
   // ========== 形态 token ==========
 
   // 圆角
@@ -28,7 +28,8 @@
   // 标签页形态
   --t-tag-height: 22px;
   --t-tag-radius: 2px;
-  --t-tag-font-size: 14px;
+  // 比其它主题小一号是本主题的克制基调, 用相对偏移保留 -- 绝对值交给档位(见 tokens/_base.scss"字号缩放")
+  --t-tag-font-size: calc(var(--admin-font-tag) - 1px);
 
   // 卡片
   --t-card-header-padding: 18px 24px 10px;
@@ -36,7 +37,7 @@
 
   // 表格
   --t-table-header-height: 38px;
-  --t-table-header-font-size: 14px;
+  --t-table-header-font-size: calc(var(--admin-font-table-header) - 1px);
 
   // 密度
   --t-density-padding: 28px;
@@ -103,7 +104,7 @@
   --t-sidebar-shadow: none;
 }
 
-[data-admin-theme][data-theme="muted"].dark {
+[data-admin-theme][data-theme='muted'].dark {
   --t-color-primary: #a8a29e;
   --t-color-primary-hover: #d6d3d1;
   --t-color-primary-light: rgba(168, 162, 158, 0.1);
@@ -138,9 +139,9 @@
 
   --t-auth-gradient: linear-gradient(135deg, #1c1917, #292524, #1c1917);
 
-  --t-scrollbar-track: #1c1917;
-  --t-scrollbar-thumb: rgba(120, 113, 108, 0.3);
-  --t-scrollbar-thumb-hover: rgba(120, 113, 108, 0.5);
+  --t-scrollbar-track: transparent;
+  --t-scrollbar-thumb: rgba(168, 162, 158, 0.55);
+  --t-scrollbar-thumb-hover: rgba(214, 211, 209, 0.7);
 
   --t-sidebar-bg: #1c1917;
   --t-sidebar-bg-sub: #0c0a09;

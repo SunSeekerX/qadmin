@@ -1,6 +1,6 @@
-// Classic FX - 标签页矩形 + 边框覆盖，还原经典 EP 标签页样式
+// Classic FX - 标签页矩形 + 边框覆盖,还原经典 EP 标签页样式
 
-[data-admin-theme][data-theme="classic"] {
+[data-admin-theme][data-theme='classic'] {
   .tags-view-wrapper .tags-view-item {
     border: 1px solid var(--t-border);
     background: var(--t-bg-surface);

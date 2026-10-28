@@ -5,6 +5,8 @@ import { setClientThemeVars } from '@/shared/libs/version_check.js'
 import { env } from '@/shared/libs/env.js'
 import { storage as preferenceStorage, ClientDisplayKeys } from '@/shared/libs/storage/index.js'
 import { getDisplayPalette } from '@/shared/libs/display_preferences.js'
+import { beginThemeChange } from '@/shared/libs/theme_transition.js'
+import { applyClientScrollbarTheme } from './apply_scrollbar.js'
 import { useDisplaySettings } from './display.js'
 import { themes, defaultTheme } from './themes.js'
 import { getLuminance, getTagTextColor, clampAlpha, computeCssVars } from './utils.js'
@@ -12,6 +14,7 @@ import { getLuminance, getTagTextColor, clampAlpha, computeCssVars } from './uti
 // 导入全局 CSS
 import './theme.css'
 import './theme_fx.css'
+import './controls.css'
 
 // 安全的 localStorage 访问（兼容 SSR/测试环境）
 const storage = typeof window !== 'undefined' && window.localStorage ? window.localStorage : null
@@ -68,17 +71,56 @@ const themeConfig = computed(() => hasTheme(currentTheme.value) ? themes[current
 
 // CSS 变量
 const cssVars = computed(() => {
-  const vars = { ...computeCssVars(theme.value, isDark.value, isLightBg.value, themeConfig.value.morphology), ...display.displayVars.value }
-  if (display.transparency.value !== 'theme') vars['--glass-bg-dialog'] = theme.value.glassBg
+  const vars = computeCssVars(
+    theme.value,
+    isDark.value,
+    isLightBg.value,
+    themeConfig.value.morphology,
+    currentTheme.value,
+  )
+  if (display.transparency.value !== 'theme') {
+    vars['--glass-bg-dialog'] = theme.value.glassBg
+    vars['--liquid-dialog-tint-bg'] = theme.value.glassBg
+  } else vars['--liquid-dialog-tint-bg'] = vars['--glass-bg-dialog']
   if (display.contrastEnhanced.value) {
     const palette = getDisplayPalette(isDark.value)
-    Object.assign(vars, { '--text-muted': palette.muted, '--btn-bg': palette.subtle, '--btn-bg-hover': palette.hover, '--btn-bg-active': palette.selected, '--btn-active-color': palette.primary, '--code-bg': palette.subtle, '--input-bg': palette.surface, '--border-color': palette.border })
+    Object.assign(vars, {
+      '--text-muted': palette.muted,
+      '--btn-bg': palette.subtle,
+      '--btn-bg-hover': palette.hover,
+      '--btn-bg-active': palette.selected,
+      '--btn-active-color': palette.primary,
+      '--btn-primary-color': palette.accentText,
+      '--input-bg': palette.surface,
+      '--input-bg-focus': palette.subtle,
+      '--input-border-focus': palette.accent,
+      '--code-bg': palette.subtle,
+      '--border-color': palette.border,
+      '--card-item-bg': palette.subtle,
+      '--stat-green': palette.green,
+      '--stat-red': palette.red,
+      '--stat-yellow': palette.amber,
+      '--stat-orange': palette.amber,
+      '--stat-blue': palette.blue,
+      '--stat-total': palette.blue,
+      '--stat-purple': palette.purple,
+      '--stat-pink': palette.pink,
+      '--stat-cyan': palette.cyan,
+      '--stat-teal': palette.teal,
+      '--stat-emerald': palette.green,
+      '--stat-gray': palette.muted,
+      '--status-green-bg': palette.subtle,
+      '--status-red-bg': palette.subtle,
+      '--status-amber-bg': palette.subtle,
+      '--status-blue-bg': palette.subtle,
+      '--status-gray-bg': palette.subtle,
+    })
   }
-  return vars
+  return { ...vars, ...display.displayVars.value }
 })
 
 // 弹窗背景：glassBg 的高不透明度版本，供 inline-style dialog 使用（glass-card dialog 通过 CSS 变量覆盖）
-const dialogBg = computed(() => clampAlpha(theme.value.glassBg, 0.82))
+const dialogBg = computed(() => cssVars.value['--glass-bg-dialog'])
 
 // 把当前客户端主题 CSS 变量发布给版本提示（body 级浮层），shared 层据此套主题而不反向依赖 biz
 setClientThemeVars(() => cssVars.value)
@@ -86,24 +128,49 @@ setClientThemeVars(() => cssVars.value)
 // 在 <html> 上设置 data-client-theme 属性，供 theme_fx.css 选择器使用
 watchEffect(() => {
   if (typeof document === 'undefined') return
+  beginThemeChange()
   document.documentElement.setAttribute('data-client-theme', currentTheme.value)
   document.documentElement.classList.toggle('data-client-dark', isDark.value)
+  document.documentElement.setAttribute('data-client-density', display.density.value)
+  applyClientScrollbarTheme(theme.value, isDark.value, display.contrastEnhanced.value ? '' : currentTheme.value)
   for (const [name, value] of Object.entries(cssVars.value)) document.documentElement.style.setProperty(name, value)
 })
 
 // 背景渐变样式（neonHK 图片由 BgLayer 组件处理）
 const bgStyle = computed(() => {
+  if (display.contrastEnhanced.value) return { background: getDisplayPalette(isDark.value).page }
   if (currentTheme.value === 'neonHK') {
-    // 透明，让 BgLayer 的 fixed 图片层透出来
     return { background: 'transparent' }
   }
   const t = theme.value
+  if (currentTheme.value === 'liquid_glass') {
+    const base = t.gradientMid
+      ? `linear-gradient(135deg, ${t.gradientStart} 0%, ${t.gradientMid} 50%, ${t.gradientEnd} 100%)`
+      : `linear-gradient(135deg, ${t.gradientStart} 0%, ${t.gradientEnd} 100%)`
+    if (isDark.value) {
+      return {
+        background: [
+          'radial-gradient(ellipse 90% 70% at 15% 20%, rgba(50, 65, 85, 0.55) 0%, transparent 58%)',
+          'radial-gradient(ellipse 80% 60% at 85% 15%, rgba(40, 55, 75, 0.45) 0%, transparent 52%)',
+          'radial-gradient(ellipse 70% 80% at 65% 85%, rgba(35, 50, 70, 0.4) 0%, transparent 55%)',
+          base,
+        ].join(', '),
+      }
+    }
+    return {
+      background: [
+        'radial-gradient(ellipse 90% 70% at 15% 20%, rgba(180, 200, 220, 0.55) 0%, transparent 58%)',
+        'radial-gradient(ellipse 80% 60% at 85% 15%, rgba(200, 210, 225, 0.45) 0%, transparent 52%)',
+        'radial-gradient(ellipse 70% 80% at 65% 85%, rgba(170, 190, 210, 0.4) 0%, transparent 55%)',
+        base,
+      ].join(', '),
+    }
+  }
   const gradient = t.gradientMid
     ? `linear-gradient(135deg, ${t.gradientStart} 0%, ${t.gradientMid} 50%, ${t.gradientEnd} 100%)`
     : `linear-gradient(135deg, ${t.gradientStart} 0%, ${t.gradientEnd} 100%)`
   const overlay = t.bgOverlay
-  // 静态渐变: 不再持续流动。流动动画会让全屏背景每帧重绘, 逼着页面上所有 backdrop-filter 毛玻璃层每帧重做模糊采样,
-  // 静止页面也持续 ~20% GPU 空转(实测每秒 269 次 Paint)。装饰性动效不值这个常驻开销
+  // 静态渐变: 不再持续流动(流动会逼 backdrop-filter 每帧重采样)
   return {
     background: overlay ? `${overlay}, ${gradient}` : gradient,
   }

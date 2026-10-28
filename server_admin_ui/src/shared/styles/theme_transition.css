@@ -1,0 +1,9 @@
+/* 同时覆盖页面、Teleport 弹层和装饰伪元素; 不停止 loading 等关键帧动画. */
+html[data-theme-changing],
+html[data-theme-changing] *,
+html[data-theme-changing]::before,
+html[data-theme-changing]::after,
+html[data-theme-changing] *::before,
+html[data-theme-changing] *::after {
+  transition-property: none !important;
+}

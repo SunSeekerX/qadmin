@@ -1,6 +1,6 @@
-// Smartisan 主题 - 锤子拟物风格，温暖木质色调 + 精致光影层次
+// Smartisan 主题 - 锤子拟物风格,温暖木质色调 + 精致光影层次
 
-[data-admin-theme][data-theme="smartisan"] {
+[data-admin-theme][data-theme='smartisan'] {
   --t-radius-sm: 3px;
   --t-radius: 5px;
   --t-radius-md: 8px;
@@ -17,84 +17,84 @@
   --t-tagsview-height: 34px;
   --t-tag-height: 26px;
   --t-tag-radius: 5px;
-  --t-tag-font-size: 14px;
+  --t-tag-font-size: var(--admin-font-tag);
   --t-card-header-padding: 16px 20px 10px;
   --t-card-body-padding: 20px 24px 24px;
   --t-table-header-height: 44px;
-  --t-table-header-font-size: 14px;
+  --t-table-header-font-size: var(--admin-font-table-header);
   --t-density-padding: 24px;
   --t-density-gap: 14px;
 
-  --t-color-primary: #C0392B;
-  --t-color-primary-hover: #A93226;
+  --t-color-primary: #c0392b;
+  --t-color-primary-hover: #a93226;
   --t-color-primary-light: rgba(192, 57, 43, 0.08);
   --t-color-primary-ring: rgba(192, 57, 43, 0.25);
-  --t-color-success: #27AE60;
-  --t-color-warning: #F39C12;
-  --t-color-danger: #E74C3C;
-  --t-color-info: #95A5A6;
+  --t-color-success: #27ae60;
+  --t-color-warning: #f39c12;
+  --t-color-danger: #e74c3c;
+  --t-color-info: #95a5a6;
 
-  --t-bg-page: #E8E0D8;
-  --t-bg-surface: #F5F0EB;
-  --t-bg-surface-alt: #EDE7E0;
+  --t-bg-page: #e8e0d8;
+  --t-bg-surface: #f5f0eb;
+  --t-bg-surface-alt: #ede7e0;
   --t-bg-overlay: rgba(0, 0, 0, 0.5);
   --t-bg-hover: rgba(0, 0, 0, 0.03);
   --t-bg-active: rgba(0, 0, 0, 0.06);
 
-  --t-text-primary: #2C2016;
-  --t-text-secondary: #6B5B4F;
-  --t-text-muted: #9C8E82;
-  --t-text-disabled: #C4B9AE;
+  --t-text-primary: #2c2016;
+  --t-text-secondary: #6b5b4f;
+  --t-text-muted: #9c8e82;
+  --t-text-disabled: #c4b9ae;
 
-  --t-border: #C4B9AE;
-  --t-border-light: #D4C9BE;
+  --t-border: #c4b9ae;
+  --t-border-light: #d4c9be;
 
   --t-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.2);
   --t-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.08);
   --t-shadow-md: 0 2px 4px rgba(0, 0, 0, 0.1), 0 4px 8px rgba(0, 0, 0, 0.08);
   --t-shadow-lg: 0 4px 8px rgba(0, 0, 0, 0.1), 0 8px 16px rgba(0, 0, 0, 0.1);
 
-  --t-table-header-bg: #EDE7E0;
-  --t-table-header-text: #6B5B4F;
+  --t-table-header-bg: #ede7e0;
+  --t-table-header-text: #6b5b4f;
 
-  --t-auth-gradient: linear-gradient(135deg, #E8E0D8, #D4C9BE, #C0392B);
+  --t-auth-gradient: linear-gradient(135deg, #e8e0d8, #d4c9be, #c0392b);
 
-  --t-scrollbar-track: #EDE7E0;
-  --t-scrollbar-thumb: #C4B9AE;
-  --t-scrollbar-thumb-hover: #9C8E82;
+  --t-scrollbar-track: transparent;
+  --t-scrollbar-thumb: #c4b9ae;
+  --t-scrollbar-thumb-hover: #9c8e82;
 
-  --t-sidebar-bg: #2C2016;
-  --t-sidebar-bg-sub: #1A1410;
+  --t-sidebar-bg: #2c2016;
+  --t-sidebar-bg-sub: #1a1410;
   --t-sidebar-bg-hover: rgba(255, 255, 255, 0.04);
   --t-sidebar-bg-active: rgba(192, 57, 43, 0.2);
-  --t-sidebar-text: #9C8E82;
-  --t-sidebar-text-active: #F5F0EB;
-  --t-sidebar-logo-bg: #2C2016;
-  --t-sidebar-logo-text: #F5F0EB;
+  --t-sidebar-text: #9c8e82;
+  --t-sidebar-text-active: #f5f0eb;
+  --t-sidebar-logo-bg: #2c2016;
+  --t-sidebar-logo-text: #f5f0eb;
   --t-sidebar-border: transparent;
   --t-sidebar-shadow: 2px 0 8px rgba(0, 0, 0, 0.15);
 }
 
-[data-admin-theme][data-theme="smartisan"].dark {
-  --t-color-primary: #E74C3C;
-  --t-color-primary-hover: #F06A5E;
+[data-admin-theme][data-theme='smartisan'].dark {
+  --t-color-primary: #e74c3c;
+  --t-color-primary-hover: #f06a5e;
   --t-color-primary-light: rgba(231, 76, 60, 0.12);
   --t-color-primary-ring: rgba(231, 76, 60, 0.3);
-  --t-color-success: #2ECC71;
-  --t-color-warning: #F1C40F;
-  --t-color-danger: #E74C3C;
-  --t-color-info: #95A5A6;
+  --t-color-success: #2ecc71;
+  --t-color-warning: #f1c40f;
+  --t-color-danger: #e74c3c;
+  --t-color-info: #95a5a6;
 
-  --t-bg-page: #1A1410;
-  --t-bg-surface: #2C2016;
-  --t-bg-surface-alt: #3C3028;
+  --t-bg-page: #1a1410;
+  --t-bg-surface: #2c2016;
+  --t-bg-surface-alt: #3c3028;
   --t-bg-overlay: rgba(0, 0, 0, 0.6);
   --t-bg-hover: rgba(255, 255, 255, 0.03);
   --t-bg-active: rgba(255, 255, 255, 0.06);
 
-  --t-text-primary: #D4C9BE;
-  --t-text-secondary: #9C8E82;
-  --t-text-muted: #6B5B4F;
+  --t-text-primary: #d4c9be;
+  --t-text-secondary: #9c8e82;
+  --t-text-muted: #6b5b4f;
   --t-text-disabled: #443828;
 
   --t-border: rgba(68, 56, 40, 0.6);
@@ -105,23 +105,23 @@
   --t-shadow-md: 0 2px 4px rgba(0, 0, 0, 0.2), 0 4px 8px rgba(0, 0, 0, 0.15);
   --t-shadow-lg: 0 4px 8px rgba(0, 0, 0, 0.2), 0 8px 16px rgba(0, 0, 0, 0.2);
 
-  --t-table-header-bg: #3C3028;
-  --t-table-header-text: #D4C9BE;
+  --t-table-header-bg: #3c3028;
+  --t-table-header-text: #d4c9be;
 
-  --t-auth-gradient: linear-gradient(135deg, #1A1410, #2C2016, #1A1410);
+  --t-auth-gradient: linear-gradient(135deg, #1a1410, #2c2016, #1a1410);
 
-  --t-scrollbar-track: #2C2016;
-  --t-scrollbar-thumb: rgba(156, 142, 130, 0.3);
-  --t-scrollbar-thumb-hover: rgba(156, 142, 130, 0.5);
+  --t-scrollbar-track: transparent;
+  --t-scrollbar-thumb: rgba(180, 165, 150, 0.55);
+  --t-scrollbar-thumb-hover: rgba(200, 185, 170, 0.75);
 
-  --t-sidebar-bg: #1A1410;
-  --t-sidebar-bg-sub: #0E0A06;
+  --t-sidebar-bg: #1a1410;
+  --t-sidebar-bg-sub: #0e0a06;
   --t-sidebar-bg-hover: rgba(255, 255, 255, 0.04);
   --t-sidebar-bg-active: rgba(231, 76, 60, 0.2);
-  --t-sidebar-text: #9C8E82;
-  --t-sidebar-text-active: #D4C9BE;
-  --t-sidebar-logo-bg: #1A1410;
-  --t-sidebar-logo-text: #D4C9BE;
+  --t-sidebar-text: #9c8e82;
+  --t-sidebar-text-active: #d4c9be;
+  --t-sidebar-logo-bg: #1a1410;
+  --t-sidebar-logo-text: #d4c9be;
   --t-sidebar-border: transparent;
   --t-sidebar-shadow: 2px 0 8px rgba(0, 0, 0, 0.3);
 }

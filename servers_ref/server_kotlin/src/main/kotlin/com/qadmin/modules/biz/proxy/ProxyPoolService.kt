@@ -5,6 +5,8 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.qadmin.common.ApiException
 import com.qadmin.common.TimeUtil
+import com.qadmin.common.TenantContext
+import com.qadmin.modules.system.i18n.BizErrors
 import com.qadmin.config.AppProps
 import com.qadmin.shared.DistributedLock
 import com.qadmin.shared.ProxyPoolKeys
@@ -16,6 +18,9 @@ import org.springframework.data.redis.connection.Message
 import org.springframework.data.redis.connection.MessageListener
 import org.springframework.data.redis.core.ScanOptions
 import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.data.redis.core.RedisCallback
+import org.springframework.data.redis.connection.ReturnType
+import org.springframework.data.redis.core.script.DefaultRedisScript
 import org.springframework.data.redis.listener.ChannelTopic
 import org.springframework.data.redis.listener.RedisMessageListenerContainer
 import org.springframework.scheduling.annotation.Scheduled
@@ -44,6 +49,7 @@ class ProxyPoolService(
     private val mapper: ObjectMapper,
     private val statsChService: ProxyStatsChService,
     private val appProps: AppProps,
+    private val tlsService: TlsFingerprintService,
 ) : MessageListener {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -52,11 +58,13 @@ class ProxyPoolService(
 
     // L1 内存
     private val proxyConfigs = ConcurrentHashMap<Int, ProxyStaticConfig>()
+    private val tenantProxyIds = ConcurrentHashMap<Int, MutableSet<Int>>()
+    private val proxyStateKeys = ConcurrentHashMap<Int, MutableSet<String>>()
     private val groupConfigs = ConcurrentHashMap<Int, GroupConfig>()
     private val groupProxyIds = ConcurrentHashMap<Int, MutableSet<Int>>()
     private val proxyTransportConfigs = ConcurrentHashMap<Int, Map<String, Any?>>()
     private val groupTransportConfigs = ConcurrentHashMap<Int, Map<String, Any?>>()
-    @Volatile private var globalTransportConfig: Map<String, Any?> = emptyMap()
+    private val tenantTransportConfigs = ConcurrentHashMap<Int, Map<String, Any?>>()
     @Volatile private var localVersion = 0L
 
     // 运行态 per "proxyId:contextKey"
@@ -79,10 +87,11 @@ class ProxyPoolService(
     private var subContainer: RedisMessageListenerContainer? = null
 
     // ========== 静态配置数据结构（跨后端契约 JSON 形状）==========
-    class GroupConfig(val id: Int, val name: String, val status: Int, val transportConfig: Map<String, Any?>?)
+    class GroupConfig(val id: Int, val tenantId: Int, val name: String, val status: Int, val transportConfig: Map<String, Any?>?)
 
     class ProxyStaticConfig {
         var id: Int = 0
+        var tenantId: Int = 0
         var name: String = ""
         var url: String = ""
         var status: Int = 1
@@ -129,11 +138,14 @@ class ProxyPoolService(
     // ========== 初始化 ==========
 
     private fun loadFromDatabase() {
-        val proxies = proxyMapper.selectList(null)
-        val groups = groupMapper.selectList(QueryWrapper<ProxyGroupEntity>().orderByAsc("sort").orderByAsc("id"))
-        val rels = relMapper.selectList(null)
+        val (proxies, groups, rels) = TenantContext.runIgnore {
+            Triple(proxyMapper.selectList(null),
+                groupMapper.selectList(QueryWrapper<ProxyGroupEntity>().orderByAsc("sort").orderByAsc("id")),
+                relMapper.selectList(null))
+        }
 
         proxyConfigs.clear(); groupProxyIds.clear(); groupConfigs.clear()
+        tenantProxyIds.clear()
         proxyTransportConfigs.clear(); groupTransportConfigs.clear()
 
         val proxyGroupMap = HashMap<Int, MutableList<Int>>()
@@ -145,12 +157,12 @@ class ProxyPoolService(
         }
         for (p in proxies) {
             val id = p.id ?: continue
-            proxyConfigs[id] = buildStaticConfig(p, proxyGroupMap[id] ?: mutableListOf())
+            cacheProxyConfig(buildStaticConfig(p, proxyGroupMap[id] ?: mutableListOf()))
             p.transportConfig?.let { proxyTransportConfigs[id] = it }
         }
         for (g in groups) {
             val id = g.id ?: continue
-            groupConfigs[id] = GroupConfig(id, g.name ?: "", g.status ?: 1, g.transportConfig)
+            groupConfigs[id] = GroupConfig(id, g.tenantId ?: 0, g.name ?: "", g.status ?: 1, g.transportConfig)
             g.transportConfig?.let { groupTransportConfigs[id] = it }
         }
         log.info("从数据库加载: {} 个代理, {} 个分组, {} 个关联", proxies.size, groups.size, rels.size)
@@ -159,6 +171,7 @@ class ProxyPoolService(
     private fun buildStaticConfig(p: ProxyPoolEntity, groupIds: List<Int>): ProxyStaticConfig {
         val c = ProxyStaticConfig()
         c.id = p.id ?: 0
+        c.tenantId = p.tenantId ?: 0
         c.name = p.name ?: ""
         c.url = p.url ?: ""
         c.status = p.status ?: 1
@@ -180,6 +193,7 @@ class ProxyPoolService(
     private fun staticConfigJson(c: ProxyStaticConfig): String {
         val n = mapper.createObjectNode()
         n.put("id", c.id); n.put("name", c.name); n.put("url", c.url)
+        n.put("tenantId", c.tenantId)
         n.put("status", c.status); n.put("isHealthy", c.isHealthy)
         n.put("baseWeight", c.baseWeight); n.put("tier", c.tier)
         n.set<com.fasterxml.jackson.databind.JsonNode>("groupIds", mapper.valueToTree(c.groupIds))
@@ -196,6 +210,7 @@ class ProxyPoolService(
     private fun groupJson(g: GroupConfig): String {
         val n = mapper.createObjectNode()
         n.put("id", g.id); n.put("name", g.name); n.put("status", g.status)
+        n.put("tenantId", g.tenantId)
         if (g.transportConfig != null) n.set<com.fasterxml.jackson.databind.JsonNode>("transportConfig", mapper.valueToTree(g.transportConfig))
         return mapper.writeValueAsString(n)
     }
@@ -238,6 +253,7 @@ class ProxyPoolService(
     // 从 Redis 恢复运行态（聚合活跃分片，2 分钟窗口）
     private fun restoreRuntimeStates() {
         proxyStates.clear()
+        proxyStateKeys.clear()
         val now = System.currentTimeMillis()
         var restored = 0
         for (key in scanKeys(ProxyPoolKeys.STATS_PATTERN)) {
@@ -259,6 +275,9 @@ class ProxyPoolService(
                 mergeShards(newest, active, proxyId)
                 redis.expire(key, java.time.Duration.ofSeconds(120))
                 proxyStates["$proxyId:$ctx"] = newest
+                proxyStateKeys.getOrPut(proxyId) { ConcurrentHashMap.newKeySet() }.add("$proxyId:$ctx")
+                redis.execute(DefaultRedisScript(ProxyPoolKeys.WRITE_STATS_LUA, Long::class.javaObjectType),
+                    listOf(key, ProxyPoolKeys.statsKeys(proxyId)), "", "", ProxyPoolKeys.STATS_TTL_SECONDS.toString())
                 restored++
             }.onFailure { log.warn("恢复运行态失败", it) }
         }
@@ -313,10 +332,11 @@ class ProxyPoolService(
         val configsRaw = redis.opsForHash<String, String>().entries(ProxyPoolKeys.CONFIGS)
         val groupsRaw = redis.opsForHash<String, String>().entries(ProxyPoolKeys.GROUPS)
         proxyConfigs.clear(); proxyTransportConfigs.clear()
+        tenantProxyIds.clear()
         for ((id, json) in configsRaw) {
             runCatching {
                 val c = parseStaticConfig(json)
-                proxyConfigs[c.id] = c
+                cacheProxyConfig(c)
                 c.transportConfig?.let { proxyTransportConfigs[c.id] = it }
             }.onFailure { log.warn("解析代理配置失败", it) }
         }
@@ -327,7 +347,7 @@ class ProxyPoolService(
                 val gid = n.get("id").asInt()
                 @Suppress("UNCHECKED_CAST")
                 val tc = n.get("transportConfig")?.let { mapper.convertValue(it, Map::class.java) as Map<String, Any?> }
-                groupConfigs[gid] = GroupConfig(gid, n.get("name")?.asText() ?: "", n.get("status")?.asInt() ?: 1, tc)
+                groupConfigs[gid] = GroupConfig(gid, n.get("tenantId")?.asInt() ?: 0, n.get("name")?.asText() ?: "", n.get("status")?.asInt() ?: 1, tc)
                 tc?.let { groupTransportConfigs[gid] = it }
             }.onFailure { log.warn("解析分组配置失败", it) }
         }
@@ -347,6 +367,7 @@ class ProxyPoolService(
         val n = mapper.readTree(json)
         val c = ProxyStaticConfig()
         c.id = n.get("id").asInt()
+        c.tenantId = n.get("tenantId")?.asInt() ?: 0
         c.name = n.get("name")?.asText() ?: ""
         c.url = n.get("url")?.asText() ?: ""
         c.status = n.get("status")?.asInt() ?: 1
@@ -389,7 +410,7 @@ class ProxyPoolService(
         for ((stateKey, state) in proxyStates) {
             val config = proxyConfigs[state.proxyId] ?: continue
             if (now - state.lastActive > 120_000) {
-                proxyStates.remove(stateKey); statsDirty.remove(stateKey); continue
+                proxyStates.remove(stateKey); proxyStateKeys[state.proxyId]?.remove(stateKey); statsDirty.remove(stateKey); continue
             }
             if (state.circuitBreaker.state == CircuitState.OPEN && state.circuitBreaker.checkHalfOpen()) {
                 state.weight = ProxyWeight.compute(config.baseWeight, state)
@@ -407,9 +428,10 @@ class ProxyPoolService(
 
     fun recordResult(proxyId: Int, contextKey: String, success: Boolean, latencyMs: Int, statusCode: Int?, errorType: String?, successIsTransport: Boolean) {
         if (!ProxyErrorClassify.validateContextKey(contextKey)) return
-        val config = proxyConfigs[proxyId] ?: return
+        val config = getProxyConfig(proxyId) ?: return
         val stateKey = "$proxyId:$contextKey"
         val state = proxyStates.getOrPut(stateKey) { ProxyRuntimeState(proxyId, contextKey) }
+        proxyStateKeys.getOrPut(proxyId) { ConcurrentHashMap.newKeySet() }.add(stateKey)
         val transportOk = if (successIsTransport) success else ProxyErrorClassify.isTransportOk(success, statusCode)
         val resolvedErr = if (transportOk) null else (errorType ?: ProxyErrorClassify.fromStatus(statusCode))
         state.record(transportOk, latencyMs, resolvedErr)
@@ -421,7 +443,7 @@ class ProxyPoolService(
         // 上限保护：满则丢弃（对齐 NestJS length < LIMIT 判断）。push 线程安全（健康 cron 多线程并发）。
         if (requestLogRingSize.get() < REQUEST_LOG_RING_LIMIT) {
             val et = if (transportOk) "ok" else (resolvedErr ?: "other")
-            requestLogRing.add(ProxyRequestLogEntry(System.currentTimeMillis(), proxyId, contextKey, if (transportOk) 1 else 0, latencyMs, et))
+            requestLogRing.add(ProxyRequestLogEntry(System.currentTimeMillis(), proxyId, contextKey, if (transportOk) 1 else 0, latencyMs, et, config.tenantId))
             requestLogRingSize.incrementAndGet()
         }
     }
@@ -434,7 +456,7 @@ class ProxyPoolService(
     ) {
         if (switchLogBufferSize.get() >= SWITCH_LOG_BUFFER_LIMIT) return
         val eventTime = SWITCH_TIME_FMT.format(Instant.now().atZone(ZoneOffset.UTC))
-        switchLogBuffer.add(ProxySwitchLogEntry(eventTime, proxyIdFrom, proxyIdTo, contextKey, switchSource, channelId, channelKeyId, reason, detail))
+        switchLogBuffer.add(ProxySwitchLogEntry(eventTime, proxyIdFrom, proxyIdTo, contextKey, switchSource, channelId, channelKeyId, reason, detail, TenantContext.requireTenantId()))
         switchLogBufferSize.incrementAndGet()
     }
 
@@ -479,12 +501,18 @@ class ProxyPoolService(
         runCatching {
             val dirty = HashSet(statsDirty)
             statsDirty.removeAll(dirty)
-            for (stateKey in dirty) {
-                val state = proxyStates[stateKey] ?: continue
-                val colon = stateKey.indexOf(':')
-                val statsKey = ProxyPoolKeys.stats(stateKey.substring(0, colon).toInt(), stateKey.substring(colon + 1))
-                redis.opsForHash<String, String>().put(statsKey, shardId, state.serialize(mapper))
-                redis.expire(statsKey, java.time.Duration.ofSeconds(120))
+            val records = dirty.mapNotNull { key -> proxyStates[key]?.let { Triple(it.proxyId, key, it.serialize(mapper)) } }
+            for (batch in records.chunked(500)) {
+                redis.executePipelined(RedisCallback<Any> { connection ->
+                    for ((proxyId, stateKey, json) in batch) {
+                        connection.scriptingCommands().eval<Long>(
+                            ProxyPoolKeys.WRITE_STATS_LUA.toByteArray(), ReturnType.INTEGER, 2,
+                            (ProxyPoolKeys.STATS_PREFIX_VAL + stateKey).toByteArray(),
+                            ProxyPoolKeys.statsKeys(proxyId).toByteArray(), shardId.toByteArray(), json.toByteArray(),
+                            ProxyPoolKeys.STATS_TTL_SECONDS.toString().toByteArray())
+                    }
+                    null
+                })
             }
         }.onFailure { log.warn("运行态回写 Redis 失败", it) }
     }
@@ -570,10 +598,42 @@ class ProxyPoolService(
 
     // ========== 配置查询（供健康检查/上游消费）==========
 
-    fun getProxyConfig(proxyId: Int): ProxyStaticConfig? = proxyConfigs[proxyId]
-    fun getEnabledProxyConfigs(): List<ProxyStaticConfig> = proxyConfigs.values.filter { it.status == ProxyStatus.ENABLED }
-    fun getEffectiveTransportConfig(proxyId: Int?, groupId: Int?): Map<String, Any?> =
-        ProxyTransportDefaults.resolve(globalTransportConfig, groupId?.let { groupTransportConfigs[it] }, proxyId?.let { proxyTransportConfigs[it] })
+    private fun cacheProxyConfig(config: ProxyStaticConfig) {
+        proxyConfigs[config.id]?.let { old -> tenantProxyIds[old.tenantId]?.remove(config.id) }
+        proxyConfigs[config.id] = config
+        tenantProxyIds.getOrPut(config.tenantId) { ConcurrentHashMap.newKeySet() }.add(config.id)
+    }
+
+    private fun visibleProxyConfigs(): Collection<ProxyStaticConfig> {
+        if (TenantContext.isIgnore()) return proxyConfigs.values
+        val tenantId = TenantContext.requireTenantId()
+        return (tenantProxyIds[tenantId] ?: emptySet()).mapNotNull { proxyConfigs[it]?.takeIf { config -> config.tenantId == tenantId } }
+    }
+
+    fun getProxyConfig(proxyId: Int): ProxyStaticConfig? = proxyConfigs[proxyId]?.takeIf {
+        TenantContext.isIgnore() || it.tenantId == TenantContext.requireTenantId()
+    }
+    fun getEnabledProxyConfigs(): List<ProxyStaticConfig> = visibleProxyConfigs().filter { it.status == ProxyStatus.ENABLED }
+
+    fun getEffectiveTransportConfig(proxyId: Int?, groupId: Int?): Map<String, Any?> {
+        if (proxyId != null && getProxyConfig(proxyId) == null) throw BizErrors.bizError("NOT_FOUND")
+        if (groupId != null) {
+            val group = groupConfigs[groupId] ?: throw BizErrors.bizError("NOT_FOUND")
+            if (!TenantContext.isIgnore() && group.tenantId != TenantContext.requireTenantId()) throw BizErrors.bizError("NOT_FOUND")
+        }
+        return ProxyTransportDefaults.resolve(getTransportConfig(), groupId?.let { groupTransportConfigs[it] }, proxyId?.let { proxyTransportConfigs[it] })
+    }
+
+    private fun validateReferences(backupId: Int?, transport: Map<String, Any?>?) {
+        if (backupId != null && backupId > 0) findById(backupId)
+        val profileId = (transport?.get("tlsFingerprintProfileId") as? Number)?.toInt() ?: 0
+        if (profileId > 0) tlsService.findById(profileId)
+    }
+
+    private fun requireProxyIds(ids: List<Int>) {
+        if (ids.isNotEmpty() && proxyMapper.selectCount(QueryWrapper<ProxyPoolEntity>().`in`("id", ids)) != ids.distinct().size.toLong())
+            throw BizErrors.bizError("NOT_FOUND")
+    }
 
     // ========== CRUD ==========
 
@@ -595,9 +655,11 @@ class ProxyPoolService(
     }
 
     fun create(dto: CreateProxyDto): ProxyPoolEntity {
+        validateReferences(dto.backupProxyId, dto.transportConfig)
         val name = dto.name?.takeIf { it.isNotBlank() } ?: throw ApiException("代理名称不能为空")
         val url = dto.url?.takeIf { it.isNotBlank() } ?: throw ApiException("代理地址不能为空")
         val e = ProxyPoolEntity().apply {
+            tenantId = TenantContext.requireTenantId()
             this.name = name; this.url = url; this.remark = dto.remark
             dto.baseWeight?.let { baseWeight = it }
             dto.tier?.let { tier = it }
@@ -630,7 +692,7 @@ class ProxyPoolService(
         if (valid.isEmpty()) return mapOf("created" to 0, "failed" to errors.size, "createdIds" to emptyList<Int>(), "errors" to errors)
         val createdIds = ArrayList<Int>()
         for (item in valid) {
-            val e = ProxyPoolEntity().apply { name = item.name; url = item.url }
+            val e = ProxyPoolEntity().apply { tenantId = TenantContext.requireTenantId(); name = item.name; url = item.url }
             proxyMapper.insert(e)
             e.id?.let { createdIds.add(it); reloadProxyConfig(it); syncSingleProxyToRedis(it) }
         }
@@ -639,7 +701,8 @@ class ProxyPoolService(
     }
 
     fun update(id: Int, dto: UpdateProxyDto): ProxyPoolEntity {
-        val exist = proxyMapper.selectById(id) ?: throw ApiException("代理 $id 不存在")
+        val exist = findById(id)
+        validateReferences(dto.backupProxyId, dto.transportConfig)
         dto.name?.let { exist.name = it }
         dto.url?.let { exist.url = it }
         dto.status?.let { exist.status = it }
@@ -659,6 +722,7 @@ class ProxyPoolService(
     }
 
     fun delete(id: Int) = withGroupWriteLock {
+        findById(id)
         removeProxyFromMemory(id)
         relMapper.delete(QueryWrapper<ProxyGroupRelEntity>().eq("proxy_id", id))
         proxyMapper.deleteById(id)
@@ -669,6 +733,7 @@ class ProxyPoolService(
     fun deleteMany(ids: List<Int>) {
         if (ids.isEmpty()) return
         withGroupWriteLock {
+            requireProxyIds(ids)
             for (id in ids) removeProxyFromMemory(id)
             relMapper.delete(QueryWrapper<ProxyGroupRelEntity>().`in`("proxy_id", ids))
             proxyMapper.deleteByIds(ids)
@@ -688,12 +753,12 @@ class ProxyPoolService(
         return result.records to result.total
     }
 
-    fun findById(id: Int): ProxyPoolEntity = proxyMapper.selectById(id) ?: throw ApiException("代理 $id 不存在")
+    fun findById(id: Int): ProxyPoolEntity = proxyMapper.selectById(id) ?: throw BizErrors.bizError("NOT_FOUND")
 
     private fun reloadProxyConfig(id: Int) {
         val p = proxyMapper.selectById(id) ?: run { removeProxyFromMemory(id); return }
         val groupIds = relMapper.selectList(QueryWrapper<ProxyGroupRelEntity>().eq("proxy_id", id)).mapNotNull { it.groupId }
-        proxyConfigs[id] = buildStaticConfig(p, groupIds)
+        cacheProxyConfig(buildStaticConfig(p, groupIds))
         if (p.transportConfig != null) proxyTransportConfigs[id] = p.transportConfig!! else proxyTransportConfigs.remove(id)
     }
 
@@ -703,9 +768,11 @@ class ProxyPoolService(
     }
 
     private fun removeProxyFromMemory(id: Int) {
-        proxyConfigs.remove(id); proxyTransportConfigs.remove(id)
-        proxyStates.keys.filter { it.startsWith("$id:") }.forEach { proxyStates.remove(it); statsDirty.remove(it) }
-        for (pids in groupProxyIds.values) pids.remove(id)
+        val config = proxyConfigs.remove(id)
+        config?.let { tenantProxyIds[it.tenantId]?.remove(id) }
+        proxyTransportConfigs.remove(id)
+        proxyStateKeys.remove(id)?.forEach { proxyStates.remove(it); statsDirty.remove(it) }
+        config?.groupIds?.forEach { groupProxyIds[it]?.remove(id) }
     }
 
     // ========== init 聚合数据 ==========
@@ -724,32 +791,35 @@ class ProxyPoolService(
             "groups" to mapOf("rows" to groups),
             "proxyGroups" to proxyGroups,
             "healthCheckConfig" to healthConfig,
-            "transportConfig" to globalTransportConfig,
+            "transportConfig" to getTransportConfig(),
         )
     }
 
     // ========== 全局传输配置 ==========
 
     private fun loadGlobalTransportConfig() {
-        val row = configMapper.selectOne(QueryWrapper<ProxyConfigEntity>().eq("config_key", "transport"))
-        globalTransportConfig = row?.configJson ?: emptyMap()
+        val rows = TenantContext.runIgnore { configMapper.selectList(QueryWrapper<ProxyConfigEntity>().eq("config_key", "transport")) }
+        tenantTransportConfigs.clear()
+        for (row in rows) tenantTransportConfigs[row.tenantId ?: 0] = row.configJson ?: emptyMap()
     }
 
-    fun getTransportConfig(): Map<String, Any?> = LinkedHashMap(globalTransportConfig)
+    fun getTransportConfig(): Map<String, Any?> = LinkedHashMap(tenantTransportConfigs[TenantContext.requireTenantId()] ?: emptyMap())
 
     fun updateTransportConfig(dto: UpdateTransportConfigDto): Map<String, Any?> {
         val partial = transportDtoToMap(dto)
-        val merged = LinkedHashMap<String, Any?>(globalTransportConfig)
+        validateReferences(null, partial)
+        val tenantId = TenantContext.requireTenantId()
+        val merged = LinkedHashMap<String, Any?>(getTransportConfig())
         for ((k, v) in partial) if (v != null) merged[k] = v
         var row = configMapper.selectOne(QueryWrapper<ProxyConfigEntity>().eq("config_key", "transport"))
         if (row != null) {
             row.configJson = merged
             configMapper.updateById(row)
         } else {
-            row = ProxyConfigEntity().apply { configKey = "transport"; configValue = ""; description = "传输层配置"; configJson = merged }
+            row = ProxyConfigEntity().apply { this.tenantId = tenantId; configKey = "transport"; configValue = ""; description = "传输层配置"; configJson = merged }
             configMapper.insert(row)
         }
-        globalTransportConfig = merged
+        tenantTransportConfigs[tenantId] = merged
         publishConfigChanged()
         return merged
     }
@@ -777,15 +847,17 @@ class ProxyPoolService(
         groupMapper.selectList(QueryWrapper<ProxyGroupEntity>().orderByAsc("sort").orderByAsc("id"))
 
     fun createGroup(dto: CreateProxyGroupDto): ProxyGroupEntity {
+        validateReferences(null, dto.transportConfig)
         val name = dto.name?.takeIf { it.isNotBlank() } ?: throw ApiException("分组名称不能为空")
         val e = ProxyGroupEntity().apply {
+            tenantId = TenantContext.requireTenantId()
             this.name = name; description = dto.description
             dto.status?.let { status = it }
             dto.sort?.let { sort = it }
             transportConfig = sanitizeTransport(dto.transportConfig)
         }
         groupMapper.insert(e)
-        val gc = GroupConfig(e.id!!, e.name ?: "", e.status ?: 1, e.transportConfig)
+        val gc = GroupConfig(e.id!!, e.tenantId ?: 0, e.name ?: "", e.status ?: 1, e.transportConfig)
         groupConfigs[e.id!!] = gc
         e.transportConfig?.let { groupTransportConfigs[e.id!!] = it }
         redis.opsForHash<String, String>().put(ProxyPoolKeys.GROUPS, e.id.toString(), groupJson(gc))
@@ -794,7 +866,8 @@ class ProxyPoolService(
     }
 
     fun updateGroup(id: Int, dto: UpdateProxyGroupDto) {
-        val exist = groupMapper.selectById(id) ?: throw ApiException("分组 $id 不存在")
+        val exist = groupMapper.selectById(id) ?: throw BizErrors.bizError("NOT_FOUND")
+        validateReferences(null, dto.transportConfig)
         dto.name?.let { exist.name = it }
         dto.description?.let { exist.description = it }
         dto.status?.let { exist.status = it }
@@ -803,7 +876,7 @@ class ProxyPoolService(
         groupMapper.updateById(exist)
         val g = groupMapper.selectById(id)
         if (g != null) {
-            val gc = GroupConfig(g.id!!, g.name ?: "", g.status ?: 1, g.transportConfig)
+            val gc = GroupConfig(g.id!!, g.tenantId ?: 0, g.name ?: "", g.status ?: 1, g.transportConfig)
             groupConfigs[id] = gc
             if (g.transportConfig != null) groupTransportConfigs[id] = g.transportConfig!! else groupTransportConfigs.remove(id)
             redis.opsForHash<String, String>().put(ProxyPoolKeys.GROUPS, id.toString(), groupJson(gc))
@@ -812,6 +885,7 @@ class ProxyPoolService(
     }
 
     fun deleteGroup(id: Int) = withGroupWriteLock {
+        groupMapper.selectById(id) ?: throw BizErrors.bizError("NOT_FOUND")
         relMapper.delete(QueryWrapper<ProxyGroupRelEntity>().eq("group_id", id))
         groupMapper.deleteById(id)
         groupConfigs.remove(id); groupTransportConfigs.remove(id)
@@ -827,11 +901,14 @@ class ProxyPoolService(
         publishConfigChanged()
     }
 
-    fun getProxyGroupIds(proxyId: Int): List<Int> =
-        relMapper.selectList(QueryWrapper<ProxyGroupRelEntity>().eq("proxy_id", proxyId)).mapNotNull { it.groupId }
+    fun getProxyGroupIds(proxyId: Int): List<Int> {
+        findById(proxyId)
+        return relMapper.selectList(QueryWrapper<ProxyGroupRelEntity>().eq("proxy_id", proxyId)).mapNotNull { it.groupId }
+    }
 
     fun getProxiesGroupIds(proxyIds: List<Int>?): Map<Int, List<Int>> {
         if (proxyIds.isNullOrEmpty()) return emptyMap()
+        requireProxyIds(proxyIds)
         val rels = relMapper.selectList(QueryWrapper<ProxyGroupRelEntity>().`in`("proxy_id", proxyIds))
         val map = HashMap<Int, MutableList<Int>>()
         for (rel in rels) {
@@ -842,16 +919,16 @@ class ProxyPoolService(
     }
 
     fun setProxyGroups(proxyId: Int, groupIds: List<Int>) = withGroupWriteLock {
-        if (proxyMapper.selectById(proxyId) == null) throw ApiException("代理 $proxyId 不存在")
+        findById(proxyId)
         val oldGroupIds = relMapper.selectList(QueryWrapper<ProxyGroupRelEntity>().eq("proxy_id", proxyId)).mapNotNull { it.groupId }
         val uniqueIds = groupIds.distinct()
         if (uniqueIds.isNotEmpty()) {
             val existing = groupMapper.selectList(QueryWrapper<ProxyGroupEntity>().`in`("id", uniqueIds).select("id")).mapNotNull { it.id }.toSet()
             val invalid = uniqueIds.filter { it !in existing }
-            if (invalid.isNotEmpty()) throw ApiException("分组 ${invalid.joinToString(", ")} 不存在")
+            if (invalid.isNotEmpty()) throw BizErrors.bizError("NOT_FOUND")
         }
         relMapper.delete(QueryWrapper<ProxyGroupRelEntity>().eq("proxy_id", proxyId))
-        for (gid in uniqueIds) relMapper.insert(ProxyGroupRelEntity().apply { this.proxyId = proxyId; groupId = gid })
+        for (gid in uniqueIds) relMapper.insert(ProxyGroupRelEntity().apply { tenantId = TenantContext.requireTenantId(); this.proxyId = proxyId; groupId = gid })
         for (gid in oldGroupIds) groupProxyIds[gid]?.remove(proxyId)
         for (gid in uniqueIds) groupProxyIds.getOrPut(gid) { ConcurrentHashMap.newKeySet() }.add(proxyId)
         proxyConfigs[proxyId]?.let { it.groupIds = uniqueIds.toMutableList() }
@@ -877,21 +954,23 @@ class ProxyPoolService(
     // ========== 调试 ==========
 
     fun getRouteStats(): Map<String, Any?> {
-        val contextKeys = proxyStates.values.map { it.contextKey }.toSet()
+        val states = visibleProxyConfigs().flatMap { proxyStateKeys[it.id] ?: emptySet() }.mapNotNull { proxyStates[it] }
+        val contextKeys = states.map { it.contextKey }.toSet()
         return mapOf(
             "workerId" to workerRegistry.workerId,
             "version" to localVersion,
             "routeTableSize" to 0,
             "fallbackTableSize" to 0,
-            "proxyStatesSize" to proxyStates.size,
+            "proxyStatesSize" to states.size,
             "contextKeys" to contextKeys,
         )
     }
 
     fun getProxyContextStats(proxyId: Int): Map<String, Any?> {
+        findById(proxyId)
         val stats = ArrayList<Map<String, Any?>>()
-        for ((key, state) in proxyStates) {
-            if (!key.startsWith("$proxyId:")) continue
+        for (key in proxyStateKeys[proxyId] ?: emptySet()) {
+            val state = proxyStates[key] ?: continue
             val s5 = state.window5m.getStats()
             stats.add(mapOf(
                 "contextKey" to state.contextKey, "weight" to state.weight,

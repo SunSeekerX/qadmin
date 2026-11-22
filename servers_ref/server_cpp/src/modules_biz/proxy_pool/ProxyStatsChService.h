@@ -8,20 +8,21 @@
 #include <json/json.h>
 
 #include <string>
+#include "modules_biz/proxy_pool/ProxyTenant.h"
 
 namespace ProxyStatsChService {
 
 // 统计仪表盘：{errorStats:{byProxy,byContext}, latencyTrend, trafficDist, summary}
-Json::Value queryDashboard(const std::string& timeRange);
+Json::Value queryDashboard(const std::string& timeRange, const ProxyTenant& tenant);
 
 // 单代理延迟趋势（contextKey 可选过滤）
-Json::Value queryLatencyTrend(long proxyId, const std::string& timeRange, const std::string& contextKey);
+Json::Value queryLatencyTrend(long proxyId, const std::string& timeRange, const std::string& contextKey, const ProxyTenant& tenant);
 
 // 单代理 per-context 历史统计
-Json::Value queryContextHistory(long proxyId, const std::string& timeRange);
+Json::Value queryContextHistory(long proxyId, const std::string& timeRange, const ProxyTenant& tenant);
 
 // 代理切换日志：{rows,total}
 Json::Value querySwitchLogs(long proxyId, bool hasProxyId, const std::string& switchSource,
-                            const std::string& contextKey, long limit, long offset);
+                            const std::string& contextKey, long limit, long offset, const ProxyTenant& tenant);
 
 }  // namespace ProxyStatsChService

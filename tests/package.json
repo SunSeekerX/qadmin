@@ -21,8 +21,10 @@
     "seed:isolated": "node -e \"require('child_process').execSync('docker compose -f server_data/dev_tools/dev_tools.compose.yml run --rm --entrypoint \\\"bash /app/seed_isolated.sh\\\" mysqlc',{cwd:'..',stdio:'inherit'})\"",
     "seed:compare": "node -e \"require('child_process').execSync('docker compose -f server_data/dev_tools/dev_tools.compose.yml run --rm -e SEED_INCLUDE_MAIN=1 --entrypoint \\\"bash /app/seed_isolated.sh\\\" mysqlc',{cwd:'..',stdio:'inherit'})\"",
     "flush:redis": "node -e \"require('child_process').execSync('docker compose -f server_data/dev_tools/dev_tools.compose.yml run --rm redisc',{cwd:'..',stdio:'inherit'})\"",
-    "test:compare": "bun run seed:compare && bun run flush:redis && TEST_ENV_FILE=.env.compare bun compare/run_compare.ts",
-    "test:compare:noseed": "TEST_ENV_FILE=.env.compare bun compare/run_compare.ts",
+    "test:compare": "pnpm seed:compare && pnpm flush:redis && cross-env TEST_ENV_FILE=.env.compare tsx compare/run_compare.ts",
+    "test:compare:noseed": "cross-env TEST_ENV_FILE=.env.compare tsx compare/run_compare.ts",
+    "test:go-routes": "node compare/go_route_audit.mjs",
+    "test:schema-unit": "vitest run cases/00_unit/mysql_schema_diff.test.ts",
     "test:coverage-audit": "node --experimental-strip-types compare/api_coverage_audit.ts"
   },
   "devDependencies": {

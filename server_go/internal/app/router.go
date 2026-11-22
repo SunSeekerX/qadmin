@@ -1,8 +1,10 @@
 package app
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/pprof"
+	"runtime/debug"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -10,14 +12,16 @@ import (
 	"server_go/config"
 	"server_go/internal/base"
 	"server_go/internal/base/middleware"
+	"server_go/internal/base/observability"
+	"server_go/internal/base/websocket"
 	"server_go/internal/biz/isay"
 	"server_go/internal/biz/nav"
-	"server_go/internal/biz/websocket"
 	proxyHandler "server_go/internal/biz/proxy_pool/handler"
 	proxySvcPkg "server_go/internal/biz/proxy_pool/service"
 	"server_go/pkg/logger"
 	rds "server_go/pkg/redis"
 	"server_go/pkg/reqtrace"
+	"server_go/pkg/response"
 )
 
 func (a *App) setupRoutes() {
@@ -25,6 +29,7 @@ func (a *App) setupRoutes() {
 	// 那几类恰是报障高发区，挂在业务 handler 里就正好漏掉它们。
 	// 与 NestJS main.ts 的 requestTraceMiddleware 同为「最前一个中间件」，两端一致
 	a.Engine.Use(reqtrace.Middleware())
+	a.Engine.Use(observability.AccessLogMiddleware())
 
 	a.Engine.Use(middleware.CORS())
 
@@ -39,7 +44,10 @@ func (a *App) setupRoutes() {
 
 	// 内层 Recovery: handler panic 时先于 LogInterceptor 的 defer 执行，写 500 状态码，
 	// 使 LogInterceptor 能读到正确的状态码。外层 Recovery 在 app.go 保护全局中间件。
-	a.Engine.Use(gin.Recovery())
+	a.Engine.Use(gin.CustomRecovery(func(c *gin.Context, recovered any) {
+		c.Set(response.FailureKey, response.FailureDiagnostic{Message: fmt.Sprintf("panic: %v", recovered), Stack: string(debug.Stack()), BusinessCode: 500})
+		c.AbortWithStatus(500)
+	}))
 
 	// 演示环境守卫：is_demo_env=true 时拦截非 GET 写操作（login/logout 除外），对齐 NestJS 全局 DemoEnvironmentGuard
 	a.Engine.Use(middleware.DemoEnvGuard())
@@ -81,7 +89,7 @@ func (a *App) setupRoutes() {
 
 	// ========== pprof 性能分析端点（需 admin JWT 鉴权） ==========
 	// 仅超管：pprof 暴露运行时内部状态且 profile/trace 高开销，锁 admin 角色（对齐 NestJS 诊断端点 @RequiresRoles('admin')）
-	pprofGroup := a.Engine.Group("/debug/pprof", middleware.JWTAuth(), middleware.RequiresRoles([]string{"admin"}, "OR"))
+	pprofGroup := a.Engine.Group("/debug/pprof", middleware.JWTAuth(a.DB), middleware.RequiresRoles([]string{"admin"}, "OR"))
 	pprofGroup.GET("/", gin.WrapF(pprof.Index))
 	pprofGroup.GET("/cmdline", gin.WrapF(pprof.Cmdline))
 	pprofGroup.GET("/profile", gin.WrapF(pprof.Profile))
@@ -96,7 +104,7 @@ func (a *App) setupRoutes() {
 	pprofGroup.GET("/threadcreate", gin.WrapH(pprof.Handler("threadcreate")))
 
 	// ========== WebSocket（根路径 /ws，和 NestJS 及共享前端保持一致） ==========
-	websocket.RegisterRoutes(a.Engine.Group(""), config.C.App.WebsocketEnable)
+	websocket.RegisterRoutes(a.Engine.Group(""), config.C.App.WebsocketEnable, a.DB)
 
 	// ========== 系统管理基础路由 ==========
 	authGroup, baseShutdown, _ := base.RegisterRoutes(api, a.DB)

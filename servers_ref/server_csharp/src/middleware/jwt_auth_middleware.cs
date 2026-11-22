@@ -1,8 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
-using SqlSugar;
-using StackExchange.Redis;
 using QAdmin.Common;
-using QAdmin.Entities;
 using QAdmin.Infrastructure.Jwt;
 using QAdmin.Infrastructure.Redis;
 using QAdmin.Infrastructure.Tenant;
@@ -18,7 +15,7 @@ public sealed class JwtAuthMiddleware
 
     public JwtAuthMiddleware(RequestDelegate next) => _next = next;
 
-    public async Task Invoke(HttpContext ctx, JwtService jwt, IConnectionMultiplexer mux, AuthCache cache, ISqlSugarClient sql)
+    public async Task Invoke(HttpContext ctx, SessionValidator validator, AuthCache cache)
     {
         var oldTenant = TenantContext.Current;
         try
@@ -46,72 +43,29 @@ public sealed class JwtAuthMiddleware
                 return;
             }
             var token = auth[7..];
-            var claims = jwt.Parse(token);
-            if (claims == null)
+            JwtClaims claims;
+            try
             {
-                await Write401(ctx, "SESSION_EXPIRED");
+                claims = await validator.ValidateAsync(token);
+            }
+            catch (ApiException e)
+            {
+                await WriteError(ctx, e);
                 return;
             }
-
-            var db = mux.GetDatabase();
-            var uid = claims.Value.UserId;
-
-            // 多会话优先 SISMEMBER，否则单会话 GET 比对
-            bool present = await db.SetContainsAsync(RedisKeys.AdminTokens(uid), token);
-            if (!present)
-            {
-                var single = await db.StringGetAsync(RedisKeys.AdminToken(uid));
-                present = !single.IsNullOrEmpty && single == token;
-            }
-            if (!present)
-            {
-                await Write401(ctx, "SESSION_EXPIRED");
-                return;
-            }
-
-            // 密码版本号
-            var ver = await db.StringGetAsync(RedisKeys.AdminVersion(uid));
-            if (ver.IsNullOrEmpty || (int)ver != claims.Value.Pv)
-            {
-                await Write401(ctx, "USER_INFO_CHANGED");
-                return;
-            }
-
-            // [人工决策-2026-06-29 14:45:33] 每请求回源 DB 复核（对齐 NestJS sys_auth.service.ts validateToken）：
-            // 仅校验 Redis token 在场 + 密码版本号不足以撤销会话——用户被停用/删除/迁移租户后，只要密码版本未变旧 token 仍会通过。
-            // 忽略租户过滤按 userId 查真实行，复核 del_flag/status/tenant_id（与登录签发的真实 tenant_id 闭环）。
-            SysUser? authRow = null;
-            await TenantContext.RunIgnoreAsync(async () =>
-            {
-                authRow = await sql.Queryable<SysUser>().Where(u => u.UserId == (int)uid).FirstAsync();
-            });
-            if (authRow == null || authRow.DelFlag != "0")
-            {
-                await Write401(ctx, "USER_NOT_EXIST");
-                return;
-            }
-            if (authRow.Status != "0")
-            {
-                await Write401(ctx, "USER_DISABLED");
-                return;
-            }
-            if (authRow.TenantId != claims.Value.TenantId)
-            {
-                await Write401(ctx, "TENANT_CHANGED");
-                return;
-            }
+            var uid = claims.UserId;
 
             // 载入上下文
             ctx.Items[CurrentUser.KeyUserId] = uid;
             ctx.Items[CurrentUser.KeyToken] = token;
-            ctx.Items[CurrentUser.KeyTenantId] = claims.Value.TenantId;
+            ctx.Items[CurrentUser.KeyTenantId] = claims.TenantId;
             ctx.Items[CurrentUser.KeyUserName] = await cache.GetNameAsync(uid) ?? "";
             ctx.Items[CurrentUser.KeyNickName] = await cache.GetNickNameAsync(uid) ?? "";
             ctx.Items[CurrentUser.KeyDeptId] = await cache.GetDeptIdAsync(uid);
             ctx.Items[CurrentUser.KeyDeptName] = await cache.GetDeptNameAsync(uid) ?? "";
 
             // 当前请求租户号取自 JWT，供 SqlSugar 全局过滤器横切隔离
-            if (TenantContext.Enabled) TenantContext.Current = claims.Value.TenantId;
+            if (TenantContext.Enabled) TenantContext.Current = claims.TenantId;
 
             await _next(ctx);
         }
@@ -122,9 +76,10 @@ public sealed class JwtAuthMiddleware
     }
 
     // 鉴权失败：按语义码渲染 msg（当前请求语言）+ 带 errCode，HTTP 200 / body code 401（对齐信封契约）
-    private static async Task Write401(HttpContext ctx, string bizCode)
+    private static Task Write401(HttpContext ctx, string bizCode) => WriteError(ctx, BizErrors.BizError(bizCode));
+
+    private static async Task WriteError(HttpContext ctx, ApiException e)
     {
-        var e = BizErrors.BizError(bizCode);
         ctx.Response.StatusCode = e.HttpStatus;
         ctx.Response.ContentType = "application/json; charset=utf-8";
         var body = new System.Text.Json.Nodes.JsonObject

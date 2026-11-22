@@ -3,7 +3,7 @@ import { IsNumber, IsString, IsOptional } from 'class-validator'
 import { Column, Entity, PrimaryGeneratedColumn, Index } from 'typeorm'
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 
-import { BaseEntity } from 'src/common/base_entity'
+import { TenantBaseEntity } from 'src/common/tenant_base_entity'
 import { TransportConfig } from './proxy_pool_core'
 
 // 代理状态
@@ -16,7 +16,8 @@ export enum ProxyStatus {
 // 代理池表
 @Entity({ name: 'biz_proxy' })
 @Index('idx_proxy_status', ['status', 'isHealthy'])
-export class ProxyPool extends BaseEntity {
+@Index('idx_proxy_tenant', ['tenantId', 'id'])
+export class ProxyPool extends TenantBaseEntity {
   @PrimaryGeneratedColumn({ comment: '代理ID' }) @Type(() => Number) @IsNumber() @ApiProperty({ description: '代理ID' }) id: number
   @Column({ length: 100, comment: '代理名称' }) @IsString() @ApiProperty({ description: '代理名称' }) name: string
   @Column({ length: 500, comment: '代理地址 (http://host:port 或 socks5://user:pass@host:port)' }) @IsString() @ApiProperty({ description: '代理地址' }) url: string
@@ -44,7 +45,8 @@ export class ProxyPool extends BaseEntity {
 
 // 代理分组
 @Entity({ name: 'biz_proxy_group' })
-export class ProxyGroup extends BaseEntity {
+@Index('idx_proxy_group_tenant', ['tenantId', 'sort', 'id'])
+export class ProxyGroup extends TenantBaseEntity {
   @PrimaryGeneratedColumn({ comment: '分组ID' }) @Type(() => Number) @IsNumber() @ApiProperty({ description: '分组ID' }) id: number
   @Column({ length: 100, comment: '分组名称' }) @IsString() @ApiProperty({ description: '分组名称' }) name: string
   @Column({ length: 500, nullable: true, comment: '描述' }) @IsOptional() @IsString() @ApiPropertyOptional({ description: '描述' }) description: string
@@ -57,7 +59,8 @@ export class ProxyGroup extends BaseEntity {
 @Entity({ name: 'biz_proxy_group_rel' })
 @Index('idx_proxy_group_rel_proxy', ['proxyId'])
 @Index('idx_proxy_group_rel_group', ['groupId'])
-export class ProxyGroupRel extends BaseEntity {
+@Index('idx_proxy_group_rel_tenant', ['tenantId', 'proxyId'])
+export class ProxyGroupRel extends TenantBaseEntity {
   @PrimaryGeneratedColumn() @Type(() => Number) @IsNumber() id: number
   @Column({ name: 'proxy_id', comment: '代理ID' }) @Type(() => Number) @IsNumber() proxyId: number
   @Column({ name: 'group_id', comment: '分组ID' }) @Type(() => Number) @IsNumber() groupId: number
@@ -65,7 +68,8 @@ export class ProxyGroupRel extends BaseEntity {
 
 // TLS 指纹配置
 @Entity({ name: 'biz_tls_fingerprint_profile' })
-export class TlsFingerprintProfile extends BaseEntity {
+@Index('idx_tls_profile_tenant', ['tenantId', 'id'])
+export class TlsFingerprintProfile extends TenantBaseEntity {
   @PrimaryGeneratedColumn({ comment: 'ID' }) @Type(() => Number) @IsNumber() @ApiProperty({ description: 'ID' }) id: number
   @Column({ length: 100, comment: '配置名称' }) @IsString() @ApiProperty({ description: '配置名称' }) name: string
   @Column({ length: 500, nullable: true, comment: '描述' }) @IsOptional() @IsString() @ApiPropertyOptional({ description: '描述' }) description: string
@@ -91,8 +95,8 @@ export class TlsFingerprintProfile extends BaseEntity {
 
 // 代理池模块配置
 @Entity({ name: 'biz_proxy_config' })
-@Index('uk_config_key', ['configKey'], { unique: true })
-export class ProxyConfig extends BaseEntity {
+@Index('uk_config_key', ['tenantId', 'configKey'], { unique: true })
+export class ProxyConfig extends TenantBaseEntity {
   @PrimaryGeneratedColumn({ comment: 'ID' }) @Type(() => Number) @IsNumber() id: number
   @Column({ name: 'config_key', length: 50, comment: '配置键' }) @IsString() configKey: string
   @Column({ name: 'config_value', length: 255, nullable: true, comment: '配置值' }) @IsOptional() @IsString() configValue: string

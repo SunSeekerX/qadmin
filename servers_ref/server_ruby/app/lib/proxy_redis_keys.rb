@@ -58,6 +58,7 @@ module ProxyRedisKeys
 
   # Hash: { status, ticket, createdAt, proxyId, mode, result?, error? } —— 任务元数据，任何 worker 可读
   def stress_task(task_id) = "qadmin:proxy:stress:task:#{task_id}"
+  def stress_tenant_tasks(tenant_id) = "qadmin:proxy:stress:tenant:#{tenant_id}:tasks"
   # Pub/Sub channel: 进度快照广播，SSE 订阅用
   def stress_progress_channel(task_id) = "qadmin:proxy:stress:progress:#{task_id}"
   # Pub/Sub channel: 跨 worker 停止信号，运行任务的 worker 订阅

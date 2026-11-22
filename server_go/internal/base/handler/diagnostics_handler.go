@@ -1,22 +1,18 @@
 package handler
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
-	"runtime"
-	"runtime/pprof"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"server_go/config"
+	"server_go/internal/base/middleware"
 	basemodel "server_go/internal/base/model"
 	svc "server_go/internal/base/service"
-	"server_go/internal/base/middleware"
 	"server_go/pkg/response"
 	"server_go/pkg/types"
 )
@@ -99,6 +95,7 @@ func (h *DiagnosticsHandler) DiagIndex(c *gin.Context) {
 		"endpoints": []map[string]string{
 			{"path": prefix + "/monitor/diag/report", "desc": "综合诊断报告(JSON)：实时 CPU、进程指标、MySQL/Redis 状态、慢查询摘要。排查问题先看这个"},
 			{"path": prefix + "/monitor/diag/realtime", "desc": "1 秒窗口实测：真实 CPU%、内存、运行时长。Go 无事件循环，eventLoopUtilization 固定为 null"},
+			{"path": prefix + "/monitor/diag/cpu-profile?seconds=10&top=30", "desc": "函数级 CPU 热点；format=raw 附 base64 原生 pprof"},
 		},
 	})
 }
@@ -117,42 +114,25 @@ func (h *DiagnosticsHandler) DiagReport(c *gin.Context) {
 	c.JSON(http.StatusOK, h.MonitorSvc.GetAiReport())
 }
 
-// cpuProfileMu 防止并发采样
-var cpuProfileMu sync.Mutex
-
-// CpuProfile GET /monitor/diagnostics/cpu-profile — Go pprof CPU 采样（对齐 NestJS V8 profiler 同语义）
 func (h *DiagnosticsHandler) CpuProfile(c *gin.Context) {
-	seconds, _ := strconv.Atoi(c.DefaultQuery("seconds", "10"))
-	if seconds < 1 {
-		seconds = 1
-	}
-	if seconds > 60 {
-		seconds = 60
-	}
-
-	if !cpuProfileMu.TryLock() {
-		response.Fail(c, "已有 CPU 采样进行中，请稍后再试")
+	seconds, _ := strconv.Atoi(c.Query("seconds"))
+	top, _ := strconv.Atoi(c.Query("top"))
+	value, err := h.MonitorSvc.DispatchCPUProfile(c.Request.Context(), c.Query("worker"), seconds, top, c.Query("format") == "raw")
+	if err != nil {
+		response.Fail(c, err.Error())
 		return
 	}
-	defer cpuProfileMu.Unlock()
+	response.Ok(c, value)
+}
 
-	var buf bytes.Buffer
-	if err := pprof.StartCPUProfile(&buf); err != nil {
-		response.Fail(c, "启动 CPU 采样失败: "+err.Error())
+func (h *DiagnosticsHandler) Workers(c *gin.Context) { response.Ok(c, h.MonitorSvc.GetWorkerList()) }
+func (h *DiagnosticsHandler) DiagCpuProfile(c *gin.Context) {
+	if !h.assertDiagKey(c) {
 		return
 	}
-	time.Sleep(time.Duration(seconds) * time.Second)
-	pprof.StopCPUProfile()
-
-	response.Ok(c, map[string]interface{}{
-		"workerId":    h.MonitorSvc.GetWorkerID(),
-		"pid":         0,
-		"seconds":     seconds,
-		"totalMs":     seconds * 1000,
-		"goroutines":  runtime.NumGoroutine(),
-		"profileSize": buf.Len(),
-		"note":        "Go pprof CPU profile 已采样完成；原始 profile 数据可通过 go tool pprof 分析",
-	})
+	seconds, _ := strconv.Atoi(c.Query("seconds"))
+	top, _ := strconv.Atoi(c.Query("top"))
+	c.JSON(http.StatusOK, h.MonitorSvc.RunCPUProfile(c.Request.Context(), seconds, top, c.Query("format") == "raw"))
 }
 
 func (h *DiagnosticsHandler) assertDiagKey(c *gin.Context) bool {

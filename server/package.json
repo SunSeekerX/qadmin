@@ -97,7 +97,8 @@
     "ua-parser-js": "^2.0.10",
     "undici": "^8.4.1",
     "viem": "^2.55.2",
-    "whatwg-mimetype": "^5.0.0"
+    "whatwg-mimetype": "^5.0.0",
+    "ws": "8.21.0"
   },
   "devDependencies": {
     "@nestjs/cli": "^11.0.23",

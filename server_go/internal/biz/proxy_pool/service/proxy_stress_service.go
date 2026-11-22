@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"server_go/config"
 	proxymodel "server_go/internal/biz/proxy_pool/model"
 	"server_go/pkg/logger"
 
@@ -211,11 +212,22 @@ func (s *ProxyStressService) GetPresetTargets() []PresetTarget {
 	return PresetTargets
 }
 
-// RunStressTest 执行压测（带进度回调 + 取消支持）
-func (s *ProxyStressService) RunStressTest(ctx context.Context, req StressTestRequest, onProgress ProgressCallback) (*StressTestResult, error) {
+func (s *ProxyStressService) proxyQuery(ctx context.Context, tenantID int) *gorm.DB {
+	query := s.DB.WithContext(ctx)
+	if config.C.App.TenantEnable { query = query.Where("tenant_id = ?", tenantID) }
+	return query
+}
+
+func (s *ProxyStressService) checkProxyOwnership(ctx context.Context, tenantID, proxyID int) error {
 	var proxy proxymodel.ProxyPool
-	if err := s.DB.First(&proxy, req.ProxyID).Error; err != nil {
-		return nil, fmt.Errorf("代理 %d 不存在", req.ProxyID)
+	return s.proxyQuery(ctx, tenantID).Select("id").First(&proxy, proxyID).Error
+}
+
+// RunStressTest 执行压测（带进度回调 + 取消支持）
+func (s *ProxyStressService) RunStressTest(ctx context.Context, tenantID int, req StressTestRequest, onProgress ProgressCallback) (*StressTestResult, error) {
+	var proxy proxymodel.ProxyPool
+	if err := s.proxyQuery(ctx, tenantID).First(&proxy, req.ProxyID).Error; err != nil {
+		return nil, err
 	}
 
 	if err := s.validateAndClamp(&req); err != nil {

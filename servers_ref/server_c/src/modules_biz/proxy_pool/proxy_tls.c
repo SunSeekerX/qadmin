@@ -18,6 +18,7 @@
 //   无法真发 TLS 握手，返回占位结果（authorized=false, error="..."），见 knownGaps
 #include "handlers.h"
 #include "common/authz.h"
+#include "modules_biz/proxy_pool/proxy_scope.h"
 #include "modules_biz/proxy_pool/db_tls.h"
 #include "common/redis.h"
 #include "common/redis_keys.h"
@@ -26,6 +27,7 @@
 #include <microhttpd.h>
 #include <cjson/cJSON.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -88,14 +90,18 @@ static void notify_tls_changed(void) {
 
 static enum MHD_Result do_list(struct MHD_Connection *conn, http_ctx_t *ctx) {
   // { rows: [...] }
-  char *list = db_tls_list_json();
+  char *list = db_tls_list_json(proxy_tenant(ctx));
   enum MHD_Result ret = http_send_ok(conn, ctx->accept_language, list);
   free(list);
   return ret;
 }
 
 static enum MHD_Result do_get_one(struct MHD_Connection *conn, http_ctx_t *ctx, long id) {
-  char *data = db_tls_one_json(id);
+  char *data = db_tls_one_json(proxy_tenant(ctx), id);
+  if (!data || strcmp(data, "null") == 0) {
+    free(data);
+    return http_send_biz_error(conn, ctx->accept_language, "NOT_FOUND");
+  }
   enum MHD_Result ret = http_send_ok(conn, ctx->accept_language, data);
   free(data);
   return ret;
@@ -122,7 +128,7 @@ static enum MHD_Result do_create(struct MHD_Connection *conn, http_ctx_t *ctx) {
 
   char user_name[64];
   authz_current_user_name(ctx, user_name, sizeof(user_name));
-  db_result_t r = db_tls_create(name, desc, ciphers, ecdh, sigalgs, alpn, minv, maxv, user_name);
+  db_result_t r = db_tls_create(proxy_tenant(ctx), name, desc, ciphers, ecdh, sigalgs, alpn, minv, maxv, user_name);
   if (alpn) free(alpn);
   cJSON_Delete(body);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);
@@ -161,7 +167,7 @@ static enum MHD_Result do_update(struct MHD_Connection *conn, http_ctx_t *ctx, l
 
   char user_name[64];
   authz_current_user_name(ctx, user_name, sizeof(user_name));
-  db_result_t r = db_tls_update(id, has_name, name, has_desc, desc, has_ciphers, ciphers,
+  db_result_t r = db_tls_update(proxy_tenant(ctx), id, has_name, name, has_desc, desc, has_ciphers, ciphers,
                                 has_ecdh, ecdh, has_sigalgs, sigalgs, has_alpn, alpn,
                                 has_min, minv, has_max, maxv, st, so, user_name);
   if (alpn) free(alpn);
@@ -177,14 +183,14 @@ static enum MHD_Result do_delete(struct MHD_Connection *conn, http_ctx_t *ctx, l
   const char *err = authz_require(ctx, &perm, 1, AUTHZ_OR);
   if (err) return http_send_biz_error(conn, lang, err);
 
-  // 仅校验存在（对齐 NestJS remove：内置配置允许删除）
-  char *one = db_tls_one_json(id);
+  // The DB mutation also requires an owned, non-builtin profile.
+  char *one = db_tls_one_json(proxy_tenant(ctx), id);
   cJSON *o = cJSON_Parse(one);
   free(one);
   if (!o || cJSON_IsNull(o)) { if (o) cJSON_Delete(o); return http_send_error(conn, lang, 500, "配置不存在"); }
   cJSON_Delete(o);
 
-  db_result_t r = db_tls_delete(id);
+  db_result_t r = db_tls_delete(proxy_tenant(ctx), id);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);
   notify_tls_changed();
   return send_message(conn, lang, "删除成功");

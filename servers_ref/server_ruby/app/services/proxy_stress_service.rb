@@ -79,27 +79,30 @@ class ProxyStressService
 
     def preset_targets = PRESET_TARGETS
 
-    # 运行中任务列表（SCAN task key，过滤 status=running）。对齐 NestJS listTasks
+    # 运行中任务仅从当前租户索引读取，批量回读并校验元数据。
     def list_tasks
-      prefix = ProxyRedisKeys::STRESS_TASK_PREFIX
+      tenant_id = BizProxy.current_tenant_id
+      index_key = ProxyRedisKeys.stress_tenant_tasks(tenant_id)
       tasks = []
-      cursor = '0'
-      loop do
-        cursor, keys = redis.scan(cursor, match: "#{prefix}*", count: 100)
-        keys.each do |key|
-          data = redis.hgetall(key)
-          next unless data['status'] == 'running'
+      stale = []
+      redis.smembers(index_key).each_slice(500) do |ids|
+        rows = redis.pipelined { |pipe| ids.each { |id| pipe.hgetall(ProxyRedisKeys.stress_task(id)) } }
+        ids.zip(rows).each do |task_id, data|
+          unless data['status'] == 'running' && data['tenantId'].to_i == tenant_id
+            stale << task_id
+            next
+          end
 
           tasks << {
-            'taskId' => key[prefix.length..],
+            'taskId' => task_id,
             'status' => data['status'],
             'createdAt' => data['createdAt'].to_i,
             'proxyId' => data['proxyId'].to_i,
             'mode' => data['mode'] || ''
           }
         end
-        break if cursor == '0'
       end
+      redis.srem(index_key, stale) unless stale.empty?
       tasks.sort_by { |t| -t['createdAt'] }
     end
 
@@ -108,6 +111,9 @@ class ProxyStressService
     # 启动任务：原子检查并发 → 写 task Hash → 后台线程跑压测 → 进度 Pub/Sub。对齐 NestJS startTask
     def start_task(req)
       validate_and_clamp(req)
+      proxy = BizProxy.where(id: req['proxyId']).first || raise(BizError.call('NOT_FOUND'))
+      tenant_id = BizProxy.current_tenant_id
+      index_key = ProxyRedisKeys.stress_tenant_tasks(tenant_id)
 
       active = redis.incr(ProxyRedisKeys::STRESS_ACTIVE_COUNT)
       if active > ProxyRedisKeys::STRESS_MAX_CONCURRENT_TASKS
@@ -123,22 +129,27 @@ class ProxyStressService
 
       local_mutex.synchronize { local_tasks[task_id] = abort }
       redis.hset(task_key, 'status', 'running', 'ticket', ticket,
+                 'tenantId', tenant_id.to_s,
                  'createdAt', (Time.now.to_f * 1000).to_i.to_s, 'proxyId', req['proxyId'].to_s, 'mode', req['mode'])
       redis.expire(task_key, ProxyRedisKeys::STRESS_TASK_TTL)
+      redis.sadd(index_key, task_id)
+      redis.expire(index_key, ProxyRedisKeys::STRESS_TASK_TTL)
 
-      Thread.new { run_task(task_id, task_key, req, abort) }
+      Thread.new { run_task(task_id, task_key, req, abort, proxy, tenant_id) }
 
       { 'taskId' => task_id, 'ticket' => ticket }
     end
 
     # 停止任务：本 worker 直接 abort；否则 PUBLISH stop 信号给运行该任务的 worker（幂等）。对齐 NestJS stopTask
     def stop_task(task_id)
+      task = redis.hgetall(ProxyRedisKeys.stress_task(task_id))
+      raise BizError.call('NOT_FOUND') if task['status'].nil? || task['tenantId'].to_i != BizProxy.current_tenant_id
       ab = local_mutex.synchronize { local_tasks[task_id] }
       if ab
         ab.abort!
         return
       end
-      status = redis.hget(ProxyRedisKeys.stress_task(task_id), 'status')
+      status = task['status']
       return if status.nil? || status != 'running'
 
       redis.publish(ProxyRedisKeys.stress_stop_channel(task_id), 'stop')
@@ -241,11 +252,13 @@ class ProxyStressService
     end
 
     # 后台线程跑压测全过程：续租 TTL + 进度回调 + 终态写回 + active_count DECR
-    def run_task(task_id, task_key, req, abort)
+    def run_task(task_id, task_key, req, abort, proxy, tenant_id)
+      index_key = ProxyRedisKeys.stress_tenant_tasks(tenant_id)
       renew = Thread.new do
         until abort.aborted?
           sleep RENEW_INTERVAL_SEC
           redis.expire(task_key, ProxyRedisKeys::STRESS_TASK_TTL)
+          redis.expire(index_key, ProxyRedisKeys::STRESS_TASK_TTL)
           redis.expire(ProxyRedisKeys::STRESS_ACTIVE_COUNT, ProxyRedisKeys::STRESS_ACTIVE_COUNT_TTL)
         end
       rescue StandardError => e
@@ -255,7 +268,7 @@ class ProxyStressService
       on_progress = ->(snap) { redis.publish(ProxyRedisKeys.stress_progress_channel(task_id), JSON.generate(snap)) }
 
       begin
-        result = run_stress_test(req, abort, on_progress)
+        result = run_stress_test(req, proxy, abort, on_progress)
         status = abort.aborted? ? 'stopped' : 'done'
         redis.hset(task_key, 'status', status, 'result', JSON.generate(result))
         redis.expire(task_key, ProxyRedisKeys::STRESS_TASK_TTL)
@@ -269,17 +282,14 @@ class ProxyStressService
         abort.abort! # 终止续租线程
         renew.join rescue nil
         local_mutex.synchronize { local_tasks.delete(task_id) }
+        redis.srem(index_key, task_id)
         redis.decr(ProxyRedisKeys::STRESS_ACTIVE_COUNT)
       end
     end
 
     # 模式分发。对齐 NestJS runStressTest
-    def run_stress_test(req, abort, on_progress)
-      # 后台线程访问 AR 需从连接池独立 checkout 连接（mysql2 原生 client 非线程安全 + dev reaper 悬空指针
-      # 防 C 层 segfault）。仅包 DB 查询（压测主体是长跑 Redis/HTTP，不长占连接池）
-      proxy = ActiveRecord::Base.connection_pool.with_connection { BizProxy.where(id: req['proxyId']).first }
-      raise "代理 #{req['proxyId']} 不存在" if proxy.nil?
-
+    def run_stress_test(req, proxy, abort, on_progress)
+      # 代理在请求作用域内完成归属校验，后台只消费已加载快照，不持有数据库连接。
       result =
         case req['mode']
         when 'step' then run_step_mode(proxy, req, abort, on_progress)

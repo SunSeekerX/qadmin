@@ -105,6 +105,8 @@ enum ProxyStressService {
     static func startTask(_ app: Application, _ dto: ReqStressTest) async throws -> (taskId: String, ticket: String) {
         if dto.proxyId <= 0 { throw apiError("proxyId 必填") }
         let req = try validateAndClamp(dto)
+        let owner = try ProxyTenant.requiredId()
+        guard let proxy = try await proxyRow(app.sql, id: req.proxyId) else { throw ProxyTenant.missing }
 
         // Redis 原子检查并发限制
         let activeCount = try await app.redis.increment(RedisKey(ProxyStressKeys.activeCount)).get()
@@ -117,16 +119,25 @@ enum ProxyStressService {
         let taskId = randomHex(16)
         let ticket = randomHex(16)
         let taskKey = RedisKey(ProxyStressKeys.task(taskId))
-
-        _ = try await app.redis.hmset([
-            "status": "running", "ticket": ticket, "createdAt": String(Int(Date().timeIntervalSince1970 * 1000)),
-            "proxyId": String(req.proxyId), "mode": req.mode,
-        ], in: taskKey).get()
-        _ = try? await app.redis.expire(taskKey, after: .seconds(Int64(ProxyStressKeyTTL.taskSec))).get()
+        let index = RedisKey(ProxyStressKeys.tenantTasks(owner))
+        do {
+            _ = try await app.redis.hmset([
+                "status": "running", "ticket": ticket, "createdAt": String(Int(Date().timeIntervalSince1970 * 1000)),
+                "proxyId": String(req.proxyId), "mode": req.mode, "tenantId": String(owner),
+            ], in: taskKey).get()
+            _ = try await app.redis.expire(taskKey, after: .seconds(Int64(ProxyStressKeyTTL.taskSec))).get()
+            _ = try await app.redis.sadd([taskId], to: index).get()
+            _ = try await app.redis.expire(index, after: .seconds(Int64(ProxyStressKeyTTL.taskSec))).get()
+        } catch {
+            _ = try? await app.redis.srem([taskId], from: index).get()
+            _ = try? await app.redis.delete([taskKey]).get()
+            _ = try? await app.redis.decrement(RedisKey(ProxyStressKeys.activeCount)).get()
+            throw error
+        }
 
         // 后台执行（detached：脱离请求生命周期）；注册到本地 registry 供跨 worker 停止信号取消
         let runTask = Task.detached {
-            await runAndFinalize(app, taskId: taskId, req: req)
+            await runAndFinalize(app, taskId: taskId, req: req, proxy: proxy, owner: owner)
         }
         await StressTaskRegistry.shared.register(taskId, task: runTask)
 
@@ -140,8 +151,9 @@ enum ProxyStressService {
     }
 
     // 执行 + 落终态（done/stopped/error），发布终态快照，DECR active_count
-    private static func runAndFinalize(_ app: Application, taskId: String, req: NormalizedRequest) async {
+    private static func runAndFinalize(_ app: Application, taskId: String, req: NormalizedRequest, proxy: StressProxyRow, owner: Int) async {
         let taskKey = RedisKey(ProxyStressKeys.task(taskId))
+        let index = RedisKey(ProxyStressKeys.tenantTasks(owner))
 
         // 运行期间定时续租 TTL（对齐 NestJS RENEW_INTERVAL_MS=60s）
         let renewTask = Task.detached {
@@ -149,6 +161,7 @@ enum ProxyStressService {
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
                 if Task.isCancelled { break }
                 _ = try? await app.redis.expire(taskKey, after: .seconds(Int64(ProxyStressKeyTTL.taskSec))).get()
+                _ = try? await app.redis.expire(index, after: .seconds(Int64(ProxyStressKeyTTL.taskSec))).get()
                 _ = try? await app.redis.expire(RedisKey(ProxyStressKeys.activeCount), after: .seconds(Int64(ProxyStressKeyTTL.activeCountSec))).get()
             }
         }
@@ -158,7 +171,7 @@ enum ProxyStressService {
         }
 
         do {
-            let result = try await runStressTest(app, req: req, onProgress: onProgress)
+            let result = try await runStressTest(app, proxy: proxy, req: req, onProgress: onProgress)
             let stopped = Task.isCancelled
             let status = stopped ? "stopped" : "done"
             let resultJson = jsonString(result)
@@ -174,6 +187,7 @@ enum ProxyStressService {
         }
 
         renewTask.cancel()
+        _ = try? await app.redis.srem([taskId], from: index).get()
         await StressTaskRegistry.shared.unregister(taskId)
         _ = try? await app.redis.unsubscribe(from: RedisChannelName(ProxyStressKeys.stopChannel(taskId))).get()
         _ = try? await app.redis.decrement(RedisKey(ProxyStressKeys.activeCount)).get()
@@ -181,33 +195,38 @@ enum ProxyStressService {
 
     // 停止任务：本 worker 直接取消；否则发 Pub/Sub 停止信号给运行该任务的 worker
     static func stopTask(_ app: Application, taskId: String) async throws {
-        if await StressTaskRegistry.shared.cancel(taskId) { return }
-        // 幂等：已不在跑视为成功
         let data = try await app.redis.hgetall(from: RedisKey(ProxyStressKeys.task(taskId))).get()
+        guard Int(data["tenantId"]?.string ?? "0") == (try ProxyTenant.requiredId()), !data.isEmpty else { throw ProxyTenant.missing }
+        if await StressTaskRegistry.shared.cancel(taskId) { return }
         guard data["status"]?.string == "running" else { return }
         _ = try await app.redis.send(command: "PUBLISH", with: [RESPValue(from: ProxyStressKeys.stopChannel(taskId)), RESPValue(from: "stop")]).get()
     }
 
-    // 运行中任务列表（SCAN task 前缀，status=running）
+    // 只读取所属租户索引；分批发出请求，再逐项检查命令结果和 owner。
     static func listTasks(_ redis: RedisClient) async throws -> [AnyCodable] {
-        let prefix = ProxyStressKeys.taskPrefix
+        let owner = try ProxyTenant.requiredId()
+        let index = RedisKey(ProxyStressKeys.tenantTasks(owner))
+        let members = try await redis.send(command: "SMEMBERS", with: [RESPValue(from: ProxyStressKeys.tenantTasks(owner))]).get()
+        let ids = (members.array ?? []).compactMap { $0.string }
         var tasks: [[String: Any]] = []
-        var cursor = 0
-        repeat {
-            let (next, keys) = try await redis.scan(startingFrom: cursor, matching: "\(prefix)*", count: 100).get()
-            cursor = next
-            for key in keys {
-                let data = try await redis.hgetall(from: RedisKey(key)).get()
-                guard data["status"]?.string == "running" else { continue }
+        for offset in stride(from: 0, to: ids.count, by: 500) {
+            let batch = Array(ids[offset..<min(offset + 500, ids.count)])
+            let reads = batch.map { redis.hgetall(from: RedisKey(ProxyStressKeys.task($0))) }
+            for (taskId, read) in zip(batch, reads) {
+                let data = try await read.get()
+                guard data["status"]?.string == "running", Int(data["tenantId"]?.string ?? "0") == owner else {
+                    _ = try await redis.srem([taskId], from: index).get()
+                    continue
+                }
                 tasks.append([
-                    "taskId": String(key.dropFirst(prefix.count)),
+                    "taskId": taskId,
                     "status": data["status"]?.string ?? "",
                     "createdAt": Int(data["createdAt"]?.string ?? "") ?? 0,
                     "proxyId": Int(data["proxyId"]?.string ?? "") ?? 0,
                     "mode": data["mode"]?.string ?? "",
                 ])
             }
-        } while cursor != 0
+        }
         tasks.sort { ($0["createdAt"] as? Int ?? 0) > ($1["createdAt"] as? Int ?? 0) }
         return tasks.map { AnyCodable($0) }
     }
@@ -298,8 +317,7 @@ enum ProxyStressService {
 
     // ========== 核心压测逻辑 ==========
 
-    private static func runStressTest(_ app: Application, req: NormalizedRequest, onProgress: @escaping @Sendable ([String: Any]) -> Void) async throws -> [String: Any] {
-        guard let proxy = try await proxyRow(app.sql, id: req.proxyId) else { throw apiError("代理 \(req.proxyId) 不存在") }
+    private static func runStressTest(_ app: Application, proxy: StressProxyRow, req: NormalizedRequest, onProgress: @escaping @Sendable ([String: Any]) -> Void) async throws -> [String: Any] {
         app.logger.info("[ProxyStress] 开始压测: 代理=\(proxy.name) mode=\(req.mode) concurrency=\(req.concurrency) target=\(req.targetUrl)")
 
         var result: [String: Any]
@@ -605,7 +623,7 @@ enum ProxyStressService {
     }
 
     private static func proxyRow(_ sql: SQLDatabase, id: Int) async throws -> StressProxyRow? {
-        try await sql.raw("SELECT id, name, url FROM biz_proxy WHERE id = \(bind: id) LIMIT 1").first(decoding: StressProxyRow.self)
+        try await sql.raw("SELECT id, name, url FROM biz_proxy WHERE id = \(bind: id)\(ProxyTenant.and()) LIMIT 1").first(decoding: StressProxyRow.self)
     }
 }
 

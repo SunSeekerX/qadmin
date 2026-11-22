@@ -19,6 +19,7 @@ import com.qadmin.biz.proxy.dto.ProxyDto;
 import com.qadmin.biz.proxy.entity.TlsFingerprintProfile;
 import com.qadmin.biz.proxy.mapper.TlsFingerprintProfileMapper;
 import com.qadmin.common.ApiException;
+import com.qadmin.modules.system.i18n.BizErrors;
 import com.qadmin.shared.RedisService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,10 +36,12 @@ public class TlsFingerprintService {
 
   private final TlsFingerprintProfileMapper mapper;
   private final RedisService redis;
+  private final ProxyTenant tenant;
 
-  public TlsFingerprintService(TlsFingerprintProfileMapper mapper, RedisService redis) {
+  public TlsFingerprintService(TlsFingerprintProfileMapper mapper, RedisService redis, ProxyTenant tenant) {
     this.mapper = mapper;
     this.redis = redis;
+    this.tenant = tenant;
   }
 
   // 变更广播：INCR 版本号 + PUBLISH 信号频道（对齐 notifyChanged）；订阅方收到后全量 reload
@@ -54,15 +57,18 @@ public class TlsFingerprintService {
   // ========== CRUD ==========
 
   public List<TlsFingerprintProfile> findAll() {
-    return mapper.selectList(new QueryWrapper<TlsFingerprintProfile>().orderByAsc("sort").orderByAsc("id"));
+    return mapper.selectList(tenant.<TlsFingerprintProfile>tlsQuery(true).orderByAsc("sort").orderByAsc("id"));
   }
 
   public TlsFingerprintProfile findById(Integer id) {
-    return mapper.selectById(id);
+    TlsFingerprintProfile profile = mapper.selectOne(tenant.<TlsFingerprintProfile>tlsQuery(true).eq("id", id));
+    if (profile == null) throw BizErrors.bizError("NOT_FOUND");
+    return profile;
   }
 
   public TlsFingerprintProfile create(ProxyDto.CreateTlsProfile dto) {
     TlsFingerprintProfile p = new TlsFingerprintProfile();
+    p.setTenantId(tenant.id());
     p.setName(dto.getName());
     p.setDescription(dto.getDescription());
     p.setCiphers(dto.getCiphers());
@@ -81,8 +87,8 @@ public class TlsFingerprintService {
 
   // 更新（合并非空字段；内置档不可改 isBuiltin）
   public void update(Integer id, ProxyDto.CreateTlsProfile dto) {
-    TlsFingerprintProfile p = mapper.selectById(id);
-    if (p == null) throw new ApiException("配置不存在");
+    TlsFingerprintProfile p = mapper.selectOne(tenant.<TlsFingerprintProfile>tlsQuery(false).eq("id", id));
+    if (p == null) throw BizErrors.bizError("NOT_FOUND");
     if (dto.getName() != null) p.setName(dto.getName());
     if (dto.getDescription() != null) p.setDescription(dto.getDescription());
     if (dto.getCiphers() != null) p.setCiphers(dto.getCiphers());
@@ -98,8 +104,8 @@ public class TlsFingerprintService {
   }
 
   public void remove(Integer id) {
-    TlsFingerprintProfile p = mapper.selectById(id);
-    if (p == null) throw new ApiException("配置不存在");
+    TlsFingerprintProfile p = mapper.selectOne(tenant.<TlsFingerprintProfile>tlsQuery(false).eq("id", id));
+    if (p == null) throw BizErrors.bizError("NOT_FOUND");
     if (p.getIsBuiltin() != null && p.getIsBuiltin() == 1) throw new ApiException("内置配置不可删除");
     mapper.deleteById(id);
     notifyChanged();
@@ -114,8 +120,7 @@ public class TlsFingerprintService {
     String minVer = null, maxVer = null;
     List<String> alpn = null;
     if (profileId != null && profileId > 0) {
-      TlsFingerprintProfile profile = mapper.selectById(profileId);
-      if (profile == null) throw new ApiException("TLS 指纹配置不存在");
+      TlsFingerprintProfile profile = findById(profileId);
       minVer = profile.getMinVersion();
       maxVer = profile.getMaxVersion();
       alpn = profile.getAlpnProtocols();

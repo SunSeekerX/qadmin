@@ -5,6 +5,8 @@ using SqlSugar;
 using StackExchange.Redis;
 using QAdmin.Common;
 using QAdmin.Infrastructure.Redis;
+using QAdmin.Infrastructure.Tenant;
+using QAdmin.Modules.System;
 
 namespace QAdmin.Modules.Biz;
 
@@ -46,7 +48,13 @@ public sealed class ProxyHealthService
 
     public async Task<bool> GetCronEnabledAsync()
     {
-        var row = await _db.Queryable<BizProxyConfig>().Where(t => t.ConfigKey == HealthConfigKey).FirstAsync();
+        var tenantId = ProxyTenant.Id;
+        var row = await _db.Queryable<BizProxyConfig>().Where(t => t.ConfigKey == HealthConfigKey && t.TenantId == tenantId).FirstAsync();
+        return CronEnabled(row);
+    }
+
+    private static bool CronEnabled(BizProxyConfig? row)
+    {
         if (row?.ConfigJson != null && row.ConfigJson.TryGetValue("cronEnabled", out var v))
         {
             if (v is bool b) return b;
@@ -57,8 +65,9 @@ public sealed class ProxyHealthService
 
     public async Task<object> UpdateConfigAsync(ReqUpdateHealthCheckConfig dto)
     {
+        var tenantId = ProxyTenant.Id;
         var now = TimeUtil.NowUtc;
-        var row = await _db.Queryable<BizProxyConfig>().Where(t => t.ConfigKey == HealthConfigKey).FirstAsync();
+        var row = await _db.Queryable<BizProxyConfig>().Where(t => t.ConfigKey == HealthConfigKey && t.TenantId == tenantId).FirstAsync();
         var current = await GetCronEnabledAsync();
         var cronEnabled = dto.CronEnabled ?? current;
         var json = new Dictionary<string, object> { ["cronEnabled"] = cronEnabled };
@@ -66,12 +75,13 @@ public sealed class ProxyHealthService
         {
             row.ConfigJson = json;
             row.UpdateTime = now;
-            await _db.Updateable(row).ExecuteCommandAsync();
+            await _db.Updateable(row).PageSize(1).EnableQueryFilter().ExecuteCommandAsync();
         }
         else
         {
             await _db.Insertable(new BizProxyConfig
             {
+                TenantId = tenantId,
                 ConfigKey = HealthConfigKey, ConfigValue = "", Description = "健康检查配置", ConfigJson = json,
                 CreateTime = now, UpdateTime = now,
             }).ExecuteCommandAsync();
@@ -83,9 +93,15 @@ public sealed class ProxyHealthService
     // ========== 健康检查 ==========
 
     // 全量检查（带分布式锁防重复）。BackgroundService cron 与手动触发共用。返回是否抢到锁并执行。
-    public async Task<bool> TryCheckAllAsync(string tokenSuffix)
+    public async Task<bool> TryCheckAllAsync(string tokenSuffix, bool cronOnly = false)
     {
         var proxies = await GetEnabledProxiesAsync();
+        if (cronOnly)
+        {
+            var configs = await _db.Queryable<BizProxyConfig>().Where(t => t.ConfigKey == HealthConfigKey).ToListAsync();
+            var disabled = configs.Where(c => !CronEnabled(c)).Select(c => c.TenantId).ToHashSet();
+            proxies = proxies.Where(p => !disabled.Contains(TenantContext.Enabled ? p.TenantId : 0)).ToList();
+        }
         var estimatedMs = (int)Math.Ceiling((double)proxies.Count / Concurrency) * HealthCheckTimeoutMs + 10_000;
         var lockTtlMs = Math.Max(estimatedMs, 30_000);
         var token = $"csharp_{Environment.ProcessId}:{tokenSuffix}:{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
@@ -106,6 +122,13 @@ public sealed class ProxyHealthService
 
     public Task<bool> TryManualCheckAllAsync() => TryCheckAllAsync("manual");
 
+    public async Task<bool> TryCronCheckAllAsync()
+    {
+        bool ran = false;
+        await TenantContext.RunIgnoreAsync(async () => { ran = await TryCheckAllAsync("cron", true); });
+        return ran;
+    }
+
     private async Task<List<BizProxy>> GetEnabledProxiesAsync() =>
         await _db.Queryable<BizProxy>().Where(t => t.Status == ProxyStatus.Enabled).ToListAsync();
 
@@ -114,10 +137,13 @@ public sealed class ProxyHealthService
         if (proxies.Count == 0) return;
         await RunConcurrentAsync(proxies, async proxy =>
         {
-            var result = await CheckProxyAsync(proxy);
-            await OnHealthChangedAsync(proxy.Id, result.Healthy);
-            try { await RecordHealthCheckAsync(proxy.Id, result); }
-            catch (Exception e) { Serilog.Log.ForContext<ProxyHealthService>().Warning(e, "记录健康检查历史失败"); }
+            await TenantContext.RunWithTenantAsync(TenantContext.Enabled ? proxy.TenantId : 0, async () =>
+            {
+                var result = await CheckProxyAsync(proxy);
+                await OnHealthChangedAsync(proxy.Id, result.Healthy);
+                try { await RecordHealthCheckAsync(proxy.Id, result); }
+                catch (Exception e) { Serilog.Log.ForContext<ProxyHealthService>().Warning(e, "记录健康检查历史失败"); }
+            });
             return 0;
         }, Concurrency);
     }
@@ -137,7 +163,7 @@ public sealed class ProxyHealthService
             var healthy = code >= 200 && code < 400;
             // CH 请求日志（ctx=health_check，successIsTransport=true：探测结果即对代理自身的裁决）
             // 对齐 NestJS proxy_health.service.ts recordResult(..., classifyProxyErrorFromStatus(code), true)
-            _statsBuffer.RecordRequestLog(proxy.Id, HealthConfigKey, healthy, (int)sw.ElapsedMilliseconds, healthy ? null : ClassifyErrorFromStatus(code));
+            _statsBuffer.RecordRequestLog(proxy.TenantId, proxy.Id, HealthConfigKey, healthy, (int)sw.ElapsedMilliseconds, healthy ? null : ClassifyErrorFromStatus(code));
             return new HealthCheckResult { Healthy = healthy, LatencyMs = (int)sw.ElapsedMilliseconds, StatusCode = code, Request = requestCtx };
         }
         catch (Exception e)
@@ -145,7 +171,7 @@ public sealed class ProxyHealthService
             sw.Stop();
             Serilog.Log.ForContext<ProxyHealthService>().Warning(e, "代理健康检查请求失败");
             // 收不到响应：传输失败，按异常归类 error_type（对齐 NestJS classifyProxyError(undefined, error)）
-            _statsBuffer.RecordRequestLog(proxy.Id, HealthConfigKey, false, (int)sw.ElapsedMilliseconds, ClassifyError(e));
+            _statsBuffer.RecordRequestLog(proxy.TenantId, proxy.Id, HealthConfigKey, false, (int)sw.ElapsedMilliseconds, ClassifyError(e));
             return new HealthCheckResult { Healthy = false, LatencyMs = (int)sw.ElapsedMilliseconds, Error = e.Message, Request = requestCtx };
         }
     }
@@ -174,7 +200,7 @@ public sealed class ProxyHealthService
     public async Task<HealthCheckResult> CheckProxyByIdAsync(int proxyId)
     {
         var proxy = await _db.Queryable<BizProxy>().InSingleAsync(proxyId);
-        if (proxy == null) throw new ApiException($"代理 {proxyId} 不存在");
+        if (proxy == null) throw BizErrors.BizError("NOT_FOUND");
         var result = await CheckProxyAsync(proxy);
         await OnHealthChangedAsync(proxyId, result.Healthy);
         await RecordHealthCheckAsync(proxyId, result);
@@ -214,7 +240,7 @@ public sealed class ProxyHealthService
         if (proxy == null) return;
         if (healthy)
         {
-            await _db.Updateable<BizProxy>()
+            await _db.Updateable<BizProxy>().EnableQueryFilter()
                 .SetColumns(t => new BizProxy { IsHealthy = 1, HealthCheckFailures = 0, LastHealthCheck = now, UpdateTime = now })
                 .Where(t => t.Id == proxyId).ExecuteCommandAsync();
             if (proxy.IsHealthy != 1)
@@ -224,13 +250,13 @@ public sealed class ProxyHealthService
         }
         else
         {
-            await _db.Updateable<BizProxy>()
+            await _db.Updateable<BizProxy>().EnableQueryFilter()
                 .SetColumns(t => new BizProxy { HealthCheckFailures = t.HealthCheckFailures + 1, LastHealthCheck = now, UpdateTime = now })
                 .Where(t => t.Id == proxyId).ExecuteCommandAsync();
             var failures = await _db.Queryable<BizProxy>().Where(t => t.Id == proxyId).Select(t => t.HealthCheckFailures).FirstAsync();
             if (failures >= 3 && proxy.IsHealthy == 1)
             {
-                await _db.Updateable<BizProxy>()
+                await _db.Updateable<BizProxy>().EnableQueryFilter()
                     .SetColumns(t => new BizProxy { IsHealthy = 0, UpdateTime = now })
                     .Where(t => t.Id == proxyId).ExecuteCommandAsync();
                 await SyncAndPublishAsync(proxyId);
@@ -242,8 +268,8 @@ public sealed class ProxyHealthService
     {
         var p = await _db.Queryable<BizProxy>().InSingleAsync(proxyId);
         if (p == null) return;
-        var groupIds = await _proxySvc.GetProxyGroupIdsAsync(proxyId);
-        var json = JsonSerializer.Serialize(ProxyServiceStaticConfigBridge.Build(p, groupIds), JsonConfig.Options);
+        var groupIds = await _proxySvc.ReadProxyGroupIdsAsync(proxyId);
+        var json = JsonSerializer.Serialize(ProxyService.BuildStaticConfig(p, groupIds), JsonConfig.Options);
         await Redis.HashSetAsync(ProxyKeys.Configs, proxyId.ToString(), json);
         await _proxySvc.PublishConfigChangedAsync();
     }
@@ -294,6 +320,7 @@ public sealed class ProxyHealthService
 
     public async Task<List<JsonElement>> GetHealthHistoryAsync(int proxyId)
     {
+        await _proxySvc.FindByIdAsync(proxyId);
         var list = await Redis.ListRangeAsync(ProxyKeys.HealthHistory(proxyId), 0, -1);
         var result = new List<JsonElement>();
         foreach (var item in list)
@@ -308,14 +335,18 @@ public sealed class ProxyHealthService
         return result;
     }
 
-    public async Task ClearHealthHistoryAsync(int proxyId) => await Redis.KeyDeleteAsync(ProxyKeys.HealthHistory(proxyId));
+    public async Task ClearHealthHistoryAsync(int proxyId)
+    {
+        await _proxySvc.FindByIdAsync(proxyId);
+        await Redis.KeyDeleteAsync(ProxyKeys.HealthHistory(proxyId));
+    }
 
     // ========== 质量检测 ==========
 
     public async Task<object> CheckProxyQualityAsync(int proxyId)
     {
         var proxy = await _db.Queryable<BizProxy>().InSingleAsync(proxyId);
-        if (proxy == null) throw new ApiException($"代理 {proxyId} 不存在");
+        if (proxy == null) throw BizErrors.BizError("NOT_FOUND");
 
         var items = new List<QualityItem>();
         var exitIp = "";
@@ -477,18 +508,3 @@ public sealed class HealthCheckResult
 
 internal sealed record QualityItem(string Target, string Status, int? HttpStatus, int LatencyMs, string Message);
 internal sealed record QualityItemBody(string Status, int? HttpStatus, int LatencyMs, string Message);
-
-// 桥接：复用 ProxyService 的 ProxyStaticConfig 构建逻辑（避免重复，BuildStaticConfig 是 private）
-internal static class ProxyServiceStaticConfigBridge
-{
-    public static ProxyStaticConfig Build(BizProxy p, List<int> groupIds) => new()
-    {
-        Id = p.Id, Name = p.Name, Url = p.Url, Status = p.Status, IsHealthy = p.IsHealthy == 1,
-        BaseWeight = p.BaseWeight, Tier = p.Tier, GroupIds = groupIds,
-        SoftConcurrencyLimit = p.SoftConcurrencyLimit, HardConcurrencyLimit = p.HardConcurrencyLimit,
-        TransportConfig = p.TransportConfig,
-        ExpiresAtMs = p.ExpiresAt.HasValue ? new DateTimeOffset(DateTime.SpecifyKind(p.ExpiresAt.Value, DateTimeKind.Utc)).ToUnixTimeMilliseconds() : null,
-        FallbackMode = string.IsNullOrEmpty(p.FallbackMode) ? "none" : p.FallbackMode,
-        BackupProxyId = p.BackupProxyId, ExpiryWarnDays = p.ExpiryWarnDays,
-    };
-}

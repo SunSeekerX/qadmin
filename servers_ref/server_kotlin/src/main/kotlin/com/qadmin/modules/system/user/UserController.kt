@@ -47,10 +47,10 @@ class UserController(
 
     private val log = LoggerFactory.getLogger(javaClass)
 
-    // 用户列表（数据权限 dept/user2）
+    // 用户列表（数据范围针对目标用户）
     @GetMapping("/list")
     @RequiresPermissions(["system:user:query"])
-    @DataScope(deptAlias = "dept", userAlias = "user2")
+    @DataScope(deptAlias = "dept", userAlias = "user")
     fun list(@ModelAttribute query: UserListQuery): Any? {
         val (rows, total) = userService.list(query)
         return AjaxResult.page(rows, total)
@@ -112,7 +112,7 @@ class UserController(
     @PostMapping("/export")
     @RequiresPermissions(["system:user:export"])
     @RepeatSubmit
-    @DataScope(deptAlias = "dept", userAlias = "user2")
+    @DataScope(deptAlias = "dept", userAlias = "user")
     @Log(title = "用户管理", businessType = BusinessType.EXPORT)
     @Keep
     fun export(@ModelAttribute query: UserListQuery, response: HttpServletResponse) {
@@ -170,6 +170,7 @@ class UserController(
 
     // 通过 id 查询用户信息（编辑弹窗）
     @GetMapping("/{userId}")
+    @DataScope(deptAlias = "dept", userAlias = "user")
     @RequiresPermissions(["system:user:query"])
     fun getInfo(@PathVariable userId: Int): Any? {
         if (userId <= 0) throw ApiException("参数错误")

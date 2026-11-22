@@ -203,19 +203,19 @@ html[data-client-theme] [class*='min-h-screen'] {
     var(--btn-active-shadow);
 }
 .t-btn-primary {
-  background: var(--accent);
-  color: var(--btn-primary-color, white);
+  background: var(--btn-primary-bg);
+  color: #fff;
   box-shadow: var(--t-shadow-sm);
 }
 .t-btn-primary:hover {
-  background: var(--accent);
-  color: var(--btn-primary-color, white);
-  filter: brightness(1.1);
+  background: color-mix(in srgb, var(--btn-primary-bg) 94%, black);
+  color: #fff;
+  filter: none;
   box-shadow: var(--t-shadow);
 }
 .t-btn-primary:active,
 .t-btn-primary:active span {
-  color: var(--btn-primary-color, white) !important;
+  color: #fff !important;
   -webkit-tap-highlight-color: transparent;
 }
 /* 按钮统一手型光标(本项目无 @unocss/reset, preflight 不给 button 设 cursor) */

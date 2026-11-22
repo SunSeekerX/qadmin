@@ -7,6 +7,7 @@ edition = "2024"
 qadmin_core = { workspace = true }
 qadmin_infra = { workspace = true }
 qadmin_middleware = { workspace = true }
+qadmin_mod_base_tenant = { workspace = true }
 axum = { workspace = true }
 sea-orm = { workspace = true }
 fred = { workspace = true }

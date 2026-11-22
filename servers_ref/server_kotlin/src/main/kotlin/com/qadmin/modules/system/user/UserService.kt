@@ -7,6 +7,7 @@ import com.qadmin.common.ApiException
 import com.qadmin.common.Crypto
 import com.qadmin.common.TimeUtil
 import com.qadmin.common.UserContext
+import com.qadmin.modules.system.i18n.BizErrors
 import com.qadmin.modules.system.RelationMapper
 import com.qadmin.modules.system.config.ConfigMapper
 import com.qadmin.modules.system.dept.DeptEntity
@@ -113,11 +114,9 @@ class UserService(
         return list(query).first
     }
 
-    // 数据权限片段在 NestJS/Go 是按 user2/dept 别名拼的，本端 user 列表为单表查询，
-    // 把别名替换为本表/子查询列：user2.user_id → user_id；dept.dept_id → dept_dept_id。
+    // 列表和详情使用相同目标用户范围，本端单表查询将别名换为实际列。
     private fun dataScopeToSingleTable(sql: String): String =
-        sql.replace("user2.user_id", "user_id")
-            .replace("user.user_id", "user_id")
+        sql.replace("user.user_id", "user_id")
             .replace("dept.dept_id", "dept_dept_id")
 
     // ========== 新增/编辑弹窗：角色+岗位下拉 ==========
@@ -136,7 +135,9 @@ class UserService(
         )
         if (userId <= 0) return result
 
-        val user = userMapper.selectById(userId) ?: throw ApiException("用户不存在", 500)
+        val userQuery = QueryWrapper<UserEntity>().eq("user_id", userId).eq("del_flag", "0")
+        DataScopeContext.get()?.takeIf { it.isNotBlank() }?.let { userQuery.apply(dataScopeToSingleTable(it)) }
+        val user = userMapper.selectOne(userQuery) ?: throw BizErrors.bizError("NOT_FOUND")
         val postIds = relationMapper.selectPostIdsByUser(userId)
         val roleIds = relationMapper.selectRoleIdsByUser(userId)
         val userData = userToMap(user)
@@ -628,10 +629,10 @@ class UserService(
         }
     }
 
-    // 密码版本号存在则置 2（对齐 NestJS：强制持有旧 token 的会话重登）
+    // 每次改密递增版本，使连续改密同样能够撤销旧会话。
     private fun bumpVersionIfExists(userId: Int) {
         if (redis.hasKey(RedisKeys.adminVersion(userId))) {
-            redis.opsForValue().set(RedisKeys.adminVersion(userId), "2")
+            redis.opsForValue().increment(RedisKeys.adminVersion(userId))
         }
     }
 

@@ -1,0 +1,16 @@
+{
+  "name": "@llysc/frontend-observability",
+  "version": "1.0.0",
+  "description": "Framework-independent browser performance telemetry with an optional Vue adapter",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": { "types": "./src/index.d.ts", "default": "./src/index.js" },
+    "./vue": { "types": "./src/vue.d.ts", "default": "./src/vue.js" }
+  },
+  "files": ["src", "README.md"],
+  "scripts": { "test": "node --test test/*.test.mjs" },
+  "dependencies": { "web-vitals": "^5.1.0" },
+  "engines": { "node": ">=22" },
+  "license": "MIT"
+}

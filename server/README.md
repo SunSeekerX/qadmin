@@ -1,5 +1,9 @@
 # qadmin server（NestJS 管理后台基座）
 
+## 目录归属
+
+通用后台能力位于 `src/modules/` 下的 system、login、monitor、infra、tool、cache、common。业务示例保留在 `src/modules_biz/{isay,nav,proxy_pool}`；代理池自身的类型、DI契约与纯函数收口在 `src/modules_biz/proxy_pool/shared`，不作为独立跨业务公共目录。`src/common`、`src/shared` 继续承载现有真正跨模块基础能力。
+
 后端基于 NestJS 11 + TypeORM + MySQL + Redis（ioredis）+ Bull。生产以 Docker 镜像 + PM2 运行。
 
 > 命名约定：镜像名 `qadmin_nest`（node）/ `qadmin_nest_bun`（bun），容器名 `qadmin_nest`（node/bun 替换式切换，按后端而非运行时命名；未来 Go/Rust 为 `qadmin_go` / `qadmin_rust`），PM2 应用名 `qadmin_server`；数据库开发用 `qadmin_dev`、生产用 `qadmin`（三套后端共用同一库）。

@@ -2,10 +2,6 @@ package com.qadmin.biz.proxy;
 
 import java.io.InputStream;
 import java.net.HttpURLConnection;
-import java.net.InetSocketAddress;
-import java.net.PasswordAuthentication;
-import java.net.Proxy;
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -189,33 +185,13 @@ public class ProxyStressService {
     return result;
   }
 
-  // ========== Proxy 构建 ==========
-
-  private Proxy buildProxy(String proxyUrl) {
-    URI u = URI.create(proxyUrl);
-    String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase();
-    if (u.getUserInfo() != null) {
-      String[] parts = u.getUserInfo().split(":", 2);
-      String user = parts[0];
-      String pass = parts.length > 1 ? parts[1] : "";
-      java.net.Authenticator.setDefault(new java.net.Authenticator() {
-        @Override
-        protected PasswordAuthentication getPasswordAuthentication() {
-          return new PasswordAuthentication(user, pass.toCharArray());
-        }
-      });
-    }
-    if (scheme.startsWith("socks")) return new Proxy(Proxy.Type.SOCKS, new InetSocketAddress(u.getHost(), u.getPort()));
-    return new Proxy(Proxy.Type.HTTP, new InetSocketAddress(u.getHost(), u.getPort()));
-  }
-
   // 单次请求：经代理打 targetUrl，记录到 collector
   private void doRequest(String proxyUrl, String method, String targetUrl, int timeoutMs, LatencyCollector collector, AtomicBoolean cancelled) {
     if (cancelled.get()) return;
     long start = System.currentTimeMillis();
     HttpURLConnection conn = null;
     try {
-      conn = (HttpURLConnection) URI.create(targetUrl).toURL().openConnection(buildProxy(proxyUrl));
+      conn = ProxyHttp.open(proxyUrl, targetUrl);
       conn.setRequestMethod(method);
       conn.setConnectTimeout(timeoutMs);
       conn.setReadTimeout(timeoutMs);
@@ -268,8 +244,6 @@ public class ProxyStressService {
   void doRequestShared(String proxyUrl, String method, String targetUrl, int timeoutMs, LatencyCollector collector, AtomicBoolean cancelled) {
     doRequest(proxyUrl, method, targetUrl, timeoutMs, collector, cancelled);
   }
-
-  Proxy buildProxyShared(String proxyUrl) { return buildProxy(proxyUrl); }
 
   // ========== 错误分类（对齐 classifyError）==========
 

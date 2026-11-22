@@ -29,8 +29,8 @@ use qadmin_core::error::{AppError, AppResult, IntoDatabaseError};
 use qadmin_core::redis_keys;
 use qadmin_core::time_utils;
 use qadmin_infra::app_state::AppState;
-use qadmin_mod_biz_tenant::tenant_context;
-use qadmin_mod_biz_tenant::tenant_service::TenantService;
+use qadmin_mod_base_tenant::tenant_context;
+use qadmin_mod_base_tenant::tenant_service::TenantService;
 
 use crate::entities::{monitor_job, monitor_job_log};
 

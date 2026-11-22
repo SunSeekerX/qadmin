@@ -1,3 +1,4 @@
+import { attachApiAccessChildren } from '@/admin/views/monitor/api_access/tab_routes.js'
 import { hasPermiOr, hasRoleOr } from '@/admin/libs/permission.js'
 import router, { constantRoutes, dynamicRoutes } from '@/admin/router/index.js'
 import { getRouters } from '@/admin/libs/http_api.js'
@@ -40,6 +41,7 @@ const usePermissionStore = defineStore('permission', {
       const defaultData = JSON.parse(JSON.stringify(res.data))
       const sidebarRoutes = filterAsyncRouter(sdata)
       const rewriteRoutes = filterAsyncRouter(rdata, false, true)
+      attachApiAccessChildren(rewriteRoutes)
       const defaultRoutes = filterAsyncRouter(defaultData)
       const asyncRoutes = filterDynamicRoutes(dynamicRoutes)
       asyncRoutes.forEach((route) => {

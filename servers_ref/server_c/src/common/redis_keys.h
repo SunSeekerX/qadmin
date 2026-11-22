@@ -172,4 +172,8 @@ char *rk_proxy_stress_stop(char *buf, int size, const char *task_id);
 #define RK_TLS_FP_VERSION "qadmin:tls_fp:version"
 #define RK_TLS_FP_CHANGED_CHANNEL "qadmin:tls_fp:changed"
 
+// Native frontend monitor: dirty/revision no TTL; lease60s; alert_round24h;
+// cleanup_round48h; retry sorted hour queue; rollup_errors/alert_states31d bounded hashes.
+#define RK_FRONTEND_PREFIX "qadmin:monitor:frontend:"
+
 #endif

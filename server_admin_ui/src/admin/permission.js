@@ -13,7 +13,8 @@ NProgress.configure({ showSpinner: false })
 
 const whiteList = ['/admin/login', '/admin/register']
 
-router.beforeEach(async (to, from) => {
+export const installPermissions = () => {
+router.beforeEach(async (to) => {
   NProgress.start()
   if (getToken()) {
     to.meta.title && useSettingsStore().setTitle(to.meta.title)
@@ -52,3 +53,4 @@ router.beforeEach(async (to, from) => {
 router.afterEach(() => {
   NProgress.done()
 })
+}

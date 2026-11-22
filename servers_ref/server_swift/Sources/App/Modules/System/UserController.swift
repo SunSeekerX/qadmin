@@ -24,10 +24,11 @@ struct UserController: RouteCollection {
         group.grouped(RequiresPermissions(["system:user:remove"])).delete(":userIds", use: delete)
     }
 
-    // 分页列表（dataScope 别名 user2，对齐 @DataScope({ userAlias: 'user2' })）
+    // 分页列表（dataScope 作用于目标用户）
     func list(_ req: Request) async throws -> PageResponse<SysUserVO> {
         let dto = try req.query.decode(ReqSysUserList.self)
-        let dataScopeSql = try await AuthzService.buildDataScope(req, userAlias: "user2")
+        let dataScopeSql = try await AuthzService.buildDataScope(req, userAlias: "sys_user")
+            .replacingOccurrences(of: "sys_user.", with: "`user`.")
         let (rows, total) = try await UserService.list(req, dto, dataScopeSql: dataScopeSql)
         return PageResponse(rows: rows, total: total)
     }
@@ -42,7 +43,8 @@ struct UserController: RouteCollection {
     // 通过 id 查用户（含岗位/角色 id + 下拉）
     func one(_ req: Request) async throws -> DataResponse<UserDetailVO> {
         guard let userId = req.parameters.get("userId", as: Int.self) else { throw apiError("参数错误") }
-        let info = try await UserService.userAllInfo(req, userId: userId)
+        let scope = try await AuthzService.buildDataScope(req, deptAlias: "d", userAlias: "u")
+        let info = try await UserService.userAllInfo(req, userId: userId, dataScopeSql: scope)
         let posts = try await UserService.listAllPosts(req)
         let roles = try await UserService.listAllRoles(req)
         return DataResponse(UserDetailVO(user: info.user, postIds: info.postIds, roleIds: info.roleIds, posts: posts, roles: roles))
@@ -57,7 +59,7 @@ struct UserController: RouteCollection {
     // 个人中心：本人信息（含 user.posts/user.roles 明细）+ 岗位/角色名拼接（对齐 NestJS profile 返回 { user, postGroup, roleGroup }）
     func profile(_ req: Request) async throws -> DataResponse<ProfileVO> {
         let userId = try req.requireUser().userId
-        let info = try await UserService.userAllInfo(req, userId: userId)
+        let info = try await UserService.userAllInfo(req, userId: userId, selfProfile: true)
         let postGroup = (info.user?.posts ?? []).map { $0.postName }.joined(separator: "、")
         let roleGroup = (info.user?.roles ?? []).map { $0.roleName }.joined(separator: "、")
         return DataResponse(ProfileVO(user: info.user, postGroup: postGroup, roleGroup: roleGroup))

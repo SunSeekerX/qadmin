@@ -22,11 +22,11 @@
   --t-letter-spacing: 0.02em;
 
   // 布局尺寸
-  --t-navbar-height: 48px;
-  --t-tagsview-height: 30px;
+  --t-navbar-base-height: 48px;
+  --t-tagsview-base-height: 30px;
 
   // 标签页形态
-  --t-tag-height: 22px;
+  --t-tag-base-height: 22px;
   --t-tag-radius: 2px;
   // 比其它主题小一号是本主题的克制基调, 用相对偏移保留 -- 绝对值交给档位(见 tokens/_base.scss"字号缩放")
   --t-tag-font-size: calc(var(--admin-font-tag) - 1px);

@@ -7,25 +7,26 @@ import (
 	"gorm.io/gorm"
 
 	"server_go/config"
+	"server_go/internal/base/apilog"
+	"server_go/internal/base/file"
+	"server_go/internal/base/gen"
 	handler "server_go/internal/base/handler"
+	"server_go/internal/base/mail"
 	"server_go/internal/base/middleware"
 	basemodel "server_go/internal/base/model"
+	"server_go/internal/base/notify"
+	"server_go/internal/base/observability"
+	"server_go/internal/base/sensitiveword"
 	svc "server_go/internal/base/service"
-	"server_go/internal/biz/apilog"
-	"server_go/internal/biz/file"
-	"server_go/internal/biz/gen"
-	"server_go/internal/biz/mail"
-	"server_go/internal/biz/notify"
-	"server_go/internal/biz/sensitiveword"
-	"server_go/internal/biz/sms"
-	"server_go/internal/biz/social"
-	"server_go/internal/biz/tenant"
+	"server_go/internal/base/sms"
+	"server_go/internal/base/social"
+	"server_go/internal/base/tenant"
 	rds "server_go/pkg/redis"
 	"server_go/pkg/types"
 	"server_go/pkg/utils"
 )
 
-// RegisterRoutes 注册系统管理基础路由，返回 auth 路由组和 shutdown hook
+// RegisterRoutes 注册系统管理基础路由，返回 auth 路由组和 shutdown hook。
 func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func(), *svc.MonitorService) {
 	// 权限声明辅助函数
 	perm := func(p string) gin.HandlerFunc {
@@ -56,6 +57,8 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 	uiPrefSvc := svc.NewUiPrefService(db)
 
 	monitorSvc := svc.NewMonitorService(db, rds.Client, config.C.ClickHouse.DSN)
+	goMemoryH := &handler.GoMemoryHandler{Service: monitorSvc.GoMemory}
+	chH := &handler.ClickHouseHandler{Service: svc.NewClickHouseService(monitorSvc.ClickHouseDB(), config.C.ClickHouse.DSN)}
 	databaseSvc := svc.NewDatabaseService(db)
 	onlineSvc := svc.NewOnlineService(rds.Client)
 	jobSvc := svc.NewJobService(db, rds.Client)
@@ -91,7 +94,7 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 	}
 	tenantH := tenant.NewTenantHandler(tenantSvc, tenantPkgSvc)
 
-	// mon_job 调度的租户遍历能力注入（tenantScope='1' 用），保持 base→biz/tenant 依赖方向单向
+	// mon_job 调度的租户遍历由基础租户模块提供（tenantScope='1' 用）。
 	jobSvc.TenantIDList = tenantSvc.GetTenantIDList
 	jobSvc.TenantEnabled = tenant.IsEnabled
 	// 角色菜单越权校验 + 菜单树租户裁剪：注入租户套餐允许菜单查询（对齐 NestJS assertMenusInTenantPackage / treeselect 裁剪）
@@ -106,6 +109,7 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 	api.GET("/monitor/diag/index", middleware.Public(), diagH.DiagIndex)
 	api.GET("/monitor/diag/realtime", middleware.Public(), diagH.DiagRealtime)
 	api.GET("/monitor/diag/report", middleware.Public(), diagH.DiagReport)
+	api.GET("/monitor/diag/cpu-profile", middleware.Public(), diagH.DiagCpuProfile)
 
 	// logout 公开路由（对齐 NestJS @Public()：有 token 就删，没 token 也返回成功）
 	api.POST("/logout", middleware.Public(), authH.Logout)
@@ -117,12 +121,11 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 
 	// ========== 需要认证的路由 ==========
 	auth := api.Group("")
-	auth.Use(middleware.JWTAuth())
+	auth.Use(middleware.JWTAuth(db))
 	// 租户安全 Guard：JWTAuth 之后，校验/回填租户号（多租户关闭时为 no-op）
 	auth.Use(tenant.SecurityGuard(tenantSvc))
-	// API 访问日志记录中间件（热路径 fire-and-forget；API_ACCESS_LOG_ENABLE=false 关闭）
 	apiLogSvc := apilog.NewApiLogService(db)
-	auth.Use(apilog.Middleware(apiLogSvc))
+	// Legacy log queries remain available; new collection writes only the monitor tables.
 	{
 		auth.GET("/getInfo", authH.GetInfo)
 		auth.GET("/getRouters", authH.GetRouters)
@@ -130,7 +133,7 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 		// ========== 用户管理 ==========
 		sysUser := auth.Group("/system/user")
 		{
-			sysUser.GET("/list", perm("system:user:query"), middleware.DataScope("dept", "user2"), userH.List)
+			sysUser.GET("/list", perm("system:user:query"), middleware.DataScope("dept", "user"), userH.List)
 			sysUser.GET("", permOr("system:user:add", "system:user:edit"), userH.GetPostAndRole)
 			sysUser.GET("/profile", userH.GetProfile)
 			sysUser.PUT("/profile", noRepeat, opLog("个人信息", "3"), userH.UpdateProfile)
@@ -138,12 +141,12 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 			sysUser.POST("/profile/avatar", noRepeat, userH.UploadAvatar)
 			sysUser.GET("/pref/pagination", userH.PaginationPref)
 			sysUser.PUT("/pref/pagination", userH.UpdatePaginationPref)
-			sysUser.POST("/export", perm("system:user:export"), noRepeat, opLog("用户管理", "6"), userH.Export)
+			sysUser.POST("/export", perm("system:user:export"), middleware.DataScope("dept", "user"), noRepeat, opLog("用户管理", "6"), userH.Export)
 			sysUser.POST("/importTemplate", perm("system:user:import"), noRepeat, userH.ImportTemplate)
 			sysUser.POST("/importData", perm("system:user:import"), noRepeat, userH.ImportData)
 			sysUser.GET("/authRole/:userId", perm("system:user:edit"), userH.GetAuthRole)
 			sysUser.PUT("/authRole", perm("system:user:edit"), noRepeat, opLog("用户管理", "5"), userH.UpdateAuthRole)
-			sysUser.GET("/:userId", perm("system:user:query"), userH.GetUserInfoByID)
+			sysUser.GET("/:userId", perm("system:user:query"), middleware.DataScope("dept", "user"), userH.GetUserInfoByID)
 			sysUser.POST("", perm("system:user:add"), noRepeat, opLog("用户管理", "2"), userH.Create)
 			sysUser.PUT("", perm("system:user:edit"), noRepeat, opLog("用户管理", "3"), userH.Update)
 			sysUser.DELETE("/:userIds", perm("system:user:remove"), opLog("用户管理", "4"), userH.Delete)
@@ -256,7 +259,11 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 
 		// ========== 监控 ==========
 		diagAdmin := middleware.RequiresRoles([]string{"admin"}, "OR")
+		auth.GET("/monitor/go_memory/config", diagAdmin, goMemoryH.GetConfig)
+		auth.PUT("/monitor/go_memory/config", diagAdmin, opLog("Go 内存软上限", "3"), goMemoryH.SaveConfig)
 		auth.GET("/monitor/dashboard", perm("monitor:dashboard:query"), monitorH.Dashboard)
+		auth.GET("/monitor/server", perm("monitor:server:query"), monitorH.Server)
+		auth.GET("/monitor/diagnostics/workers", perm("monitor:diagnostics:list"), diagAdmin, diagH.Workers)
 		auth.GET("/monitor/diagnostics/report", perm("monitor:diagnostics:list"), diagAdmin, diagH.Report)
 		auth.GET("/monitor/diagnostics/realtime", perm("monitor:diagnostics:list"), diagAdmin, diagH.Realtime)
 		auth.GET("/monitor/diagnostics/diag-key", perm("monitor:diagnostics:list"), diagAdmin, diagH.GetDiagKey)
@@ -272,10 +279,20 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 		// 数据库行浏览=全库读(含凭据表)，锁超管(对齐 NestJS/Rust #8)；聚合资源指标仍走 monitor:resource:list
 		dbBrowseAdmin := middleware.RequiresRoles([]string{"admin"}, "OR")
 		auth.GET("/monitor/database/tables", dbBrowseAdmin, monitorH.ListTables)
+		auth.GET("/monitor/database/schema-diff", dbBrowseAdmin, monitorH.SchemaDiff)
 		auth.GET("/monitor/database/columns/:tableName", dbBrowseAdmin, monitorH.GetColumns)
 		auth.GET("/monitor/database/indexes/:tableName", dbBrowseAdmin, monitorH.GetIndexes)
 		auth.GET("/monitor/database/data/:tableName", dbBrowseAdmin, monitorH.GetTableData)
 		auth.GET("/monitor/database/create-sql/:tableName", dbBrowseAdmin, monitorH.GetCreateSQL)
+		ch := auth.Group("/monitor/clickhouse")
+		ch.GET("/tables", perm("monitor:clickhouse:list"), chH.Tables)
+		ch.GET("/columns/:tableName", perm("monitor:clickhouse:list"), chH.Columns)
+		ch.GET("/data/:tableName", perm("monitor:clickhouse:list"), chH.Data)
+		ch.GET("/create-sql/:tableName", perm("monitor:clickhouse:list"), chH.CreateSQL)
+		ch.GET("/ddl-content", perm("monitor:clickhouse:list"), chH.DdlContent)
+		ch.GET("/schema-snapshot", perm("monitor:clickhouse:list"), chH.Snapshot)
+		ch.GET("/schema-diff", perm("monitor:clickhouse:list"), chH.Diff)
+		ch.POST("/execute-ddl", perm("monitor:clickhouse:ddl"), chH.Execute)
 		auth.GET("/monitor/resource/table-sizes", perm("monitor:resource:list"), monitorH.GetTableSizes)
 		auth.GET("/monitor/resource/table-sizes/trend", perm("monitor:resource:list"), monitorH.GetTableSizeTrend)
 		auth.GET("/monitor/resource/redis-memory", perm("monitor:resource:list"), monitorH.GetRedisMemory)
@@ -355,7 +372,7 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 	// ========== 定时任务驱动（disable_cron 时不启动；与代理池 cron 一致用 ticker 自驱）==========
 	// mon_job：DB 驱动调度器，分钟桶分布式锁，跨后端恰好执行一次
 	// systemCron：内置固定任务（api 日志清理 / 资源采集），锁 key 用 CronTrackerLock 对齐 NestJS trackWithLock
-	stops := []func(){monitorSvc.DeregisterWorker}
+	stops := []func(){observability.RegisterRoutes(api, auth, db, rds.Client, monitorSvc.ClickHouseDB()), observability.RegisterFrontendRoutes(api, auth, db, monitorSvc.ClickHouseDB()), monitorSvc.DeregisterWorker}
 	if !config.C.App.DisableCron {
 		jobSvc.Start()
 		sysCron := newSystemCron(rds.Client, apiLogSvc, monitorSvc)

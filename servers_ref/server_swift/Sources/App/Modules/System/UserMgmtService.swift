@@ -7,9 +7,7 @@ import Vapor
 extension UserService {
     static let superAdminUserId = 1
 
-    // ===== 列表（含数据权限片段，别名 dept / user2，对齐 NestJS list） =====
-    // 主表 sys_user 别名 `user`，INNER JOIN sys_user user2 ON user.create_by=user2.user_name（数据权限引用创建者），
-    // LEFT JOIN sys_dept dept。GROUP BY user_id，ORDER BY create_time ASC。
+    // 数据权限作用于目标用户及其部门。
     static func list(_ req: Request, _ dto: ReqSysUserList, dataScopeSql: String) async throws -> (rows: [SysUserVO], total: Int) {
         let sql = req.sql
         let tenantId = req.currentTenantId
@@ -41,7 +39,6 @@ extension UserService {
 
         var fromFrag: SQLQueryString = """
              FROM sys_user `user`
-            INNER JOIN sys_user user2 ON `user`.create_by = user2.user_name
             LEFT JOIN sys_dept dept ON `user`.dept_dept_id = dept.dept_id
             """
 
@@ -75,9 +72,9 @@ extension UserService {
     // ===== 详情/选项 =====
 
     // 用户全量信息（含 dept/posts/roles 的 id），用于 one/profile/authRole
-    static func userAllInfo(_ req: Request, userId: Int) async throws -> (user: SysUserVO?, postIds: [Int], roleIds: [Int]) {
+    static func userAllInfo(_ req: Request, userId: Int, dataScopeSql: String = "", selfProfile: Bool = false) async throws -> (user: SysUserVO?, postIds: [Int], roleIds: [Int]) {
         let sql = req.sql
-        let tenantId = req.currentTenantId
+        let tenantId = selfProfile ? nil : req.currentTenantId
         var query: SQLQueryString = """
             SELECT u.user_id AS userId, u.user_name AS userName, u.nick_name AS nickName,
                    u.email, u.phonenumber, u.sex, u.avatar, u.status,
@@ -85,12 +82,13 @@ extension UserService {
                    u.create_by AS createBy, u.create_time AS createTime, u.remark
             FROM sys_user u
             LEFT JOIN sys_dept d ON d.dept_id = u.dept_dept_id AND d.del_flag = '0'
-            WHERE u.user_id = \(bind: userId)
+            WHERE u.user_id = \(bind: userId) AND u.del_flag = '0'
             """
+        if !dataScopeSql.isEmpty { query += SQLQueryString(stringLiteral: " AND \(dataScopeSql)") }
         query += SqlUtil.tenantAnd("u", tenantId)
         query += " LIMIT 1"
         guard var user = try await sql.raw(query).first(decoding: SysUserVO.self) else {
-            return (nil, [], [])
+            throw bizError("NOT_FOUND", lang: req.requestLang)
         }
         if let deptId = user.deptId, let name = user.deptName {
             user.dept = DeptBrief(deptId: deptId, deptName: name)
@@ -99,14 +97,14 @@ extension UserService {
         let posts = try await sql.raw("""
             SELECT p.post_id AS postId, p.post_code AS postCode, p.post_name AS postName, p.post_sort AS postSort, p.status
             FROM sys_user_post up INNER JOIN sys_post p ON p.post_id = up.post_id
-            WHERE up.user_id = \(bind: userId) ORDER BY p.post_sort ASC
+            WHERE up.user_id = \(bind: userId)\(SqlUtil.tenantAnd("p", tenantId)) ORDER BY p.post_sort ASC
             """).all(decoding: SysPostVO.self)
         // 关联角色明细（对齐 NestJS user.roles：sys_user_role → sys_role AND role.del_flag='0'）
         let roles = try await sql.raw("""
             SELECT r.role_id AS roleId, r.role_name AS roleName, r.role_key AS roleKey, r.role_sort AS roleSort,
                    r.status, r.create_by AS createBy, r.create_time AS createTime, r.remark
             FROM sys_user_role ur INNER JOIN sys_role r ON r.role_id = ur.role_id AND r.del_flag = '0'
-            WHERE ur.user_id = \(bind: userId) ORDER BY r.role_sort ASC
+            WHERE ur.user_id = \(bind: userId)\(SqlUtil.tenantAnd("r", tenantId)) ORDER BY r.role_sort ASC
             """).all(decoding: SysRoleVO.self)
         user.posts = posts
         user.roles = roles
@@ -275,14 +273,15 @@ extension UserService {
 
     // authRole：全部角色 + 标记用户已拥有
     static func authRole(_ req: Request, userId: Int) async throws -> (user: SysUserVO?, roles: [SysRoleVO]) {
-        let info = try await userAllInfo(req, userId: userId)
+        let scope = try await AuthzService.buildDataScope(req, deptAlias: "d", userAlias: "u")
+        let info = try await userAllInfo(req, userId: userId, dataScopeSql: scope)
         let assigned = Set(info.roleIds)
         var roles = try await listAllRoles(req)
         for index in roles.indices { roles[index].flag = assigned.contains(roles[index].roleId) }
         return (info.user, roles)
     }
 
-    // 更新本人资料（只更新传入的非 nil 字段，对齐 NestJS updataProfile 的对象展开）。按 userId + 租户过滤。
+    // 更新本人资料；userId 来自已验证登录态，不受浏览租户影响。
     // 不失效登录态（对齐 NestJS：仅 DB 更新，nickName 缓存随 TTL/重登自然刷新）
     static func updateProfile(
         _ req: Request, userId: Int,
@@ -297,7 +296,6 @@ extension UserService {
         if let sex { update += ", sex = \(bind: sex)" }
         if let avatar { update += ", avatar = \(bind: avatar)" }
         update += " WHERE user_id = \(bind: userId)"
-        update += SqlUtil.tenantAnd("sys_user", req.currentTenantId)
         _ = try await req.sql.raw(update).all()
     }
 
@@ -308,8 +306,7 @@ extension UserService {
         }
         if !(try Bcrypt.verify(oldPassword, created: row.password)) { throw apiError("旧密码错误") }
         let hash = try Bcrypt.hash(newPassword, cost: 10)
-        var update: SQLQueryString = "UPDATE sys_user SET password = \(bind: hash), salt = '', update_time = \(bind: utcNowString()) WHERE user_id = \(bind: userId)"
-        update += SqlUtil.tenantAnd("sys_user", req.currentTenantId)
+        let update: SQLQueryString = "UPDATE sys_user SET password = \(bind: hash), salt = '', update_time = \(bind: utcNowString()) WHERE user_id = \(bind: userId)"
         _ = try await req.sql.raw(update).all()
         // 调整密码后强制旧 token 失效（pv 自增），对齐 NestJS 改密码版本号
         try await RedisService.clearUserSessionCache(req.application.redis, userId: userId)

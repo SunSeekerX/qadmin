@@ -65,15 +65,14 @@ public class UserController {
     this.dataScopeHelper = dataScopeHelper;
   }
 
-  // 数据权限片段：deptAlias='sys_user'(被列用户本部门 dept_dept_id) + userAlias='user2'(创建者 user_id)
-  // 对齐 user.controller.ts @DataScope({userAlias:'user2'})，deptAlias 默认 'dept'；片段嵌入 user2 自连接 EXISTS，故 dept 列用外层 sys_user.dept_dept_id 关联
+  // 列表、导出及详情使用相同的目标用户数据范围。
   private String userListDataScopeSql() {
-    return dataScopeHelper.buildDeptScopeSql(AuthHolder.get(), "sys_user.dept_dept_id", "user2.user_id");
+    return dataScopeHelper.buildDeptScopeSql(AuthHolder.get(), "sys_user.dept_dept_id", "sys_user.user_id");
   }
 
   // 分页查询用户列表
   @GetMapping("/list")
-  @DataScope(userAlias = "user2")
+  @DataScope(userAlias = "sys_user")
   @RequiresPermissions("system:user:query")
   public PageTable list(@ModelAttribute UserDto.ReqUserList query,
                         @RequestParam(value = "params[beginTime]", required = false) String beginTime,
@@ -118,7 +117,7 @@ public class UserController {
   @GetMapping("/{userId}")
   @RequiresPermissions("system:user:query")
   public Map<String, Object> one(@PathVariable Integer userId) {
-    User user = userService.userAllInfo(userId);
+    User user = userService.userAllInfo(userId, userListDataScopeSql());
     if (user == null) throw new ApiException("用户不存在或不属于当前租户");
     List<Integer> postIds = userService.getPostIds(userId);
     List<Integer> roleIds = userService.getRoleIds(userId);
@@ -210,6 +209,7 @@ public class UserController {
   @GetMapping("/profile")
   public Map<String, Object> profile() {
     Integer userId = AuthHolder.userId();
+    return com.qadmin.common.TenantContext.runWithTenant(AuthHolder.get().getTenantId(), () -> {
     User user = userService.userAllInfo(userId);
     if (user == null) throw new ApiException("获取用户信息失败");
     // 岗位名拼接：用户岗位 id ∩ 全部岗位
@@ -229,6 +229,7 @@ public class UserController {
     result.put("postGroup", String.join("、", postNames));
     result.put("roleGroup", String.join("、", roleNames));
     return result;
+    });
   }
 
   // 改个人资料
@@ -243,7 +244,7 @@ public class UserController {
   @PutMapping("/profile/updatePwd")
   @RepeatSubmit
   public Object updateSelfPwd(@ModelAttribute UserDto.ReqUpdateSelfPwd dto) {
-    userService.updateSelfPwd(dto, AuthHolder.userName());
+    userService.updateSelfPwd(dto, AuthHolder.userId());
     return com.qadmin.common.Ok.success();
   }
 
@@ -263,7 +264,7 @@ public class UserController {
   // 导出用户（xlsx，status 字典翻译）。@Keep 自写响应流
   @PostMapping("/export")
   @RepeatSubmit
-  @DataScope(userAlias = "user2")
+  @DataScope(userAlias = "sys_user")
   @RequiresPermissions("system:user:export")
   @Keep
   @OperLog(title = "用户管理", businessType = OperLog.BusinessType.EXPORT, isSaveResponseData = false)

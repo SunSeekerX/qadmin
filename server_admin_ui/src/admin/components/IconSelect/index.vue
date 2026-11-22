@@ -1,5 +1,5 @@
 <template>
-  <el-dialog v-model="visible" title="选择图标" width="60%" top="8vh" append-to-body destroy-on-close>
+  <el-dialog v-model="visible" title="选择图标" width="min(960px, 95vw)" append-to-body destroy-on-close class="dialog-tall">
     <el-input v-model="keyword" placeholder="搜索图标名称（当前分类内）" clearable class="mb-3" />
     <el-tabs v-model="activeSet" class="mb-2">
       <el-tab-pane
@@ -9,7 +9,7 @@
         :name="set.prefix"
       />
     </el-tabs>
-    <div ref="gridRef" class="flex h-[58vh] flex-wrap content-start overflow-auto">
+    <div ref="gridRef" class="flex min-h-0 flex-1 flex-wrap content-start overflow-auto">
       <div
         v-for="name in shownNames"
         :key="name"

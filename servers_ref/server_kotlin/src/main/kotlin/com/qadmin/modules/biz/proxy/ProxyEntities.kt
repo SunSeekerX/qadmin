@@ -21,6 +21,8 @@ object ProxyStatus {
 // 代理池表
 @TableName(value = "biz_proxy", autoResultMap = true)
 class ProxyPoolEntity : BaseEntity() {
+    @TableField("tenant_id")
+    var tenantId: Int? = null
     @TableId(value = "id", type = IdType.AUTO)
     var id: Int? = null
     var name: String? = null
@@ -79,6 +81,8 @@ class ProxyPoolEntity : BaseEntity() {
 // 代理分组
 @TableName(value = "biz_proxy_group", autoResultMap = true)
 class ProxyGroupEntity : BaseEntity() {
+    @TableField("tenant_id")
+    var tenantId: Int? = null
     @TableId(value = "id", type = IdType.AUTO)
     var id: Int? = null
     var name: String? = null
@@ -93,6 +97,8 @@ class ProxyGroupEntity : BaseEntity() {
 // 代理-分组关联（程序关联，无外键）
 @TableName("biz_proxy_group_rel")
 class ProxyGroupRelEntity : BaseEntity() {
+    @TableField("tenant_id")
+    var tenantId: Int? = null
     @TableId(value = "id", type = IdType.AUTO)
     var id: Int? = null
 
@@ -106,6 +112,8 @@ class ProxyGroupRelEntity : BaseEntity() {
 // TLS 指纹配置
 @TableName(value = "biz_tls_fingerprint_profile", autoResultMap = true)
 class TlsFingerprintProfileEntity : BaseEntity() {
+    @TableField("tenant_id")
+    var tenantId: Int? = null
     @TableId(value = "id", type = IdType.AUTO)
     var id: Int? = null
     var name: String? = null
@@ -164,6 +172,8 @@ class TlsFingerprintProfileEntity : BaseEntity() {
 // 代理池模块配置（health_check / transport）
 @TableName(value = "biz_proxy_config", autoResultMap = true)
 class ProxyConfigEntity : BaseEntity() {
+    @TableField("tenant_id")
+    var tenantId: Int? = null
     @TableId(value = "id", type = IdType.AUTO)
     var id: Int? = null
 

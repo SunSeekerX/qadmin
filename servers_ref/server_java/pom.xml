@@ -25,9 +25,16 @@
     <jjwt.version>0.12.6</jjwt.version>
     <easyexcel.version>4.0.3</easyexcel.version>
     <hutool.version>5.8.34</hutool.version>
+    <httpclient5.version>5.5</httpclient5.version>
+    <httpcore5.version>5.3.4</httpcore5.version>
   </properties>
 
   <dependencies>
+    <!-- SOCKS 探测使用独立连接和凭据，不修改 JVM 全局 Authenticator。 -->
+    <dependency>
+      <groupId>org.apache.httpcomponents.client5</groupId>
+      <artifactId>httpclient5</artifactId>
+    </dependency>
     <!-- web -->
     <dependency>
       <groupId>org.springframework.boot</groupId>

@@ -8,6 +8,8 @@ import java.util.List;
 // [人工决策-2026-06-28 19:17:54] 原"裸前缀(admin:/sys:/captcha:)"口径与 NestJS 代码不符，统一改为 qadmin: 全前缀对齐真值源
 // worker 注册 key 同样 qadmin: 前缀（与 Go/Rust 同一 hash，供监控页聚合）
 public final class SysRedisKeys {
+  public static final com.qadmin.modules.monitor.frontend.FrontendEngine.Keys FRONTEND = new com.qadmin.modules.monitor.frontend.FrontendEngine.Keys(
+      "qadmin:monitor:frontend:dirty","qadmin:monitor:frontend:revision","qadmin:monitor:frontend:lease","qadmin:monitor:frontend:alert_round","qadmin:monitor:frontend:cleanup_round","qadmin:monitor:frontend:retry","qadmin:monitor:frontend:rollup_errors","qadmin:monitor:frontend:alert_states","qadmin:monitor:frontend:ingest_rate:");
 
   private SysRedisKeys() {}
 

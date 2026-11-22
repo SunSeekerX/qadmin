@@ -1,16 +1,13 @@
 package com.qadmin.biz.proxy;
 
 import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.net.PasswordAuthentication;
-import java.net.Proxy;
-import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -18,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qadmin.biz.proxy.entity.ProxyPool;
+import com.qadmin.common.TenantContext;
 import com.qadmin.biz.proxy.mapper.ProxyPoolMapper;
 import com.qadmin.common.ApiException;
 import com.qadmin.shared.DistributedLock;
@@ -47,14 +45,16 @@ public class ProxyHealthService {
   private final RedisService redis;
   private final DistributedLock lock;
   private final ObjectMapper mapper;
+  private final ProxyTenant tenant;
 
   public ProxyHealthService(ProxyPoolService poolService, ProxyPoolMapper proxyMapper,
-                            RedisService redis, DistributedLock lock, ObjectMapper mapper) {
+                            RedisService redis, DistributedLock lock, ObjectMapper mapper, ProxyTenant tenant) {
     this.poolService = poolService;
     this.proxyMapper = proxyMapper;
     this.redis = redis;
     this.lock = lock;
     this.mapper = mapper;
+    this.tenant = tenant;
   }
 
   // ========== 探测核心 ==========
@@ -70,9 +70,7 @@ public class ProxyHealthService {
 
     java.net.HttpURLConnection conn = null;
     try {
-      Proxy proxy = buildProxy(proxyUrl);
-      URI target = URI.create(HEALTH_CHECK_URL);
-      conn = (java.net.HttpURLConnection) target.toURL().openConnection(proxy);
+      conn = ProxyHttp.open(proxyUrl, HEALTH_CHECK_URL);
       conn.setRequestMethod("HEAD");
       conn.setConnectTimeout(HEALTH_CHECK_TIMEOUT_MS);
       conn.setReadTimeout(HEALTH_CHECK_TIMEOUT_MS);
@@ -98,30 +96,6 @@ public class ProxyHealthService {
     } finally {
       if (conn != null) conn.disconnect();
     }
-  }
-
-  // 构建 Proxy 对象：http(s)→HTTP 代理，socks5/socks5h/socks5+tls→SOCKS 代理；带凭据时设全局 Authenticator
-  private Proxy buildProxy(String proxyUrl) {
-    URI u = URI.create(proxyUrl);
-    String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase();
-    String host = u.getHost();
-    int port = u.getPort();
-    if (u.getUserInfo() != null) {
-      String[] parts = u.getUserInfo().split(":", 2);
-      String user = parts[0];
-      String pass = parts.length > 1 ? parts[1] : "";
-      // JDK 全局 Authenticator（HTTP 代理用）；SOCKS 凭据 JDK 通过 java.net.socks.username/password 读不到 per-conn，尽力
-      java.net.Authenticator.setDefault(new java.net.Authenticator() {
-        @Override
-        protected PasswordAuthentication getPasswordAuthentication() {
-          return new PasswordAuthentication(user, pass.toCharArray());
-        }
-      });
-    }
-    if (scheme.startsWith("socks")) {
-      return new Proxy(Proxy.Type.SOCKS, new InetSocketAddress(host, port));
-    }
-    return new Proxy(Proxy.Type.HTTP, new InetSocketAddress(host, port));
   }
 
   private String maskUrl(String url) {
@@ -155,12 +129,10 @@ public class ProxyHealthService {
   // 定时全量健康检查：每 2 分钟，分布式锁 leader（对齐 NestJS @Cron('0 */2 * * * *')）
   @Scheduled(cron = "0 */2 * * * *")
   public void cronCheckAllProxies() {
-    Map<String, Object> cfg = poolService.getHealthCheckConfig();
-    if (!Boolean.TRUE.equals(cfg.get("cronEnabled"))) return;
     String token = lock.tryAcquire(ProxyPoolKeys.HEALTH_CHECK_LOCK, 120_000L);
     if (token == null) return;
     try {
-      checkAllProxies();
+      TenantContext.runIgnore(() -> checkAllProxies(true));
     } catch (Exception e) {
       log.error("[proxy] 定时健康检查失败", e);
     } finally {
@@ -170,14 +142,21 @@ public class ProxyHealthService {
 
   // 检查所有启用代理（并发探测）
   public void checkAllProxies() {
+    checkAllProxies(false);
+  }
+
+  private void checkAllProxies(boolean cronOnly) {
     List<ProxyPool> proxies = proxyMapper.selectList(new QueryWrapper<ProxyPool>().eq("status", 1));
+    Set<Integer> disabled = cronOnly ? poolService.disabledHealthTenants() : Set.of();
     if (proxies.isEmpty()) return;
     log.info("[proxy] 开始健康检查，共 {} 个代理", proxies.size());
     ExecutorService pool = Executors.newFixedThreadPool(Math.min(CONCURRENCY, proxies.size()));
     try {
       List<Future<?>> futures = new ArrayList<>();
       for (ProxyPool proxy : proxies) {
-        futures.add(pool.submit(() -> {
+        int tenantId = tenant.effectiveTenant(proxy.getTenantId());
+        if (disabled.contains(tenantId)) continue;
+        futures.add(pool.submit(() -> TenantContext.runWithTenant(tenantId, () -> {
           Map<String, Object> result = probe(proxy.getUrl());
           boolean healthy = Boolean.TRUE.equals(result.get("healthy"));
           poolService.onHealthChanged(proxy.getId(), healthy);
@@ -186,7 +165,8 @@ public class ProxyHealthService {
           } catch (Exception e) {
             log.error("[proxy] 记录健康检查历史失败 id={}", proxy.getId(), e);
           }
-        }));
+          return null;
+        })));
       }
       for (Future<?> f : futures) {
         try { f.get(); } catch (Exception e) { log.error("[proxy] 健康检查任务异常", e); }
@@ -360,8 +340,7 @@ public class ProxyHealthService {
   private HttpGetResult getViaProxy(String proxyUrl, String targetUrl, int timeoutMs) throws IOException {
     java.net.HttpURLConnection conn = null;
     try {
-      Proxy proxy = buildProxy(proxyUrl);
-      conn = (java.net.HttpURLConnection) URI.create(targetUrl).toURL().openConnection(proxy);
+      conn = ProxyHttp.open(proxyUrl, targetUrl);
       conn.setRequestMethod("GET");
       conn.setConnectTimeout(timeoutMs);
       conn.setReadTimeout(timeoutMs);
@@ -413,6 +392,7 @@ public class ProxyHealthService {
   }
 
   public List<Map<String, Object>> getHealthHistory(Integer proxyId) {
+    poolService.requireProxy(proxyId);
     List<String> list = redis.lRange(ProxyPoolKeys.healthHistory(proxyId), 0, -1);
     List<Map<String, Object>> result = new ArrayList<>();
     if (list == null) return result;
@@ -429,6 +409,7 @@ public class ProxyHealthService {
   }
 
   public void clearHealthHistory(Integer proxyId) {
+    poolService.requireProxy(proxyId);
     redis.delete(ProxyPoolKeys.healthHistory(proxyId));
   }
 }

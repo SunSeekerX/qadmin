@@ -13,9 +13,11 @@ import * as https from 'https'
 
 import { WORKER_ID } from 'src/common/worker'
 import { parseBizTime } from 'src/common/env'
+import * as tenantContext from 'src/common/tenant_context'
+import { bizError } from 'src/common/i18n/error_code'
 import { attachRedisConnLog } from 'src/common/redis_conn_log'
 import { DistributedLockService } from 'src/shared/distributed_lock.service'
-import * as proxyPool from 'src/modules_biz_shared/proxy_pool'
+import * as proxyPool from './shared'
 import * as proxyEntities from './proxy.entities'
 import * as proxyDtos from './proxy.dto'
 import * as proxyRedisKeys from './proxy_redis_keys'
@@ -33,6 +35,10 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
 
   // ========== L1 内存缓存 ==========
   private proxyConfigs = new Map<number, proxyPool.ProxyStaticConfig>()
+  private tenantProxyIds = new Map<number, Set<number>>()
+  private tenantGroupIds = new Map<number, Set<number>>()
+  private proxyStateKeys = new Map<number, Set<string>>()
+  private groupRouteKeys = new Map<number, Set<string>>()
   private routeTable = new Map<string, proxyPoolCore.RouteEntry>()           // "groupId:contextKey"
   private fallbackTable = new Map<number, proxyPoolCore.RouteEntry>()        // groupId
   private proxyStates = new Map<string, proxyPoolCore.ProxyRuntimeState>()   // "proxyId:contextKey"
@@ -42,10 +48,10 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   // 分组→代理ID缓存（从 Redis/MySQL 加载）
   private groupProxyIds = new Map<number, Set<number>>()
   // 分组配置缓存
-  private groupConfigs = new Map<number, { id: number; name: string; status: number; transportConfig?: proxyPool.TransportConfig }>()
+  private groupConfigs = new Map<number, { id: number; tenantId: number; name: string; status: number; transportConfig?: proxyPool.TransportConfig }>()
 
   // 传输层配置缓存（三级: 全局 / 分组 / 代理）
-  private globalTransportConfig: proxyPool.TransportConfig = {}
+  private tenantTransportConfigs = new Map<number, proxyPool.TransportConfig>()
   private groupTransportConfigs = new Map<number, proxyPool.TransportConfig>()
   private proxyTransportConfigs = new Map<number, proxyPool.TransportConfig>()
 
@@ -82,6 +88,59 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     private tlsFingerprintService: TlsFingerprintService,
   ) { super() }
 
+  private tenantWhere(): { tenantId?: number } {
+    if (!tenantContext.isEnabled() || tenantContext.isIgnore()) return {}
+    return { tenantId: tenantContext.getRequiredTenantId() }
+  }
+
+  private canAccessTenant(tenantId = 0): boolean {
+    const current = this.tenantWhere().tenantId
+    return current === undefined || current === tenantId
+  }
+
+  private addIndex<K, V>(index: Map<K, Set<V>>, key: K, value: V): void {
+    let values = index.get(key)
+    if (!values) index.set(key, values = new Set())
+    values.add(value)
+  }
+
+  private setProxyConfig(id: number, config: proxyPool.ProxyStaticConfig): void {
+    const old = this.proxyConfigs.get(id)
+    if (old) this.tenantProxyIds.get(old.tenantId)?.delete(id)
+    this.proxyConfigs.set(id, config)
+    this.addIndex(this.tenantProxyIds, config.tenantId, id)
+  }
+
+  private setGroupConfig(group: { id: number; tenantId: number; name: string; status: number; transportConfig?: proxyPool.TransportConfig }): void {
+    const old = this.groupConfigs.get(group.id)
+    if (old) this.tenantGroupIds.get(old.tenantId)?.delete(group.id)
+    this.groupConfigs.set(group.id, group)
+    this.addIndex(this.tenantGroupIds, group.tenantId, group.id)
+  }
+
+  private setProxyState(key: string, state: proxyPoolCore.ProxyRuntimeState): void {
+    this.proxyStates.set(key, state)
+    this.addIndex(this.proxyStateKeys, state.proxyId, key)
+  }
+
+  private deleteProxyState(key: string): void {
+    const state = this.proxyStates.get(key)
+    if (state) this.proxyStateKeys.get(state.proxyId)?.delete(key)
+    this.proxyStates.delete(key)
+  }
+
+  private async findGroupById(id: number): Promise<proxyEntities.ProxyGroup> {
+    const group = await this.groupRepo.findOneBy({ id, ...this.tenantWhere() })
+    if (!group) throw bizError('NOT_FOUND')
+    return group
+  }
+
+  private async validateProxyReferences(dto: proxyDtos.CreateProxyDto | proxyDtos.UpdateProxyDto): Promise<void> {
+    if (dto.backupProxyId) await this.findById(dto.backupProxyId)
+    const profileId = dto.transportConfig?.tlsFingerprintProfileId
+    if (profileId && profileId > 0 && !(await this.tlsFingerprintService.findById(profileId))) throw bizError('NOT_FOUND')
+  }
+
   async onModuleInit() {
     await this.loadFromDatabase()
     await this.loadGlobalTransportConfig()
@@ -112,8 +171,10 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     ])
 
     this.proxyConfigs.clear()
+    this.tenantProxyIds.clear()
     this.groupProxyIds.clear()
     this.groupConfigs.clear()
+    this.tenantGroupIds.clear()
 
     // 先构建 proxyId → groupIds 映射
     const proxyGroupMap = new Map<number, number[]>()
@@ -126,13 +187,13 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
 
     this.proxyTransportConfigs.clear()
     for (const p of proxies) {
-      this.proxyConfigs.set(p.id, this.buildStaticConfig(p, proxyGroupMap.get(p.id) ?? []))
+      this.setProxyConfig(p.id, this.buildStaticConfig(p, proxyGroupMap.get(p.id) ?? []))
       if (p.transportConfig) this.proxyTransportConfigs.set(p.id, p.transportConfig)
     }
 
     this.groupTransportConfigs.clear()
     for (const g of groups) {
-      this.groupConfigs.set(g.id, { id: g.id, name: g.name, status: g.status, transportConfig: g.transportConfig ?? undefined })
+      this.setGroupConfig({ id: g.id, tenantId: g.tenantId, name: g.name, status: g.status, transportConfig: g.transportConfig ?? undefined })
       if (g.transportConfig) this.groupTransportConfigs.set(g.id, g.transportConfig)
     }
 
@@ -185,6 +246,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   // 从 Redis 恢复运行时状态（Worker 分片 Hash 格式）
   private async restoreRuntimeStates(): Promise<void> {
     this.proxyStates.clear()
+    this.proxyStateKeys.clear()
     let restored = 0
 
     // SCAN Redis proxy:stats:* (Hash key，每个 field = SHARD_ID)
@@ -235,8 +297,8 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
               newest.weight = proxyPoolCore.computeDynamicWeight(config.baseWeight, newest, aggregated)
             }
           }
-          this.redis.expire(key, 120).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
-          this.proxyStates.set(`${proxyId}:${contextKey}`, newest)
+          await this.redis.eval(proxyRedisKeys.WRITE_STATS_LUA, 2, key, proxyRedisKeys.ProxyPoolKeys.statsKeys(proxyId), '', '', proxyRedisKeys.ProxyPoolKeyTTL.STATS)
+          this.setProxyState(`${proxyId}:${contextKey}`, newest)
           restored++
         } catch (e) {
           this.logger.warn(e instanceof Error ? `恢复运行态失败 ${key}: ${e.message}\n${e.stack || e.message}` : String(e))
@@ -285,21 +347,25 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     ])
 
     this.proxyConfigs.clear()
+    this.tenantProxyIds.clear()
     this.proxyTransportConfigs.clear()
     for (const [id, json] of Object.entries(configsRaw)) {
       try {
         const config: proxyPool.ProxyStaticConfig = JSON.parse(json)
-        this.proxyConfigs.set(Number(id), config)
+        config.tenantId ??= 0
+        this.setProxyConfig(Number(id), config)
         if (config.transportConfig) this.proxyTransportConfigs.set(Number(id), config.transportConfig)
       } catch (e) { this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)) }
     }
 
     this.groupConfigs.clear()
+    this.tenantGroupIds.clear()
     this.groupTransportConfigs.clear()
     for (const [id, json] of Object.entries(groupsRaw)) {
       try {
         const parsed = JSON.parse(json)
-        this.groupConfigs.set(Number(id), parsed)
+        parsed.tenantId ??= 0
+        this.setGroupConfig({ ...parsed, id: Number(id) })
         if (parsed.transportConfig) this.groupTransportConfigs.set(Number(id), parsed.transportConfig)
       } catch (e) { this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)) }
     }
@@ -350,7 +416,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
 
       // 本地 GC：120s 无活跃的僵尸状态（覆盖 Redis key 已 TTL 过期、SCAN 看不到的情况）
       if (now - state.lastActive > 120_000) {
-        this.proxyStates.delete(stateKey)
+        this.deleteProxyState(stateKey)
         this.statsDirty.delete(stateKey)
         this.rebuildProxyRouteEntries(state.proxyId, state.contextKey)
         continue
@@ -410,6 +476,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   // Step 2: context 状态叠加 → routeTable
   private rebuildAllContextRouteTables(): void {
     this.routeTable.clear()
+    this.groupRouteKeys.clear()
 
     // 收集所有已知的 contextKey
     const contextKeys = new Set<string>()
@@ -444,17 +511,20 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     const key = `${groupId}:${contextKey}`
     if (proxies.length > 0) {
       this.routeTable.set(key, proxyPoolCore.buildRouteEntry(proxies))
+      this.addIndex(this.groupRouteKeys, groupId, key)
     } else {
       this.routeTable.delete(key)
+      this.groupRouteKeys.get(groupId)?.delete(key)
     }
   }
 
   // 获取分组内可参与路由的代理（status=启用 + isHealthy=true）
-  private getGroupEligibleProxies(_groupId: number, proxyIds: Set<number>): proxyPool.ProxyStaticConfig[] {
+  private getGroupEligibleProxies(groupId: number, proxyIds: Set<number>): proxyPool.ProxyStaticConfig[] {
     const result: proxyPool.ProxyStaticConfig[] = []
     for (const id of proxyIds) {
       const config = this.proxyConfigs.get(id)
       if (!config) continue
+      if (config.tenantId !== this.groupConfigs.get(groupId)?.tenantId) continue
       if (config.status !== proxyEntities.ProxyStatus.ENABLED) continue
       if (!config.isHealthy) continue
       result.push(config)
@@ -503,6 +573,8 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     if (!proxyPool.validateContextKey(contextKey)) throw new Error(`Invalid contextKey: ${contextKey}`)
 
     if (groupId) {
+      const group = this.groupConfigs.get(groupId)
+      if (!group || !this.canAccessTenant(group.tenantId)) return []
       const entry = this.routeTable.get(`${groupId}:${contextKey}`) ?? this.fallbackTable.get(groupId)
       if (!entry) return []
       // 优先排除 half_open 代理（探测主要通过 sampleProxy/getProxy 触发）
@@ -527,7 +599,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     // 无分组约束：返回所有启用+健康的代理
     const result: proxyPool.ReadonlyProxy[] = []
     const halfOpenFallback: proxyPool.ReadonlyProxy[] = []
-    for (const config of this.proxyConfigs.values()) {
+    for (const config of this.getAllProxyConfigs()) {
       if (config.status !== proxyEntities.ProxyStatus.ENABLED || !config.isHealthy) continue
       const state = this.proxyStates.get(`${config.id}:${contextKey}`)
       const proxy = proxyPoolCore.buildReadonlyProxy(config, state)
@@ -549,6 +621,8 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     if (!proxyPool.validateContextKey(contextKey)) throw new Error(`Invalid contextKey: ${contextKey}`)
 
     if (groupId) {
+      const group = this.groupConfigs.get(groupId)
+      if (!group || !this.canAccessTenant(group.tenantId)) return null
       const entry = this.routeTable.get(`${groupId}:${contextKey}`) ?? this.fallbackTable.get(groupId)
       if (!entry || entry.proxies.length === 0) return null
       return this.sampleFromEntry(entry, contextKey)
@@ -655,7 +729,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     if (!proxyPool.validateContextKey(contextKey)) throw new Error(`Invalid contextKey: ${contextKey}`)
 
     const config = this.proxyConfigs.get(proxyId)
-    if (!config) return null
+    if (!config || !this.canAccessTenant(config.tenantId)) return null
 
     const state = this.proxyStates.get(`${proxyId}:${contextKey}`)
     // half_open 时尝试获取分布式探测权
@@ -684,7 +758,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
 
     if (!state) {
       state = new proxyPoolCore.ProxyRuntimeState(proxyId, contextKey)
-      this.proxyStates.set(stateKey, state)
+      this.setProxyState(stateKey, state)
     }
 
     const oldWeight = state.weight
@@ -714,7 +788,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     // ClickHouse ring buffer: 请求级明细（ok/et 按传输层口径，业务 4xx/5xx 记为已送达 ok）
     if (this.requestLogRing.length < this.REQUEST_LOG_RING_LIMIT) {
       const et = transportOk ? 'ok' : (resolvedErrorType || 'other')
-      this.requestLogRing.push({ t: Date.now(), pid: proxyId, ctx: contextKey, ok: transportOk ? 1 : 0, ms: latencyMs, et })
+      this.requestLogRing.push({ t: Date.now(), tid: config.tenantId, pid: proxyId, ctx: contextKey, ok: transportOk ? 1 : 0, ms: latencyMs, et })
     }
 
     // MySQL 增量累加（successes 按传输层口径，与熔断/权重一致，避免统计与调度分裂）
@@ -764,9 +838,14 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   }
 
   // 记录代理切换事件（纯内存 buffer，定时 flush 到 ClickHouse）
-  recordProxySwitch(event: Omit<proxyPool.ProxySwitchLogEntry, 'eventTime'>): void {
+  recordProxySwitch(event: Omit<proxyPool.ProxySwitchLogEntry, 'eventTime' | 'tenantId'>): void {
     if (this.switchLogBuffer.length >= this.SWITCH_LOG_BUFFER_LIMIT) return
-    this.switchLogBuffer.push({ eventTime: new Date().toISOString(), ...event })
+    const from = this.proxyConfigs.get(event.proxyIdFrom)
+    const to = this.proxyConfigs.get(event.proxyIdTo)
+    if (from && to && from.tenantId !== to.tenantId) throw bizError('FORBIDDEN')
+    const tenantId = from?.tenantId ?? to?.tenantId ?? tenantContext.getRequiredTenantId()
+    if (!this.canAccessTenant(tenantId)) throw bizError('FORBIDDEN')
+    this.switchLogBuffer.push({ eventTime: new Date().toISOString(), ...event, tenantId })
   }
 
   // 仅释放 probe 占位，不影响熔断器状态（SSRF/cancel 等非正常退出路径）
@@ -794,21 +873,24 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   // ========== 对外接口：静态配置查询（不涉及 per-context） ==========
 
   getProxyConfig(proxyId: number): proxyPool.ProxyStaticConfig | null {
-    return this.proxyConfigs.get(proxyId) ?? null
+    const config = this.proxyConfigs.get(proxyId)
+    return config && this.canAccessTenant(config.tenantId) ? config : null
   }
 
   getEnabledProxyConfigs(): proxyPool.ProxyStaticConfig[] {
-    return Array.from(this.proxyConfigs.values()).filter(p => p.status === proxyEntities.ProxyStatus.ENABLED)
+    return this.getAllProxyConfigs().filter(p => p.status === proxyEntities.ProxyStatus.ENABLED)
   }
 
   getAllProxyConfigs(): proxyPool.ProxyStaticConfig[] {
-    return Array.from(this.proxyConfigs.values())
+    const tenantId = this.tenantWhere().tenantId
+    if (tenantId === undefined) return Array.from(this.proxyConfigs.values())
+    return Array.from(this.tenantProxyIds.get(tenantId) ?? [], id => this.proxyConfigs.get(id)!).filter(Boolean)
   }
 
   // 已到期且配置了回退的代理（expiresAt<now 且 fallbackMode!='none'），供 upstream 域回退绑定账号
   getExpiredProxies(nowMs: number): proxyPool.ExpiredProxyFallback[] {
     const result: proxyPool.ExpiredProxyFallback[] = []
-    for (const config of this.proxyConfigs.values()) {
+    for (const config of this.getAllProxyConfigs()) {
       if (config.fallbackMode === 'none') continue
       if (config.expiresAtMs === undefined || config.expiresAtMs >= nowMs) continue
       result.push({ id: config.id, fallbackMode: config.fallbackMode, backupProxyId: config.backupProxyId })
@@ -819,7 +901,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   // 即将到期代理数（now < expiresAt <= now + expiryWarnDays，供告警/展示）
   countExpiringSoon(nowMs: number): number {
     let count = 0
-    for (const config of this.proxyConfigs.values()) {
+    for (const config of this.getAllProxyConfigs()) {
       if (config.expiryWarnDays <= 0 || config.expiresAtMs === undefined) continue
       if (config.expiresAtMs <= nowMs) continue
       if (config.expiresAtMs <= nowMs + config.expiryWarnDays * 86400_000) count++
@@ -895,9 +977,10 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   }
 
   async create(dto: proxyDtos.CreateProxyDto): Promise<proxyEntities.ProxyPool> {
+    await this.validateProxyReferences(dto)
     const { name, url, baseWeight, tier, transportConfig } = dto
     const params = { name, url, baseWeight, tier, transportConfig: transportConfig ? this.sanitizeTransportConfig(transportConfig) : undefined, ...this.normalizeExpiryParams(dto) }
-    const saved = await this.proxyRepo.save(this.proxyRepo.create({ createTime: new Date(), updateTime: new Date(), ...params }))
+    const saved = await this.proxyRepo.save(this.proxyRepo.create({ createTime: new Date(), updateTime: new Date(), ...params, tenantId: tenantContext.getRequiredTenantId() }))
     await this.reloadProxyConfig(saved.id)
     await this.syncSingleProxyToRedis(saved.id)
     this.rebuildAllRouteTables()
@@ -927,7 +1010,8 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     if (!validItems.length) return { created: 0, failed: errors.length, createdIds: [], errors }
 
     const now = new Date()
-    const entities = validItems.map(item => this.proxyRepo.create({ createTime: now, updateTime: now, ...item }))
+    const tenantId = tenantContext.getRequiredTenantId()
+    const entities = validItems.map(item => this.proxyRepo.create({ createTime: now, updateTime: now, ...item, tenantId }))
     const saved = await this.proxyRepo.save(entities)
     for (const p of saved) await this.reloadProxyConfig(p.id)
     // 增量写入新代理配置（不清理已有数据，与 create 单个模式一致）
@@ -943,6 +1027,8 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   }
 
   async update(id: number, dto: proxyDtos.UpdateProxyDto): Promise<proxyEntities.ProxyPool> {
+    await this.findById(id)
+    await this.validateProxyReferences(dto)
     const { name, url, status, baseWeight, tier, transportConfig } = dto
     const params: Partial<proxyEntities.ProxyPool> = {}
     if (name !== undefined) params.name = name
@@ -953,19 +1039,20 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     if (transportConfig !== undefined) params.transportConfig = this.sanitizeTransportConfig(transportConfig)
     this.invalidateProxyAgents(id)
     // 到期字段含可空列(expiresAt/backupProxyId 置 null 表清除)，并入 update 形状（TypeORM 允许 null）
-    await this.proxyRepo.update(id, { ...params, ...this.normalizeExpiryParams(dto), updateTime: new Date() })
+    await this.proxyRepo.update({ id, ...this.tenantWhere() }, { ...params, ...this.normalizeExpiryParams(dto), updateTime: new Date() })
     await this.reloadProxyConfig(id)
     await this.syncSingleProxyToRedis(id)
     this.rebuildAllRouteTables()
     await this.publishConfigChanged()
-    return this.proxyRepo.findOne({ where: { id } })
+    return this.findById(id)
   }
 
   async delete(id: number): Promise<void> {
     await this.withGroupWriteLock(async () => {
+      await this.findById(id)
       this.removeProxyFromMemory(id)
-      await this.relRepo.delete({ proxyId: id })
-      await this.proxyRepo.delete(id)
+      await this.relRepo.delete({ proxyId: id, ...this.tenantWhere() })
+      await this.proxyRepo.delete({ id, ...this.tenantWhere() })
       await this.redis.hdel(proxyRedisKeys.ProxyPoolKeys.configs, String(id))
       this.rebuildAllRouteTables()
       await this.publishConfigChanged()
@@ -974,9 +1061,12 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
 
   async deleteMany(ids: number[]): Promise<void> {
     await this.withGroupWriteLock(async () => {
+      const uniqueIds = [...new Set(ids)]
+      const records = await this.proxyRepo.findBy({ id: In(uniqueIds), ...this.tenantWhere() })
+      if (records.length !== uniqueIds.length) throw bizError('NOT_FOUND')
       for (const id of ids) this.removeProxyFromMemory(id)
-      await this.relRepo.delete({ proxyId: In(ids) })
-      await this.proxyRepo.delete(ids)
+      await this.relRepo.delete({ proxyId: In(ids), ...this.tenantWhere() })
+      await this.proxyRepo.delete({ id: In(ids), ...this.tenantWhere() })
       const pipeline = this.redis.pipeline()
       for (const id of ids) pipeline.hdel(proxyRedisKeys.ProxyPoolKeys.configs, String(id))
       await pipeline.exec()
@@ -987,9 +1077,9 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
 
   async getInitData(healthService: { getConfig(): any }) {
     const [proxies, groups, rels] = await Promise.all([
-      this.proxyRepo.find({ order: { id: 'DESC' } }),
-      this.groupRepo.find({ order: { sort: 'ASC', id: 'ASC' } }),
-      this.relRepo.find(),
+      this.proxyRepo.find({ where: this.tenantWhere(), order: { id: 'DESC' } }),
+      this.groupRepo.find({ where: this.tenantWhere(), order: { sort: 'ASC', id: 'ASC' } }),
+      this.relRepo.find({ where: this.tenantWhere() }),
     ])
     const proxyGroups: Record<number, number[]> = {}
     for (const rel of rels) {
@@ -1001,13 +1091,13 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
       groups: { rows: groups },
       proxyGroups,
       healthCheckConfig: healthService.getConfig(),
-      transportConfig: this.globalTransportConfig,
+      transportConfig: this.getTransportConfig(),
     }
   }
 
   async findAll(query: { name?: string; status?: proxyEntities.ProxyStatus; isHealthy?: number; pageNum?: number; pageSize?: number }): Promise<{ list: proxyEntities.ProxyPool[]; total: number }> {
     const { name, status, isHealthy, pageNum, pageSize } = query
-    const where: any = {}
+    const where: any = this.tenantWhere()
     if (name) where.name = Like(`%${name}%`)
     if (status !== undefined) where.status = status
     if (isHealthy !== undefined) where.isHealthy = isHealthy
@@ -1022,7 +1112,9 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   }
 
   async findById(id: number): Promise<proxyEntities.ProxyPool> {
-    return this.proxyRepo.findOne({ where: { id } })
+    const proxy = await this.proxyRepo.findOneBy({ id, ...this.tenantWhere() })
+    if (!proxy) throw bizError('NOT_FOUND')
+    return proxy
   }
 
   // 重新加载单个代理配置到 L1
@@ -1033,7 +1125,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     const rels = await this.relRepo.find({ where: { proxyId: id } })
     const groupIds = rels.map(r => r.groupId)
 
-    this.proxyConfigs.set(id, this.buildStaticConfig(p, groupIds))
+    this.setProxyConfig(id, this.buildStaticConfig(p, groupIds))
     if (p.transportConfig) {
       this.proxyTransportConfigs.set(id, p.transportConfig)
     } else {
@@ -1044,7 +1136,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   // 实体 → 静态配置（loadFromDatabase 和 reloadProxyConfig 共用，含到期回退字段）
   private buildStaticConfig(p: proxyEntities.ProxyPool, groupIds: number[]): proxyPool.ProxyStaticConfig {
     return {
-      id: p.id, name: p.name, url: p.url, status: p.status,
+      id: p.id, tenantId: p.tenantId, name: p.name, url: p.url, status: p.status,
       isHealthy: p.isHealthy === 1,
       baseWeight: p.baseWeight ?? 30,
       tier: p.tier ?? 3,
@@ -1069,15 +1161,16 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   // 从内存移除代理
   private removeProxyFromMemory(id: number): void {
     this.invalidateProxyAgents(id)
+    const config = this.proxyConfigs.get(id)
+    if (config) this.tenantProxyIds.get(config.tenantId)?.delete(id)
     this.proxyConfigs.delete(id)
     this.proxyTransportConfigs.delete(id)
     // 清理运行态
-    for (const key of this.proxyStates.keys()) {
-      if (key.startsWith(`${id}:`)) {
-        this.proxyStates.delete(key)
-        this.statsDirty.delete(key)
-      }
+    for (const key of this.proxyStateKeys.get(id) ?? []) {
+      this.deleteProxyState(key)
+      this.statsDirty.delete(key)
     }
+    this.proxyStateKeys.delete(id)
     // 从分组缓存移除
     for (const proxyIds of this.groupProxyIds.values()) proxyIds.delete(id)
   }
@@ -1091,8 +1184,8 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     const proxyId = Number(stateKey.slice(0, colonIdx))
     const contextKey = stateKey.slice(colonIdx + 1)
     const statsKey = proxyRedisKeys.ProxyPoolKeys.stats(proxyId, contextKey)
-    this.redis.hset(statsKey, SHARD_ID, state.serialize()).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
-    this.redis.expire(statsKey, 120).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
+    this.redis.eval(proxyRedisKeys.WRITE_STATS_LUA, 2, statsKey, proxyRedisKeys.ProxyPoolKeys.statsKeys(proxyId), SHARD_ID, state.serialize(), proxyRedisKeys.ProxyPoolKeyTTL.STATS)
+      .catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
   }
 
   // 5s → Redis (L2) Worker 分片写入 + 读回所有分片聚合
@@ -1113,8 +1206,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
           if (!state) continue
           const colonIdx = stateKey.indexOf(':')
           const statsKey = proxyRedisKeys.ProxyPoolKeys.stats(Number(stateKey.slice(0, colonIdx)), stateKey.slice(colonIdx + 1))
-          writePipeline.hset(statsKey, SHARD_ID, state.serialize())
-          writePipeline.expire(statsKey, 120)
+          writePipeline.eval(proxyRedisKeys.WRITE_STATS_LUA, 2, statsKey, proxyRedisKeys.ProxyPoolKeys.statsKeys(state.proxyId), SHARD_ID, state.serialize(), proxyRedisKeys.ProxyPoolKeyTTL.STATS)
         }
         await writePipeline.exec()
       }
@@ -1171,7 +1263,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
             if (activeStates.length === 0) {
               // 所有分片 >30s 无活跃：只清本地，Redis key 由 TTL 自然过期
               if (this.proxyStates.has(stateKey)) {
-                this.proxyStates.delete(stateKey)
+                this.deleteProxyState(stateKey)
                 this.statsDirty.delete(stateKey)
                 for (const groupId of config.groupIds) this.rebuildContextRouteEntry(groupId, contextKey)
               }
@@ -1182,7 +1274,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
             if (!local) {
               // 本 Worker 无该 key：取最近活跃的分片作为基础，然后聚合所有分片的全局视图
               const newest = activeStates.reduce((a, b) => a.lastActive > b.lastActive ? a : b)
-              this.proxyStates.set(stateKey, newest)
+              this.setProxyState(stateKey, newest)
               // 聚合熔断器/慢启动/权重（和已有 context 相同的逻辑）
               const severity = { closed: 0, half_open: 1, open: 2 } as const
               for (const s of activeStates) {
@@ -1239,8 +1331,14 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
 
   // 三级配置解析: 全局 ← 分组 ← 代理
   private resolveEffectiveConfig(proxyId?: number, groupId?: number): Required<proxyPool.TransportConfig> {
+    const proxy = proxyId ? this.proxyConfigs.get(proxyId) : undefined
+    const group = groupId ? this.groupConfigs.get(groupId) : undefined
+    if (proxyId && (!proxy || !this.canAccessTenant(proxy.tenantId))) throw bizError('NOT_FOUND')
+    if (groupId && (!group || !this.canAccessTenant(group.tenantId))) throw bizError('NOT_FOUND')
+    if (tenantContext.isEnabled() && proxy && group && proxy.tenantId !== group.tenantId) throw bizError('NOT_FOUND')
+    const tenantId = tenantContext.isEnabled() ? (proxy?.tenantId ?? group?.tenantId ?? tenantContext.getRequiredTenantId()) : 0
     return proxyPoolCore.resolveTransportConfig(
-      this.globalTransportConfig,
+      this.tenantTransportConfigs.get(tenantId),
       groupId ? this.groupTransportConfigs.get(groupId) : undefined,
       proxyId ? this.proxyTransportConfigs.get(proxyId) : undefined,
     )
@@ -1251,7 +1349,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   }
 
   private makeAgentCacheKey(proxyUrl: string, proxyId?: number, groupId?: number): string {
-    return proxyId != null ? `${proxyId}:${groupId ?? 0}` : `url:${proxyUrl}`
+    return proxyId != null ? `${proxyId}:${groupId ?? 0}` : `${tenantContext.getRequiredTenantId()}:url:${proxyUrl}`
   }
 
   getProxyAgent(proxyUrl: string, proxyId?: number, groupId?: number): HttpsProxyAgent<string> | SocksProxyAgent | https.Agent {
@@ -1434,30 +1532,32 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   // ========== 全局传输配置 CRUD ==========
 
   private async loadGlobalTransportConfig(): Promise<void> {
-    const row = await this.configRepo.findOne({ where: { configKey: 'transport' } })
-    this.globalTransportConfig = (row?.configJson as proxyPool.TransportConfig) ?? {}
+    const rows = await tenantContext.runIgnore(() => this.configRepo.find({ where: { configKey: 'transport' } }))
+    this.tenantTransportConfigs = new Map(rows.map(row => [row.tenantId, (row.configJson as proxyPool.TransportConfig) ?? {}]))
   }
 
   getTransportConfig(): proxyPool.TransportConfig {
-    return { ...this.globalTransportConfig }
+    return { ...this.tenantTransportConfigs.get(tenantContext.isEnabled() ? tenantContext.getRequiredTenantId() : 0) }
   }
 
   async updateTransportConfig(partial: Partial<proxyPool.TransportConfig>): Promise<proxyPool.TransportConfig> {
-    const raw = { ...this.globalTransportConfig, ...partial }
+    const tenantId = tenantContext.isEnabled() ? tenantContext.getRequiredTenantId() : 0
+    const raw = { ...this.tenantTransportConfigs.get(tenantId), ...partial }
+    if (raw.tlsFingerprintProfileId && raw.tlsFingerprintProfileId > 0 && !(await this.tlsFingerprintService.findById(raw.tlsFingerprintProfileId))) throw bizError('NOT_FOUND')
     const merged: proxyPool.TransportConfig = {}
     for (const [k, v] of Object.entries(raw)) {
       if (v !== null && v !== undefined) (merged as Record<string, unknown>)[k] = v
     }
-    let row = await this.configRepo.findOne({ where: { configKey: 'transport' } })
+    let row = await this.configRepo.findOne({ where: { configKey: 'transport', tenantId } })
     if (row) {
       row.configJson = merged
       row.updateTime = new Date()
       await this.configRepo.save(row)
     } else {
-      row = this.configRepo.create({ createTime: new Date(), updateTime: new Date(), configKey: 'transport', configValue: '', description: '传输层配置', configJson: merged })
+      row = this.configRepo.create({ createTime: new Date(), updateTime: new Date(), configKey: 'transport', configValue: '', description: '传输层配置', configJson: merged, tenantId })
       await this.configRepo.save(row)
     }
-    this.globalTransportConfig = merged
+    this.tenantTransportConfigs.set(tenantId, merged)
     this.invalidateAllAgents()
     await this.publishConfigChanged()
     return merged
@@ -1466,14 +1566,16 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   // ========== 分组管理（写路径：MySQL → Redis → PUBLISH） ==========
 
   async findAllGroups(): Promise<proxyEntities.ProxyGroup[]> {
-    return this.groupRepo.find({ order: { sort: 'ASC', id: 'ASC' } })
+    return this.groupRepo.find({ where: this.tenantWhere(), order: { sort: 'ASC', id: 'ASC' } })
   }
 
   async createGroup(data: Partial<proxyEntities.ProxyGroup>): Promise<proxyEntities.ProxyGroup> {
     if (data.transportConfig !== undefined) data.transportConfig = this.sanitizeTransportConfig(data.transportConfig)
-    const saved = await this.groupRepo.save(this.groupRepo.create({ createTime: new Date(), updateTime: new Date(), ...data }))
-    const groupCache = { id: saved.id, name: saved.name, status: saved.status, transportConfig: saved.transportConfig ?? undefined }
-    this.groupConfigs.set(saved.id, groupCache)
+    const profileId = data.transportConfig?.tlsFingerprintProfileId
+    if (profileId && profileId > 0 && !(await this.tlsFingerprintService.findById(profileId))) throw bizError('NOT_FOUND')
+    const saved = await this.groupRepo.save(this.groupRepo.create({ createTime: new Date(), updateTime: new Date(), ...data, tenantId: tenantContext.getRequiredTenantId() }))
+    const groupCache = { id: saved.id, tenantId: saved.tenantId, name: saved.name, status: saved.status, transportConfig: saved.transportConfig ?? undefined }
+    this.setGroupConfig(groupCache)
     if (saved.transportConfig) this.groupTransportConfigs.set(saved.id, saved.transportConfig)
     await this.redis.hset(proxyRedisKeys.ProxyPoolKeys.groups, String(saved.id), JSON.stringify(groupCache))
     await this.publishConfigChanged()
@@ -1481,12 +1583,15 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   }
 
   async updateGroup(id: number, data: Partial<proxyEntities.ProxyGroup>): Promise<void> {
+    const existing = await this.findGroupById(id)
     if (data.transportConfig !== undefined) data.transportConfig = this.sanitizeTransportConfig(data.transportConfig)
-    await this.groupRepo.update(id, { ...data, updateTime: new Date() })
-    const group = await this.groupRepo.findOne({ where: { id } })
+    const profileId = data.transportConfig?.tlsFingerprintProfileId
+    if (profileId && profileId > 0 && !(await this.tlsFingerprintService.findById(profileId))) throw bizError('NOT_FOUND')
+    await this.groupRepo.update({ id, ...this.tenantWhere() }, { ...data, id, tenantId: existing.tenantId, updateTime: new Date() })
+    const group = await this.findGroupById(id)
     if (group) {
-      const groupCache = { id: group.id, name: group.name, status: group.status, transportConfig: group.transportConfig ?? undefined }
-      this.groupConfigs.set(id, groupCache)
+      const groupCache = { id: group.id, tenantId: group.tenantId, name: group.name, status: group.status, transportConfig: group.transportConfig ?? undefined }
+      this.setGroupConfig(groupCache)
       if (group.transportConfig) {
         this.groupTransportConfigs.set(id, group.transportConfig)
       } else {
@@ -1515,8 +1620,11 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
 
   async deleteGroup(id: number): Promise<void> {
     await this.withGroupWriteLock(async () => {
-      await this.relRepo.delete({ groupId: id })
-      await this.groupRepo.delete(id)
+      await this.findGroupById(id)
+      await this.relRepo.delete({ groupId: id, ...this.tenantWhere() })
+      await this.groupRepo.delete({ id, ...this.tenantWhere() })
+      const group = this.groupConfigs.get(id)
+      if (group) this.tenantGroupIds.get(group.tenantId)?.delete(id)
       this.groupConfigs.delete(id)
       this.groupTransportConfigs.delete(id)
       this.invalidateGroupAgents(id)
@@ -1544,13 +1652,14 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   }
 
   async getProxyGroupIds(proxyId: number): Promise<number[]> {
-    const rels = await this.relRepo.find({ where: { proxyId } })
+    await this.findById(proxyId)
+    const rels = await this.relRepo.find({ where: { proxyId, ...this.tenantWhere() } })
     return rels.map(r => r.groupId)
   }
 
   async getProxiesGroupIds(proxyIds: number[]): Promise<Map<number, number[]>> {
     if (!Array.isArray(proxyIds) || !proxyIds.length) return new Map()
-    const rels = await this.relRepo.find({ where: { proxyId: In(proxyIds) } })
+    const rels = await this.relRepo.find({ where: { proxyId: In(proxyIds), ...this.tenantWhere() } })
     const map = new Map<number, number[]>()
     for (const rel of rels) {
       if (!map.has(rel.proxyId)) map.set(rel.proxyId, [])
@@ -1562,26 +1671,27 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   async setProxyGroups(proxyId: number, groupIds: number[]): Promise<void> {
     await this.withGroupWriteLock(async () => {
       // 锁内校验代理仍存在（防止与 delete 竞态产生幽灵代理）
-      const proxyExists = await this.proxyRepo.count({ where: { id: proxyId } })
+      const proxyExists = await this.proxyRepo.count({ where: { id: proxyId, ...this.tenantWhere() } })
       if (!proxyExists) throw new Error(`代理 ${proxyId} 不存在`)
 
       // 锁内读旧分组（SSOT）+ 校验目标分组存在
-      const oldRels = await this.relRepo.find({ where: { proxyId } })
+      const oldRels = await this.relRepo.find({ where: { proxyId, ...this.tenantWhere() } })
       const oldGroupIds = oldRels.map(r => r.groupId)
       const uniqueIds = [...new Set(groupIds)]
 
       if (uniqueIds.length) {
-        const existingGroups = await this.groupRepo.find({ where: { id: In(uniqueIds) }, select: { id: true } })
+        const existingGroups = await this.groupRepo.find({ where: { id: In(uniqueIds), ...this.tenantWhere() }, select: { id: true } })
         const existingIds = new Set(existingGroups.map(g => g.id))
         const invalidIds = uniqueIds.filter(gid => !existingIds.has(gid))
         if (invalidIds.length) throw new Error(`分组 ${invalidIds.join(', ')} 不存在`)
       }
 
       // MySQL: delete + insert
-      await this.relRepo.delete({ proxyId })
+      await this.relRepo.delete({ proxyId, ...this.tenantWhere() })
       if (uniqueIds.length) {
         const now = new Date()
-        const rels = uniqueIds.map(groupId => this.relRepo.create({ createTime: now, updateTime: now, proxyId, groupId }))
+        const tenantId = tenantContext.getRequiredTenantId()
+        const rels = uniqueIds.map(groupId => this.relRepo.create({ createTime: now, updateTime: now, proxyId, groupId, tenantId }))
         await this.relRepo.save(rels)
       }
 
@@ -1608,7 +1718,8 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   }
 
   async getGroupProxyIds(groupId: number): Promise<number[]> {
-    const rels = await this.relRepo.find({ where: { groupId } })
+    await this.findGroupById(groupId)
+    const rels = await this.relRepo.find({ where: { groupId, ...this.tenantWhere() } })
     return rels.map(r => r.proxyId)
   }
 
@@ -1620,21 +1731,40 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
 
   getRouteStats() {
     const contextKeys = new Set<string>()
-    for (const state of this.proxyStates.values()) contextKeys.add(state.contextKey)
+    const ids = this.getAllProxyConfigs().map(p => p.id)
+    const tenantId = this.tenantWhere().tenantId
+    const groupIds = tenantId === undefined ? this.groupConfigs.keys() : (this.tenantGroupIds.get(tenantId) ?? [])
+    let proxyStatesSize = 0
+    for (const proxyId of ids) {
+      for (const key of this.proxyStateKeys.get(proxyId) ?? []) {
+        const state = this.proxyStates.get(key)
+        if (!state) continue
+        proxyStatesSize++
+        contextKeys.add(state.contextKey)
+      }
+    }
+    let routeTableSize = 0
+    let fallbackTableSize = 0
+    for (const groupId of groupIds) {
+      routeTableSize += this.groupRouteKeys.get(groupId)?.size ?? 0
+      if (this.fallbackTable.has(groupId)) fallbackTableSize++
+    }
     return {
       workerId: WORKER_ID,
       version: this.localVersion,
-      routeTableSize: this.routeTable.size,
-      fallbackTableSize: this.fallbackTable.size,
-      proxyStatesSize: this.proxyStates.size,
+      routeTableSize,
+      fallbackTableSize,
+      proxyStatesSize,
       contextKeys: Array.from(contextKeys),
     }
   }
 
   getProxyContextStats(proxyId: number) {
+    if (!this.getProxyConfig(proxyId)) throw bizError('NOT_FOUND')
     const stats: Array<{ contextKey: string; weight: number; successRate: number; avgLatencyMs: number; circuitState: string; requests: number }> = []
-    for (const [key, state] of this.proxyStates) {
-      if (!key.startsWith(`${proxyId}:`)) continue
+    for (const key of this.proxyStateKeys.get(proxyId) ?? []) {
+      const state = this.proxyStates.get(key)
+      if (!state) continue
       const stats5m = state.window5m.getStats()
       stats.push({
         contextKey: state.contextKey,

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <iostream>
 #include <regex>
+#include <set>
 #include <string>
 
 #include "common/RedisUtil.h"
@@ -12,6 +13,7 @@
 #include "common/DbUtil.h"
 #include "common/I18nCatalog.h"
 #include "modules_biz/proxy_pool/ProxyRedisKeys.h"
+#include "modules_biz/proxy_pool/TlsFingerprintService.h"
 
 using drogon::orm::Result;
 using drogon::orm::Row;
@@ -46,6 +48,7 @@ Json::Value parseJsonCol(const drogon::orm::Field& f) {
 Json::Value proxyRowToJson(const Row& row) {
   Json::Value o(Json::objectValue);
   o["id"] = row["id"].as<long>();
+  o["tenantId"] = row["tenant_id"].as<int>();
   o["name"] = row["name"].as<std::string>();
   o["url"] = row["url"].as<std::string>();
   o["status"] = row["status"].as<int>();
@@ -77,13 +80,14 @@ Json::Value proxyRowToJson(const Row& row) {
 }
 
 const char* kProxyCols =
-    "id, name, url, status, is_healthy, last_health_check, health_check_failures, total_requests, success_requests, "
+    "id, tenant_id, name, url, status, is_healthy, last_health_check, health_check_failures, total_requests, success_requests, "
     "avg_latency_ms, base_weight, tier, soft_concurrency_limit, hard_concurrency_limit, last_capacity_probe, "
     "transport_config, expires_at, fallback_mode, backup_proxy_id, expiry_warn_days, create_time, update_time, remark";
 
 Json::Value groupRowToJson(const Row& row) {
   Json::Value o(Json::objectValue);
   o["id"] = row["id"].as<long>();
+  o["tenantId"] = row["tenant_id"].as<int>();
   o["name"] = row["name"].as<std::string>();
   o["description"] =
       row["description"].isNull() ? Json::Value(Json::nullValue) : Json::Value(row["description"].as<std::string>());
@@ -106,11 +110,12 @@ void ProxyPoolService::publishConfigChanged() {
 
 // 实体行 → ProxyStaticConfig JSON（Redis configs Hash 值，逐字对齐跨后端字段名）
 Json::Value ProxyPoolService::buildStaticConfig(long id) {
-  Result r = DbUtil::db()->execSqlSync(std::string("SELECT ") + kProxyCols + " FROM biz_proxy WHERE id = ?", id);
+  Result r = DbUtil::db()->execSqlSync(std::string("SELECT ") + kProxyCols + " FROM biz_proxy WHERE id = ?" + tenant_.andSql(), id);
   if (r.empty()) return Json::Value(Json::nullValue);
   const Row& row = r[0];
   Json::Value cfg(Json::objectValue);
   cfg["id"] = row["id"].as<long>();
+  cfg["tenantId"] = row["tenant_id"].as<int>();
   cfg["name"] = row["name"].as<std::string>();
   cfg["url"] = row["url"].as<std::string>();
   cfg["status"] = row["status"].as<int>();
@@ -119,7 +124,7 @@ Json::Value ProxyPoolService::buildStaticConfig(long id) {
   cfg["tier"] = row["tier"].as<int>();
   // groupIds
   Json::Value groupIds(Json::arrayValue);
-  Result rels = DbUtil::db()->execSqlSync("SELECT group_id FROM biz_proxy_group_rel WHERE proxy_id = ?", id);
+  Result rels = DbUtil::db()->execSqlSync("SELECT group_id FROM biz_proxy_group_rel WHERE proxy_id = ?" + tenant_.andSql(), id);
   for (const auto& rel : rels) groupIds.append(rel["group_id"].as<long>());
   cfg["groupIds"] = groupIds;
   cfg["softConcurrencyLimit"] = row["soft_concurrency_limit"].as<int>();
@@ -163,12 +168,15 @@ void ProxyPoolService::seedRedisIfAbsent() {
     Json::Value cfg = buildStaticConfig(id);
     if (!cfg.isNull()) RedisUtil::hsetnx(ProxyRedisKeys::kConfigs, std::to_string(id), toCompactJson(cfg));
   }
-  Result groups = db->execSqlSync("SELECT id, name, status FROM biz_proxy_group ORDER BY sort ASC, id ASC");
+  Result groups = db->execSqlSync("SELECT id, tenant_id, name, status, transport_config FROM biz_proxy_group ORDER BY sort ASC, id ASC");
   for (const auto& g : groups) {
     Json::Value gc(Json::objectValue);
     gc["id"] = g["id"].as<long>();
+    gc["tenantId"] = g["tenant_id"].as<int>();
     gc["name"] = g["name"].as<std::string>();
     gc["status"] = g["status"].as<int>();
+    Json::Value tc = parseJsonCol(g["transport_config"]);
+    if (!tc.isNull()) gc["transportConfig"] = tc;
     RedisUtil::hsetnx(ProxyRedisKeys::kGroups, std::to_string(g["id"].as<long>()), toCompactJson(gc));
   }
   Result rels = db->execSqlSync("SELECT proxy_id, group_id FROM biz_proxy_group_rel");
@@ -195,17 +203,17 @@ std::string ProxyPoolService::sanitizeTransportConfigJson(const Json::Value& tc)
 
 Json::Value ProxyPoolService::getInitData() {
   auto db = DbUtil::db();
-  Result proxies = db->execSqlSync(std::string("SELECT ") + kProxyCols + " FROM biz_proxy ORDER BY id DESC");
+  Result proxies = db->execSqlSync(std::string("SELECT ") + kProxyCols + " FROM biz_proxy WHERE 1=1" + tenant_.andSql() + " ORDER BY id DESC");
   Json::Value proxyRows(Json::arrayValue);
   for (const auto& row : proxies) proxyRows.append(proxyRowToJson(row));
 
   Result groups = db->execSqlSync(
-      "SELECT id, name, description, status, sort, transport_config, create_time, update_time, remark "
-      "FROM biz_proxy_group ORDER BY sort ASC, id ASC");
+      "SELECT id, tenant_id, name, description, status, sort, transport_config, create_time, update_time, remark "
+      "FROM biz_proxy_group WHERE 1=1" + tenant_.andSql() + " ORDER BY sort ASC, id ASC");
   Json::Value groupRows(Json::arrayValue);
   for (const auto& row : groups) groupRows.append(groupRowToJson(row));
 
-  Result rels = db->execSqlSync("SELECT proxy_id, group_id FROM biz_proxy_group_rel");
+  Result rels = db->execSqlSync("SELECT proxy_id, group_id FROM biz_proxy_group_rel WHERE 1=1" + tenant_.andSql());
   Json::Value proxyGroups(Json::objectValue);
   for (const auto& rel : rels) {
     std::string pid = std::to_string(rel["proxy_id"].as<long>());
@@ -232,10 +240,10 @@ Json::Value ProxyPoolService::getInitData() {
 Json::Value ProxyPoolService::list(const std::string& name, int status, bool hasStatus, int isHealthy, bool hasHealthy,
                                    int groupId, bool hasGroup, long pageNum, long pageSize) {
   std::string from = "FROM biz_proxy";
-  std::string where = " WHERE 1=1";
+  std::string where = " WHERE 1=1" + tenant_.andSql("biz_proxy");
   if (hasGroup) {
-    from += " INNER JOIN biz_proxy_group_rel ON biz_proxy_group_rel.proxy_id = biz_proxy.id";
-    where += " AND biz_proxy_group_rel.group_id = " + std::to_string(groupId);
+    where += " AND id IN (SELECT proxy_id FROM biz_proxy_group_rel WHERE group_id = " + std::to_string(groupId)
+        + tenant_.andSql() + ")";
   }
   if (!name.empty()) where += " AND name LIKE " + DbUtil::quote("%" + name + "%");
   if (hasStatus) where += " AND status = " + std::to_string(status);
@@ -258,12 +266,13 @@ Json::Value ProxyPoolService::list(const std::string& name, int status, bool has
 }
 
 Json::Value ProxyPoolService::findById(long id) {
-  Result r = DbUtil::db()->execSqlSync(std::string("SELECT ") + kProxyCols + " FROM biz_proxy WHERE id = ?", id);
-  if (r.empty()) return Json::Value(Json::nullValue);
+  Result r = DbUtil::db()->execSqlSync(std::string("SELECT ") + kProxyCols + " FROM biz_proxy WHERE id = ?" + tenant_.andSql(), id);
+  if (r.empty()) tenant_.notFound();
   return proxyRowToJson(r[0]);
 }
 
 Json::Value ProxyPoolService::create(const Json::Value& body, const std::string& userName) {
+  validateReferences(body);
   std::string now = DbUtil::utcNow();
   std::string tc = has(body, "transportConfig") ? sanitizeTransportConfigJson(body["transportConfig"]) : "";
   // 到期时间为业务时区字符串 → UTC（空串=清除）
@@ -274,9 +283,9 @@ Json::Value ProxyPoolService::create(const Json::Value& body, const std::string&
 
   // 用 quote() 内联拼接（与本文件 update/setProxyGroups 风格一致），可空列按需写 NULL
   std::string sql =
-      "INSERT INTO biz_proxy (name, url, base_weight, tier, transport_config, expires_at, fallback_mode, "
+      "INSERT INTO biz_proxy (tenant_id, name, url, base_weight, tier, transport_config, expires_at, fallback_mode, "
       "backup_proxy_id, expiry_warn_days, create_by, update_by, create_time, update_time) VALUES (" +
-      DbUtil::quote(js(body, "name")) + ", " + DbUtil::quote(js(body, "url")) + ", " +
+      std::to_string(tenant_.insertId()) + ", " + DbUtil::quote(js(body, "name")) + ", " + DbUtil::quote(js(body, "url")) + ", " +
       std::to_string(ji(body, "baseWeight", 30)) + ", " + std::to_string(ji(body, "tier", 3)) + ", " +
       (tc.empty() ? std::string("NULL") : DbUtil::quote(tc)) + ", " +
       (hasExpires ? DbUtil::quote(expiresAt) : std::string("NULL")) + ", " +
@@ -328,8 +337,8 @@ Json::Value ProxyPoolService::createMany(const Json::Value& items, const std::st
         continue;
       }
       Result r = DbUtil::db()->execSqlSync(
-          "INSERT INTO biz_proxy (name, url, create_by, update_by, create_time, update_time) VALUES (?, ?, ?, ?, ?, ?)",
-          js(item, "name"), url, userName, userName, now, now);
+          "INSERT INTO biz_proxy (tenant_id, name, url, create_by, update_by, create_time, update_time) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          tenant_.insertId(), js(item, "name"), url, userName, userName, now, now);
       long id = r.insertId();
       syncProxyToRedis(id);
       createdIds.append(id);
@@ -348,6 +357,8 @@ Json::Value ProxyPoolService::createMany(const Json::Value& items, const std::st
 }
 
 void ProxyPoolService::update(long id, const Json::Value& body, const std::string& userName) {
+  findById(id);
+  validateReferences(body);
   std::string sets;
   if (has(body, "name")) sets += "name = " + DbUtil::quote(js(body, "name")) + ", ";
   if (has(body, "url")) sets += "url = " + DbUtil::quote(js(body, "url")) + ", ";
@@ -375,25 +386,27 @@ void ProxyPoolService::update(long id, const Json::Value& body, const std::strin
   }
   if (has(body, "expiryWarnDays")) sets += "expiry_warn_days = " + std::to_string(ji(body, "expiryWarnDays")) + ", ";
   sets += "update_by = " + DbUtil::quote(userName) + ", update_time = " + DbUtil::quote(DbUtil::utcNow());
-  DbUtil::db()->execSqlSync("UPDATE biz_proxy SET " + sets + " WHERE id = " + std::to_string(id));
+  DbUtil::db()->execSqlSync("UPDATE biz_proxy SET " + sets + " WHERE id = " + std::to_string(id) + tenant_.andSql());
   syncProxyToRedis(id);
   publishConfigChanged();
 }
 
 void ProxyPoolService::deleteOne(long id) {
+  findById(id);
   auto db = DbUtil::db();
-  db->execSqlSync("DELETE FROM biz_proxy_group_rel WHERE proxy_id = ?", id);
-  db->execSqlSync("DELETE FROM biz_proxy WHERE id = ?", id);
+  db->execSqlSync("DELETE FROM biz_proxy_group_rel WHERE proxy_id = ?" + tenant_.andSql(), id);
+  db->execSqlSync("DELETE FROM biz_proxy WHERE id = ?" + tenant_.andSql(), id);
   RedisUtil::hdel(ProxyRedisKeys::kConfigs, std::to_string(id));
   publishConfigChanged();
 }
 
 void ProxyPoolService::deleteMany(const std::vector<long>& ids) {
   if (ids.empty()) return;
+  requireProxyIds(ids);
   std::string idList = DbUtil::joinIds(ids);
   auto db = DbUtil::db();
-  db->execSqlSync("DELETE FROM biz_proxy_group_rel WHERE proxy_id IN (" + idList + ")");
-  db->execSqlSync("DELETE FROM biz_proxy WHERE id IN (" + idList + ")");
+  db->execSqlSync("DELETE FROM biz_proxy_group_rel WHERE proxy_id IN (" + idList + ")" + tenant_.andSql());
+  db->execSqlSync("DELETE FROM biz_proxy WHERE id IN (" + idList + ")" + tenant_.andSql());
   for (long id : ids) RedisUtil::hdel(ProxyRedisKeys::kConfigs, std::to_string(id));
   publishConfigChanged();
 }
@@ -402,8 +415,8 @@ void ProxyPoolService::deleteMany(const std::vector<long>& ids) {
 
 Json::Value ProxyPoolService::listGroups() {
   Result r = DbUtil::db()->execSqlSync(
-      "SELECT id, name, description, status, sort, transport_config, create_time, update_time, remark "
-      "FROM biz_proxy_group ORDER BY sort ASC, id ASC");
+      "SELECT id, tenant_id, name, description, status, sort, transport_config, create_time, update_time, remark "
+      "FROM biz_proxy_group WHERE 1=1" + tenant_.andSql() + " ORDER BY sort ASC, id ASC");
   Json::Value rows(Json::arrayValue);
   for (const auto& row : r) rows.append(groupRowToJson(row));
   Json::Value out(Json::objectValue);
@@ -412,12 +425,13 @@ Json::Value ProxyPoolService::listGroups() {
 }
 
 Json::Value ProxyPoolService::createGroup(const Json::Value& body, const std::string& userName) {
+  validateTransport(body["transportConfig"]);
   std::string now = DbUtil::utcNow();
   std::string tc = has(body, "transportConfig") ? sanitizeTransportConfigJson(body["transportConfig"]) : "";
   std::string sql =
-      "INSERT INTO biz_proxy_group (name, description, status, sort, transport_config, create_by, update_by, "
+      "INSERT INTO biz_proxy_group (tenant_id, name, description, status, sort, transport_config, create_by, update_by, "
       "create_time, update_time) VALUES (" +
-      DbUtil::quote(js(body, "name")) + ", " + DbUtil::quote(js(body, "description")) + ", " +
+      std::to_string(tenant_.insertId()) + ", " + DbUtil::quote(js(body, "name")) + ", " + DbUtil::quote(js(body, "description")) + ", " +
       std::to_string(ji(body, "status", 1)) + ", " + std::to_string(ji(body, "sort", 0)) + ", " +
       (tc.empty() ? std::string("NULL") : DbUtil::quote(tc)) + ", " + DbUtil::quote(userName) + ", " +
       DbUtil::quote(userName) + ", " + DbUtil::quote(now) + ", " + DbUtil::quote(now) + ")";
@@ -426,8 +440,13 @@ Json::Value ProxyPoolService::createGroup(const Json::Value& body, const std::st
   // Redis groups Hash 增量
   Json::Value gc(Json::objectValue);
   gc["id"] = id;
+  gc["tenantId"] = tenant_.insertId();
   gc["name"] = js(body, "name");
   gc["status"] = static_cast<int>(ji(body, "status", 1));
+  if (!tc.empty()) {
+    Json::Reader reader;
+    reader.parse(tc, gc["transportConfig"]);
+  }
   RedisUtil::hset(ProxyRedisKeys::kGroups, std::to_string(id), toCompactJson(gc));
   publishConfigChanged();
   Json::Value out(Json::objectValue);
@@ -437,6 +456,8 @@ Json::Value ProxyPoolService::createGroup(const Json::Value& body, const std::st
 }
 
 void ProxyPoolService::updateGroup(long id, const Json::Value& body, const std::string& userName) {
+  requireGroup(id);
+  validateTransport(body["transportConfig"]);
   std::string sets;
   if (has(body, "name")) sets += "name = " + DbUtil::quote(js(body, "name")) + ", ";
   if (has(body, "description")) sets += "description = " + DbUtil::quote(js(body, "description")) + ", ";
@@ -447,25 +468,29 @@ void ProxyPoolService::updateGroup(long id, const Json::Value& body, const std::
     sets += "transport_config = " + (tc.empty() ? std::string("NULL") : DbUtil::quote(tc)) + ", ";
   }
   sets += "update_by = " + DbUtil::quote(userName) + ", update_time = " + DbUtil::quote(DbUtil::utcNow());
-  DbUtil::db()->execSqlSync("UPDATE biz_proxy_group SET " + sets + " WHERE id = " + std::to_string(id));
+  DbUtil::db()->execSqlSync("UPDATE biz_proxy_group SET " + sets + " WHERE id = " + std::to_string(id) + tenant_.andSql());
   // Redis groups Hash 同步
-  Result g = DbUtil::db()->execSqlSync("SELECT id, name, status FROM biz_proxy_group WHERE id = ?", id);
+  Result g = DbUtil::db()->execSqlSync("SELECT id, tenant_id, name, status, transport_config FROM biz_proxy_group WHERE id = ?" + tenant_.andSql(), id);
   if (!g.empty()) {
     Json::Value gc(Json::objectValue);
     gc["id"] = g[0]["id"].as<long>();
+    gc["tenantId"] = g[0]["tenant_id"].as<int>();
     gc["name"] = g[0]["name"].as<std::string>();
     gc["status"] = g[0]["status"].as<int>();
+    Json::Value tc = parseJsonCol(g[0]["transport_config"]);
+    if (!tc.isNull()) gc["transportConfig"] = tc;
     RedisUtil::hset(ProxyRedisKeys::kGroups, std::to_string(id), toCompactJson(gc));
   }
   publishConfigChanged();
 }
 
 void ProxyPoolService::deleteGroup(long id) {
+  requireGroup(id);
   auto db = DbUtil::db();
   // 受影响代理（更新其 groupIds）
-  Result affected = db->execSqlSync("SELECT proxy_id FROM biz_proxy_group_rel WHERE group_id = ?", id);
-  db->execSqlSync("DELETE FROM biz_proxy_group_rel WHERE group_id = ?", id);
-  db->execSqlSync("DELETE FROM biz_proxy_group WHERE id = ?", id);
+  Result affected = db->execSqlSync("SELECT proxy_id FROM biz_proxy_group_rel WHERE group_id = ?" + tenant_.andSql(), id);
+  db->execSqlSync("DELETE FROM biz_proxy_group_rel WHERE group_id = ?" + tenant_.andSql(), id);
+  db->execSqlSync("DELETE FROM biz_proxy_group WHERE id = ?" + tenant_.andSql(), id);
   RedisUtil::hdel(ProxyRedisKeys::kGroups, std::to_string(id));
   RedisUtil::del(ProxyRedisKeys::groupMembers(id));
   for (const auto& a : affected) syncProxyToRedis(a["proxy_id"].as<long>());
@@ -475,7 +500,8 @@ void ProxyPoolService::deleteGroup(long id) {
 // ========== 代理-分组关联 ==========
 
 std::vector<long> ProxyPoolService::getProxyGroupIds(long proxyId) {
-  Result r = DbUtil::db()->execSqlSync("SELECT group_id FROM biz_proxy_group_rel WHERE proxy_id = ?", proxyId);
+  findById(proxyId);
+  Result r = DbUtil::db()->execSqlSync("SELECT group_id FROM biz_proxy_group_rel WHERE proxy_id = ?" + tenant_.andSql(), proxyId);
   std::vector<long> ids;
   for (const auto& row : r) ids.push_back(row["group_id"].as<long>());
   return ids;
@@ -484,8 +510,9 @@ std::vector<long> ProxyPoolService::getProxyGroupIds(long proxyId) {
 Json::Value ProxyPoolService::batchGetProxyGroups(const std::vector<long>& proxyIds) {
   Json::Value out(Json::objectValue);
   if (proxyIds.empty()) return out;
+  requireProxyIds(proxyIds);
   Result r = DbUtil::db()->execSqlSync(
-      "SELECT proxy_id, group_id FROM biz_proxy_group_rel WHERE proxy_id IN (" + DbUtil::joinIds(proxyIds) + ")");
+      "SELECT proxy_id, group_id FROM biz_proxy_group_rel WHERE proxy_id IN (" + DbUtil::joinIds(proxyIds) + ")" + tenant_.andSql());
   for (const auto& row : r) {
     std::string pid = std::to_string(row["proxy_id"].as<long>());
     if (!out.isMember(pid)) out[pid] = Json::Value(Json::arrayValue);
@@ -497,11 +524,10 @@ Json::Value ProxyPoolService::batchGetProxyGroups(const std::vector<long>& proxy
 void ProxyPoolService::setProxyGroups(long proxyId, const std::vector<long>& groupIds) {
   auto db = DbUtil::db();
   // 锁内校验代理存在
-  Result exists = db->execSqlSync("SELECT id FROM biz_proxy WHERE id = ?", proxyId);
-  if (exists.empty()) throw ApiException("代理 " + std::to_string(proxyId) + " 不存在", 500);
+  findById(proxyId);
 
   // 旧分组（清 Redis members 用）
-  Result oldRels = db->execSqlSync("SELECT group_id FROM biz_proxy_group_rel WHERE proxy_id = ?", proxyId);
+  Result oldRels = db->execSqlSync("SELECT group_id FROM biz_proxy_group_rel WHERE proxy_id = ?" + tenant_.andSql(), proxyId);
   std::vector<long> oldGroupIds;
   for (const auto& rel : oldRels) oldGroupIds.push_back(rel["group_id"].as<long>());
 
@@ -512,17 +538,17 @@ void ProxyPoolService::setProxyGroups(long proxyId, const std::vector<long>& gro
 
   // 校验目标分组存在
   if (!uniqueIds.empty()) {
-    Result g = db->execSqlSync("SELECT id FROM biz_proxy_group WHERE id IN (" + DbUtil::joinIds(uniqueIds) + ")");
-    if (static_cast<size_t>(g.size()) != uniqueIds.size()) throw ApiException("部分分组不存在", 500);
+    Result g = db->execSqlSync("SELECT id FROM biz_proxy_group WHERE id IN (" + DbUtil::joinIds(uniqueIds) + ")" + tenant_.andSql());
+    if (static_cast<size_t>(g.size()) != uniqueIds.size()) tenant_.notFound();
   }
 
   // MySQL: delete + insert
-  db->execSqlSync("DELETE FROM biz_proxy_group_rel WHERE proxy_id = ?", proxyId);
+  db->execSqlSync("DELETE FROM biz_proxy_group_rel WHERE proxy_id = ?" + tenant_.andSql(), proxyId);
   std::string now = DbUtil::utcNow();
   for (long gid : uniqueIds) {
     db->execSqlSync(
-        "INSERT INTO biz_proxy_group_rel (proxy_id, group_id, create_time, update_time) VALUES (?, ?, ?, ?)",
-        proxyId, gid, now, now);
+        "INSERT INTO biz_proxy_group_rel (tenant_id, proxy_id, group_id, create_time, update_time) VALUES (?, ?, ?, ?, ?)",
+        tenant_.insertId(), proxyId, gid, now, now);
   }
   // Redis members 原子更新（SREM 旧 / SADD 新）
   for (long gid : oldGroupIds)
@@ -538,13 +564,14 @@ void ProxyPoolService::setProxyGroups(long proxyId, const std::vector<long>& gro
 // ========== 传输层配置 ==========
 
 Json::Value ProxyPoolService::getTransportConfig() {
-  Result r = DbUtil::db()->execSqlSync("SELECT config_json FROM biz_proxy_config WHERE config_key = 'transport'");
+  Result r = DbUtil::db()->execSqlSync("SELECT config_json FROM biz_proxy_config WHERE config_key = 'transport'" + tenant_.configAndSql());
   if (r.empty() || r[0]["config_json"].isNull()) return Json::Value(Json::objectValue);
   Json::Value v = parseJsonCol(r[0]["config_json"]);
   return v.isObject() ? v : Json::Value(Json::objectValue);
 }
 
 Json::Value ProxyPoolService::updateTransportConfig(const Json::Value& partial) {
+  validateTransport(partial);
   Json::Value merged = getTransportConfig();
   if (partial.isObject())
     for (const auto& k : partial.getMemberNames())
@@ -552,15 +579,15 @@ Json::Value ProxyPoolService::updateTransportConfig(const Json::Value& partial) 
   std::string json = toCompactJson(merged);
   std::string now = DbUtil::utcNow();
   auto db = DbUtil::db();
-  Result r = db->execSqlSync("SELECT id FROM biz_proxy_config WHERE config_key = 'transport'");
+  Result r = db->execSqlSync("SELECT id FROM biz_proxy_config WHERE config_key = 'transport'" + tenant_.configAndSql());
   if (!r.empty()) {
-    db->execSqlSync("UPDATE biz_proxy_config SET config_json = ?, update_time = ? WHERE id = ?", json, now,
+    db->execSqlSync("UPDATE biz_proxy_config SET config_json = ?, update_time = ? WHERE id = ?" + tenant_.configAndSql(), json, now,
                     r[0]["id"].as<long>());
   } else {
     db->execSqlSync(
-        "INSERT INTO biz_proxy_config (config_key, config_value, description, config_json, create_time, update_time) "
-        "VALUES ('transport', '', '传输层配置', ?, ?, ?)",
-        json, now, now);
+        "INSERT INTO biz_proxy_config (tenant_id, config_key, config_value, description, config_json, create_time, update_time) "
+        "VALUES (?, 'transport', '', '传输层配置', ?, ?, ?)",
+        tenant_.insertId(), json, now, now);
   }
   publishConfigChanged();
   return merged;
@@ -569,7 +596,7 @@ Json::Value ProxyPoolService::updateTransportConfig(const Json::Value& partial) 
 // ========== 健康检查配置 ==========
 
 Json::Value ProxyPoolService::getHealthCheckConfig() {
-  Result r = DbUtil::db()->execSqlSync("SELECT config_json FROM biz_proxy_config WHERE config_key = 'health_check'");
+  Result r = DbUtil::db()->execSqlSync("SELECT config_json FROM biz_proxy_config WHERE config_key = 'health_check'" + tenant_.configAndSql());
   Json::Value out(Json::objectValue);
   out["cronEnabled"] = true;  // 默认开
   if (!r.empty() && !r[0]["config_json"].isNull()) {
@@ -586,15 +613,15 @@ Json::Value ProxyPoolService::updateHealthCheckConfig(const Json::Value& partial
   std::string json = toCompactJson(current);
   std::string now = DbUtil::utcNow();
   auto db = DbUtil::db();
-  Result r = db->execSqlSync("SELECT id FROM biz_proxy_config WHERE config_key = 'health_check'");
+  Result r = db->execSqlSync("SELECT id FROM biz_proxy_config WHERE config_key = 'health_check'" + tenant_.configAndSql());
   if (!r.empty()) {
-    db->execSqlSync("UPDATE biz_proxy_config SET config_json = ?, update_time = ? WHERE id = ?", json, now,
+    db->execSqlSync("UPDATE biz_proxy_config SET config_json = ?, update_time = ? WHERE id = ?" + tenant_.configAndSql(), json, now,
                     r[0]["id"].as<long>());
   } else {
     db->execSqlSync(
-        "INSERT INTO biz_proxy_config (config_key, config_value, description, config_json, create_time, update_time) "
-        "VALUES ('health_check', '', '健康检查配置', ?, ?, ?)",
-        json, now, now);
+        "INSERT INTO biz_proxy_config (tenant_id, config_key, config_value, description, config_json, create_time, update_time) "
+        "VALUES (?, 'health_check', '', '健康检查配置', ?, ?, ?)",
+        tenant_.insertId(), json, now, now);
   }
   publishConfigChanged();
   return current;
@@ -608,7 +635,31 @@ Json::Value ProxyPoolService::getRouteStats() {
   auto v = RedisUtil::get(ProxyRedisKeys::kRouteVersion);
   out["version"] = v ? std::stol(*v) : 0;
   // cpp 不维护内存路由表（无请求热路径），返回 Redis 侧规模
-  out["configCount"] = static_cast<Json::Int64>(RedisUtil::hgetall(ProxyRedisKeys::kConfigs).size());
-  out["groupCount"] = static_cast<Json::Int64>(RedisUtil::hgetall(ProxyRedisKeys::kGroups).size());
+  auto db = DbUtil::db();
+  out["configCount"] = db->execSqlSync("SELECT COUNT(*) AS cnt FROM biz_proxy WHERE 1=1" + tenant_.andSql())[0]["cnt"].as<Json::Int64>();
+  out["groupCount"] = db->execSqlSync("SELECT COUNT(*) AS cnt FROM biz_proxy_group WHERE 1=1" + tenant_.andSql())[0]["cnt"].as<Json::Int64>();
   return out;
+}
+
+void ProxyPoolService::requireProxyIds(const std::vector<long>& ids) {
+  std::set<long> unique(ids.begin(), ids.end());
+  if (unique.empty()) return;
+  std::vector<long> values(unique.begin(), unique.end());
+  auto rows = DbUtil::db()->execSqlSync("SELECT id FROM biz_proxy WHERE id IN (" + DbUtil::joinIds(values) + ")" + tenant_.andSql());
+  if (rows.size() != unique.size()) tenant_.notFound();
+}
+
+void ProxyPoolService::requireGroup(long id) {
+  auto rows = DbUtil::db()->execSqlSync("SELECT id FROM biz_proxy_group WHERE id = ?" + tenant_.andSql(), id);
+  if (rows.empty()) tenant_.notFound();
+}
+
+void ProxyPoolService::validateReferences(const Json::Value& body) {
+  if (ji(body, "backupProxyId") > 0) findById(ji(body, "backupProxyId"));
+  validateTransport(body["transportConfig"]);
+}
+
+void ProxyPoolService::validateTransport(const Json::Value& transport) {
+  if (transport.isObject() && ji(transport, "tlsFingerprintProfileId") > 0)
+    TlsFingerprintService::findById(ji(transport, "tlsFingerprintProfileId"), tenant_);
 }

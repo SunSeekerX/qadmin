@@ -15,7 +15,7 @@ import (
 	basemodel "server_go/internal/base/model"
 	"server_go/internal/base/rediskey"
 	svc "server_go/internal/base/service"
-	"server_go/internal/biz/tenant"
+	"server_go/internal/base/tenant"
 	rds "server_go/pkg/redis"
 	"server_go/pkg/response"
 	"server_go/pkg/types"

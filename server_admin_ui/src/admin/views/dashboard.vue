@@ -232,10 +232,9 @@
           </header>
 
           <!-- 集群: 每实例一行 -->
-          <div v-if="activeWorkerTab === 'cluster'" class="overflow-x-auto p-2">
-            <table class="w-full whitespace-nowrap text-sm">
-              <thead>
-                <tr class="text-left text-t-muted">
+          <div v-if="activeWorkerTab === 'cluster'" class="p-2">
+            <VirtualNativeTable :data="onlineWorkers" row-key="id" :widths="[160, 130, 90, 110, 110, 100, 100]" :max-height="240" label="运行实例" class="whitespace-nowrap text-sm">
+              <template #header><tr class="text-left text-t-muted">
                   <th class="px-1 py-1 font-normal">实例</th>
                   <th class="px-1 py-1 text-right font-normal">运行时长</th>
                   <th class="px-1 py-1 text-right font-normal">CPU</th>
@@ -243,11 +242,8 @@
                   <th class="px-1 py-1 text-right font-normal">Heap</th>
                   <th class="px-1 py-1 text-right font-normal">EL P99</th>
                   <th class="px-1 py-1 text-right font-normal">GC Max</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="w in onlineWorkers"
+                </tr></template>
+              <template #default="{ row: w }"><tr
                   :key="w.id"
                   tabindex="0"
                   class="cursor-pointer hover:bg-t-hover"
@@ -277,9 +273,8 @@
                   <td class="px-1 py-1 text-right font-mono">
                     {{ w.lang === 'nestjs' ? getWorkerMetric(w, (m) => (m.gc?.maxPauseMs ?? 0) + 'ms') : '-' }}
                   </td>
-                </tr>
-              </tbody>
-            </table>
+                </tr></template>
+            </VirtualNativeTable>
           </div>
 
           <!-- 单实例: 详细指标 -->
@@ -430,6 +425,7 @@
 <script setup name="Dashboard">
 import { ref, watch, onMounted, computed, onUnmounted, onActivated, onDeactivated } from 'vue'
 
+import VirtualNativeTable from '@/shared/components/virtual_native_table.vue'
 import { getDashboardApi } from '@/admin/libs/http_api.js'
 import { storage, SysKeys } from '@/shared/libs/storage/index.js'
 import { createRealtimeUpdater } from '@/shared/libs/realtime_flash.js'

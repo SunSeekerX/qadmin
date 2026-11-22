@@ -127,6 +127,7 @@ func ResolveTransportConfig(global, group, proxy *TransportConfig) TransportConf
 
 // ProxyStaticConfig 代理静态配置（不含 per-context 状态）
 type ProxyStaticConfig struct {
+	TenantID             int              `json:"tenantId"`
 	ID                   int              `json:"id"`
 	Name                 string           `json:"name"`
 	URL                  string           `json:"url"`

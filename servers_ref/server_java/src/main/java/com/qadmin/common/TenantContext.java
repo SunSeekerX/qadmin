@@ -53,6 +53,20 @@ public final class TenantContext {
     }
   }
 
+  public static <T> T runIgnore(java.util.concurrent.Callable<T> fn) {
+    Boolean oldIgnore = IGNORE.get();
+    try {
+      IGNORE.set(true);
+      return fn.call();
+    } catch (RuntimeException e) {
+      throw e;
+    } catch (Exception e) {
+      throw new RuntimeException(e);
+    } finally {
+      if (oldIgnore == null) IGNORE.remove(); else IGNORE.set(oldIgnore);
+    }
+  }
+
   public static void clear() {
     HOLDER.remove();
     IGNORE.remove();

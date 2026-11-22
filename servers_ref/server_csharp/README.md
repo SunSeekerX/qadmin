@@ -48,13 +48,13 @@ dotnet restore
 APP_ENV=Development dotnet run            # 或 dotnet watch run
 ```
 
-> 配置按 `APP_ENV` 选 `appsettings.<Env>.json`（默认 Development）。`appsettings.Development.json` 与 `appsettings.Production.json` 均随仓库提交：dev 已填好可直接用；prod 是 `CHANGE_ME` 占位模板（不含真实凭据），部署时填真实 Db/Redis/JwtSecret 或用 `App__`/`Db__`/`Redis__` 环境变量覆盖（见 `DEPLOY.md`）。`JwtSecret` 留空启动会直接失败（禁回退默认值）。
+> 配置按 `APP_ENV` 选 `appsettings.<Env>.json`（默认 Development）。`appsettings.Development.json` 与 `appsettings.Production.json` 均随仓库提交：dev 已填好可直接用；prod 是 `CHANGE_ME` 占位模板（不含真实凭据），部署时填真实 Db/Redis/JwtSecret 或用 `App__`/`Db__`/`Redis__` 环境变量覆盖（见根 `CLAUDE.md` 的发布约定）。`JwtSecret` 留空启动会直接失败（禁回退默认值）。
 
 默认管理员：`admin` / `admin123`（来自共享种子）。
 
 ## 生产（Docker 发布）
 
-C# 不产原生二进制，**统一用 Docker 发布**（见根 `DEPLOY.md` §三）。本目录已带完整发布链：
+C# 不产原生二进制，**统一用 Docker 发布**（见根 `CLAUDE.md` 的发布约定）。本目录已带完整发布链：
 
 - `Dockerfile`：多阶段 `dotnet publish` → `aspnet` 运行时（非 root + HEALTHCHECK），默认端口 9612、`/api-cs`。
 - `appsettings.Production.json`：随仓库提交的 **`CHANGE_ME` 占位模板**（不含真实凭据），部署时在目标机填真实值或用环境变量覆盖。

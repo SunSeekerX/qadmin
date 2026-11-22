@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use fred::prelude::*;
 use sea_orm::*;
+use sea_orm::prelude::Expr;
 
 use crate::entities::{sys_dept, sys_post, sys_role, sys_user, sys_user_post, sys_user_role};
 use qadmin_core::crypto::{check_bcrypt, hash_bcrypt};
@@ -10,7 +11,7 @@ use qadmin_core::redis_keys;
 use qadmin_core::response::PageData;
 use qadmin_core::time_utils;
 use qadmin_infra::app_state::AppState;
-use qadmin_mod_biz_tenant::tenant_context;
+use qadmin_mod_base_tenant::tenant_context;
 
 use crate::system_dto::{
   AuthRoleResult, CreateUserBody, PostAndRoleResult, ProfileResult, UpdateProfileBody,
@@ -93,6 +94,10 @@ impl UserService {
 
     let mut conditions = vec!["user2.del_flag = '0'".to_string()];
     let mut params: Vec<sea_orm::Value> = vec![];
+    if let Some(tid) = tenant_context::tenant_filter_id() {
+      conditions.push("user2.tenant_id = ?".to_string());
+      params.push(tid.into());
+    }
 
     if let Some(ref name) = query.user_name {
       conditions.push("user2.user_name LIKE ?".to_string());
@@ -227,6 +232,10 @@ impl UserService {
 
     let mut conditions = vec!["user2.del_flag = '0'".to_string()];
     let mut params: Vec<sea_orm::Value> = vec![];
+    if let Some(tid) = tenant_context::tenant_filter_id() {
+      conditions.push("user2.tenant_id = ?".to_string());
+      params.push(tid.into());
+    }
 
     if let Some(ref name) = query.user_name {
       conditions.push("user2.user_name LIKE ?".to_string());
@@ -330,16 +339,22 @@ impl UserService {
       .collect())
   }
 
-  pub async fn detail(state: &AppState, user_id: i64) -> AppResult<UserDetailResult> {
-    let mut user_q = sys_user::Entity::find_by_id(user_id);
+  pub async fn detail(state: &AppState, user_id: i64, data_scope: Option<&str>) -> AppResult<UserDetailResult> {
+    let mut user_q = sys_user::Entity::find_by_id(user_id)
+      .filter(sys_user::Column::DelFlag.eq("0"));
     if let Some(tid) = tenant_context::tenant_filter_id() {
       user_q = user_q.filter(sys_user::Column::TenantId.eq(tid));
+    }
+    if let Some(scope) = data_scope {
+      user_q = user_q.filter(Expr::cust(format!(
+        "EXISTS (SELECT 1 FROM sys_user user2 LEFT JOIN sys_dept d ON d.dept_id = user2.dept_dept_id WHERE user2.user_id = sys_user.user_id AND ({scope}))"
+      )));
     }
     let user = user_q
       .one(&state.db_admin)
       .await
       .db_err()?
-      .ok_or_else(|| AppError::NotFound("用户不存在".into()))?;
+      .ok_or_else(|| qadmin_core::i18n::biz("NOT_FOUND", None))?;
 
     // 用户角色
     let role_ids: Vec<i64> = sys_user_role::Entity::find()
@@ -386,32 +401,14 @@ impl UserService {
       );
     }
 
-    // 全部角色和岗位（供前端选择）
-    let roles = sys_role::Entity::find()
-      .filter(sys_role::Column::DelFlag.eq("0"))
-      .all(&state.db_admin)
-      .await
-      .db_err()?;
-    let roles_json: Vec<serde_json::Value> = roles
-      .into_iter()
-      .map(|r| serde_json::to_value(r).unwrap_or_default())
-      .collect();
-
-    let posts = sys_post::Entity::find()
-      .all(&state.db_admin)
-      .await
-      .db_err()?;
-    let posts_json: Vec<serde_json::Value> = posts
-      .into_iter()
-      .map(|p| serde_json::to_value(p).unwrap_or_default())
-      .collect();
+    let options = Self::get_post_and_role(state).await?;
 
     Ok(UserDetailResult {
       user: user_json,
       role_ids,
       post_ids,
-      roles: roles_json,
-      posts: posts_json,
+      roles: options.roles,
+      posts: options.posts,
     })
   }
 
@@ -669,7 +666,11 @@ impl UserService {
 
   // 获取可用的岗位和角色（新增/编辑弹窗用）
   pub async fn get_post_and_role(state: &AppState) -> AppResult<PostAndRoleResult> {
-    let posts = sys_post::Entity::find()
+    let mut post_query = sys_post::Entity::find();
+    if let Some(tid) = tenant_context::tenant_filter_id() {
+      post_query = post_query.filter(sys_post::Column::TenantId.eq(tid));
+    }
+    let posts = post_query
       .all(&state.db_admin)
       .await
       .db_err()?;
@@ -678,8 +679,12 @@ impl UserService {
       .map(|p| serde_json::to_value(p).unwrap_or_default())
       .collect();
 
-    let roles = sys_role::Entity::find()
-      .filter(sys_role::Column::DelFlag.eq("0"))
+    let mut role_query = sys_role::Entity::find()
+      .filter(sys_role::Column::DelFlag.eq("0"));
+    if let Some(tid) = tenant_context::tenant_filter_id() {
+      role_query = role_query.filter(sys_role::Column::TenantId.eq(tid));
+    }
+    let roles = role_query
       .all(&state.db_admin)
       .await
       .db_err()?;
@@ -900,7 +905,12 @@ impl UserService {
 
   // 查询用户被分配的角色和角色列表
   pub async fn auth_role(state: &AppState, user_id: i64) -> AppResult<AuthRoleResult> {
-    let user = sys_user::Entity::find_by_id(user_id)
+    let mut user_query = sys_user::Entity::find_by_id(user_id)
+      .filter(sys_user::Column::DelFlag.eq("0"));
+    if let Some(tid) = tenant_context::tenant_filter_id() {
+      user_query = user_query.filter(sys_user::Column::TenantId.eq(tid));
+    }
+    let user = user_query
       .one(&state.db_admin)
       .await
       .db_err()?
@@ -917,8 +927,12 @@ impl UserService {
       .collect();
 
     // 全部角色
-    let all_roles = sys_role::Entity::find()
-      .filter(sys_role::Column::DelFlag.eq("0"))
+    let mut role_query = sys_role::Entity::find()
+      .filter(sys_role::Column::DelFlag.eq("0"));
+    if let Some(tid) = tenant_context::tenant_filter_id() {
+      role_query = role_query.filter(sys_role::Column::TenantId.eq(tid));
+    }
+    let all_roles = role_query
       .all(&state.db_admin)
       .await
       .db_err()?;

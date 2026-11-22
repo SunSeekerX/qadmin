@@ -145,6 +145,18 @@ public class ClickHouseService {
     }
   }
 
+  public void frontendCommand(String sql, Map<String,Object> params) {
+    if (!isAvailable()) throw new ClickHouseUnavailableException();
+    try { execRaw(sql, READ_TIMEOUT, false, params); }
+    catch (Exception e) { throw new RuntimeException("Frontend ClickHouse write failed", e); }
+  }
+  public void frontendInsert(String table, List<Map<String,Object>> rows) {
+    if(rows.isEmpty()) return;
+    if(!List.of("mon_frontend_event","mon_frontend_hourly","mon_frontend_hour_commit").contains(table)) throw new IllegalArgumentException("Telemetry table");
+    try { StringBuilder body=new StringBuilder("INSERT INTO "+table+" FORMAT JSONEachRow\n");for(var row:rows)body.append(mapper.writeValueAsString(row)).append('\n');frontendCommand(body.toString(),Map.of()); }
+    catch (Exception e) { throw new RuntimeException("Frontend ClickHouse insert failed",e); }
+  }
+
   // 核心 HTTP 外呼：POST sql 到 CH HTTP 接口。expectBody=true 时返回响应正文，否则丢弃。
   private String execRaw(String sql, Duration timeout, boolean expectBody) throws Exception {
     return execRaw(sql, timeout, expectBody, Map.of());

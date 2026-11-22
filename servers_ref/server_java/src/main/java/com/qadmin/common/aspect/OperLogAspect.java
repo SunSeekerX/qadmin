@@ -12,6 +12,7 @@ import com.qadmin.common.IpUtil;
 import com.qadmin.common.LogScrub;
 import com.qadmin.common.LoginUser;
 import com.qadmin.common.anno.OperLog;
+import com.qadmin.config.AppProperties;
 import com.qadmin.modules.monitor.log.LogService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.aspectj.lang.ProceedingJoinPoint;
@@ -36,10 +37,12 @@ public class OperLogAspect {
 
   private final LogService logService;
   private final ObjectMapper mapper;
+  private final AppProperties props;
 
-  public OperLogAspect(LogService logService, ObjectMapper mapper) {
+  public OperLogAspect(LogService logService, ObjectMapper mapper, AppProperties props) {
     this.logService = logService;
     this.mapper = mapper;
+    this.props = props;
   }
 
   @Around("@annotation(operLog)")
@@ -85,7 +88,7 @@ public class OperLogAspect {
     String ip = IpUtil.getReqIp(request);
     row.setOperUrl(request.getRequestURI());
     row.setOperIp(ip);
-    row.setOperLocation(IpUtil.getLocation(ip));
+    row.setOperLocation(IpUtil.getLocation(ip, props.isIpLocationEnable()));
 
     // 请求参数（params + query + body）
     if (operLog.isSaveRequestData()) {

@@ -22,7 +22,9 @@ public class MybatisPlusConfig {
 
   // 仅这些表带 tenant_id（init.sql 含 tenant_id 列），其余表一律不加租户过滤
   // 表名必须与 @TableName 实际值（sys_ 前缀）逐字一致，否则 ignoreTable 匹配不上、租户过滤失效
-  private static final Set<String> TENANT_TABLES = Set.of("sys_user", "sys_role", "sys_dept", "sys_post", "sys_notice");
+  private static final Set<String> TENANT_TABLES = Set.of("sys_user", "sys_role", "sys_dept", "sys_post", "sys_notice",
+      "biz_proxy", "biz_proxy_group", "biz_proxy_group_rel", "biz_proxy_config");
+  private static final Set<String> PROXY_TENANT_TABLES = Set.of("biz_proxy", "biz_proxy_group", "biz_proxy_group_rel", "biz_proxy_config");
 
   private final AppProperties props;
 
@@ -49,10 +51,13 @@ public class MybatisPlusConfig {
 
       @Override
       public boolean ignoreTable(String tableName) {
+        String table = tableName.toLowerCase().replace("`", "");
         // 总开关关闭 / 显式忽略（平台超管系统级操作）/ 非租户表 → 不加过滤
         if (!props.isTenantEnable()) return true;
-        if (TenantContext.isIgnore()) return true;
-        return !TENANT_TABLES.contains(tableName.toLowerCase().replace("`", ""));
+        // 平台用户的旧版系统表豁免不扩展到代理池；跨租户后台任务需无登录上下文且显式 ignore。
+        boolean proxyTable = PROXY_TENANT_TABLES.contains(table);
+        if (TenantContext.isIgnore() && !(proxyTable && AuthHolder.get() != null)) return true;
+        return !TENANT_TABLES.contains(table);
       }
     }));
 

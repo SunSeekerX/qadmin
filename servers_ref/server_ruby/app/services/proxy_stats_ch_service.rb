@@ -42,7 +42,7 @@ class ProxyStatsChService
       ctx_filter = (context_key && !context_key.empty?) ? 'AND context_key = {contextKey:String}' : ''
       params = { proxyId: proxy_id }
       params[:contextKey] = context_key if context_key && !context_key.empty?
-      ClickhouseService.send(:query, <<~SQL, **params)
+      query(<<~SQL, **params)
         SELECT #{bucket} AS minute, avg(latency_ms) AS avg_latency, quantile(0.95)(latency_ms) AS p95,
           quantile(0.99)(latency_ms) AS p99, count() AS requests, countIf(success = 0) AS errors
         FROM biz_proxy_request_log
@@ -55,7 +55,7 @@ class ProxyStatsChService
 
     def query_context_history(proxy_id, time_range)
       interval = resolve_time_range(time_range)
-      ClickhouseService.send(:query, <<~SQL, proxyId: proxy_id)
+      query(<<~SQL, proxyId: proxy_id)
         SELECT context_key, count() AS requests, countIf(success = 1) / count() AS success_rate,
           avg(latency_ms) AS avg_latency, countIf(success = 0) AS errors
         FROM biz_proxy_request_log
@@ -82,25 +82,33 @@ class ProxyStatsChService
         params[:contextKey] = context_key
       end
       where = conditions.join(' AND ')
-      rows = ClickhouseService.send(:query, <<~SQL, **params)
+      rows = query(<<~SQL, **params)
         SELECT event_time, proxy_id_from, proxy_id_to, context_key, switch_source,
           channel_id, channel_key_id, reason, detail
         FROM biz_proxy_switch_log WHERE #{where}
         ORDER BY event_time DESC LIMIT {limit:UInt32} OFFSET {offset:UInt32}
       SQL
-      count_rows = ClickhouseService.send(:query, "SELECT count() AS cnt FROM biz_proxy_switch_log WHERE #{where}", **params)
+      count_rows = query("SELECT count() AS cnt FROM biz_proxy_switch_log WHERE #{where}", **params)
       { 'rows' => rows, 'total' => count_rows.first&.dig('cnt').to_i }
     end
 
     private
 
+    def query(sql, **params)
+      if TenantContext.enabled? && !TenantContext.ignore?
+        sql = sql.gsub('WHERE ', 'WHERE tenant_id = {tenantId:UInt32} AND ')
+        params[:tenantId] = BizProxy.current_tenant_id
+      end
+      ClickhouseService.send(:query, sql, **params)
+    end
+
     def query_error_stats(interval)
-      by_proxy = ClickhouseService.send(:query, <<~SQL)
+      by_proxy = query(<<~SQL)
         SELECT proxy_id, error_type, count() AS cnt FROM biz_proxy_request_log
         WHERE event_time >= now() - INTERVAL #{interval} AND success = 0
         GROUP BY proxy_id, error_type ORDER BY proxy_id
       SQL
-      by_context = ClickhouseService.send(:query, <<~SQL)
+      by_context = query(<<~SQL)
         SELECT context_key, error_type, count() AS cnt FROM biz_proxy_request_log
         WHERE event_time >= now() - INTERVAL #{interval} AND success = 0
         GROUP BY context_key, error_type ORDER BY context_key
@@ -110,7 +118,7 @@ class ProxyStatsChService
 
     def query_latency_trend_global(interval, time_range)
       bucket = resolve_time_bucket(time_range)
-      ClickhouseService.send(:query, <<~SQL)
+      query(<<~SQL)
         SELECT #{bucket} AS minute, avg(latency_ms) AS avg_latency, quantile(0.95)(latency_ms) AS p95,
           quantile(0.99)(latency_ms) AS p99, count() AS requests, countIf(success = 0) AS errors
         FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL #{interval}
@@ -119,7 +127,7 @@ class ProxyStatsChService
     end
 
     def query_traffic_dist(interval)
-      ClickhouseService.send(:query, <<~SQL)
+      query(<<~SQL)
         SELECT proxy_id, count() AS requests FROM biz_proxy_request_log
         WHERE event_time >= now() - INTERVAL #{interval}
         GROUP BY proxy_id ORDER BY requests DESC
@@ -127,7 +135,7 @@ class ProxyStatsChService
     end
 
     def query_summary(interval)
-      rows = ClickhouseService.send(:query, <<~SQL)
+      rows = query(<<~SQL)
         SELECT count() AS total, countIf(success = 1) AS success, avg(latency_ms) AS avg_latency
         FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL #{interval}
       SQL

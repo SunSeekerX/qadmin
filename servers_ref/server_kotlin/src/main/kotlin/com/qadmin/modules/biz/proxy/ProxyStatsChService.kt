@@ -1,6 +1,7 @@
 package com.qadmin.modules.biz.proxy
 
 import com.qadmin.shared.ClickHouseClient
+import com.qadmin.common.TenantContext
 import org.springframework.stereotype.Service
 import java.time.Instant
 import java.time.ZoneOffset
@@ -14,6 +15,12 @@ import java.time.format.DateTimeFormatter
 @Service
 class ProxyStatsChService(private val clickhouse: ClickHouseClient) {
 
+    private fun query(sql: String, params: Map<String, Any?> = emptyMap()): List<Map<String, Any?>> {
+        if (TenantContext.isIgnore()) return clickhouse.query(sql, params)
+        return clickhouse.query(sql.replace("WHERE ", "WHERE tenant_id = {tenantId:UInt32} AND "),
+            params + ("tenantId" to TenantContext.requireTenantId()))
+    }
+
     // ========== 写入 ==========
 
     // request_log 行：event_time 由 t(ms) → UTC 墙钟 "yyyy-MM-dd HH:mm:ss"，error_type 成功时写 "ok"（逐字对齐 NestJS）
@@ -21,6 +28,7 @@ class ProxyStatsChService(private val clickhouse: ClickHouseClient) {
         if (entries.isEmpty()) return
         val rows = entries.map { e ->
             linkedMapOf<String, Any?>(
+                "tenant_id" to e.tid,
                 "event_time" to formatEventTime(e.t),
                 "proxy_id" to e.pid,
                 "context_key" to e.ctx,
@@ -37,6 +45,7 @@ class ProxyStatsChService(private val clickhouse: ClickHouseClient) {
         if (entries.isEmpty()) return
         val rows = entries.map { e ->
             linkedMapOf<String, Any?>(
+                "tenant_id" to e.tenantId,
                 "event_time" to e.eventTime,
                 "proxy_id_from" to e.proxyIdFrom,
                 "proxy_id_to" to e.proxyIdTo,
@@ -85,10 +94,10 @@ class ProxyStatsChService(private val clickhouse: ClickHouseClient) {
     }
 
     private fun queryErrorStats(interval: String): Map<String, Any?> {
-        val byProxy = clickhouse.query(
+        val byProxy = query(
             "SELECT proxy_id, error_type, count() AS cnt FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL $interval AND success = 0 GROUP BY proxy_id, error_type ORDER BY proxy_id",
         )
-        val byContext = clickhouse.query(
+        val byContext = query(
             "SELECT context_key, error_type, count() AS cnt FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL $interval AND success = 0 GROUP BY context_key, error_type ORDER BY context_key",
         )
         return linkedMapOf("byProxy" to byProxy, "byContext" to byContext)
@@ -96,7 +105,7 @@ class ProxyStatsChService(private val clickhouse: ClickHouseClient) {
 
     private fun queryLatencyTrendGlobal(interval: String, timeRange: String): List<Map<String, Any?>> {
         val bucket = resolveTimeBucket(timeRange)
-        return clickhouse.query(
+        return query(
             "SELECT $bucket AS minute, avg(latency_ms) AS avg_latency, quantile(0.95)(latency_ms) AS p95, quantile(0.99)(latency_ms) AS p99, count() AS requests, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL $interval GROUP BY minute ORDER BY minute",
         )
     }
@@ -108,19 +117,19 @@ class ProxyStatsChService(private val clickhouse: ClickHouseClient) {
         val params = LinkedHashMap<String, Any?>()
         params["proxyId"] = proxyId
         if (contextKey != null) params["contextKey"] = contextKey
-        return clickhouse.query(
+        return query(
             "SELECT $bucket AS minute, avg(latency_ms) AS avg_latency, quantile(0.95)(latency_ms) AS p95, quantile(0.99)(latency_ms) AS p99, count() AS requests, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE proxy_id = {proxyId:UInt32} AND event_time >= now() - INTERVAL $interval $ctxFilter GROUP BY minute ORDER BY minute",
             params,
         )
     }
 
     private fun queryTrafficDist(interval: String): List<Map<String, Any?>> =
-        clickhouse.query(
+        query(
             "SELECT proxy_id, count() AS requests FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL $interval GROUP BY proxy_id ORDER BY requests DESC",
         )
 
     private fun querySummary(interval: String): Map<String, Any?> {
-        val rows = clickhouse.query(
+        val rows = query(
             "SELECT count() AS total, countIf(success = 1) AS success, avg(latency_ms) AS avg_latency FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL $interval",
         )
         return rows.firstOrNull() ?: linkedMapOf("total" to "0", "success" to "0", "avg_latency" to "0")
@@ -128,7 +137,7 @@ class ProxyStatsChService(private val clickhouse: ClickHouseClient) {
 
     fun queryContextHistory(proxyId: Int, timeRange: String): List<Map<String, Any?>> {
         val interval = resolveTimeRange(timeRange)
-        return clickhouse.query(
+        return query(
             "SELECT context_key, count() AS requests, countIf(success = 1) / count() AS success_rate, avg(latency_ms) AS avg_latency, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE proxy_id = {proxyId:UInt32} AND event_time >= now() - INTERVAL $interval GROUP BY context_key",
             mapOf("proxyId" to proxyId),
         )
@@ -144,11 +153,11 @@ class ProxyStatsChService(private val clickhouse: ClickHouseClient) {
         if (contextKey != null) { conditions.add("context_key = {contextKey:String}"); params["contextKey"] = contextKey }
         val where = conditions.joinToString(" AND ")
 
-        val rows = clickhouse.query(
+        val rows = query(
             "SELECT event_time, proxy_id_from, proxy_id_to, context_key, switch_source, channel_id, channel_key_id, reason, detail FROM biz_proxy_switch_log WHERE $where ORDER BY event_time DESC LIMIT {limit:UInt32} OFFSET {offset:UInt32}",
             params,
         )
-        val countRows = clickhouse.query("SELECT count() AS cnt FROM biz_proxy_switch_log WHERE $where", params)
+        val countRows = query("SELECT count() AS cnt FROM biz_proxy_switch_log WHERE $where", params)
         val total = (countRows.firstOrNull()?.get("cnt"))?.toString()?.toLongOrNull() ?: 0L
         return linkedMapOf("rows" to rows, "total" to total)
     }

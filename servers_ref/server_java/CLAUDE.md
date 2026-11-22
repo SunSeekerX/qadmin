@@ -2,9 +2,9 @@
 
 Spring Boot 3 + MyBatis-Plus，全量对齐 NestJS（../../server/src），作为全功能 API worker 与 NestJS/Go/Rust 共库(MySQL+Redis)共跑。权威语义看 NestJS，端点全集看 ../../server_go/internal/base/routes.go，DB schema 看 ../../server_data/shared/mysql/init.sql（发布即全新，只有 init.sql，无增量迁移）。
 
-## 对齐口径（一律跟 NestJS，不跟 Go/Rust）
+## 跨后端共享契约
 
-三端 Redis key 已分叉成两个会话组 {NestJS} 与 {Go,Rust}，本端跟 NestJS 以便与生产主力共享会话：
+Redis key 使用统一的 qadmin: 前缀，按根 CLAUDE.md 的共享契约对齐；不再沿用历史会话组分叉描述：
 - 响应扁平：controller 返回值经 GlobalResponseAdvice 包成 {code,msg,...}。单实体/详情/树/getInfo/getRouters → return DataObj.create(x)（出 data 键）；分页 → return new PageTable(rows,total)（根层 rows+total）；登录 → return Map.of("token",jwt)（根层 token）；纯成功 → return null（{code,msg}）。成功 msg="Ok"。二进制/Excel 端点加 @Keep。
 - Redis key：用 SysRedisKeys，全部 qadmin: 全前缀（鉴权 qadmin:admin:token:、配置 qadmin:sys:config:、字典 qadmin:sys:dict:、worker qadmin:workers），逐字对齐 NestJS sys_redis_keys.ts（[人工决策-2026-06-28 19:17:54]）。
 - JWT：JwtUtil，claims {userId,pv,sid,tenantId}，HS256。密码 CryptoUtil（纯 bcrypt，salt 字段留空）。pv 改密 set=2（仅 key 存在时）。

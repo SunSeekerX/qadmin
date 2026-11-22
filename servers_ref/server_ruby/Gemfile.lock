@@ -137,6 +137,8 @@ GEM
     net-smtp (0.5.1)
       net-protocol
     nio4r (2.7.5)
+    nokogiri (1.19.4-x64-mingw-ucrt)
+      racc (~> 1.4)
     nokogiri (1.19.4-x86_64-linux-gnu)
       racc (~> 1.4)
     pp (0.6.4)
@@ -209,6 +211,8 @@ GEM
     tsort (0.2.0)
     tzinfo (2.0.6)
       concurrent-ruby (~> 1.0)
+    tzinfo-data (1.2026.6)
+      tzinfo (>= 1.0.0)
     websocket-driver (0.8.2)
       base64
       websocket-extensions (>= 0.1.0)
@@ -216,6 +220,7 @@ GEM
     zeitwerk (2.8.2)
 
 PLATFORMS
+  x64-mingw-ucrt
   x86_64-linux-gnu
 
 DEPENDENCIES
@@ -227,6 +232,7 @@ DEPENDENCIES
   rack-cors (~> 2.0)
   rails (~> 7.1.0)
   redis (~> 5.0)
+  tzinfo-data
 
 BUNDLED WITH
    2.5.22

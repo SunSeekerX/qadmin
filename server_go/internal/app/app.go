@@ -74,8 +74,9 @@ func New() *App {
 	jwt.Init(cfg.App.JwtSecret)
 
 	// 初始化 Gin
-	if cfg.App.Env == "production" {
-		gin.SetMode(gin.ReleaseMode)
+	gin.SetMode(gin.ReleaseMode)
+	if cfg.App.GinDebug {
+		gin.SetMode(gin.DebugMode)
 	}
 	engine := gin.New()
 	// 关闭尾斜杠/路径修正自动 301，行为对齐 NestJS(Express 不发尾斜杠 301)

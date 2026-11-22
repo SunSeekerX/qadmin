@@ -11,14 +11,15 @@ import secrets
 import time
 
 import httpx
-from sqlalchemy import select
-
+from app.common.error_code import biz_error
+from app.core import tenant_context
 from app.core.redis_keys import ProxyStressKeys, ProxyStressKeyLimits, ProxyStressKeyTTL
 from app.infra.redis import redis
 from app.log import get_logger
 
 from app.biz.proxy_pool import proxy_core
 from app.biz.proxy_pool.proxy_entities import Proxy
+from app.biz.proxy_pool.proxy_tenant import require_owned
 
 logger = get_logger("proxy_pool")
 
@@ -250,6 +251,9 @@ async def start_task(db, req: dict) -> dict:
     if not req.get("proxyId") or req["proxyId"] <= 0:
         raise ValueError("proxyId 必填")
     _validate_and_clamp(req)
+    proxy = await require_owned(db, Proxy, req["proxyId"])
+    tenant_id = tenant_context.get_required_tenant_id()
+    index_key = ProxyStressKeys.tenant_tasks(tenant_id)
 
     # Redis 原子检查并发限制
     active = await redis.incr(ProxyStressKeys.active_count)
@@ -258,39 +262,39 @@ async def start_task(db, req: dict) -> dict:
         raise RuntimeError(f"最多同时运行 {ProxyStressKeyLimits.MAX_CONCURRENT_TASKS} 个压测任务")
     await redis.expire(ProxyStressKeys.active_count, ProxyStressKeyTTL.ACTIVE_COUNT)
 
-    proxy = (await db.execute(select(Proxy).where(Proxy.id == req["proxyId"]))).scalar_one_or_none()
-    if proxy is None:
-        await redis.decr(ProxyStressKeys.active_count)
-        raise ValueError(f"代理 {req['proxyId']} 不存在")
-
     task_id = secrets.token_hex(16)
     ticket = secrets.token_hex(16)
     cancel = asyncio.Event()
 
-    await redis.hset(ProxyStressKeys.task(task_id), mapping={"status": "running", "ticket": ticket, "createdAt": str(int(time.time() * 1000)), "proxyId": str(req["proxyId"]), "mode": req["mode"]})
-    await redis.expire(ProxyStressKeys.task(task_id), ProxyStressKeyTTL.TASK)
+    pipe = redis.pipeline()
+    pipe.hset(ProxyStressKeys.task(task_id), mapping={"status": "running", "ticket": ticket, "tenantId": str(tenant_id), "createdAt": str(int(time.time() * 1000)), "proxyId": str(req["proxyId"]), "mode": req["mode"]})
+    pipe.expire(ProxyStressKeys.task(task_id), ProxyStressKeyTTL.TASK)
+    pipe.sadd(index_key, task_id)
+    pipe.expire(index_key, ProxyStressKeyTTL.TASK)
+    await pipe.execute()
 
-    renew = asyncio.create_task(_renew_loop(task_id))
+    renew = asyncio.create_task(_renew_loop(task_id, index_key))
     _local_tasks[task_id] = {"cancel": cancel, "renew": renew, "shutdown": False}
     _ensure_stop_subscriber()
 
     # proxy 在请求会话内，拷贝需要的字段供后台任务用（会话关闭后不可访问 ORM 对象）
     proxy_snapshot = {"id": proxy.id, "name": proxy.name, "url": proxy.url}
-    asyncio.create_task(_run_and_finalize(task_id, ticket, req, proxy_snapshot, cancel))
+    asyncio.create_task(_run_and_finalize(task_id, ticket, req, proxy_snapshot, cancel, index_key))
     return {"taskId": task_id, "ticket": ticket}
 
 
-async def _renew_loop(task_id: str) -> None:
+async def _renew_loop(task_id: str, index_key: str) -> None:
     try:
         while True:
             await asyncio.sleep(_RENEW_INTERVAL)
             await redis.expire(ProxyStressKeys.task(task_id), ProxyStressKeyTTL.TASK)
+            await redis.expire(index_key, ProxyStressKeyTTL.TASK)
             await redis.expire(ProxyStressKeys.active_count, ProxyStressKeyTTL.ACTIVE_COUNT)
     except asyncio.CancelledError:
         pass
 
 
-async def _run_and_finalize(task_id: str, ticket: str, req: dict, proxy: dict, cancel: asyncio.Event) -> None:
+async def _run_and_finalize(task_id: str, ticket: str, req: dict, proxy: dict, cancel: asyncio.Event, index_key: str) -> None:
     def on_progress(snap: dict) -> None:
         asyncio.create_task(_safe_publish(ProxyStressKeys.progress_channel(task_id), json.dumps(snap)))
 
@@ -313,6 +317,7 @@ async def _run_and_finalize(task_id: str, ticket: str, req: dict, proxy: dict, c
         await _safe_publish(ProxyStressKeys.progress_channel(task_id), json.dumps({"type": "error", "data": {"error": str(e)}}))
     finally:
         _cleanup_local(task_id)
+        await redis.srem(index_key, task_id)
         await redis.decr(ProxyStressKeys.active_count)
 
 
@@ -330,11 +335,14 @@ async def _safe_publish(channel: str, message: str) -> None:
 
 
 async def stop_task(task_id: str) -> str | None:
+    task = await redis.hgetall(ProxyStressKeys.task(task_id))
+    if not task or int(task.get("tenantId") or 0) != tenant_context.get_required_tenant_id():
+        raise biz_error("NOT_FOUND")
     local = _local_tasks.get(task_id)
     if local:
         local["cancel"].set()
         return None
-    status = await redis.hget(ProxyStressKeys.task(task_id), "status")
+    status = task.get("status")
     if not status or status != "running":
         return None  # 幂等：已不在跑视为成功
     await redis.publish(ProxyStressKeys.stop_channel(task_id), "stop")
@@ -342,19 +350,28 @@ async def stop_task(task_id: str) -> str | None:
 
 
 async def list_tasks() -> list[dict]:
-    prefix = ProxyStressKeys.task("")
+    tenant_id = tenant_context.get_required_tenant_id()
+    index_key = ProxyStressKeys.tenant_tasks(tenant_id)
+    task_ids = list(await redis.smembers(index_key))
+    pipe = redis.pipeline(transaction=False)
+    for task_id in task_ids:
+        pipe.hgetall(ProxyStressKeys.task(task_id))
+    rows = await pipe.execute() if task_ids else []
     tasks: list[dict] = []
-    async for key in redis.scan_iter(match=f"{prefix}*", count=100):
-        data = await redis.hgetall(key)
-        if data.get("status") != "running":
+    stale: list[str] = []
+    for task_id, data in zip(task_ids, rows):
+        if data.get("status") != "running" or int(data.get("tenantId") or 0) != tenant_id:
+            stale.append(task_id)
             continue
         tasks.append({
-            "taskId": key[len(prefix):],
+            "taskId": task_id,
             "status": data["status"],
             "createdAt": int(data.get("createdAt") or 0),
             "proxyId": int(data.get("proxyId") or 0),
             "mode": data.get("mode") or "",
         })
+    if stale:
+        await redis.srem(index_key, *stale)
     tasks.sort(key=lambda t: t["createdAt"], reverse=True)
     return tasks
 

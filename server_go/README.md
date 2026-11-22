@@ -1,5 +1,13 @@
 # server_go
 
+## 模块归属
+
+- `internal/base/`：账号、权限、监控、租户、站内信、短信、邮件、社交登录、敏感词，以及文件、API日志、代码生成、WebSocket等通用后台能力。
+- `internal/biz/`：保留 `isay`、`nav`、`proxy_pool` 业务示例；代码生成器仍可在此生成新业务模块。
+- `internal/app/`：统一装配基础模块和业务模块；基础模块不导入 `internal/biz/`，WebSocket只在服务根路径注册一次。
+
+目录调整不改变 API 路径、权限、数据库表或 Redis 契约，也不迁移数据库；NestJS/Rust 及参考后端继续使用现有对外契约。
+
 ## 环境安装
 
 Windows：下载 https://go.dev/dl/ 选择 `go1.26.2.windows-amd64.msi`
@@ -110,7 +118,7 @@ go build -ldflags="-s -w" -trimpath -o server ./cmd/server
 |---|---|---|
 | production | us_1 | qadmin_go |
 
-> SSH 目标即 Jenkins SSH Server 的 configName，须为 `us_1`，与 `server_go/Jenkinsfile`、`DEPLOY.md` 逐字一致。
+> SSH 目标即 Jenkins SSH Server 的 configName，须为 `us_1`，与 `server_go/Jenkinsfile` 的配置逐字一致。
 
 ### 服务器目录结构
 

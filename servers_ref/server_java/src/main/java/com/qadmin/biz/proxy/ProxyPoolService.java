@@ -8,6 +8,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -27,6 +29,7 @@ import com.qadmin.biz.proxy.mapper.ProxyGroupRelMapper;
 import com.qadmin.biz.proxy.mapper.ProxyPoolMapper;
 import com.qadmin.common.ApiException;
 import com.qadmin.common.TimeUtil;
+import com.qadmin.modules.system.i18n.BizErrors;
 import com.qadmin.shared.DistributedLock;
 import com.qadmin.shared.RedisService;
 import jakarta.annotation.PreDestroy;
@@ -53,6 +56,8 @@ public class ProxyPoolService {
   private final RedisService redis;
   private final DistributedLock lock;
   private final ProxyStatsChService statsCh;
+  private final ProxyTenant tenant;
+  private final TlsFingerprintService tlsService;
   // 序列化 Redis configs/groups Hash 的 JSON 值（与 NestJS JSON.stringify 契约对齐）
   private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
@@ -70,7 +75,8 @@ public class ProxyPoolService {
   public ProxyPoolService(ProxyPoolMapper proxyMapper, ProxyGroupMapper groupMapper,
                           ProxyGroupRelMapper relMapper, ProxyConfigMapper configMapper,
                           RedisService redis, DistributedLock lock, ProxyStatsChService statsCh,
-                          com.fasterxml.jackson.databind.ObjectMapper objectMapper) {
+                          com.fasterxml.jackson.databind.ObjectMapper objectMapper,
+                          ProxyTenant tenant, TlsFingerprintService tlsService) {
     this.proxyMapper = proxyMapper;
     this.groupMapper = groupMapper;
     this.relMapper = relMapper;
@@ -79,6 +85,8 @@ public class ProxyPoolService {
     this.lock = lock;
     this.statsCh = statsCh;
     this.objectMapper = objectMapper;
+    this.tenant = tenant;
+    this.tlsService = tlsService;
   }
 
   private static LocalDateTime nowUtc() { return LocalDateTime.now(ZoneOffset.UTC); }
@@ -97,6 +105,7 @@ public class ProxyPoolService {
   private Map<String, Object> buildStaticConfig(ProxyPool p, List<Integer> groupIds) {
     Map<String, Object> config = new LinkedHashMap<>();
     config.put("id", p.getId());
+    config.put("tenantId", p.getTenantId());
     config.put("name", p.getName());
     config.put("url", p.getUrl());
     config.put("status", p.getStatus());
@@ -132,6 +141,7 @@ public class ProxyPoolService {
     try {
       Map<String, Object> groupCache = new LinkedHashMap<>();
       groupCache.put("id", g.getId());
+      groupCache.put("tenantId", g.getTenantId());
       groupCache.put("name", g.getName());
       groupCache.put("status", g.getStatus());
       if (g.getTransportConfig() != null) groupCache.put("transportConfig", g.getTransportConfig());
@@ -204,11 +214,30 @@ public class ProxyPoolService {
   }
 
   public ProxyPool findById(Integer id) {
-    return proxyMapper.selectById(id);
+    ProxyPool proxy = proxyMapper.selectById(id);
+    if (proxy == null) throw BizErrors.bizError("NOT_FOUND");
+    return proxy;
+  }
+
+  public ProxyPool requireProxy(Integer id) {
+    return findById(id);
+  }
+
+  private void requireProxies(List<Integer> ids) {
+    if (ids == null || ids.isEmpty()) return;
+    long count = proxyMapper.selectCount(new QueryWrapper<ProxyPool>().in("id", ids));
+    if (count != ids.stream().distinct().count()) throw BizErrors.bizError("NOT_FOUND");
+  }
+
+  private void validateTransport(Map<String, Object> transport) {
+    if (transport == null) return;
+    Integer profileId = toInt(transport.get("tlsFingerprintProfileId"));
+    if (profileId != null && profileId > 0) tlsService.findById(profileId);
   }
 
   // DTO 的 expiresAt 是业务时区时间字符串，转 UTC 存库（空串=清除到期），对齐 normalizeExpiryParams
   private void applyExpiryParams(ProxyPool p, String expiresAt, String fallbackMode, Integer backupProxyId, Integer expiryWarnDays) {
+    if (backupProxyId != null && backupProxyId > 0) requireProxy(backupProxyId);
     if (expiresAt != null) {
       p.setExpiresAt(expiresAt.isEmpty() ? null : parseBizTime(expiresAt));
     }
@@ -225,6 +254,8 @@ public class ProxyPoolService {
 
   public ProxyPool create(ProxyDto.CreateProxy dto) {
     ProxyPool p = new ProxyPool();
+    p.setTenantId(tenant.id());
+    validateTransport(dto.getTransportConfig());
     p.setName(dto.getName());
     p.setUrl(dto.getUrl());
     if (dto.getRemark() != null) p.setRemark(dto.getRemark());
@@ -257,6 +288,7 @@ public class ProxyPoolService {
         continue;
       }
       ProxyPool p = new ProxyPool();
+      p.setTenantId(tenant.id());
       p.setName(item.getName());
       p.setUrl(url);
       valid.add(p);
@@ -292,6 +324,7 @@ public class ProxyPoolService {
     if (body.containsKey("transportConfig")) {
       @SuppressWarnings("unchecked")
       Map<String, Object> tc = (Map<String, Object>) body.get("transportConfig");
+      validateTransport(tc);
       p.setTransportConfig(ProxyPoolCore.sanitizeTransportConfig(tc));
     }
     applyExpiryParams(p,
@@ -359,6 +392,8 @@ public class ProxyPoolService {
 
   public ProxyGroup createGroup(ProxyDto.CreateProxyGroup dto) {
     ProxyGroup g = new ProxyGroup();
+    g.setTenantId(tenant.id());
+    validateTransport(dto.getTransportConfig());
     g.setName(dto.getName());
     g.setDescription(dto.getDescription());
     if (dto.getStatus() != null) g.setStatus(dto.getStatus());
@@ -380,6 +415,7 @@ public class ProxyPoolService {
     if (body.containsKey("transportConfig")) {
       @SuppressWarnings("unchecked")
       Map<String, Object> tc = (Map<String, Object>) body.get("transportConfig");
+      validateTransport(tc);
       g.setTransportConfig(ProxyPoolCore.sanitizeTransportConfig(tc));
     }
     groupMapper.updateById(g);
@@ -389,6 +425,7 @@ public class ProxyPoolService {
 
   // 删除分组（分组写锁内：删关联 + 删分组），对齐 deleteGroup 的 withGroupWriteLock
   public void deleteGroup(Integer id) {
+    if (groupMapper.selectById(id) == null) throw BizErrors.bizError("NOT_FOUND");
     boolean ran = lock.withLock(ProxyPoolKeys.GROUP_WRITE_LOCK, ProxyPoolKeys.GROUP_WRITE_LOCK_MS, () -> {
       // 删前先取受影响代理（属于该分组的），删后重写其 Redis configs 的 groupIds 去掉本分组（对齐 NestJS deleteGroup）
       List<ProxyGroupRel> affectedRels = relMapper.selectList(new QueryWrapper<ProxyGroupRel>().eq("group_id", id));
@@ -408,6 +445,7 @@ public class ProxyPoolService {
   // ========== 代理-分组关联 ==========
 
   public List<Integer> getProxyGroupIds(Integer proxyId) {
+    requireProxy(proxyId);
     List<ProxyGroupRel> rels = relMapper.selectList(new QueryWrapper<ProxyGroupRel>().eq("proxy_id", proxyId));
     List<Integer> ids = new ArrayList<>();
     for (ProxyGroupRel rel : rels) ids.add(rel.getGroupId());
@@ -417,6 +455,7 @@ public class ProxyPoolService {
   public Map<Integer, List<Integer>> getProxiesGroupIds(List<Integer> proxyIds) {
     Map<Integer, List<Integer>> result = new HashMap<>();
     if (proxyIds == null || proxyIds.isEmpty()) return result;
+    requireProxies(proxyIds);
     List<ProxyGroupRel> rels = relMapper.selectList(new QueryWrapper<ProxyGroupRel>().in("proxy_id", proxyIds));
     for (ProxyGroupRel rel : rels) {
       result.computeIfAbsent(rel.getProxyId(), k -> new ArrayList<>()).add(rel.getGroupId());
@@ -445,6 +484,7 @@ public class ProxyPoolService {
       relMapper.delete(new QueryWrapper<ProxyGroupRel>().eq("proxy_id", proxyId));
       for (Integer gid : unique) {
         ProxyGroupRel rel = new ProxyGroupRel();
+        rel.setTenantId(tenant.id());
         rel.setProxyId(proxyId);
         rel.setGroupId(gid);
         relMapper.insert(rel);
@@ -460,8 +500,20 @@ public class ProxyPoolService {
 
   // ========== 健康检查配置（partial merge）==========
 
+  private QueryWrapper<ProxyConfig> configQuery(String key) {
+    return new QueryWrapper<ProxyConfig>().eq("config_key", key).eq("tenant_id", tenant.id());
+  }
+
+  public Set<Integer> disabledHealthTenants() {
+    Set<Integer> disabled = new HashSet<>();
+    for (ProxyConfig config : configMapper.selectList(new QueryWrapper<ProxyConfig>().eq("config_key", HEALTH_CONFIG_KEY))) {
+      if (config.getConfigJson() != null && Boolean.FALSE.equals(config.getConfigJson().get("cronEnabled"))) disabled.add(config.getTenantId());
+    }
+    return disabled;
+  }
+
   public Map<String, Object> getHealthCheckConfig() {
-    ProxyConfig cfg = configMapper.selectOne(new QueryWrapper<ProxyConfig>().eq("config_key", HEALTH_CONFIG_KEY));
+    ProxyConfig cfg = configMapper.selectOne(configQuery(HEALTH_CONFIG_KEY));
     boolean cronEnabled = true;
     if (cfg != null && cfg.getConfigJson() != null) {
       Object v = cfg.getConfigJson().get("cronEnabled");
@@ -475,11 +527,12 @@ public class ProxyPoolService {
   public Map<String, Object> updateHealthCheckConfig(ProxyDto.UpdateHealthCheckConfig dto) {
     Map<String, Object> current = getHealthCheckConfig();
     if (dto.getCronEnabled() != null) current.put("cronEnabled", dto.getCronEnabled());
-    ProxyConfig cfg = configMapper.selectOne(new QueryWrapper<ProxyConfig>().eq("config_key", HEALTH_CONFIG_KEY));
+    ProxyConfig cfg = configMapper.selectOne(configQuery(HEALTH_CONFIG_KEY));
     Map<String, Object> jsonVal = new LinkedHashMap<>();
     jsonVal.put("cronEnabled", current.get("cronEnabled"));
     if (cfg == null) {
       cfg = new ProxyConfig();
+      cfg.setTenantId(tenant.id());
       cfg.setConfigKey(HEALTH_CONFIG_KEY);
       cfg.setConfigValue("");
       cfg.setDescription("健康检查配置");
@@ -497,19 +550,21 @@ public class ProxyPoolService {
   // ========== 传输层配置（全局默认，存 biz_proxy_config config_key=transport）==========
 
   public Map<String, Object> getTransportConfig() {
-    ProxyConfig cfg = configMapper.selectOne(new QueryWrapper<ProxyConfig>().eq("config_key", TRANSPORT_CONFIG_KEY));
+    ProxyConfig cfg = configMapper.selectOne(configQuery(TRANSPORT_CONFIG_KEY));
     if (cfg == null || cfg.getConfigJson() == null) return new LinkedHashMap<>();
     return cfg.getConfigJson();
   }
 
   public Map<String, Object> updateTransportConfig(Map<String, Object> body) {
+    validateTransport(body);
     Map<String, Object> merged = new LinkedHashMap<>(getTransportConfig());
     for (Map.Entry<String, Object> e : body.entrySet()) {
       if (e.getValue() != null) merged.put(e.getKey(), e.getValue());
     }
-    ProxyConfig cfg = configMapper.selectOne(new QueryWrapper<ProxyConfig>().eq("config_key", TRANSPORT_CONFIG_KEY));
+    ProxyConfig cfg = configMapper.selectOne(configQuery(TRANSPORT_CONFIG_KEY));
     if (cfg == null) {
       cfg = new ProxyConfig();
+      cfg.setTenantId(tenant.id());
       cfg.setConfigKey(TRANSPORT_CONFIG_KEY);
       cfg.setConfigValue("");
       cfg.setDescription("传输层配置");
@@ -526,6 +581,7 @@ public class ProxyPoolService {
   // ========== per-context 运行态统计 ==========
   // 本端无热路由表，运行态统计为空（与持热路由的后端共库不冲突）；前端 { workerId, stats } 形态兼容
   public Map<String, Object> getProxyContextStats(Integer proxyId) {
+    requireProxy(proxyId);
     Map<String, Object> result = new LinkedHashMap<>();
     result.put("workerId", "java");
     result.put("stats", List.of());
@@ -540,7 +596,7 @@ public class ProxyPoolService {
     if (requestLogSize.get() >= REQUEST_LOG_RING_LIMIT) return;
     String et = ok ? "ok" : (errorType == null || errorType.isEmpty() ? "other" : errorType);
     requestLogRing.add(new ProxyStatsChService.RequestLogEntry(
-        System.currentTimeMillis(), proxyId, contextKey, ok ? 1 : 0, latencyMs, et));
+        System.currentTimeMillis(), tenant.id(), proxyId, contextKey, ok ? 1 : 0, latencyMs, et));
     requestLogSize.incrementAndGet();
   }
 
@@ -550,6 +606,7 @@ public class ProxyPoolService {
                                 int channelId, int channelKeyId, String reason, String detail) {
     if (switchLogSize.get() >= SWITCH_LOG_BUFFER_LIMIT) return;
     ProxyStatsChService.SwitchLogEntry e = new ProxyStatsChService.SwitchLogEntry();
+    e.tenantId = tenant.id();
     e.eventTime = Instant.now().toString();
     e.proxyIdFrom = proxyIdFrom;
     e.proxyIdTo = proxyIdTo;

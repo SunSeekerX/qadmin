@@ -40,8 +40,7 @@ public sealed class ProxyHealthCheckService : BackgroundService
     {
         using var scope = _sp.CreateScope();
         var health = scope.ServiceProvider.GetRequiredService<ProxyHealthService>();
-        if (!await health.GetCronEnabledAsync()) return;
-        var ran = await health.TryCheckAllAsync("cron");
+        var ran = await health.TryCronCheckAllAsync();
         if (ran) _logger.LogDebug("[proxyHealthCheck] 完成全量健康检查");
     }
 }

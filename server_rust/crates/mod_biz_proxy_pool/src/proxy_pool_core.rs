@@ -2,7 +2,7 @@
 // 对标 NestJS: proxy_pool_core.ts
 // 无 DI 依赖，可独立测试
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
@@ -524,6 +524,8 @@ pub fn aggregate_shard_stats(states: &mut [ProxyRuntimeState]) -> AggregatedStat
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProxyStaticConfig {
   pub id: i32,
+  #[serde(default)]
+  pub tenant_id: i32,
   pub name: String,
   pub url: String,
   pub status: i8,       // 1=ENABLED, 2=DISABLED, 3=FAULT
@@ -561,6 +563,8 @@ pub struct ExpiredProxyFallback {
 #[serde(rename_all = "camelCase")]
 pub struct ProxyGroupConfig {
   pub id: i32,
+  #[serde(default)]
+  pub tenant_id: i32,
   pub name: String,
   pub description: String,
   pub status: i8,  // 1=启用 0=禁用
@@ -641,6 +645,10 @@ pub struct ProxyPoolRuntime {
   // 路由表
   pub route_table: HashMap<String, RouteEntry>,    // "groupId:contextKey"
   pub fallback_table: HashMap<i32, RouteEntry>,    // groupId
+  tenant_proxy_ids: HashMap<i32, HashSet<i32>>,
+  tenant_group_ids: HashMap<i32, HashSet<i32>>,
+  proxy_state_keys: HashMap<i32, HashSet<String>>,
+  group_route_keys: HashMap<i32, HashSet<String>>,
 }
 
 impl ProxyPoolRuntime {
@@ -652,7 +660,58 @@ impl ProxyPoolRuntime {
       proxy_states: HashMap::new(),
       route_table: HashMap::new(),
       fallback_table: HashMap::new(),
+      tenant_proxy_ids: HashMap::new(),
+      tenant_group_ids: HashMap::new(),
+      proxy_state_keys: HashMap::new(),
+      group_route_keys: HashMap::new(),
     }
+  }
+
+  pub fn clear_configs(&mut self) {
+    self.proxy_configs.clear();
+    self.group_configs.clear();
+    self.tenant_proxy_ids.clear();
+    self.tenant_group_ids.clear();
+  }
+
+  pub fn insert_proxy_config(&mut self, id: i32, config: ProxyStaticConfig) {
+    if let Some(old) = self.proxy_configs.get(&id) {
+      if let Some(ids) = self.tenant_proxy_ids.get_mut(&old.tenant_id) { ids.remove(&id); }
+    }
+    self.tenant_proxy_ids.entry(config.tenant_id).or_default().insert(id);
+    self.proxy_configs.insert(id, config);
+  }
+
+  pub fn insert_group_config(&mut self, id: i32, group: ProxyGroupConfig) {
+    if let Some(old) = self.group_configs.get(&id) {
+      if let Some(ids) = self.tenant_group_ids.get_mut(&old.tenant_id) { ids.remove(&id); }
+    }
+    self.tenant_group_ids.entry(group.tenant_id).or_default().insert(id);
+    self.group_configs.insert(id, group);
+  }
+
+  pub fn insert_proxy_state(&mut self, key: String, state: ProxyRuntimeState) {
+    self.proxy_state_keys.entry(state.proxy_id).or_default().insert(key.clone());
+    self.proxy_states.insert(key, state);
+  }
+
+  pub fn remove_proxy_state(&mut self, key: &str) -> Option<ProxyRuntimeState> {
+    let old = self.proxy_states.remove(key)?;
+    if let Some(keys) = self.proxy_state_keys.get_mut(&old.proxy_id) { keys.remove(key); }
+    Some(old)
+  }
+
+  fn tenant_configs(&self, tenant_id: Option<i32>) -> Vec<&ProxyStaticConfig> {
+    match tenant_id {
+      None => self.proxy_configs.values().collect(),
+      Some(tid) => self.tenant_proxy_ids.get(&tid).into_iter().flatten()
+        .filter_map(|id| self.proxy_configs.get(id)).collect(),
+    }
+  }
+
+  fn remove_route(&mut self, group_id: i32, key: &str) {
+    self.route_table.remove(key);
+    if let Some(keys) = self.group_route_keys.get_mut(&group_id) { keys.remove(key); }
   }
 
   // 获取分组内可用代理
@@ -660,6 +719,7 @@ impl ProxyPoolRuntime {
     self.group_proxy_ids.get(&group_id)
       .map(|ids| ids.iter()
         .filter_map(|id| self.proxy_configs.get(id))
+        .filter(|c| self.group_configs.get(&group_id).is_some_and(|g| g.tenant_id == c.tenant_id))
         .filter(|c| c.is_eligible())
         .collect())
       .unwrap_or_default()
@@ -687,7 +747,7 @@ impl ProxyPoolRuntime {
   pub fn rebuild_context_route_entry(&mut self, group_id: i32, context_key: &str) {
     // 禁用分组不参与路由（对齐 NestJS: group.status !== 1 跳过）
     if self.group_configs.get(&group_id).map_or(true, |g| g.status != 1) {
-      self.route_table.remove(&format!("{group_id}:{context_key}"));
+      self.remove_route(group_id, &format!("{group_id}:{context_key}"));
       return;
     }
     // 先收集 eligible 信息到临时 Vec，解除对 self 的不可变借用
@@ -709,14 +769,17 @@ impl ProxyPoolRuntime {
     }
     let key = format!("{group_id}:{context_key}");
     if !proxies.is_empty() {
+      self.group_route_keys.entry(group_id).or_default().insert(key.clone());
       self.route_table.insert(key, RouteEntry::new(proxies));
     } else {
-      self.route_table.remove(&key);
+      self.remove_route(group_id, &key);
     }
   }
 
   // 全量重建路由表
   pub fn rebuild_all_route_tables(&mut self) {
+    self.route_table.clear();
+    self.group_route_keys.clear();
     self.rebuild_fallback_table();
     // 收集所有 context keys
     let context_keys: Vec<String> = self.proxy_states.values()
@@ -735,11 +798,14 @@ impl ProxyPoolRuntime {
   }
 
   // 选择代理（优先 context 路由，降级 fallback）
-  pub fn select_proxy(&self, group_id: i32, context_key: &str) -> Option<&WeightedProxy> {
+  pub fn select_proxy(&self, tenant_id: Option<i32>, group_id: i32, context_key: &str) -> Option<&WeightedProxy> {
+    let group = self.group_configs.get(&group_id)?;
+    if tenant_id.is_some_and(|tid| group.tenant_id != tid) { return None; }
     let key = format!("{group_id}:{context_key}");
     self.route_table.get(&key)
       .and_then(|e| e.select())
       .or_else(|| self.fallback_table.get(&group_id).and_then(|e| e.select()))
+      .filter(|p| self.proxy_configs.get(&p.proxy_id).is_some_and(|c| tenant_id.is_none_or(|tid| c.tenant_id == tid)))
   }
 
   // 记录请求结果并更新权重
@@ -752,6 +818,7 @@ impl ProxyPoolRuntime {
     status_code: Option<u16>,
   ) {
     let state_key = format!("{proxy_id}:{context_key}");
+    self.proxy_state_keys.entry(proxy_id).or_default().insert(state_key.clone());
     let state = self.proxy_states.entry(state_key)
       .or_insert_with(|| ProxyRuntimeState::new(proxy_id, context_key.to_string()));
 
@@ -782,11 +849,7 @@ impl ProxyPoolRuntime {
       config.is_healthy = healthy;
     }
     if healthy {
-      let prefix = format!("{proxy_id}:");
-      let keys: Vec<String> = self.proxy_states.keys()
-        .filter(|k| k.starts_with(&prefix))
-        .cloned()
-        .collect();
+      let keys: Vec<String> = self.proxy_state_keys.get(&proxy_id).into_iter().flatten().cloned().collect();
       for key in keys {
         if let Some(state) = self.proxy_states.get_mut(&key) {
           state.slow_start.start();
@@ -834,27 +897,31 @@ impl ProxyPoolRuntime {
   }
 
   // 获取路由统计摘要（对齐 NestJS getRouteStats 响应格式）
-  pub fn get_route_stats(&self) -> serde_json::Value {
-    let context_keys: Vec<String> = self.proxy_states.values()
+  pub fn get_route_stats(&self, tenant_id: Option<i32>) -> serde_json::Value {
+    let visible = self.tenant_configs(tenant_id);
+    let groups: Vec<i32> = match tenant_id {
+      None => self.group_configs.keys().copied().collect(),
+      Some(tid) => self.tenant_group_ids.get(&tid).into_iter().flatten().copied().collect(),
+    };
+    let states: Vec<_> = visible.iter().flat_map(|p| self.proxy_state_keys.get(&p.id).into_iter().flatten())
+      .filter_map(|key| self.proxy_states.get(key)).collect();
+    let context_keys: Vec<String> = states.iter()
       .map(|s| s.context_key.clone())
       .collect::<std::collections::HashSet<_>>()
       .into_iter()
       .collect();
     serde_json::json!({
-      "routeTableSize": self.route_table.len(),
-      "fallbackTableSize": self.fallback_table.len(),
-      "proxyStatesSize": self.proxy_states.len(),
+      "routeTableSize": groups.iter().map(|id| self.group_route_keys.get(id).map_or(0, |keys| keys.len())).sum::<usize>(),
+      "fallbackTableSize": groups.iter().filter(|id| self.fallback_table.contains_key(id)).count(),
+      "proxyStatesSize": states.len(),
       "contextKeys": context_keys,
     })
   }
 
   // 获取单个代理的 context 统计（对齐 NestJS getProxyContextStats 响应格式）
-  pub fn get_context_stats(&mut self, proxy_id: i32) -> Vec<serde_json::Value> {
-    let prefix = format!("{proxy_id}:");
-    let keys: Vec<String> = self.proxy_states.keys()
-      .filter(|k| k.starts_with(&prefix))
-      .cloned()
-      .collect();
+  pub fn get_context_stats(&mut self, proxy_id: i32, tenant_id: Option<i32>) -> Vec<serde_json::Value> {
+    if !self.proxy_configs.get(&proxy_id).is_some_and(|p| tenant_id.is_none_or(|tid| p.tenant_id == tid)) { return vec![]; }
+    let keys: Vec<String> = self.proxy_state_keys.get(&proxy_id).into_iter().flatten().cloned().collect();
     keys.into_iter().filter_map(|key| {
       let state = self.proxy_states.get_mut(&key)?;
       let stats_5m = state.window_5m.stats();
@@ -875,9 +942,9 @@ impl ProxyPoolRuntime {
 
   // 已到期且配置了回退的代理（expires_at<now 且 fallback_mode!='none'），供 mod_relay sub2api maintenance 回退绑定账号
   // [人工决策-2026-06-14] 对齐 NestJS getExpiredProxies
-  pub fn get_expired_proxies(&self, now_ms: u64) -> Vec<ExpiredProxyFallback> {
+  pub fn get_expired_proxies(&self, now_ms: u64, tenant_id: Option<i32>) -> Vec<ExpiredProxyFallback> {
     let mut result = Vec::new();
-    for config in self.proxy_configs.values() {
+    for config in self.tenant_configs(tenant_id) {
       if config.fallback_mode == "none" { continue; }
       match config.expires_at_ms {
         Some(ms) if ms < now_ms => result.push(ExpiredProxyFallback {
@@ -893,9 +960,9 @@ impl ProxyPoolRuntime {
 
   // 即将到期代理数（now < expires_at <= now + expiry_warn_days*86400000，供告警/展示）
   // [人工决策-2026-06-14] 对齐 NestJS countExpiringSoon
-  pub fn count_expiring_soon(&self, now_ms: u64) -> usize {
+  pub fn count_expiring_soon(&self, now_ms: u64, tenant_id: Option<i32>) -> usize {
     let mut count = 0;
-    for config in self.proxy_configs.values() {
+    for config in self.tenant_configs(tenant_id) {
       if config.expiry_warn_days <= 0 { continue; }
       let Some(ms) = config.expires_at_ms else { continue; };
       if ms <= now_ms { continue; }
@@ -923,6 +990,7 @@ pub fn classify_proxy_error_from_status(status_code: Option<u16>) -> &'static st
 #[derive(Debug, Clone)]
 pub struct ProxyRequestLogEntry {
   pub timestamp_ms: u64,     // 事件时间(ms)
+  pub tenant_id: i32,
   pub proxy_id: i32,
   pub context_key: String,
   pub ok: u8,                // 1=传输成功 0=传输失败
@@ -934,6 +1002,7 @@ pub struct ProxyRequestLogEntry {
 #[derive(Debug, Clone)]
 pub struct ProxySwitchLogEntry {
   pub event_time: String,    // ISO8601
+  pub tenant_id: i32,
   pub proxy_id_from: i32,
   pub proxy_id_to: i32,
   pub context_key: String,

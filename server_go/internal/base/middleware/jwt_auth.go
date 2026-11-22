@@ -2,11 +2,13 @@ package middleware
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis/v8"
+	"gorm.io/gorm"
 
 	"server_go/internal/base/rediskey"
 	"server_go/pkg/jwt"
@@ -26,7 +28,7 @@ const (
 // JWTAuth JWT 认证中间件
 // 检查 Authorization: Bearer <token>
 // 跳过标记为 public 的路由
-func JWTAuth() gin.HandlerFunc {
+func JWTAuth(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// 检查是否为公开路由
 		if c.GetBool("public") {
@@ -40,49 +42,14 @@ func JWTAuth() gin.HandlerFunc {
 			return
 		}
 
-		claims, err := jwt.ParseToken(tokenStr)
+		ctx := c.Request.Context()
+		claims, err := ValidateSession(ctx, db, tokenStr)
 		if err != nil {
 			response.Unauthorized(c, "登录状态已过期")
 			return
 		}
 
-		// 验证 token 是否在 Redis 中
-		ctx := context.Background()
 		userID := claims.UserID
-
-		// 先查多会话 Set，再查单会话 String（对齐 NestJS sys_auth.service.ts:78-87）
-		isMember, err := rds.Client.SIsMember(ctx, rediskey.AdminTokens(userID), tokenStr).Result()
-		if err != nil && err != redis.Nil {
-			response.Unauthorized(c, "登录状态已过期")
-			return
-		}
-		if !isMember {
-			storedToken, err := rds.Client.Get(ctx, rediskey.AdminToken(userID)).Result()
-			if err != nil && err != redis.Nil {
-				response.Unauthorized(c, "登录状态已过期")
-				return
-			}
-			if storedToken != tokenStr {
-				response.Unauthorized(c, "登录状态已过期")
-				return
-			}
-		}
-
-		// 检查密码版本
-		pvStr, err := rds.Client.Get(ctx, rediskey.AdminVersion(userID)).Result()
-		if err != nil && err != redis.Nil {
-			response.Unauthorized(c, "用户信息已被修改")
-			return
-		}
-		if pvStr == "" {
-			response.Unauthorized(c, "用户信息已被修改")
-			return
-		}
-		pv, err := strconv.Atoi(pvStr)
-		if err != nil || pv != claims.PV {
-			response.Unauthorized(c, "用户信息已被修改")
-			return
-		}
 
 		// 从 Redis 加载用户信息到 context
 		userName, err := rds.Client.Get(ctx, rediskey.AdminName(userID)).Result()
@@ -116,6 +83,44 @@ func JWTAuth() gin.HandlerFunc {
 
 		c.Next()
 	}
+}
+
+// ValidateSession 供 HTTP 和 WebSocket 共用，校验签名、会话撤销、密码版本及用户真实状态。
+func ValidateSession(ctx context.Context, db *gorm.DB, tokenStr string) (*jwt.Claims, error) {
+	claims, err := jwt.ParseToken(tokenStr)
+	if err != nil {
+		return nil, err
+	}
+	if claims.Type != "" {
+		return nil, fmt.Errorf("登录状态已过期")
+	}
+	uid := claims.UserID
+	present, err := rds.Client.SIsMember(ctx, rediskey.AdminTokens(uid), tokenStr).Result()
+	if err != nil {
+		return nil, err
+	}
+	if !present {
+		stored, err := rds.Client.Get(ctx, rediskey.AdminToken(uid)).Result()
+		if err != nil || stored != tokenStr {
+			return nil, fmt.Errorf("登录状态已过期")
+		}
+	}
+	pv, err := rds.Client.Get(ctx, rediskey.AdminVersion(uid)).Result()
+	if err != nil || pv != strconv.Itoa(claims.PV) {
+		return nil, fmt.Errorf("用户信息已被修改")
+	}
+	var user struct {
+		TenantID int
+		Status   string
+		DelFlag  string
+	}
+	if err := db.WithContext(ctx).Table("sys_user").Select("tenant_id, status, del_flag").Where("user_id = ?", uid).Take(&user).Error; err != nil {
+		return nil, err
+	}
+	if user.Status != "0" || user.DelFlag != "0" || user.TenantID != claims.TenantID {
+		return nil, fmt.Errorf("用户信息已被修改")
+	}
+	return claims, nil
 }
 
 func extractToken(c *gin.Context) string {

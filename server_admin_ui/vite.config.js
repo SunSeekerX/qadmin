@@ -10,12 +10,15 @@ import UnoCSS from 'unocss/vite'
 import { createSvgIconsPlugin } from 'vite-plugin-svg-icons'
 import setupExtend from 'unplugin-vue-setup-extend-plus/vite'
 import compression from 'vite-plugin-compression'
+import { privateSourceMapsPlugin } from './scripts/private_sourcemaps.js'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
+
+const frontendRoot = fileURLToPath(new URL('./', import.meta.url))
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode, command }) => {
-  const env = loadEnv(mode, process.cwd())
-  const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf-8'))
+  const env = loadEnv(mode, frontendRoot)
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(frontendRoot, 'package.json'), 'utf-8'))
   const isBuild = command.includes('build')
   const isProduction = mode === 'production'
   const { VITE_APP_ENV, VITE_BUILD_COMPRESS } = env
@@ -29,6 +32,7 @@ export default defineConfig(({ mode, command }) => {
   }
 
   const plugins = [
+    ...(isProduction ? [privateSourceMapsPlugin({ release: process.env.VITE_BUILD_HASH || pkg.version })] : []),
     nodePolyfills({
       globals: {
         global: true,
@@ -36,23 +40,23 @@ export default defineConfig(({ mode, command }) => {
         Buffer: true,
       },
     }),
-    UnoCSS(),
+    UnoCSS({ configFile: path.resolve(frontendRoot, 'uno.config.ts') }),
     vue(),
     AutoImport({
       include: [/\.[tj]sx?$/, /\.vue$/, /\.vue\?vue/, /\.md$/],
       imports: ['vue', 'vue-router', 'pinia'],
       defaultExportByFilename: false,
       dirs: [],
-      dts: './src/auto-imports.d.ts',
+      dts: path.resolve(frontendRoot, 'src/auto-imports.d.ts'),
       eslintrc: {
         enabled: true,
-        filepath: './.eslintrc-auto-import.json',
+        filepath: path.resolve(frontendRoot, '.eslintrc-auto-import.json'),
         globalsPropValue: true,
       },
     }),
     setupExtend({}),
     createSvgIconsPlugin({
-      iconDirs: [path.resolve(process.cwd(), 'src/admin/components/SvgIcon/svg')],
+      iconDirs: [path.resolve(frontendRoot, 'src/admin/components/SvgIcon/svg')],
       symbolId: 'icon-[dir]-[name]',
       svgoOptions: command === 'build',
     }),
@@ -75,8 +79,8 @@ export default defineConfig(({ mode, command }) => {
     {
       name: 'build-info-emit',
       apply: 'build',
-      closeBundle() {
-        fs.writeFileSync(path.resolve(process.cwd(), 'dist', 'build-info.txt'), buildInfoText(), 'utf-8')
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'build-info.txt', source: buildInfoText() })
       },
     },
     {
@@ -117,12 +121,15 @@ export default defineConfig(({ mode, command }) => {
   }
   /** @type {import('vite').UserConfig} */
   const config = {
+    root: frontendRoot,
+    envDir: frontendRoot,
+    publicDir: path.resolve(frontendRoot, 'public'),
     build: {
       target: 'es2020',
       chunkSizeWarningLimit: 5000, // 单位是 kB
       // 用 esbuild 压缩 CSS：rolldown-vite 默认的 lightningcss 会对 RuoYi 的 :export 变量导出块报警告
       cssMinify: 'esbuild',
-      sourcemap: !isProduction,
+      sourcemap: isProduction ? 'hidden' : true,
       rollupOptions: {
         // 多入口: admin.html(管理后台) + index.html(对外业务)
         input: {
@@ -208,6 +215,18 @@ export default defineConfig(({ mode, command }) => {
       host: true,
       open: false,
       proxy: {
+        '/dev-api/monitor/frontend/events': { target: 'http://localhost:3000/api', changeOrigin: false, rewrite: p => p.replace(/^\/dev-api/, '') },
+        '/api-go/monitor/frontend/events': { target: 'http://localhost:9721', changeOrigin: false },
+        '/api-rust/monitor/frontend/events': { target: 'http://localhost:9811', changeOrigin: false },
+        '/api-php/monitor/frontend/events': { target: 'http://localhost:9911', changeOrigin: false },
+        '/api-py/monitor/frontend/events': { target: 'http://localhost:9511', changeOrigin: false },
+        '/api-java/monitor/frontend/events': { target: 'http://localhost:9411', changeOrigin: false },
+        '/api-kotlin/monitor/frontend/events': { target: 'http://localhost:9311', changeOrigin: false },
+        '/api-cs/monitor/frontend/events': { target: 'http://localhost:9611', changeOrigin: false },
+        '/api-ruby/monitor/frontend/events': { target: 'http://localhost:10011', changeOrigin: false },
+        '/api-swift/monitor/frontend/events': { target: 'http://localhost:10111', changeOrigin: false },
+        '/api-cpp/monitor/frontend/events': { target: 'http://localhost:10211', changeOrigin: false },
+        '/api-c/monitor/frontend/events': { target: 'http://localhost:10311', changeOrigin: false },
         // https://cn.vitejs.dev/config/#server-proxy
         '/dev-api': {
           target: 'http://localhost:3000/api',

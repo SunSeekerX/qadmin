@@ -71,7 +71,7 @@ defineExpose({
   }
 
   :deep(.el-scrollbar__wrap) {
-    height: 39px;
+    height: 100%;
   }
 }
 </style>

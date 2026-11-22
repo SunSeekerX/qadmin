@@ -11,8 +11,9 @@ use sea_orm::*;
 use qadmin_core::error::{AppError, AppResult, IntoCacheError, IntoDatabaseError};
 use qadmin_core::time_utils;
 use qadmin_infra::app_state::AppState;
+use qadmin_mod_base_tenant::tenant_context;
 
-use crate::entities::{biz_proxy, biz_proxy_config, biz_proxy_group, biz_proxy_group_rel};
+use crate::entities::{biz_proxy, biz_proxy_config, biz_proxy_group, biz_proxy_group_rel, biz_tls_fingerprint_profile};
 use crate::proxy_dto::*;
 use crate::redis_keys;
 
@@ -23,17 +24,67 @@ const TRANSPORT_CONFIG_KEY: &str = "transport";
 
 pub struct ProxyService;
 
+pub(crate) fn tenant_filter<C: ColumnTrait>(column: C) -> Condition {
+  match tenant_context::tenant_filter_id() {
+    Some(tid) => Condition::all().add(column.eq(tid)),
+    None => Condition::all(),
+  }
+}
+
+pub(crate) fn tls_read_filter() -> Condition {
+  match tenant_context::tenant_filter_id() {
+    Some(tid) => Condition::any()
+      .add(biz_tls_fingerprint_profile::Column::TenantId.eq(tid))
+      .add(Condition::all().add(biz_tls_fingerprint_profile::Column::TenantId.eq(0)).add(biz_tls_fingerprint_profile::Column::IsBuiltin.eq(1_i8))),
+    None => Condition::all(),
+  }
+}
+
+pub(crate) fn config_filter() -> Condition {
+  Condition::all().add(biz_proxy_config::Column::TenantId.eq(tenant_context::tenant_for_insert()))
+}
+
+#[cfg(test)]
+mod tenant_config_tests {
+  use super::*;
+
+  #[tokio::test]
+  async fn config_owner_is_unique_in_both_modes() {
+    tenant_context::run_with_tenant(7, async {
+      let sql = biz_proxy_config::Entity::find().filter(config_filter())
+        .filter(biz_proxy_config::Column::ConfigKey.eq("transport"))
+        .build(DbBackend::MySql).to_string();
+      let owner = if tenant_context::is_enabled() { 7 } else { 0 };
+      assert!(sql.contains(&format!("`tenant_id` = {owner}")), "{sql}");
+      assert!(sql.contains("`config_key` = 'transport'"), "{sql}");
+    }).await;
+  }
+}
+
+pub(crate) async fn validate_transport_profile(state: &AppState, value: Option<&serde_json::Value>) -> AppResult<()> {
+  if let Some(id) = value.and_then(|v| v.get("tlsFingerprintProfileId")).and_then(|v| v.as_i64()).filter(|id| *id > 0) {
+    let profile = biz_tls_fingerprint_profile::Entity::find()
+      .filter(biz_tls_fingerprint_profile::Column::Id.eq(id))
+      .filter(tls_read_filter())
+      .one(&state.db_admin).await.db_err()?;
+    if profile.is_none() { return Err(qadmin_core::i18n::biz("NOT_FOUND", None)); }
+  }
+  Ok(())
+}
+
 impl ProxyService {
   // ========== 初始化 ==========
 
   pub async fn get_init_data(state: &AppState) -> AppResult<InitDataResult> {
     let proxies = biz_proxy::Entity::find()
+      .filter(tenant_filter(biz_proxy::Column::TenantId))
       .order_by_desc(biz_proxy::Column::Id)
       .all(&state.db_admin)
       .await
       .db_err()?;
 
     let groups = biz_proxy_group::Entity::find()
+      .filter(tenant_filter(biz_proxy_group::Column::TenantId))
       .order_by_asc(biz_proxy_group::Column::Sort)
       .order_by_asc(biz_proxy_group::Column::Id)
       .all(&state.db_admin)
@@ -41,6 +92,7 @@ impl ProxyService {
       .db_err()?;
 
     let rels = biz_proxy_group_rel::Entity::find()
+      .filter(tenant_filter(biz_proxy_group_rel::Column::TenantId))
       .all(&state.db_admin)
       .await
       .db_err()?;
@@ -75,7 +127,7 @@ impl ProxyService {
     state: &AppState,
     query: &QueryProxyParams,
   ) -> AppResult<(Vec<biz_proxy::Model>, u64)> {
-    let mut select = biz_proxy::Entity::find();
+    let mut select = biz_proxy::Entity::find().filter(tenant_filter(biz_proxy::Column::TenantId));
 
     if let Some(ref name) = query.name {
       select = select.filter(biz_proxy::Column::Name.contains(name));
@@ -90,6 +142,7 @@ impl ProxyService {
     // 分组过滤：通过关联表 JOIN
     if let Some(group_id) = query.group_id {
       let proxy_ids: Vec<i32> = biz_proxy_group_rel::Entity::find()
+        .filter(tenant_filter(biz_proxy_group_rel::Column::TenantId))
         .filter(biz_proxy_group_rel::Column::GroupId.eq(group_id))
         .all(&state.db_admin)
         .await
@@ -118,10 +171,11 @@ impl ProxyService {
 
   pub async fn find_by_id(state: &AppState, id: i32) -> AppResult<biz_proxy::Model> {
     biz_proxy::Entity::find_by_id(id)
+      .filter(tenant_filter(biz_proxy::Column::TenantId))
       .one(&state.db_admin)
       .await
       .db_err()?
-      .ok_or_else(|| AppError::NotFound(format!("代理 {id} 不存在")))
+      .ok_or_else(|| qadmin_core::i18n::biz("NOT_FOUND", None))
   }
 
   pub async fn create(
@@ -129,6 +183,8 @@ impl ProxyService {
     body: CreateProxyBody,
     create_by: &str,
   ) -> AppResult<biz_proxy::Model> {
+    if let Some(id) = body.backup_proxy_id.flatten().filter(|id| *id > 0) { Self::find_by_id(state, id).await?; }
+    validate_transport_profile(state, body.transport_config.as_ref().and_then(Option::as_ref)).await?;
     let now = time_utils::now_utc();
     let tier = body.tier.unwrap_or(3);
     let base_weight = body.base_weight.unwrap_or(match tier {
@@ -137,6 +193,7 @@ impl ProxyService {
       _ => 30,
     });
     let mut model = biz_proxy::ActiveModel {
+      tenant_id: Set(tenant_context::tenant_for_insert()),
       name: Set(body.name),
       url: Set(body.url),
       status: Set(1), // ENABLED
@@ -227,6 +284,7 @@ impl ProxyService {
 
     for (name, url) in &valid_items {
       let model = biz_proxy::ActiveModel {
+        tenant_id: Set(tenant_context::tenant_for_insert()),
         name: Set(name.clone()),
         url: Set(url.clone()),
         status: Set(1),
@@ -272,11 +330,9 @@ impl ProxyService {
     body: UpdateProxyBody,
     update_by: &str,
   ) -> AppResult<()> {
-    let proxy = biz_proxy::Entity::find_by_id(id)
-      .one(&state.db_admin)
-      .await
-      .db_err()?
-      .ok_or_else(|| AppError::NotFound(format!("代理 {id} 不存在")))?;
+    let proxy = Self::find_by_id(state, id).await?;
+    if let Some(id) = body.backup_proxy_id.flatten().filter(|id| *id > 0) { Self::find_by_id(state, id).await?; }
+    validate_transport_profile(state, body.transport_config.as_ref().and_then(Option::as_ref)).await?;
 
     let now = time_utils::now_utc();
     let mut active: biz_proxy::ActiveModel = proxy.into();
@@ -317,14 +373,18 @@ impl ProxyService {
   }
 
   pub async fn delete(state: &AppState, id: i32) -> AppResult<()> {
+    Self::find_by_id(state, id).await?;
     // 先删除关联关系
     biz_proxy_group_rel::Entity::delete_many()
+      .filter(tenant_filter(biz_proxy_group_rel::Column::TenantId))
       .filter(biz_proxy_group_rel::Column::ProxyId.eq(id))
       .exec(&state.db_admin)
       .await
       .db_err()?;
 
-    biz_proxy::Entity::delete_by_id(id)
+    biz_proxy::Entity::delete_many()
+      .filter(biz_proxy::Column::Id.eq(id))
+      .filter(tenant_filter(biz_proxy::Column::TenantId))
       .exec(&state.db_admin)
       .await
       .db_err()?;
@@ -337,13 +397,22 @@ impl ProxyService {
       return Ok(());
     }
 
+    let unique: std::collections::HashSet<_> = ids.iter().copied().collect();
+    let owned = biz_proxy::Entity::find()
+      .filter(biz_proxy::Column::Id.is_in(ids.clone()))
+      .filter(tenant_filter(biz_proxy::Column::TenantId))
+      .count(&state.db_admin).await.db_err()?;
+    if owned != unique.len() as u64 { return Err(qadmin_core::i18n::biz("NOT_FOUND", None)); }
+
     biz_proxy_group_rel::Entity::delete_many()
+      .filter(tenant_filter(biz_proxy_group_rel::Column::TenantId))
       .filter(biz_proxy_group_rel::Column::ProxyId.is_in(ids.clone()))
       .exec(&state.db_admin)
       .await
       .db_err()?;
 
     biz_proxy::Entity::delete_many()
+      .filter(tenant_filter(biz_proxy::Column::TenantId))
       .filter(biz_proxy::Column::Id.is_in(ids))
       .exec(&state.db_admin)
       .await
@@ -385,6 +454,7 @@ impl ProxyService {
   pub async fn check_all_proxies(state: &AppState) -> AppResult<()> {
     // 获取所有启用的代理
     let proxies = biz_proxy::Entity::find()
+      .filter(tenant_filter(biz_proxy::Column::TenantId))
       .filter(biz_proxy::Column::Status.eq(1_i8))
       .all(&state.db_admin)
       .await
@@ -633,6 +703,7 @@ impl ProxyService {
     state: &AppState,
     proxy_id: i32,
   ) -> AppResult<Vec<HealthHistoryEntry>> {
+    Self::find_by_id(state, proxy_id).await?;
     let key = redis_keys::health_history(proxy_id);
     let list: Vec<String> = state.redis.lrange(&key, 0, -1).await.cache_err()?;
     let entries = list
@@ -643,6 +714,7 @@ impl ProxyService {
   }
 
   pub async fn clear_health_history(state: &AppState, proxy_id: i32) -> AppResult<()> {
+    Self::find_by_id(state, proxy_id).await?;
     let key = redis_keys::health_history(proxy_id);
     state.redis.del::<(), _>(&key).await.cache_err()?;
     Ok(())
@@ -773,6 +845,7 @@ impl ProxyService {
 
   pub async fn get_config(state: &AppState) -> AppResult<HealthCheckConfig> {
     let row = biz_proxy_config::Entity::find()
+      .filter(config_filter())
       .filter(biz_proxy_config::Column::ConfigKey.eq(HEALTH_CONFIG_KEY))
       .one(&state.db_admin)
       .await
@@ -805,6 +878,7 @@ impl ProxyService {
     let now = time_utils::now_utc();
 
     let existing = biz_proxy_config::Entity::find()
+      .filter(config_filter())
       .filter(biz_proxy_config::Column::ConfigKey.eq(HEALTH_CONFIG_KEY))
       .one(&state.db_admin)
       .await
@@ -819,6 +893,7 @@ impl ProxyService {
       }
       None => {
         let model = biz_proxy_config::ActiveModel {
+          tenant_id: Set(tenant_context::tenant_for_insert()),
           config_key: Set(HEALTH_CONFIG_KEY.to_string()),
           config_value: Set(None),
           description: Set(Some("健康检查配置".to_string())),
@@ -840,6 +915,7 @@ impl ProxyService {
 
   pub async fn get_transport_config_value(state: &AppState) -> AppResult<serde_json::Value> {
     let row = biz_proxy_config::Entity::find()
+      .filter(config_filter())
       .filter(biz_proxy_config::Column::ConfigKey.eq(TRANSPORT_CONFIG_KEY))
       .one(&state.db_admin)
       .await
@@ -852,6 +928,7 @@ impl ProxyService {
 
   pub async fn find_all_groups(state: &AppState) -> AppResult<Vec<biz_proxy_group::Model>> {
     biz_proxy_group::Entity::find()
+      .filter(tenant_filter(biz_proxy_group::Column::TenantId))
       .order_by_asc(biz_proxy_group::Column::Sort)
       .order_by_asc(biz_proxy_group::Column::Id)
       .all(&state.db_admin)
@@ -859,13 +936,22 @@ impl ProxyService {
       .db_err()
   }
 
+  pub async fn find_group_by_id(state: &AppState, id: i32) -> AppResult<biz_proxy_group::Model> {
+    biz_proxy_group::Entity::find_by_id(id)
+      .filter(tenant_filter(biz_proxy_group::Column::TenantId))
+      .one(&state.db_admin).await.db_err()?
+      .ok_or_else(|| qadmin_core::i18n::biz("NOT_FOUND", None))
+  }
+
   pub async fn create_group(
     state: &AppState,
     body: CreateProxyGroupBody,
     create_by: &str,
   ) -> AppResult<biz_proxy_group::Model> {
+    validate_transport_profile(state, body.transport_config.as_ref().and_then(Option::as_ref)).await?;
     let now = time_utils::now_utc();
     let model = biz_proxy_group::ActiveModel {
+      tenant_id: Set(tenant_context::tenant_for_insert()),
       name: Set(body.name),
       description: Set(body.description),
       status: Set(body.status.unwrap_or(1)),
@@ -882,11 +968,7 @@ impl ProxyService {
       .await
       .db_err()?;
 
-    biz_proxy_group::Entity::find_by_id(result.last_insert_id)
-      .one(&state.db_admin)
-      .await
-      .db_err()?
-      .ok_or_else(|| AppError::Internal("创建分组后查询失败".into()))
+    Self::find_group_by_id(state, result.last_insert_id).await
   }
 
   pub async fn update_group(
@@ -895,11 +977,8 @@ impl ProxyService {
     body: UpdateProxyGroupBody,
     update_by: &str,
   ) -> AppResult<()> {
-    let group = biz_proxy_group::Entity::find_by_id(id)
-      .one(&state.db_admin)
-      .await
-      .db_err()?
-      .ok_or_else(|| AppError::NotFound(format!("分组 {id} 不存在")))?;
+    let group = Self::find_group_by_id(state, id).await?;
+    validate_transport_profile(state, body.transport_config.as_ref().and_then(Option::as_ref)).await?;
 
     let now = time_utils::now_utc();
     let mut active: biz_proxy_group::ActiveModel = group.into();
@@ -926,14 +1005,18 @@ impl ProxyService {
   }
 
   pub async fn delete_group(state: &AppState, id: i32) -> AppResult<()> {
+    Self::find_group_by_id(state, id).await?;
     // 级联删除关联关系
     biz_proxy_group_rel::Entity::delete_many()
+      .filter(tenant_filter(biz_proxy_group_rel::Column::TenantId))
       .filter(biz_proxy_group_rel::Column::GroupId.eq(id))
       .exec(&state.db_admin)
       .await
       .db_err()?;
 
-    biz_proxy_group::Entity::delete_by_id(id)
+    biz_proxy_group::Entity::delete_many()
+      .filter(biz_proxy_group::Column::Id.eq(id))
+      .filter(tenant_filter(biz_proxy_group::Column::TenantId))
       .exec(&state.db_admin)
       .await
       .db_err()?;
@@ -942,7 +1025,9 @@ impl ProxyService {
   }
 
   pub async fn get_proxy_group_ids(state: &AppState, proxy_id: i32) -> AppResult<Vec<i32>> {
+    Self::find_by_id(state, proxy_id).await?;
     let rels = biz_proxy_group_rel::Entity::find()
+      .filter(tenant_filter(biz_proxy_group_rel::Column::TenantId))
       .filter(biz_proxy_group_rel::Column::ProxyId.eq(proxy_id))
       .all(&state.db_admin)
       .await
@@ -959,6 +1044,7 @@ impl ProxyService {
     }
 
     let rels = biz_proxy_group_rel::Entity::find()
+      .filter(tenant_filter(biz_proxy_group_rel::Column::TenantId))
       .filter(biz_proxy_group_rel::Column::ProxyId.is_in(proxy_ids))
       .all(&state.db_admin)
       .await
@@ -976,14 +1062,7 @@ impl ProxyService {
     proxy_id: i32,
     group_ids: Vec<i32>,
   ) -> AppResult<()> {
-    // 先删除旧关联
-    biz_proxy_group_rel::Entity::delete_many()
-      .filter(biz_proxy_group_rel::Column::ProxyId.eq(proxy_id))
-      .exec(&state.db_admin)
-      .await
-      .db_err()?;
-
-    // 去重后插入新关联
+    Self::find_by_id(state, proxy_id).await?;
     let unique_ids: Vec<i32> = {
       let mut seen = std::collections::HashSet::new();
       group_ids
@@ -991,10 +1070,22 @@ impl ProxyService {
         .filter(|id| seen.insert(*id))
         .collect()
     };
+    if !unique_ids.is_empty() {
+      let owned = biz_proxy_group::Entity::find()
+        .filter(biz_proxy_group::Column::Id.is_in(unique_ids.clone()))
+        .filter(tenant_filter(biz_proxy_group::Column::TenantId))
+        .count(&state.db_admin).await.db_err()?;
+      if owned != unique_ids.len() as u64 { return Err(qadmin_core::i18n::biz("NOT_FOUND", None)); }
+    }
+    biz_proxy_group_rel::Entity::delete_many()
+      .filter(tenant_filter(biz_proxy_group_rel::Column::TenantId))
+      .filter(biz_proxy_group_rel::Column::ProxyId.eq(proxy_id))
+      .exec(&state.db_admin).await.db_err()?;
 
     let now = time_utils::now_utc();
     for group_id in unique_ids {
       let rel = biz_proxy_group_rel::ActiveModel {
+        tenant_id: Set(tenant_context::tenant_for_insert()),
         proxy_id: Set(proxy_id),
         group_id: Set(group_id),
         create_time: Set(now),

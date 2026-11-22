@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "purpose": "The same raw JSON crosses each native HTTP validator and actual storage. Optional defaults and unknown keys must not create runtime-specific telemetry records.",
+  "cases": [
+    {"name":"optional_defaults","event":{"metric":"INP","value":123.5,"sampleClass":"baseline","sampleRate":0.1,"route":"/wire","device":"desktop","browser":"Chrome","unknownField":"must-not-persist"}},
+    {"name":"optional_nulls","event":{"metric":"INP","value":123.5,"sampleClass":"baseline","sampleRate":0.1,"route":"/wire","device":"desktop","browser":"Chrome","action":null,"pageSize":null,"status":null,"requestId":null,"traceId":null,"durationParts":null,"attribution":null,"capabilities":null}},
+    {"name":"flat_metadata","event":{"metric":"INP","value":25,"sampleClass":"diagnostic","sampleRate":1,"route":"/wire","device":"mobile","browser":"Safari","action":"wire.action","pageSize":500,"status":200,"requestId":"request-wire","traceId":"trace-wire","durationParts":{"parse":1.5},"attribution":{"phase":"complete","method":"GET","label":"中文"},"capabilities":["event"],"unknownField":{"nested":"must-not-persist"}}}
+  ]
+}

@@ -31,7 +31,7 @@ using drogon::orm::Row;
 
 namespace {
 const char* kTlsCols =
-    "id, name, description, ciphers, ecdh_curve, sigalgs, alpn_protocols, min_version, max_version, enable_grease, "
+    "id, tenant_id, name, description, ciphers, ecdh_curve, sigalgs, alpn_protocols, min_version, max_version, enable_grease, "
     "cipher_suites_raw, curves_raw, point_formats, signature_algs_raw, supported_versions, key_share_groups, "
     "psk_modes, extensions, is_builtin, status, sort, create_time, update_time, remark";
 
@@ -62,6 +62,7 @@ Json::Value strOrNull(const drogon::orm::Field& f) {
 Json::Value tlsRowToJson(const Row& row) {
   Json::Value o(Json::objectValue);
   o["id"] = row["id"].as<long>();
+  o["tenantId"] = row["tenant_id"].as<int>();
   o["name"] = row["name"].as<std::string>();
   o["description"] = strOrNull(row["description"]);
   o["ciphers"] = strOrNull(row["ciphers"]);
@@ -153,9 +154,9 @@ int tcpConnect(const std::string& host, int port, int timeoutMs, std::string& er
 
 namespace TlsFingerprintService {
 
-Json::Value findAll() {
+Json::Value findAll(const ProxyTenant& tenant) {
   Result r = DbUtil::db()->execSqlSync(std::string("SELECT ") + kTlsCols +
-                                       " FROM biz_tls_fingerprint_profile ORDER BY sort ASC, id ASC");
+                                       " FROM biz_tls_fingerprint_profile WHERE 1=1" + tenant.tlsReadAndSql() + " ORDER BY sort ASC, id ASC");
   Json::Value rows(Json::arrayValue);
   for (const auto& row : r) rows.append(tlsRowToJson(row));
   Json::Value out(Json::objectValue);
@@ -163,21 +164,21 @@ Json::Value findAll() {
   return out;
 }
 
-Json::Value findById(long id) {
+Json::Value findById(long id, const ProxyTenant& tenant) {
   Result r = DbUtil::db()->execSqlSync(
-      std::string("SELECT ") + kTlsCols + " FROM biz_tls_fingerprint_profile WHERE id = ?", id);
-  if (r.empty()) return Json::Value(Json::nullValue);
+      std::string("SELECT ") + kTlsCols + " FROM biz_tls_fingerprint_profile WHERE id = ?" + tenant.tlsReadAndSql(), id);
+  if (r.empty()) tenant.notFound();
   return tlsRowToJson(r[0]);
 }
 
-Json::Value create(const Json::Value& body, const std::string& userName) {
+Json::Value create(const Json::Value& body, const std::string& userName, const ProxyTenant& tenant) {
   std::string now = DbUtil::utcNow();
   // alpn_protocols 为 json 列：原样写紧凑 JSON（缺失写 NULL）
   std::string alpn = has(body, "alpnProtocols") ? toCompactJson(body["alpnProtocols"]) : "";
   std::string sql =
-      "INSERT INTO biz_tls_fingerprint_profile (name, description, ciphers, ecdh_curve, sigalgs, alpn_protocols, "
+      "INSERT INTO biz_tls_fingerprint_profile (tenant_id, name, description, ciphers, ecdh_curve, sigalgs, alpn_protocols, "
       "min_version, max_version, is_builtin, status, sort, create_by, update_by, create_time, update_time) VALUES (" +
-      DbUtil::quote(js(body, "name")) + ", " +
+      std::to_string(tenant.insertId()) + ", " + DbUtil::quote(js(body, "name")) + ", " +
       (has(body, "description") ? DbUtil::quote(js(body, "description")) : std::string("NULL")) + ", " +
       (has(body, "ciphers") ? DbUtil::quote(js(body, "ciphers")) : std::string("NULL")) + ", " +
       (has(body, "ecdhCurve") ? DbUtil::quote(js(body, "ecdhCurve")) : std::string("NULL")) + ", " +
@@ -196,7 +197,8 @@ Json::Value create(const Json::Value& body, const std::string& userName) {
   return out;
 }
 
-void update(long id, const Json::Value& body, const std::string& userName) {
+void update(long id, const Json::Value& body, const std::string& userName, const ProxyTenant& tenant) {
+  if (DbUtil::db()->execSqlSync("SELECT id FROM biz_tls_fingerprint_profile WHERE id = ?" + tenant.andSql(), id).empty()) tenant.notFound();
   std::string sets;
   if (has(body, "name")) sets += "name = " + DbUtil::quote(js(body, "name")) + ", ";
   if (body.isMember("description"))
@@ -224,33 +226,31 @@ void update(long id, const Json::Value& body, const std::string& userName) {
   if (has(body, "status")) sets += "status = " + std::to_string(body["status"].asInt()) + ", ";
   if (has(body, "sort")) sets += "sort = " + std::to_string(body["sort"].asInt()) + ", ";
   sets += "update_by = " + DbUtil::quote(userName) + ", update_time = " + DbUtil::quote(DbUtil::utcNow());
-  DbUtil::db()->execSqlSync("UPDATE biz_tls_fingerprint_profile SET " + sets + " WHERE id = " + std::to_string(id));
+  DbUtil::db()->execSqlSync("UPDATE biz_tls_fingerprint_profile SET " + sets + " WHERE id = " + std::to_string(id) + tenant.andSql());
   notifyChanged();
 }
 
-void remove(long id, const std::string& lang) {
-  Result r = DbUtil::db()->execSqlSync("SELECT is_builtin FROM biz_tls_fingerprint_profile WHERE id = ?", id);
-  if (r.empty()) throw ApiException("配置不存在", 500);
+void remove(long id, const std::string& lang, const ProxyTenant& tenant) {
+  Result r = DbUtil::db()->execSqlSync("SELECT is_builtin FROM biz_tls_fingerprint_profile WHERE id = ?" + tenant.andSql(), id);
+  if (r.empty()) tenant.notFound();
   if (r[0]["is_builtin"].as<int>() == 1) throw ApiException("内置配置不可删除", 500);
-  DbUtil::db()->execSqlSync("DELETE FROM biz_tls_fingerprint_profile WHERE id = ?", id);
+  DbUtil::db()->execSqlSync("DELETE FROM biz_tls_fingerprint_profile WHERE id = ?" + tenant.andSql(), id);
   notifyChanged();
 }
 
 // 真发 TLS 握手（OpenSSL，直连不经代理）：按 profile 设 cipher/curves/ALPN/版本，回报协商结果
 // rejectUnauthorized=false 语义：不因证书失败中断，authorized 由 verify 结果单独报告
-Json::Value testProfile(const std::string& host, int port, long profileId, bool hasProfileId) {
+Json::Value testProfile(const std::string& host, int port, long profileId, bool hasProfileId, const ProxyTenant& tenant) {
   Json::Value out(Json::objectValue);
 
   // profileId 0/缺失=默认 TLS；-1=随机启用项；>0=指定
   Json::Value profile(Json::nullValue);
   if (hasProfileId && profileId == -1) {
     Result r = DbUtil::db()->execSqlSync(std::string("SELECT ") + kTlsCols +
-                                         " FROM biz_tls_fingerprint_profile WHERE status = 1");
+                                         " FROM biz_tls_fingerprint_profile WHERE status = 1" + tenant.tlsReadAndSql());
     if (!r.empty()) profile = tlsRowToJson(r[static_cast<size_t>(std::time(nullptr)) % r.size()]);
   } else if (hasProfileId && profileId > 0) {
-    Result r = DbUtil::db()->execSqlSync(
-        std::string("SELECT ") + kTlsCols + " FROM biz_tls_fingerprint_profile WHERE id = ?", profileId);
-    if (!r.empty()) profile = tlsRowToJson(r[0]);
+    profile = findById(profileId, tenant);
   }
 
   std::string err;

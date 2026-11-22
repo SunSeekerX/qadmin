@@ -1,0 +1,35 @@
+// 操作列继承全局字号和高度, 按实际内容宽度排列.
+html[data-admin-theme] {
+  --admin-action-gap: calc(4px * var(--admin-density-scale, 1));
+  .el-table .table-action-cell > .cell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--admin-action-gap);
+    padding-inline: calc(6px * var(--admin-density-scale, 1));
+    text-align: left;
+  }
+  .el-table .table-action-cell .table-action-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--admin-action-gap);
+  }
+  .el-table .table-action-cell .table-action-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--admin-action-gap);
+  }
+  .el-table .table-action-cell .table-action-row > .el-button,
+  .el-table .table-action-cell > .cell > .el-button {
+    flex: 0 0 auto;
+    width: auto;
+    margin: 0;
+  }
+  .el-table .table-action-cell .el-button:not(.is-circle):not(.is-link) {
+    padding-inline: calc(4px * var(--admin-density-scale, 1));
+  }
+}

@@ -91,6 +91,11 @@ class ClickHouseClient(
         execRaw(sql, emptyMap(), readTimeout, withFormat = false)
     }
 
+    fun frontendCommand(sql: String, params: Map<String, Any?>) {
+        if (!available) throw ClickHouseUnavailableException()
+        execRaw(sql, params, readTimeout, withFormat = false)
+    }
+
     // 批量写入：body = "INSERT INTO <table> FORMAT JSONEachRow\n<行1>\n<行2>..."（对齐 NestJS insert()）。
     // CH 不可用/写入失败抛原始异常，由调用方（flush）捕获后回填 buffer 不丢；空列表直接返回。
     fun insert(table: String, rows: List<Map<String, Any?>>) {

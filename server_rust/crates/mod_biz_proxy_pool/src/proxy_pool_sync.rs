@@ -16,7 +16,7 @@ use tokio::sync::{Mutex, OnceCell, RwLock};
 use tracing::{error, info, warn};
 
 use crate::entities::{biz_proxy, biz_proxy_config, biz_proxy_context_stats, biz_proxy_group, biz_proxy_group_rel, biz_tls_fingerprint_profile};
-use crate::proxy_dto::{HealthCheckConfig, HealthHistoryEntry};
+use crate::proxy_dto::HealthHistoryEntry;
 use crate::proxy_pool_core::{CircuitState, ExpiredProxyFallback, ProxyGroupConfig, ProxyMysqlDelta, ProxyPoolRuntime, ProxyRequestLogEntry, ProxyRuntimeState, ProxyStaticConfig, ProxySwitchLogEntry, aggregate_shard_stats, classify_proxy_error_from_status, compute_dynamic_weight, now_ms};
 use crate::proxy_service::ProxyService;
 use crate::redis_keys;
@@ -98,14 +98,14 @@ impl ProxyPoolState {
       .map_err(|e| format!("加载关联失败: {e}"))?;
 
     let mut runtime = self.runtime.write().await;
-    runtime.proxy_configs.clear();
-    runtime.group_configs.clear();
+    runtime.clear_configs();
     runtime.group_proxy_ids.clear();
 
     // 填充分组元数据
     for group in &groups {
-      runtime.group_configs.insert(group.id, ProxyGroupConfig {
+      runtime.insert_group_config(group.id, ProxyGroupConfig {
         id: group.id,
+        tenant_id: group.tenant_id,
         name: group.name.clone(),
         description: group.description.clone().unwrap_or_default(),
         status: group.status,
@@ -127,8 +127,9 @@ impl ProxyPoolState {
     }
 
     for proxy in &proxies {
-      runtime.proxy_configs.insert(proxy.id, ProxyStaticConfig {
+      runtime.insert_proxy_config(proxy.id, ProxyStaticConfig {
         id: proxy.id,
+        tenant_id: proxy.tenant_id,
         name: proxy.name.clone(),
         url: proxy.url.clone(),
         status: proxy.status,
@@ -158,16 +159,16 @@ impl ProxyPoolState {
     let groups_raw: HashMap<String, String> = self.redis.hgetall(redis_keys::groups()).await.map_err(|e| format!("读取 Redis groups 失败: {e}"))?;
 
     let mut runtime = self.runtime.write().await;
-    runtime.proxy_configs.clear();
-    runtime.group_configs.clear();
+    runtime.clear_configs();
     runtime.group_proxy_ids.clear();
 
     // 解析 configs hash（JSON 结构同 proxy_config_json，camelCase）→ ProxyStaticConfig
     for (id_str, json) in &configs_raw {
       let value: serde_json::Value = match serde_json::from_str(json) { Ok(v) => v, Err(e) => { error!("解析代理配置失败 id={id_str}: {e}"); continue; } };
       let id: i32 = match id_str.parse() { Ok(id) => id, Err(_) => continue };
-      runtime.proxy_configs.insert(id, ProxyStaticConfig {
+      runtime.insert_proxy_config(id, ProxyStaticConfig {
         id,
+        tenant_id: value["tenantId"].as_i64().unwrap_or(0) as i32,
         name: value["name"].as_str().unwrap_or_default().to_string(),
         url: value["url"].as_str().unwrap_or_default().to_string(),
         status: value["status"].as_i64().unwrap_or(0) as i8,
@@ -187,7 +188,7 @@ impl ProxyPoolState {
     // 解析 groups hash（ProxyGroupConfig 带 rename_all=camelCase，transportConfig 等多余字段被忽略）
     for (id_str, json) in &groups_raw {
       match serde_json::from_str::<ProxyGroupConfig>(json) {
-        Ok(group) => { runtime.group_configs.insert(group.id, group); }
+        Ok(group) => { runtime.insert_group_config(group.id, group); }
         Err(e) => error!("解析分组配置失败 id={id_str}: {e}"),
       }
     }
@@ -586,29 +587,32 @@ impl ProxyPoolState {
       .map(|(key, _)| key.clone())
       .collect();
     for key in &stale_keys {
-      runtime.proxy_states.remove(key);
+      runtime.remove_proxy_state(key);
     }
 
-    for state in runtime.proxy_states.values() {
-      let redis_key = redis_keys::stats(state.proxy_id, &state.context_key);
-      let serialized = state.serialize();
+    let keys: Vec<String> = runtime.proxy_states.keys().cloned().collect();
+    drop(runtime);
+    for batch in keys.chunks(500) {
+      let entries: Vec<_> = {
+        let runtime = self.runtime.read().await;
+        batch.iter().filter_map(|key| runtime.proxy_states.get(key))
+          .map(|state| (state.proxy_id, redis_keys::stats(state.proxy_id, &state.context_key), state.serialize())).collect()
+      };
+      self.write_stats_batch(&entries, SHARD_ID.as_str()).await;
+    }
+  }
 
-      // HSET field = SHARD_ID, value = serialized JSON
-      let result: Result<(), _> = self.redis.hset(&redis_key, (SHARD_ID.as_str(), serialized.as_str())).await;
-      match result {
-        Ok(()) => {
-          let _: Result<bool, _> = self.redis.expire(&redis_key, redis_keys::TTL_STATS as i64, None).await;
-        }
-        Err(ref e) => {
-          let err_str = format!("{e}");
-          // WRONGTYPE 错误: 旧 STRING key，DEL 后重试
-          if err_str.contains("WRONGTYPE") {
-            let _: Result<(), _> = self.redis.del(&redis_key).await;
-            let _: Result<(), _> = self.redis.hset(&redis_key, (SHARD_ID.as_str(), serialized.as_str())).await;
-            let _: Result<bool, _> = self.redis.expire(&redis_key, redis_keys::TTL_STATS as i64, None).await;
-          }
-        }
+  async fn write_stats_batch(&self, entries: &[(i32, String, String)], shard: &str) {
+    let ttl = redis_keys::TTL_STATS.to_string();
+    for batch in entries.chunks(500) {
+      let pipe = self.redis.next().pipeline();
+      for (proxy_id, key, serialized) in batch {
+        let index = redis_keys::stats_keys(*proxy_id);
+        let queued: Result<(), _> = pipe.custom(fred::cmd!("EVAL", hash: fred::types::ClusterHash::Offset(2)),
+          vec![redis_keys::LUA_WRITE_STATS, "2", key.as_str(), index.as_str(), shard, serialized.as_str(), ttl.as_str()]).await;
+        if let Err(e) = queued { error!("排队写入代理统计失败 [proxy={proxy_id}]: {e}"); return; }
       }
+      if let Err(e) = pipe.all::<Vec<i64>>().await { error!("写入代理统计及索引失败: {e}"); }
     }
   }
 
@@ -684,7 +688,7 @@ impl ProxyPoolState {
 
       if entry.active_states.is_empty() {
         // 所有 shard 过期: 移除本地 state，重建路由
-        if runtime.proxy_states.remove(&state_key).is_some() {
+        if runtime.remove_proxy_state(&state_key).is_some() {
           let group_ids: Vec<i32> = runtime.proxy_configs.get(&entry.proxy_id)
             .map(|c| c.group_ids.clone()).unwrap_or_default();
           for group_id in &group_ids {
@@ -732,7 +736,7 @@ impl ProxyPoolState {
           .map(|(i, _)| i)
           .unwrap_or(0);
         let base = entry.active_states.swap_remove(newest_idx);
-        runtime.proxy_states.insert(state_key.clone(), base);
+        runtime.insert_proxy_state(state_key.clone(), base);
       }
       let target = runtime.proxy_states.get_mut(&state_key).unwrap();
 
@@ -828,7 +832,7 @@ impl ProxyPoolState {
       // 本地 GC：120s 无活跃的僵尸状态（覆盖 Redis key 已 TTL 过期、SCAN 看不到的情况）
       let last_active = runtime.proxy_states.get(state_key).map(|s| s.last_active_ms).unwrap_or(0);
       if now.saturating_sub(last_active) > 120_000 {
-        runtime.proxy_states.remove(state_key);
+        runtime.remove_proxy_state(state_key);
         gc_targets.push((proxy_id, context_key));
         continue;
       }
@@ -865,19 +869,16 @@ impl ProxyPoolState {
     }
 
     // 收集 write-through 数据后释放运行态锁，再写 Redis（避免持锁做 IO）
-    let write_through: Vec<(String, String)> = write_through_keys.iter()
+    let write_through: Vec<(i32, String, String)> = write_through_keys.iter()
       .filter_map(|key| runtime.proxy_states.get(key).map(|s| {
         let stats_key = redis_keys::stats(s.proxy_id, &s.context_key);
-        (stats_key, s.serialize())
+        (s.proxy_id, stats_key, s.serialize())
       }))
       .collect();
     drop(runtime);
 
     // 熔断状态变化 write-through 到 Redis（对齐 NestJS writeThroughState）
-    for (stats_key, serialized) in write_through {
-      let _: Result<(), _> = self.redis.hset(&stats_key, (SHARD_ID.as_str(), serialized.as_str())).await;
-      let _: Result<bool, _> = self.redis.expire(&stats_key, redis_keys::TTL_STATS as i64, None).await;
-    }
+    self.write_stats_batch(&write_through, SHARD_ID.as_str()).await;
   }
 
   // ========== 10s ClickHouse 统计 flush（对标 NestJS flushProxyStatsToClickHouse，proxy_pool.service.ts:1744） ==========
@@ -908,6 +909,7 @@ impl ProxyPoolState {
           .unwrap_or_default();
         serde_json::json!({
           "event_time": event_time,
+          "tenant_id": e.tenant_id,
           "proxy_id": e.proxy_id,
           "context_key": e.context_key,
           "success": e.ok,
@@ -932,6 +934,7 @@ impl ProxyPoolState {
       let rows: Vec<String> = switch_batch.iter().map(|e| {
         serde_json::json!({
           "event_time": e.event_time,
+          "tenant_id": e.tenant_id,
           "proxy_id_from": e.proxy_id_from,
           "proxy_id_to": e.proxy_id_to,
           "context_key": e.context_key,
@@ -1111,12 +1114,12 @@ impl ProxyPoolState {
 
   // 异步选择代理: 含 half-open probe 门控
   // 返回 Option<(proxy_id, url, is_probe)>
-  pub async fn select_proxy_async(&self, group_id: i32, context_key: &str) -> Option<(i32, String, bool)> {
+  pub async fn select_proxy_async(&self, tenant_id: Option<i32>, group_id: i32, context_key: &str) -> Option<(i32, String, bool)> {
     // 最多重试 3 次
     for _ in 0..3 {
       let selected = {
         let runtime = self.runtime.read().await;
-        runtime.select_proxy(group_id, context_key).cloned()
+        runtime.select_proxy(tenant_id, group_id, context_key).cloned()
       };
       let wp = match selected {
         Some(wp) => wp,
@@ -1149,9 +1152,12 @@ impl ProxyPoolState {
 
     // 兜底: 选第一个非 half_open 的代理
     let runtime = self.runtime.read().await;
+    let group = runtime.group_configs.get(&group_id)?;
+    if tenant_id.is_some_and(|tid| group.tenant_id != tid) { return None; }
     let key = format!("{group_id}:{context_key}");
     if let Some(entry) = runtime.route_table.get(&key) {
       for wp in &entry.proxies {
+        if !runtime.proxy_configs.get(&wp.proxy_id).is_some_and(|p| tenant_id.is_none_or(|tid| p.tenant_id == tid)) { continue; }
         let state_key = format!("{}:{}", wp.proxy_id, context_key);
         let is_half_open = runtime.proxy_states.get(&state_key)
           .map(|s| s.circuit_breaker.state == CircuitState::HalfOpen)
@@ -1164,6 +1170,7 @@ impl ProxyPoolState {
     // fallback table
     if let Some(entry) = runtime.fallback_table.get(&group_id) {
       if let Some(wp) = entry.proxies.first() {
+        if !runtime.proxy_configs.get(&wp.proxy_id).is_some_and(|p| tenant_id.is_none_or(|tid| p.tenant_id == tid)) { return None; }
         return Some((wp.proxy_id, wp.url.clone(), false));
       }
     }
@@ -1187,6 +1194,7 @@ impl ProxyPoolState {
     let error_type = if transport_ok { "ok" } else { classify_proxy_error_from_status(status_code) };
 
     let mut runtime = self.runtime.write().await;
+    let Some(tenant_id) = runtime.proxy_configs.get(&proxy_id).map(|p| p.tenant_id) else { return; };
     runtime.record_result(proxy_id, context_key, transport_ok, latency_ms, status_code);
     drop(runtime);
 
@@ -1196,6 +1204,7 @@ impl ProxyPoolState {
       if buffer.len() < REQUEST_LOG_RING_LIMIT {
         buffer.push(ProxyRequestLogEntry {
           timestamp_ms: now_ms(),
+          tenant_id,
           proxy_id,
           context_key: context_key.to_string(),
           ok: if transport_ok { 1 } else { 0 },
@@ -1227,7 +1236,13 @@ impl ProxyPoolState {
 
   // 记录代理切换事件（纯内存 buffer，10s flush 到 ClickHouse）
   // 对标 NestJS recordProxySwitch。当前 Rust 热路径尚未接入切换事件源，flush 已就绪，待上游补埋点即生效
-  pub async fn record_proxy_switch(&self, entry: ProxySwitchLogEntry) {
+  pub async fn record_proxy_switch(&self, mut entry: ProxySwitchLogEntry) {
+    let runtime = self.runtime.read().await;
+    let from = runtime.proxy_configs.get(&entry.proxy_id_from);
+    let to = runtime.proxy_configs.get(&entry.proxy_id_to);
+    if from.zip(to).is_some_and(|(a, b)| a.tenant_id != b.tenant_id) { return; }
+    if let Some(proxy) = from.or(to) { entry.tenant_id = proxy.tenant_id; }
+    drop(runtime);
     let mut buffer = self.switch_log_buffer.lock().await;
     if buffer.len() >= SWITCH_LOG_BUFFER_LIMIT { return; }
     buffer.push(entry);
@@ -1260,12 +1275,12 @@ impl ProxyPoolState {
 
   // 已到期且配置了回退的代理（[人工决策-2026-06-14] 对齐 NestJS getExpiredProxies；读内存配置快照，mod_relay 持 Arc<ProxyPoolState> 调用）
   pub async fn get_expired_proxies(&self, now_ms: u64) -> Vec<ExpiredProxyFallback> {
-    self.runtime.read().await.get_expired_proxies(now_ms)
+    self.runtime.read().await.get_expired_proxies(now_ms, qadmin_mod_base_tenant::tenant_context::tenant_filter_id())
   }
 
   // 即将到期代理数（[人工决策-2026-06-14] 对齐 NestJS countExpiringSoon；admin 到期预警用）
   pub async fn count_expiring_soon(&self, now_ms: u64) -> usize {
-    self.runtime.read().await.count_expiring_soon(now_ms)
+    self.runtime.read().await.count_expiring_soon(now_ms, qadmin_mod_base_tenant::tenant_context::tenant_filter_id())
   }
 
   // ========== 健康检查 (Phase 6.2-6.3) ==========
@@ -1336,15 +1351,33 @@ impl ProxyPoolState {
   }
 
   // 分布式健康检查 (Phase 6.3)
-  pub async fn try_check_all_proxies(&self) -> bool {
+  pub async fn try_check_all_proxies(&self, cron_only: bool) -> bool {
     // 分布式锁
     let lock_key = redis_keys::health_check_lock();
-
-    // 动态 lock_ttl: 基于代理数量
-    let proxy_count = {
+    let tenant_id = qadmin_mod_base_tenant::tenant_context::tenant_filter_id();
+    let mut disabled = std::collections::HashSet::new();
+    if cron_only {
+      let configs = match biz_proxy_config::Entity::find()
+        .filter(biz_proxy_config::Column::ConfigKey.eq(HEALTH_CHECK_CONFIG_KEY))
+        .all(&self.db).await {
+        Ok(configs) => configs,
+        Err(e) => { error!("读取健康检查配置失败: {e}"); return false; }
+      };
+      for row in configs {
+        if row.config_json.as_ref().and_then(|v| v.get("cronEnabled")).and_then(|v| v.as_bool()) == Some(false) {
+          disabled.insert(row.tenant_id);
+        }
+      }
+    }
+    let proxies_to_check: Vec<(i32, String)> = {
       let runtime = self.runtime.read().await;
-      runtime.proxy_configs.len()
+      runtime.proxy_configs.values()
+        .filter(|config| config.status == 1)
+        .filter(|config| tenant_id.is_none_or(|tid| config.tenant_id == tid))
+        .filter(|config| !cron_only || !disabled.contains(&if qadmin_mod_base_tenant::tenant_context::is_enabled() { config.tenant_id } else { 0 }))
+        .map(|config| (config.id, config.url.clone())).collect()
     };
+    let proxy_count = proxies_to_check.len();
     // 每个代理最多 10s 超时 + 余量, 并发度 10
     let lock_ttl = ((proxy_count / 10 + 1) * 10 + 30).max(60) as i64;
 
@@ -1361,15 +1394,6 @@ impl ProxyPoolState {
     if !acquired { return false; }
 
     info!("开始分布式健康检查 (shard={}, proxies={proxy_count}, lock_ttl={lock_ttl}s)", *SHARD_ID);
-
-    // 收集所有启用的代理
-    let proxies_to_check: Vec<(i32, String)> = {
-      let runtime = self.runtime.read().await;
-      runtime.proxy_configs.iter()
-        .filter(|(_, config)| config.status == 1)
-        .map(|(id, config)| (*id, config.url.clone()))
-        .collect()
-    };
 
     if proxies_to_check.is_empty() {
       let _: Result<i64, _> = self.redis.eval(
@@ -1486,28 +1510,7 @@ impl ProxyPoolState {
 
   // 定时健康检查入口 (Phase 6.3)
   pub async fn cron_check_all_proxies(&self) {
-    // 读 cron_enabled 配置
-    let config = {
-      let row = biz_proxy_config::Entity::find()
-        .filter(biz_proxy_config::Column::ConfigKey.eq(HEALTH_CHECK_CONFIG_KEY))
-        .one(&self.db)
-        .await
-        .unwrap_or(None);
-      match row {
-        Some(r) => {
-          if let Some(ref json_val) = r.config_json {
-            serde_json::from_value::<HealthCheckConfig>(json_val.clone()).unwrap_or_default()
-          } else {
-            HealthCheckConfig::default()
-          }
-        }
-        None => HealthCheckConfig::default(),
-      }
-    };
-
-    if !config.cron_enabled { return; }
-
-    self.try_check_all_proxies().await;
+    self.try_check_all_proxies(true).await;
   }
 
   // ========== 启动恢复 ==========
@@ -1526,6 +1529,7 @@ impl ProxyPoolState {
         Err(_) => break,
       };
       cursor = next_cursor;
+      let mut index_entries = Vec::new();
 
       for key in &keys {
         // 跳过 probe 锁 key
@@ -1597,9 +1601,12 @@ impl ProxyPoolState {
 
         let state_key = format!("{proxy_id}:{context_key}");
         let mut runtime = self.runtime.write().await;
-        runtime.proxy_states.insert(state_key, merged);
+        runtime.insert_proxy_state(state_key, merged);
+        index_entries.push((proxy_id, key.to_string(), String::new()));
         restored += 1;
       }
+
+      self.write_stats_batch(&index_entries, "").await;
 
       if cursor == "0" { break; }
     }
@@ -1642,7 +1649,7 @@ impl ProxyPoolState {
       state.weight = base_weight;
       // 回填 window_5m
       state.window_5m.inject_snapshot(avg_latency_ms as u64, success_rate, request_count as u32);
-      runtime.proxy_states.insert(state_key, state);
+      runtime.insert_proxy_state(state_key, state);
       restored += 1;
     }
 
@@ -1734,6 +1741,7 @@ fn datetime_to_epoch_ms(dt: sea_orm::prelude::DateTime) -> u64 {
 fn proxy_config_json(proxy: &biz_proxy::Model, group_ids: Vec<i32>) -> serde_json::Value {
   let mut value = serde_json::json!({
     "id": proxy.id,
+    "tenantId": proxy.tenant_id,
     "name": proxy.name,
     "url": proxy.url,
     "status": proxy.status,
@@ -1762,6 +1770,7 @@ fn proxy_config_json(proxy: &biz_proxy::Model, group_ids: Vec<i32>) -> serde_jso
 fn group_config_json(group: &biz_proxy_group::Model) -> serde_json::Value {
   let mut value = serde_json::json!({
     "id": group.id,
+    "tenantId": group.tenant_id,
     "name": group.name,
     "description": group.description.clone().unwrap_or_default(),
     "status": group.status,

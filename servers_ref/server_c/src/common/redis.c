@@ -332,6 +332,36 @@ void redis_free_array(char **arr, int count) {
   free(arr);
 }
 
+char ***redis_hgetall_batch(const char *const *keys, int count, int *field_counts) {
+  char ***out = calloc(count, sizeof(*out));
+  if (!out) return NULL;
+  pthread_mutex_lock(&g_lock);
+  int queued = 0;
+  for (; queued < count; queued++) {
+    if (redisAppendCommand(g_ctx, "HGETALL %s", keys[queued]) != REDIS_OK) {
+      log_error("redis", "HGETALL pipeline enqueue failed: %s", g_ctx->errstr);
+      break;
+    }
+  }
+  for (int i = 0; i < queued; i++) {
+    redisReply *r = NULL;
+    if (redisGetReply(g_ctx, (void **)&r) != REDIS_OK || !r) {
+      log_error("redis", "HGETALL pipeline read failed: %s", g_ctx->errstr);
+    } else if (r->type == REDIS_REPLY_ERROR) {
+      log_error("redis", "HGETALL pipeline failed: %s", r->str);
+    } else if (r->type == REDIS_REPLY_ARRAY && r->elements) {
+      out[i] = calloc(r->elements, sizeof(char *));
+      if (out[i]) {
+        for (size_t j = 0; j < r->elements; j++) out[i][j] = strdup(r->element[j]->str ? r->element[j]->str : "");
+        field_counts[i] = (int)r->elements;
+      }
+    }
+    if (r) freeReplyObject(r);
+  }
+  pthread_mutex_unlock(&g_lock);
+  return out;
+}
+
 // ===== 监控只读用（dashboard / resource）=====
 
 char *redis_info(const char *section) {

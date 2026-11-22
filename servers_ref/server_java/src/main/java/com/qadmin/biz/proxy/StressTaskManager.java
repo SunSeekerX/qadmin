@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
@@ -14,6 +15,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 import com.qadmin.biz.proxy.ProxyStressService.StressRequest;
+import com.qadmin.common.TenantContext;
+import com.qadmin.modules.system.i18n.BizErrors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -28,15 +31,20 @@ public class StressTaskManager {
   private static final int MAX_CONCURRENT_TASKS = 5;
 
   private final ProxyStressService stressService;
+  private final ProxyPoolService poolService;
+  private final ProxyTenant tenant;
   private final Map<String, StressTask> tasks = new ConcurrentHashMap<>();
+  private final Map<Integer, Set<String>> tenantTasks = new ConcurrentHashMap<>();
   private final ScheduledExecutorService cleaner = Executors.newSingleThreadScheduledExecutor(r -> {
     Thread t = new Thread(r, "stress-task-cleaner");
     t.setDaemon(true);
     return t;
   });
 
-  public StressTaskManager(ProxyStressService stressService) {
+  public StressTaskManager(ProxyStressService stressService, ProxyPoolService poolService, ProxyTenant tenant) {
     this.stressService = stressService;
+    this.poolService = poolService;
+    this.tenant = tenant;
     cleaner.scheduleAtFixedRate(this::cleanup, 5, 5, TimeUnit.MINUTES);
   }
 
@@ -44,6 +52,7 @@ public class StressTaskManager {
   static final class StressTask {
     final String id;
     final String ticket;
+    final int tenantId;
     final StressRequest request;
     final long createdAt = System.currentTimeMillis();
     final AtomicBoolean cancelled = new AtomicBoolean(false);
@@ -52,10 +61,11 @@ public class StressTaskManager {
     volatile Map<String, Object> result;
     volatile String error;
 
-    StressTask(String id, String ticket, StressRequest request) {
+    StressTask(String id, String ticket, StressRequest request, int tenantId) {
       this.id = id;
       this.ticket = ticket;
       this.request = request;
+      this.tenantId = tenantId;
     }
   }
 
@@ -69,18 +79,22 @@ public class StressTaskManager {
 
   // 启动任务，返回 { taskId, ticket }；超并发上限抛异常
   public Map<String, Object> startTask(StressRequest req) {
+    poolService.requireProxy(req.proxyId);
+    int tenantId = tenant.id();
     long active = tasks.values().stream().filter(t -> "running".equals(t.status)).count();
     if (active >= MAX_CONCURRENT_TASKS) {
       throw new IllegalStateException("最多同时运行 " + MAX_CONCURRENT_TASKS + " 个压测任务");
     }
     String taskId = genId();
     String ticket = genId();
-    StressTask task = new StressTask(taskId, ticket, req);
+    StressTask task = new StressTask(taskId, ticket, req, tenantId);
     tasks.put(taskId, task);
+    tenantTasks.computeIfAbsent(tenantId, k -> ConcurrentHashMap.newKeySet()).add(taskId);
 
     Thread worker = new Thread(() -> {
       try {
-        Map<String, Object> result = stressService.runStressTest(req, snap -> broadcast(task, snap), task.cancelled);
+        Map<String, Object> result = TenantContext.runWithTenant(tenantId,
+            () -> stressService.runStressTest(req, snap -> broadcast(task, snap), task.cancelled));
         if (task.cancelled.get()) {
           task.status = "stopped";
           task.result = result;
@@ -109,7 +123,7 @@ public class StressTaskManager {
   // 停止任务（取消标志）
   public void stopTask(String taskId) {
     StressTask task = tasks.get(taskId);
-    if (task == null) throw new IllegalArgumentException("任务 " + taskId + " 不存在");
+    if (task == null || task.tenantId != tenant.id()) throw BizErrors.bizError("NOT_FOUND");
     if (!"running".equals(task.status)) throw new IllegalArgumentException("任务 " + taskId + " 状态为 " + task.status + "，无法停止");
     task.cancelled.set(true);
   }
@@ -121,7 +135,9 @@ public class StressTaskManager {
   // 运行中任务列表
   public List<Map<String, Object>> listRunningTasks() {
     List<Map<String, Object>> result = new ArrayList<>();
-    for (StressTask t : tasks.values()) {
+    for (String taskId : tenantTasks.getOrDefault(tenant.id(), Set.of())) {
+      StressTask t = tasks.get(taskId);
+      if (t == null) continue;
       if (!"running".equals(t.status)) continue;
       Map<String, Object> m = new LinkedHashMap<>();
       m.put("taskId", t.id);
@@ -155,7 +171,12 @@ public class StressTaskManager {
 
   private void cleanup() {
     long now = System.currentTimeMillis();
-    tasks.entrySet().removeIf(e ->
-        !"running".equals(e.getValue().status) && now - e.getValue().createdAt > 10 * 60 * 1000L);
+    tasks.entrySet().removeIf(e -> {
+      StressTask task = e.getValue();
+      if ("running".equals(task.status) || now - task.createdAt <= 10 * 60 * 1000L) return false;
+      Set<String> index = tenantTasks.get(task.tenantId);
+      if (index != null) index.remove(task.id);
+      return true;
+    });
   }
 }

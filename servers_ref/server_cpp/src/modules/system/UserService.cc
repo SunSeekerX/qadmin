@@ -6,6 +6,7 @@
 #include <set>
 
 #include "common/BcryptUtil.h"
+#include "common/Common.h"
 #include "common/I18nCatalog.h"
 #include "common/DbUtil.h"
 #include "common/RedisKeys.h"
@@ -90,9 +91,7 @@ void UserService::writeRolesPosts(long userId, const std::vector<long>& roleIds,
 Json::Value UserService::list(const drogon::HttpRequestPtr& req, const std::string& userName,
                               const std::string& phonenumber, const std::string& status, long deptId,
                               const std::string& dataScopeSql, long roleId, bool reverse, long skip, long take) {
-  // 主表 user，inner join user2 ON user.create_by=user2.user_name（数据权限片段引用 user2/dept）
-  std::string from =
-      " FROM sys_user user INNER JOIN sys_user user2 ON user.create_by = user2.user_name ";
+  std::string from = " FROM sys_user user ";
   std::string where = " WHERE user.del_flag = '0'";
   if (!userName.empty()) where += " AND user.user_name LIKE " + DbUtil::quote("%" + userName + "%");
   if (!phonenumber.empty()) where += " AND user.phonenumber LIKE " + DbUtil::quote("%" + phonenumber + "%");
@@ -177,15 +176,17 @@ Json::Value UserService::listAllRoles(const drogon::HttpRequestPtr& req) {
   return arr;
 }
 
-Json::Value UserService::userAllInfo(const drogon::HttpRequestPtr& req, long userId) {
+Json::Value UserService::userAllInfo(const drogon::HttpRequestPtr& req, long userId,
+                                   const std::string& dataScopeSql, bool self) {
   Result r = DbUtil::db()->execSqlSync(
       "SELECT user.user_id, user.user_name, user.nick_name, user.email, user.phonenumber, user.sex, user.avatar, "
       "user.status, user.create_time, user.dept_dept_id, dept.dept_id AS d_id, dept.dept_name AS dept_name "
       "FROM sys_user user LEFT JOIN sys_dept dept ON dept.dept_id = user.dept_dept_id AND dept.del_flag = '0' "
-      "WHERE user.user_id = ?" +
-          DbUtil::tenantAnd("user", req),
+      "WHERE user.user_id = ? AND user.del_flag = '0'" +
+          (self ? "" : DbUtil::tenantAnd("user", req)) +
+          (dataScopeSql.empty() ? "" : " AND " + dataScopeSql),
       userId);
-  if (r.empty()) return Json::Value(Json::nullValue);
+  if (r.empty()) throw I18n::bizError("NOT_FOUND", Common::reqLang(req));
   const Row& row = r[0];
   Json::Value u(Json::objectValue);
   u["userId"] = row["user_id"].as<long>();
@@ -209,7 +210,7 @@ Json::Value UserService::userAllInfo(const drogon::HttpRequestPtr& req, long use
   // 角色对象
   Result roleRows = DbUtil::db()->execSqlSync(
       "SELECT r.role_id, r.role_name, r.role_key FROM sys_role r INNER JOIN sys_user_role ur ON ur.role_id = "
-      "r.role_id WHERE ur.user_id = ? AND r.del_flag = '0'",
+      "r.role_id WHERE ur.user_id = ? AND r.del_flag = '0'" + (self ? "" : DbUtil::tenantAnd("r", req)),
       userId);
   Json::Value roles(Json::arrayValue);
   for (const auto& rr : roleRows) {
@@ -223,7 +224,7 @@ Json::Value UserService::userAllInfo(const drogon::HttpRequestPtr& req, long use
   // 岗位对象
   Result postRows = DbUtil::db()->execSqlSync(
       "SELECT p.post_id, p.post_name, p.post_code FROM sys_post p INNER JOIN sys_user_post up ON up.post_id = "
-      "p.post_id WHERE up.user_id = ?",
+      "p.post_id WHERE up.user_id = ?" + (self ? "" : DbUtil::tenantAnd("p", req)),
       userId);
   Json::Value posts(Json::arrayValue);
   for (const auto& pr : postRows) {
@@ -414,19 +415,17 @@ void UserService::updateProfile(const drogon::HttpRequestPtr& req, const Json::V
 
   std::string sql = "UPDATE sys_user SET ";
   for (size_t i = 0; i < sets.size(); ++i) sql += (i ? ", " : "") + sets[i];
-  sql += ", update_time = " + DbUtil::quote(DbUtil::utcNow()) + " WHERE user_id = " + std::to_string(userId) +
-         DbUtil::tenantAnd("sys_user", req);
+  sql += ", update_time = " + DbUtil::quote(DbUtil::utcNow()) + " WHERE user_id = " + std::to_string(userId);
   DbUtil::db()->execSqlSync(sql);
 }
 
 void UserService::updateSelfPwd(const drogon::HttpRequestPtr& req, const std::string& oldPassword,
-                                const std::string& newPassword, const std::string& userName) {
+                                const std::string& newPassword) {
   const std::string lang = Env::get().i18nDefaultLang;
-  // 按当前登录用户名查用户（含 password），对齐 NestJS findOneByUsername
+  // 自身操作只使用认证后的用户 ID，不受浏览租户影响。
   Result r = DbUtil::db()->execSqlSync(
-      "SELECT user_id, password FROM sys_user WHERE user_name = ? AND del_flag = '0'" +
-          DbUtil::tenantAnd("sys_user", req),
-      userName);
+      "SELECT user_id, password FROM sys_user WHERE user_id = ? AND del_flag = '0'",
+      DbUtil::currentUserId(req));
   if (r.empty()) throw ApiException(I18n::t("common.fail", lang), 500);
   const Row& row = r[0];
   long userId = row["user_id"].as<long>();
@@ -436,9 +435,7 @@ void UserService::updateSelfPwd(const drogon::HttpRequestPtr& req, const std::st
   std::string hashed = BcryptUtil::hashPassword(newPassword);
   DbUtil::db()->execSqlSync("UPDATE sys_user SET password = ?, salt = '', update_time = ? WHERE user_id = ?", hashed,
                             DbUtil::utcNow(), userId);
-  // version key 存在则置 2 强制重登（对齐 NestJS：if get(version) → set(version, 2)）
-  if (RedisUtil::exists(RedisKeys::adminVersion(userId)))
-    RedisUtil::set(RedisKeys::adminVersion(userId), "2");
+  SessionCache::clearUser(userId);
 }
 
 void UserService::updateAuthRole(const drogon::HttpRequestPtr& req, long userId, const std::vector<long>& roleIds,

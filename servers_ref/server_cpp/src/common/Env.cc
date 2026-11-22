@@ -55,6 +55,7 @@ Env Env::load() {
   e.fieldEncryptKey = envStr("FIELD_ENCRYPT_KEY", e.isDev ? "qadmin-dev-field-key" : "");
 
   e.dbHost = envStr("DB_HOST");
+  e.mysqlPluginDir = envStr("MYSQL_PLUGIN_DIR");
   e.dbPort = envInt("DB_PORT", 3306);
   e.dbUser = envStr("DB_USER");
   e.dbPassword = envStr("DB_PASSWORD");

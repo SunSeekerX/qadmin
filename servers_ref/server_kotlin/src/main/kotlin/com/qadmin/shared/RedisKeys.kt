@@ -6,6 +6,9 @@ import java.time.Duration
 // 全部 qadmin: 前缀，与 NestJS/Go/Rust 共享同一套 key（各端统一 qadmin: 前缀，登录态互通）。
 // 禁止在 service 中硬编码 key 字符串，新增 key 必须在此注册。
 object RedisKeys {
+    val FRONTEND = com.qadmin.modules.monitor.frontend.FrontendEngine.Keys(
+        "qadmin:monitor:frontend:dirty", "qadmin:monitor:frontend:revision", "qadmin:monitor:frontend:lease", "qadmin:monitor:frontend:alert_round",
+        "qadmin:monitor:frontend:cleanup_round", "qadmin:monitor:frontend:retry", "qadmin:monitor:frontend:rollup_errors", "qadmin:monitor:frontend:alert_states", "qadmin:monitor:frontend:ingest_rate:")
 
     // ========== 验证码 ==========
     const val CAPTCHA_PREFIX = "qadmin:captcha"

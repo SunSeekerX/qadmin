@@ -8,6 +8,7 @@ using SqlSugar;
 using StackExchange.Redis;
 using QAdmin.Common;
 using QAdmin.Infrastructure.Redis;
+using QAdmin.Modules.System;
 
 namespace QAdmin.Modules.Biz;
 
@@ -22,6 +23,7 @@ public sealed class ProxyStressService : IDisposable
     // 本 worker 上运行中的任务（abort + TTL 续租）
     private sealed class LocalTask
     {
+        public int TenantId;
         public CancellationTokenSource Cts = new();
         public Timer? RenewTimer;
         public bool ShutdownStopped;
@@ -79,7 +81,9 @@ public sealed class ProxyStressService : IDisposable
         var validModes = new[] { "count", "duration", "step", "bandwidth", "explore", "socks_diag" };
         if (!validModes.Contains(req.Mode)) throw new ApiException("无效的压测模式", 400);
         var proxy = await _db.Queryable<BizProxy>().InSingleAsync(req.ProxyId);
-        if (proxy == null) throw new ApiException($"代理 {req.ProxyId} 不存在", 400);
+        if (proxy == null) throw BizErrors.BizError("NOT_FOUND");
+        var tenantId = ProxyTenant.Id;
+        var indexKey = ProxyStressKeys.TenantTasks(tenantId);
 
         req.TargetUrl = string.IsNullOrEmpty(req.TargetUrl) ? "https://www.google.com" : req.TargetUrl;
         var method = (req.Method ?? "HEAD").ToUpperInvariant();
@@ -111,13 +115,14 @@ public sealed class ProxyStressService : IDisposable
 
         var taskId = RandomHex();
         var ticket = RandomHex();
-        var local = new LocalTask();
+        var local = new LocalTask { TenantId = tenantId };
         lock (_lock) { _local[taskId] = local; }
         local.RenewTimer = new Timer(async _ =>
         {
             try
             {
                 await Redis.KeyExpireAsync(ProxyStressKeys.Task(taskId), TimeSpan.FromSeconds(ProxyStressKeyTtl.TaskSeconds));
+                await Redis.KeyExpireAsync(indexKey, TimeSpan.FromSeconds(ProxyStressKeyTtl.TaskSeconds));
                 await Redis.KeyExpireAsync(ProxyStressKeys.ActiveCount, TimeSpan.FromSeconds(ProxyStressKeyTtl.ActiveCountSeconds));
             }
             catch (Exception e) { Serilog.Log.ForContext<ProxyStressService>().Warning(e, "压测任务 TTL 续租失败"); }
@@ -127,10 +132,13 @@ public sealed class ProxyStressService : IDisposable
         await Redis.HashSetAsync(taskKey, new HashEntry[]
         {
             new("status", "running"), new("ticket", ticket),
+            new("tenantId", tenantId),
             new("createdAt", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
             new("proxyId", req.ProxyId), new("mode", req.Mode),
         });
         await Redis.KeyExpireAsync(taskKey, TimeSpan.FromSeconds(ProxyStressKeyTtl.TaskSeconds));
+        await Redis.SetAddAsync(indexKey, taskId);
+        await Redis.KeyExpireAsync(indexKey, TimeSpan.FromSeconds(ProxyStressKeyTtl.TaskSeconds));
 
         // 异步跑，不 await
         _ = Task.Run(() => RunTaskAsync(taskId, proxy, req, local));
@@ -164,6 +172,7 @@ public sealed class ProxyStressService : IDisposable
         finally
         {
             Cleanup(taskId);
+            await Redis.SetRemoveAsync(ProxyStressKeys.TenantTasks(local.TenantId), taskId);
             await Redis.StringDecrementAsync(ProxyStressKeys.ActiveCount);
         }
     }
@@ -184,8 +193,11 @@ public sealed class ProxyStressService : IDisposable
 
     public async Task<string?> StopTaskAsync(string taskId)
     {
+        var fields = await Redis.HashGetAsync(ProxyStressKeys.Task(taskId), new RedisValue[] { "tenantId", "status" });
+        if (fields[1].IsNullOrEmpty || (int.TryParse(fields[0].ToString(), out var owner) ? owner : 0) != ProxyTenant.Id)
+            throw BizErrors.BizError("NOT_FOUND");
         lock (_lock) { if (_local.TryGetValue(taskId, out var t)) { t.Cts.Cancel(); return null; } }
-        var status = await Redis.HashGetAsync(ProxyStressKeys.Task(taskId), "status");
+        var status = fields[1];
         if (status.IsNullOrEmpty || status != "running") return null;
         await Redis.PublishAsync(RedisChannel.Literal(ProxyStressKeys.StopChannel(taskId)), "stop");
         return null;
@@ -193,19 +205,26 @@ public sealed class ProxyStressService : IDisposable
 
     public async Task<List<object>> ListTasksAsync()
     {
-        var server = _mux.GetServer(_mux.GetEndPoints()[0]);
+        var tenantId = ProxyTenant.Id;
+        var indexKey = ProxyStressKeys.TenantTasks(tenantId);
+        var taskIds = await Redis.SetMembersAsync(indexKey);
         var tasks = new List<(long createdAt, object obj)>();
-        await foreach (var key in server.KeysAsync(pattern: ProxyStressKeys.TaskPattern, pageSize: 100))
+        var stale = new List<RedisValue>();
+        foreach (var ids in taskIds.Chunk(500))
         {
-            var h = await Redis.HashGetAllAsync(key);
-            if (h.Length == 0) continue;
-            var map = h.ToDictionary(e => e.Name.ToString(), e => e.Value.ToString());
-            if (map.GetValueOrDefault("status") != "running") continue;
-            var taskId = key.ToString()[ProxyStressKeys.TaskPrefix.Length..];
-            long.TryParse(map.GetValueOrDefault("createdAt", "0"), out var createdAt);
-            int.TryParse(map.GetValueOrDefault("proxyId", "0"), out var pid);
-            tasks.Add((createdAt, new { taskId, status = "running", createdAt, proxyId = pid, mode = map.GetValueOrDefault("mode", "") }));
+            var rows = await Task.WhenAll(ids.Select(id => Redis.HashGetAllAsync(ProxyStressKeys.Task(id.ToString()))));
+            for (var i = 0; i < ids.Length; i++)
+            {
+                var map = rows[i].ToDictionary(e => e.Name.ToString(), e => e.Value.ToString());
+                int.TryParse(map.GetValueOrDefault("tenantId", "0"), out var owner);
+                if (map.GetValueOrDefault("status") != "running" || owner != tenantId) { stale.Add(ids[i]); continue; }
+                var taskId = ids[i].ToString();
+                long.TryParse(map.GetValueOrDefault("createdAt", "0"), out var createdAt);
+                int.TryParse(map.GetValueOrDefault("proxyId", "0"), out var pid);
+                tasks.Add((createdAt, new { taskId, status = "running", createdAt, proxyId = pid, mode = map.GetValueOrDefault("mode", "") }));
+            }
         }
+        if (stale.Count > 0) await Redis.SetRemoveAsync(indexKey, stale.ToArray());
         return tasks.OrderByDescending(t => t.createdAt).Select(t => t.obj).ToList();
     }
 
@@ -746,6 +765,7 @@ public sealed class ProxyStressService : IDisposable
                     Redis.KeyExpire(key, TimeSpan.FromSeconds(ProxyStressKeyTtl.TaskSeconds));
                     Redis.Publish(RedisChannel.Literal(ProxyStressKeys.ProgressChannel(taskId)), new JsonObject { ["type"] = "stopped", ["data"] = new JsonObject { ["error"] = "服务器正在重启，任务被终止" } }.ToJsonString());
                     Redis.StringDecrement(ProxyStressKeys.ActiveCount);
+                    Redis.SetRemove(ProxyStressKeys.TenantTasks(t.TenantId), taskId);
                 }
                 catch (Exception e) { Serilog.Log.ForContext<ProxyStressService>().Warning(e, "压测任务停机清理失败"); }
             }

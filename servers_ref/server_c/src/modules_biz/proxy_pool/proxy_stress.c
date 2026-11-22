@@ -5,7 +5,7 @@
 //   POST /proxy/stress-test                启动压测任务（返回 {taskId,ticket}）       biz:proxy:edit
 //   GET  /proxy/stress-test/stream/:taskId 压测 SSE 实时进度（ticket 认证，公开无 JWT）
 //   POST /proxy/stress-test/stop/:taskId   停止压测任务（PUBLISH stop 信号）           biz:proxy:edit
-//   GET  /proxy/stress-test/tasks          运行中任务列表（SCAN task:* 过滤 running）  仅登录
+//   GET  /proxy/stress-test/tasks          运行中任务列表（租户索引过滤 running）  仅登录
 //   GET  /proxy/stress-test/targets        预设压测目标（静态数组）                    仅登录
 //
 // 任务编排（全局状态在 Redis，跨 worker 一致）：
@@ -19,6 +19,7 @@
 //   以占位错误（STRESS_PLACEHOLDER_ERR）作为终态发布 + 落 Hash（见 knownGaps）。
 #include "handlers.h"
 #include "common/authz.h"
+#include "modules_biz/proxy_pool/proxy_scope.h"
 #include "modules_biz/proxy_pool/db_proxy_health.h"
 #include "common/redis.h"
 #include "common/redis_keys.h"
@@ -168,6 +169,7 @@ static enum MHD_Result send_raw_error(struct MHD_Connection *conn, int http_stat
 typedef struct {
   char task_id[64];
   long proxy_id;
+  long tenant_id;
 } stress_job_t;
 
 // 终态落库 + 广播 + DECR active_count（status ∈ done/stopped/error）
@@ -177,6 +179,13 @@ static void finish_task(const char *task_id, const char *status, const char *err
   redis_hset(task_key, "status", status);
   if (error_msg) redis_hset(task_key, "error", error_msg);
   redis_expire(task_key, RK_TTL_PROXY_STRESS_TASK);
+  char *owner = redis_hget(task_key, "tenantId");
+  if (owner) {
+    char tenant_tasks[128];
+    snprintf(tenant_tasks, sizeof(tenant_tasks), "qadmin:proxy:stress:tenant:%ld:tasks", atol(owner));
+    redis_srem(tenant_tasks, task_id);
+    free(owner);
+  }
 
   // 广播终态快照 {type:status, data:{error?}}
   char prog_ch[128];
@@ -216,7 +225,7 @@ static void *stress_worker(void *arg) {
 
   // 校验代理存在（对齐 NestJS runStressTest：代理不存在 → error "代理 N 不存在"）
   bool found = false;
-  proxy_health_row_t p = db_proxy_health_get(job->proxy_id, &found);
+  proxy_health_row_t p = db_proxy_health_get(job->tenant_id, job->proxy_id, &found);
   (void)p;
 
   // 先发一条 progress（让已连接的 SSE 收到 Pub/Sub 消息，验证全链路）
@@ -263,6 +272,10 @@ static enum MHD_Result do_start(struct MHD_Connection *conn, http_ctx_t *ctx) {
   const char *mode = (cJSON_IsString(md) && md->valuestring) ? md->valuestring : "";
   if (!valid_mode(mode)) { cJSON_Delete(body); return http_send_error(conn, lang, 400, "无效的压测模式"); }
 
+  bool found = false;
+  db_proxy_health_get(proxy_tenant(ctx), proxy_id, &found);
+  if (!found) { cJSON_Delete(body); return http_send_biz_error(conn, lang, "NOT_FOUND"); }
+
   // Redis 原子检查并发限制（INCR 后超限则回退 DECR），对齐 NestJS startTask
   long active = redis_incr(RK_PROXY_STRESS_ACTIVE_COUNT);
   if (active > RK_PROXY_STRESS_MAX_CONCURRENT) {
@@ -289,19 +302,28 @@ static enum MHD_Result do_start(struct MHD_Connection *conn, http_ctx_t *ctx) {
   snprintf(buf, sizeof(buf), "%ld", proxy_id);
   redis_hset(task_key, "proxyId", buf);
   redis_hset(task_key, "mode", mode);
+  snprintf(buf, sizeof(buf), "%ld", proxy_owner(ctx));
+  redis_hset(task_key, "tenantId", buf);
+  char tenant_tasks[128];
+  snprintf(tenant_tasks, sizeof(tenant_tasks), "qadmin:proxy:stress:tenant:%ld:tasks", proxy_owner(ctx));
+  redis_sadd(tenant_tasks, task_id);
+  redis_expire(tenant_tasks, RK_TTL_PROXY_STRESS_TASK);
   redis_expire(task_key, RK_TTL_PROXY_STRESS_TASK);
   cJSON_Delete(body);
 
   // 异步运行 worker（detached）。失败则回滚 active_count + 任务状态
   stress_job_t *job = calloc(1, sizeof(stress_job_t));
+  if (!job) {
+    finish_task(task_id, "error", "内存不足");
+    return http_send_error(conn, lang, 500, "内存不足");
+  }
   snprintf(job->task_id, sizeof(job->task_id), "%s", task_id);
   job->proxy_id = proxy_id;
+  job->tenant_id = proxy_tenant(ctx);
   pthread_t tid;
   if (pthread_create(&tid, NULL, stress_worker, job) != 0) {
     free(job);
-    redis_decr(RK_PROXY_STRESS_ACTIVE_COUNT);
-    redis_hset(task_key, "status", "error");
-    redis_hset(task_key, "error", "压测线程创建失败");
+    finish_task(task_id, "error", "压测线程创建失败");
     return http_send_error(conn, lang, 500, "压测线程创建失败");
   }
   pthread_detach(tid);
@@ -323,6 +345,13 @@ static enum MHD_Result do_stop(struct MHD_Connection *conn, http_ctx_t *ctx, con
   const char *perm = "biz:proxy:edit";
   const char *err = authz_require(ctx, &perm, 1, AUTHZ_OR);
   if (err) return http_send_biz_error(conn, lang, err);
+
+  char owner_key[128];
+  rk_proxy_stress_task(owner_key, sizeof(owner_key), task_id);
+  char *owner = redis_hget(owner_key, "tenantId");
+  bool owned = owner && atol(owner) == proxy_owner(ctx);
+  free(owner);
+  if (!owned) return http_send_biz_error(conn, lang, "NOT_FOUND");
 
   // 本地直接 abort；否则 PUBLISH stop 信号让运行该任务的 worker 停止（幂等：已不在跑视为成功）
   if (!local_abort(task_id)) {
@@ -350,29 +379,37 @@ static enum MHD_Result do_stop(struct MHD_Connection *conn, http_ctx_t *ctx, con
 
 static enum MHD_Result do_tasks(struct MHD_Connection *conn, http_ctx_t *ctx) {
   const char *lang = ctx->accept_language;
-  // SCAN task:* 过滤 running，按 createdAt 降序（对齐 NestJS listTasks）
-  char prefix[64];
-  rk_proxy_stress_task(prefix, sizeof(prefix), "");  // "qadmin:proxy:stress:task:"
-  size_t plen = strlen(prefix);
-  char pattern[80];
-  snprintf(pattern, sizeof(pattern), "%s*", prefix);
-
+  char tenant_tasks[128];
+  snprintf(tenant_tasks, sizeof(tenant_tasks), "qadmin:proxy:stress:tenant:%ld:tasks", proxy_owner(ctx));
   int n = 0;
-  char **keys = redis_scan_keys(pattern, &n);
+  char **keys = redis_smembers(tenant_tasks, &n);
   cJSON *arr = cJSON_CreateArray();
+  char **task_keys = calloc(n ? n : 1, sizeof(*task_keys));
+  int *field_counts = calloc(n ? n : 1, sizeof(*field_counts));
+  if (!task_keys || !field_counts) {
+    free(task_keys); free(field_counts); redis_free_array(keys, n); cJSON_Delete(arr);
+    return http_send_error(conn, lang, 500, "内存不足");
+  }
   for (int i = 0; i < n; i++) {
-    int fc = 0;
-    char **kv = redis_hgetall(keys[i], &fc);
-    const char *status = NULL, *created = NULL, *proxyid = NULL, *mode = NULL;
+    char key[128];
+    rk_proxy_stress_task(key, sizeof(key), keys[i]);
+    task_keys[i] = strdup(key);
+  }
+  char ***tasks = redis_hgetall_batch((const char *const *)task_keys, n, field_counts);
+  for (int i = 0; i < n; i++) {
+    int fc = field_counts[i];
+    char **kv = tasks ? tasks[i] : NULL;
+    const char *status = NULL, *created = NULL, *proxyid = NULL, *mode = NULL, *owner = NULL;
     for (int j = 0; j + 1 < fc; j += 2) {
-      if (strcmp(kv[j], "status") == 0) status = kv[j + 1];
+      if (strcmp(kv[j], "tenantId") == 0) owner = kv[j + 1];
+      else if (strcmp(kv[j], "status") == 0) status = kv[j + 1];
       else if (strcmp(kv[j], "createdAt") == 0) created = kv[j + 1];
       else if (strcmp(kv[j], "proxyId") == 0) proxyid = kv[j + 1];
       else if (strcmp(kv[j], "mode") == 0) mode = kv[j + 1];
     }
-    if (status && strcmp(status, "running") == 0) {
+    if (owner && atol(owner) == proxy_owner(ctx) && status && strcmp(status, "running") == 0) {
       cJSON *o = cJSON_CreateObject();
-      cJSON_AddStringToObject(o, "taskId", keys[i] + plen);
+      cJSON_AddStringToObject(o, "taskId", keys[i]);
       cJSON_AddStringToObject(o, "status", status);
       cJSON_AddNumberToObject(o, "createdAt", created ? (double)atol(created) : 0);
       cJSON_AddNumberToObject(o, "proxyId", proxyid ? (double)atol(proxyid) : 0);
@@ -381,6 +418,8 @@ static enum MHD_Result do_tasks(struct MHD_Connection *conn, http_ctx_t *ctx) {
     }
     if (kv) redis_free_array(kv, fc);
   }
+  free(tasks); free(field_counts);
+  redis_free_array(task_keys, n);
   if (keys) redis_free_array(keys, n);
 
   // createdAt 降序排序（小数组冒泡即可）

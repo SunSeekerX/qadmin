@@ -32,20 +32,28 @@ import { MonDiagnosticsController } from './mon_diagnostics.controller'
 import { MonResourceController } from './mon_resource.controller'
 
 import { SysConfig } from 'src/modules/system/system.entities'
-import { MonJob, MonJobLog, MonLogininfor, MonOperLog, MonTableSizeSnapshot } from './monitor.entities'
+import { MonFrontendAlert, MonFrontendConfig, MonJob, MonJobLog, MonLogininfor, MonOperLog, MonTableSizeSnapshot } from './monitor.entities'
+import { FrontendObservabilityService } from './frontend_observability.service'
+import { FrontendObservabilityController } from './frontend_observability.controller'
+import { MonGoMemoryController } from './mon_go_memory.controller'
+import { MonGoMemoryService } from './mon_go_memory.service'
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([MonJob, MonJobLog, MonLogininfor, MonOperLog, MonTableSizeSnapshot, SysConfig]),
+    TypeOrmModule.forFeature([MonJob, MonJobLog, MonLogininfor, MonOperLog, MonTableSizeSnapshot, SysConfig, MonFrontendConfig, MonFrontendAlert]),
     SystemModule,
   ],
   controllers: [
+    MonGoMemoryController,
+    FrontendObservabilityController,
     LogController, OnlineController, JobController, CacheController,
     MonDashboardController, MonDatabaseController, MonDiagController,
     MonDiagnosticsController, MonResourceController, MonClickHouseController,
     MonServerController, MonWorkerController,
   ],
   providers: [
+    MonGoMemoryService,
+    FrontendObservabilityService,
     LogService, OnlineService, JobService, CacheService, ServerService,
     MonDashboardService, MonProcessMetricsService, MonDatabaseService,
     MonDiagnosticsService, MonResourceMonitorService, MonWorkerRegistryService,

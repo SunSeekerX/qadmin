@@ -79,6 +79,17 @@ tasks.withType<Test> {
     useJUnitPlatform()
 }
 
+// Local isolated frontend-observability fixture. Does not start the full application.
+tasks.register<JavaExec>("frontendFixture") {
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.qadmin.modules.monitor.frontend.FrontendLiveFixture")
+}
+tasks.register("writeFrontendFixtureClasspath") {
+    dependsOn(tasks.named("testClasses"))
+    doLast { layout.buildDirectory.file("frontend_fixture_classpath.txt").get().asFile.writeText(sourceSets["test"].runtimeClasspath.asPath) }
+}
+
 tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
     archiveFileName.set("qadmin_kotlin.jar")
 }

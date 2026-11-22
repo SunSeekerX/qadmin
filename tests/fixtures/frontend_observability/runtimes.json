@@ -1,0 +1,184 @@
+{
+  "swift": {
+    "executable": "container",
+    "cwd": ".",
+    "args": [],
+    "container": {
+      "image": "sha256:7889980d84f47447d109990a6763f3a7997acf2d1059bbd7c56f7e0af6243f73",
+      "volume": "qadmin_frontend_swift_build_20261102"
+    },
+    "env": {
+      "FRONTEND_FIXTURE_CONTAINER": "true",
+      "API_GLOBAL_PREFIX": "/api-swift",
+      "DISABLE_CRON": "false",
+      "FRONTEND_FIXTURE_BACKGROUND": "true"
+    },
+    "prefix": "/api-swift",
+    "maintainPath": "/fixture/maintain",
+    "readyPath": "/fixture/ping",
+    "sources": [
+      "servers_ref/server_swift/Sources/App/Modules/Monitor/FrontendPerformanceService.swift",
+      "servers_ref/server_swift/Sources/App/Modules/Monitor/FrontendPerformanceRules.swift",
+      "servers_ref/server_swift/Sources/App/Modules/Monitor/FrontendPerformanceMath.swift",
+      "servers_ref/server_swift/Sources/App/Modules/Monitor/FrontendPerformanceJobs.swift",
+      "servers_ref/server_swift/Sources/App/Modules/Monitor/FrontendPerformanceFixture.swift",
+      "servers_ref/server_swift/Sources/App/Modules/Monitor/FrontendPerformanceController.swift"
+    ],
+    "automaticMaintenance": true
+  },
+  "c": {
+    "executable": "{root}/.agent_tmp/20261102_frontend_native/build/Release/frontend_c_fixture.exe",
+    "cwd": "servers_ref/server_c",
+    "args": [],
+    "prefix": "/api-c",
+    "maintainPath": "/fixture/maintain",
+    "automaticMaintenance": true,
+    "sources": [
+      "servers_ref/server_c/src/modules/monitor/frontend_native.c",
+      "servers_ref/server_c/src/modules/monitor/frontend_native.h",
+      "servers_ref/server_c/src/modules/monitor/frontend.c",
+      "servers_ref/server_c/tests/frontend_fixture.c",
+      "servers_ref/server_c/src/main.c",
+      "servers_ref/server_c/src/router.c"
+    ],
+    "env": {
+      "MYSQL_PLUGIN_DIR": "{root}/.agent_tmp/20261102_frontend_native/installed/x64-windows/plugins/libmariadb"
+    }
+  },
+  "cpp": {
+    "executable": "{root}/.agent_tmp/20261102_frontend_native/build/Release/frontend_cpp_fixture.exe",
+    "cwd": "servers_ref/server_cpp",
+    "args": [],
+    "prefix": "/api-cpp",
+    "maintainPath": "/fixture/maintain",
+    "automaticMaintenance": true,
+    "sources": [
+      "servers_ref/server_cpp/src/modules/monitor/frontend_native.c",
+      "servers_ref/server_cpp/src/modules/monitor/frontend_native.h",
+      "servers_ref/server_cpp/src/modules/monitor/FrontendController.cc",
+      "servers_ref/server_cpp/src/modules/monitor/FrontendController.h",
+      "servers_ref/server_cpp/tests/frontend_fixture.cc",
+      "servers_ref/server_cpp/main.cc"
+    ],
+    "env": {
+      "MYSQL_PLUGIN_DIR": "{root}/.agent_tmp/20261102_frontend_native/installed/x64-windows/plugins/libmariadb"
+    }
+  },
+  "java": {
+    "executable": "C:/Program Files/Java/jdk-21/bin/java.exe",
+    "cwd": "servers_ref/server_java",
+    "args": [
+      "-cp",
+      "{classpath}",
+      "com.qadmin.modules.monitor.frontend.FrontendLiveFixture"
+    ],
+    "classpath": [
+      "target/test-classes",
+      "target/classes"
+    ],
+    "classpathFile": "target/frontend_fixture_classpath.txt",
+    "prefix": "/api-jvm",
+    "automaticMaintenance": true,
+    "sources": [
+      "servers_ref/server_java/src/main/java/com/qadmin/modules/monitor/frontend",
+      "servers_ref/server_java/src/test/java/com/qadmin/modules/monitor/frontend/FrontendLiveFixture.java"
+    ]
+  },
+  "kotlin": {
+    "executable": "C:/Program Files/Java/jdk-21/bin/java.exe",
+    "cwd": "servers_ref/server_kotlin",
+    "args": [
+      "-cp",
+      "{classpath}",
+      "com.qadmin.modules.monitor.frontend.FrontendLiveFixture"
+    ],
+    "classpathFile": "build/frontend_fixture_classpath.txt",
+    "prefix": "/api-jvm",
+    "automaticMaintenance": true,
+    "sources": [
+      "servers_ref/server_kotlin/src/main/kotlin/com/qadmin/modules/monitor/frontend",
+      "servers_ref/server_kotlin/src/main/java/com/qadmin/modules/monitor/frontend",
+      "servers_ref/server_kotlin/src/test/java/com/qadmin/modules/monitor/frontend/FrontendLiveFixture.java"
+    ]
+  },
+  "php": {
+    "executable": "{root}/.agent_tmp/2026-10-28_privacy_remediation/php83/php.exe",
+    "cwd": "servers_ref/server_php",
+    "args": [
+      "-c",
+      "../../.agent_tmp/20261102_frontend_php_ruby/php.ini",
+      "tests/frontend_observability_fixture.php",
+      "start"
+    ],
+    "prefix": "",
+    "automaticMaintenance": true,
+    "earlyBodyLimit": true,
+    "sources": [
+      "servers_ref/server_php/app/modules/monitor/frontend",
+      "servers_ref/server_php/app/process/FrontendMonitor.php",
+      "servers_ref/server_php/tests/frontend_observability_fixture.php"
+    ]
+  },
+  "ruby": {
+    "executable": "{root}/.agent_tmp/2026-10-28_privacy_remediation/ruby33/rubyinstaller-3.3.13-1-x64/bin/ruby.exe",
+    "cwd": "servers_ref/server_ruby",
+    "args": [
+      "test/frontend_observability_fixture.rb"
+    ],
+    "prefix": "",
+    "automaticMaintenance": true,
+    "env": {
+      "GEM_HOME": "{root}/.agent_tmp/20261102_frontend_php_ruby/gems",
+      "GEM_PATH": "{root}/.agent_tmp/20261102_frontend_php_ruby/gems;{root}/.agent_tmp/2026-10-28_privacy_remediation/ruby33/rubyinstaller-3.3.13-1-x64/lib/ruby/gems/3.3.0",
+      "MSYS2_PATH": "{root}/.agent_tmp/20261102_frontend_php_ruby/msys64",
+      "RUBY_DLL_PATH": "{root}/.agent_tmp/20261102_frontend_php_ruby/msys64/ucrt64/bin",
+      "PATH": "{root}/.agent_tmp/2026-10-28_privacy_remediation/ruby33/rubyinstaller-3.3.13-1-x64/bin;{root}/.agent_tmp/20261102_frontend_php_ruby/msys64/ucrt64/bin;{root}/.agent_tmp/20261102_frontend_php_ruby/msys64/usr/bin;{path}"
+    },
+    "sources": [
+      "servers_ref/server_ruby/app/controllers/frontend_observability_controller.rb",
+      "servers_ref/server_ruby/app/services/frontend_observability_service.rb",
+      "servers_ref/server_ruby/app/lib/frontend_observability.rb",
+      "servers_ref/server_ruby/app/lib/frontend_observability_middleware.rb",
+      "servers_ref/server_ruby/app/lib/frontend_observability_worker.rb",
+      "servers_ref/server_ruby/config/initializers/frontend_observability.rb",
+      "servers_ref/server_ruby/test/frontend_observability_fixture.rb"
+    ]
+  },
+  "csharp": {
+    "executable": "{root}/.agent_tmp/2026-10-28_privacy_remediation/dotnet/dotnet.exe",
+    "cwd": "servers_ref/server_csharp",
+    "args": [
+      "{root}/servers_ref/server_csharp/bin/Debug/net10.0/qadmin_server.dll",
+      "--frontend-fixture"
+    ],
+    "prefix": "/api-cs",
+    "env": {
+      "FRONTEND_FIXTURE_BACKGROUND": "1"
+    },
+    "automaticMaintenance": true,
+    "sources": [
+      "servers_ref/server_csharp/Program.cs",
+      "servers_ref/server_csharp/src/modules/monitor/frontend"
+    ]
+  },
+  "python": {
+    "executable": "{root}/servers_ref/server_py/.venv/Scripts/python.exe",
+    "cwd": "servers_ref/server_py",
+    "args": [
+      "tests/frontend_fixture.py"
+    ],
+    "prefix": "",
+    "automaticMaintenance": true,
+    "env": {
+      "DISABLE_CRON": "false"
+    },
+    "sources": [
+      "servers_ref/server_py/app/modules/monitor/frontend_rules.py",
+      "servers_ref/server_py/app/modules/monitor/frontend_service.py",
+      "servers_ref/server_py/app/modules/monitor/frontend_router.py",
+      "servers_ref/server_py/app/infra/clickhouse.py",
+      "servers_ref/server_py/app/core/redis_keys.py",
+      "servers_ref/server_py/tests/frontend_fixture.py"
+    ]
+  }
+}

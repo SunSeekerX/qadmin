@@ -20,7 +20,8 @@ import { TenantSchemaChecker } from 'src/common/tenant_registry'
 import { TenantSecurityGuard } from 'src/modules/system/sys_tenant_security.guard'
 import { MonitorModule } from 'src/modules/monitor/monitor.module'
 import { InfraModule } from 'src/modules/infra/infra.module'
-import { ApiAccessLogInterceptor } from 'src/modules/infra/api_log.interceptor'
+import { ApiObservabilityInterceptor } from 'src/modules/monitor/api_observability/api_log.interceptor'
+import { ApiObservabilityModule } from 'src/modules/monitor/api_observability/api_log.module'
 import { SharedService } from './shared.service'
 import { DistributedLockService } from './distributed_lock.service'
 import { ClickHouseService } from './clickhouse.service'
@@ -99,6 +100,7 @@ import { ClickHouseService } from './clickhouse.service'
     MonitorModule,
     /* API 访问/错误日志模块 */
     InfraModule,
+    ApiObservabilityModule,
   ],
   controllers: [],
   providers: [
@@ -120,7 +122,7 @@ import { ClickHouseService } from './clickhouse.service'
     // API 访问日志拦截器（外于响应转换层，tap 可读到包装后的结果码）
     {
       provide: APP_INTERCEPTOR,
-      useClass: ApiAccessLogInterceptor,
+      useClass: ApiObservabilityInterceptor,
     },
 
     //全局异常过滤器

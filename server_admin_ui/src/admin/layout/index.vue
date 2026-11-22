@@ -17,7 +17,7 @@
 import { useWindowSize } from '@vueuse/core'
 
 import defaultSettings from '@/admin/settings.js'
-import useAppStore from '@/admin/store/modules/app.js'
+import useAppStore, { MOBILE_WIDTH } from '@/admin/store/modules/app.js'
 import useSettingsStore from '@/admin/store/modules/settings.js'
 import Sidebar from './components/Sidebar/index.vue'
 import { AppMain, Navbar, Settings, TagsView } from './components/index.js'
@@ -36,17 +36,20 @@ const classObj = computed(() => ({
 }))
 
 const { width } = useWindowSize()
-const WIDTH = 992 // refer to Bootstrap's responsive design
 
 // 只监听宽度变化，避免依赖 sidebar.opened：否则移动端点开侧栏会立刻被这个 effect 再次关掉
 watch(
   width,
-  (newWidth) => {
-    if (newWidth - 1 < WIDTH) {
+  (newWidth, oldWidth) => {
+    if (newWidth - 1 < MOBILE_WIDTH) {
       useAppStore().toggleDevice('mobile')
       useAppStore().closeSideBar({ withoutAnimation: true })
     } else {
       useAppStore().toggleDevice('desktop')
+      if (oldWidth != null && oldWidth - 1 < MOBILE_WIDTH) {
+        useAppStore().sidebar.opened = true
+        useAppStore().sidebar.withoutAnimation = true
+      }
     }
   },
   { immediate: true },

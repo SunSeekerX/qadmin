@@ -1,3 +1,7 @@
+import { configureClientErrorReporter } from '@/shared/libs/client_error_reporter.js'
+import { configureFrontendObservability } from '@/shared/libs/frontend_observability.js'
+import { env } from '@/shared/libs/env.js'
+import { getBaseApi } from '@/shared/libs/backend_config.js'
 // [人工决策-2026-06-21 14:13:59] 入口文件:副作用导入顺序敏感(theme_boot 必须最先防闪屏、CSS 层叠、virtual:svg-icons-register),不适用导入分组规范,保持现状
 import '@/admin/libs/theme_boot.js' // 必须最先：mount 前同步落地主题，消除刷新闪烁
 import { createApp, computed } from 'vue'
@@ -43,7 +47,7 @@ import directive from './directive/index.js' // directive
 
 // svg图标
 import 'virtual:svg-icons-register'
-import './permission.js' // permission control
+import { installPermissions } from './permission.js'
 
 const app = createApp(App)
 
@@ -70,6 +74,8 @@ app.component('ImagePreview', ImagePreview)
 app.component('RightToolbar', RightToolbar)
 app.component('Editor', Editor)
 
+configureFrontendObservability({ app, router, appName: 'admin', getBase: getBaseApi })
+installPermissions()
 app.use(router)
 app.use(store)
 app.use(elementIcons)
@@ -85,10 +91,11 @@ directive(app)
 // 这四个是函数式服务, install 时把 _context = app._context 一次性固定, 渲染时 appContext 走的是
 // app 级 provides, 组件树里再套 el-config-provider 它们看不见 —— 曾因此切挡位后弹窗尺寸不跟随。
 // (这四个走 useGlobalComponentSettings 读 configProviderContextKey, 其余 26 个组件走 SIZE_INJECTION_KEY, 两者都由这一处 provide)
-// 默认 small = 后台紧凑设计语言(见 storage_keys size version 1)
+// 默认标准档, 由后台显示默认配置控制.
 const appStore = useAppStore()
 app.use(ElementPlus, computed(() => ({ locale: zhCn, size: appStore.size })))
 
+configureClientErrorReporter({ appName: 'admin', appInstance: app, router, getBase: getBaseApi, release: env.buildHash || env.appVersion })
 app.mount('#app')
 
 // 生产环境轮询 build-info.txt，发现新版本提示刷新（dev 不跑，见 version_check.js）

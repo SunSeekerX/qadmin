@@ -3,6 +3,8 @@ package com.qadmin.modules.biz.proxy
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.qadmin.common.ApiException
+import com.qadmin.common.TenantContext
+import com.qadmin.modules.system.i18n.BizErrors
 import com.qadmin.shared.DistributedLock
 import com.qadmin.shared.ProxyPoolKeys
 import jakarta.annotation.PostConstruct
@@ -31,7 +33,7 @@ class ProxyHealthService(
     private val healthCheckTimeout = 10_000
     private val concurrency = 10
 
-    @Volatile private var cronEnabled = true
+    @Volatile private var tenantCronEnabled: Map<Int, Boolean> = emptyMap()
     private val healthConfigKey = "health_check"
 
     @PostConstruct
@@ -44,43 +46,46 @@ class ProxyHealthService(
 
     // ========== 配置 ==========
 
-    fun getConfig(): Map<String, Any?> = mapOf("cronEnabled" to cronEnabled)
+    fun getConfig(): Map<String, Any?> = mapOf("cronEnabled" to (tenantCronEnabled[TenantContext.requireTenantId()] ?: true))
 
     fun updateConfig(dto: UpdateHealthCheckConfigDto): Map<String, Any?> {
-        dto.cronEnabled?.let { cronEnabled = it }
-        val merged = linkedMapOf<String, Any?>("cronEnabled" to cronEnabled)
+        val tenantId = TenantContext.requireTenantId()
+        val enabled = dto.cronEnabled ?: tenantCronEnabled[tenantId] ?: true
+        val merged = linkedMapOf<String, Any?>("cronEnabled" to enabled)
         var row = configMapper.selectOne(QueryWrapper<ProxyConfigEntity>().eq("config_key", healthConfigKey))
         if (row != null) {
             row.configJson = merged
             configMapper.updateById(row)
         } else {
-            row = ProxyConfigEntity().apply { configKey = healthConfigKey; configValue = ""; description = "健康检查配置"; configJson = merged }
+            row = ProxyConfigEntity().apply { this.tenantId = tenantId; configKey = healthConfigKey; configValue = ""; description = "健康检查配置"; configJson = merged }
             configMapper.insert(row)
         }
+        reloadConfig()
         log.info("健康检查配置已更新: {}", merged)
         proxyPoolService.publishConfigChanged()
         return merged
     }
 
     private fun reloadConfig() {
-        val row = configMapper.selectOne(QueryWrapper<ProxyConfigEntity>().eq("config_key", healthConfigKey))
-        cronEnabled = (row?.configJson?.get("cronEnabled") as? Boolean) ?: true
+        val rows = TenantContext.runIgnore { configMapper.selectList(QueryWrapper<ProxyConfigEntity>().eq("config_key", healthConfigKey)) }
+        tenantCronEnabled = rows.associate { (it.tenantId ?: 0) to ((it.configJson?.get("cronEnabled") as? Boolean) ?: true) }
     }
 
     // ========== 定时全量检查（leader 抢锁）==========
 
     @Scheduled(cron = "0 */2 * * * *")
     fun cronCheckAllProxies() {
-        if (!cronEnabled) return
         runCatching {
-            val proxies = proxyPoolService.getEnabledProxyConfigs()
-            val estimatedMs = Math.ceil(proxies.size.toDouble() / concurrency).toLong() * healthCheckTimeout + 10_000
-            val ttl = Duration.ofMillis(maxOf(estimatedMs, 30_000))
-            val token = distributedLock.tryAcquire(ProxyPoolKeys.HEALTH_CHECK_LOCK, ttl) ?: return
-            try {
-                checkAllProxies()
-            } finally {
-                distributedLock.release(ProxyPoolKeys.HEALTH_CHECK_LOCK, token)
+            TenantContext.runIgnore {
+                val proxies = proxyPoolService.getEnabledProxyConfigs()
+                val estimatedMs = Math.ceil(proxies.size.toDouble() / concurrency).toLong() * healthCheckTimeout + 10_000
+                val ttl = Duration.ofMillis(maxOf(estimatedMs, 30_000))
+                val token = distributedLock.tryAcquire(ProxyPoolKeys.HEALTH_CHECK_LOCK, ttl) ?: return@runIgnore
+                try {
+                    checkAllProxies(true)
+                } finally {
+                    distributedLock.release(ProxyPoolKeys.HEALTH_CHECK_LOCK, token)
+                }
             }
         }.onFailure { log.warn("健康检查定时任务执行失败", it) }
     }
@@ -98,8 +103,8 @@ class ProxyHealthService(
         }
     }
 
-    fun checkAllProxies() {
-        val proxies = proxyPoolService.getEnabledProxyConfigs()
+    fun checkAllProxies(cronOnly: Boolean = false) {
+        val proxies = proxyPoolService.getEnabledProxyConfigs().filter { !cronOnly || tenantCronEnabled[it.tenantId] != false }
         if (proxies.isEmpty()) return
         log.info("开始健康检查，共 {} 个代理", proxies.size)
         val pool = Executors.newFixedThreadPool(minOf(concurrency, proxies.size))
@@ -107,10 +112,12 @@ class ProxyHealthService(
         try {
             val futures = proxies.map { proxy ->
                 pool.submit {
-                    val result = checkProxy(proxy)
-                    proxyPoolService.onHealthChanged(proxy.id, result.healthy)
-                    runCatching { recordHealthCheck(proxy.id, result) }.onFailure { log.warn("记录健康检查历史失败", it) }
-                    if (result.healthy) healthy.incrementAndGet()
+                    TenantContext.runWithTenant(proxy.tenantId) {
+                        val result = checkProxy(proxy)
+                        proxyPoolService.onHealthChanged(proxy.id, result.healthy)
+                        runCatching { recordHealthCheck(proxy.id, result) }.onFailure { log.warn("记录健康检查历史失败", it) }
+                        if (result.healthy) healthy.incrementAndGet()
+                    }
                 }
             }
             futures.forEach { it.get() }
@@ -146,7 +153,7 @@ class ProxyHealthService(
     }
 
     fun checkProxyById(proxyId: Int): HealthCheckResult {
-        val proxy = proxyPoolService.getProxyConfig(proxyId) ?: throw ApiException("代理 $proxyId 不存在")
+        val proxy = proxyPoolService.getProxyConfig(proxyId) ?: throw BizErrors.bizError("NOT_FOUND")
         val result = checkProxy(proxy)
         proxyPoolService.onHealthChanged(proxyId, result.healthy)
         recordHealthCheck(proxyId, result)
@@ -190,19 +197,21 @@ class ProxyHealthService(
     }
 
     fun getHealthHistory(proxyId: Int): List<Map<String, Any?>> {
+        proxyPoolService.findById(proxyId)
         val list = redis.opsForList().range(ProxyPoolKeys.healthHistory(proxyId), 0, -1) ?: emptyList()
         return list.mapNotNull { runCatching { @Suppress("UNCHECKED_CAST") (mapper.readValue(it, Map::class.java) as Map<String, Any?>) }.getOrNull() }
             .filter { it["time"] != null }
     }
 
     fun clearHealthHistory(proxyId: Int) {
+        proxyPoolService.findById(proxyId)
         redis.delete(ProxyPoolKeys.healthHistory(proxyId))
     }
 
     // ========== 质量检测 ==========
 
     fun checkProxyQuality(proxyId: Int): Map<String, Any?> {
-        val proxy = proxyPoolService.getProxyConfig(proxyId) ?: throw ApiException("代理 $proxyId 不存在")
+        val proxy = proxyPoolService.getProxyConfig(proxyId) ?: throw BizErrors.bizError("NOT_FOUND")
         val fp = tlsService.toTlsConnectOptions((proxyPoolService.getEffectiveTransportConfig(proxy.id, null)["tlsFingerprintProfileId"] as? Number)?.toInt())
         val items = ArrayList<MutableMap<String, Any?>>()
         var exitIp = ""; var exitRegion = ""; var baseLatencyMs = 0

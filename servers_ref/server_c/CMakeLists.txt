@@ -2,6 +2,8 @@
 # 用法：cmake -B build && cmake --build build  → build/qadmin_c
 cmake_minimum_required(VERSION 3.16)
 project(qadmin_c C)
+find_package(CURL REQUIRED)
+find_package(OpenSSL REQUIRED)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -22,4 +24,9 @@ target_link_libraries(qadmin_c
   bcrypt
   crypto
   pthread
+  CURL::libcurl
+  OpenSSL::Crypto
 )
+if(NOT WIN32)
+ target_link_libraries(qadmin_c m)
+endif()

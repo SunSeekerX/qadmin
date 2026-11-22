@@ -12,6 +12,7 @@
 // 两者注册器在 router.c 先于本注册器调用。
 #include "handlers.h"
 #include "common/authz.h"
+#include "modules_biz/proxy_pool/proxy_scope.h"
 #include "modules_biz/proxy_pool/db_proxy.h"
 #include "common/redis.h"
 #include "common/redis_keys.h"
@@ -21,6 +22,7 @@
 #include <microhttpd.h>
 #include <cjson/cJSON.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -117,7 +119,7 @@ static void group_write_unlock(const char *token) {
 // ========== 读端点 ==========
 
 static enum MHD_Result do_init(struct MHD_Connection *conn, http_ctx_t *ctx) {
-  char *data = db_proxy_init_json();
+  char *data = db_proxy_init_json(proxy_tenant(ctx));
   enum MHD_Result ret = http_send_ok(conn, ctx->accept_language, data);
   free(data);
   return ret;
@@ -128,14 +130,18 @@ static enum MHD_Result do_list(struct MHD_Connection *conn, http_ctx_t *ctx) {
   const char *page_size_s = qp(conn, "pageSize");
   int page_num = page_num_s ? atoi(page_num_s) : 0;
   int page_size = page_size_s ? atoi(page_size_s) : 0;
-  char *data = db_proxy_list_json(qp(conn, "name"), qp(conn, "status"), qp(conn, "isHealthy"), page_num, page_size);
+  char *data = db_proxy_list_json(proxy_tenant(ctx), qp(conn, "name"), qp(conn, "status"), qp(conn, "isHealthy"), page_num, page_size);
   enum MHD_Result ret = http_send_ok(conn, ctx->accept_language, data);
   free(data);
   return ret;
 }
 
 static enum MHD_Result do_get_one(struct MHD_Connection *conn, http_ctx_t *ctx, long id) {
-  char *data = db_proxy_one_json(id);
+  char *data = db_proxy_one_json(proxy_tenant(ctx), id);
+  if (!data || strcmp(data, "null") == 0) {
+    free(data);
+    return http_send_biz_error(conn, ctx->accept_language, "NOT_FOUND");
+  }
   enum MHD_Result ret = http_send_ok(conn, ctx->accept_language, data);
   free(data);
   return ret;
@@ -180,7 +186,7 @@ static enum MHD_Result do_create(struct MHD_Connection *conn, http_ctx_t *ctx) {
 
   char user_name[64];
   authz_current_user_name(ctx, user_name, sizeof(user_name));
-  db_result_t r = db_proxy_create(name, url, bw, ti, tc_json, expires, fb[0] ? fb : NULL, bp, ewd, user_name);
+  db_result_t r = db_proxy_create(proxy_tenant(ctx), name, url, bw, ti, tc_json, expires, fb[0] ? fb : NULL, bp, ewd, user_name);
   if (tc_json) free(tc_json);
   cJSON_Delete(body);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);
@@ -215,7 +221,7 @@ static enum MHD_Result do_update(struct MHD_Connection *conn, http_ctx_t *ctx, l
 
   char user_name[64];
   authz_current_user_name(ctx, user_name, sizeof(user_name));
-  db_result_t r = db_proxy_update(id, name, url, st, bw, ti, has_transport, tc_json,
+  db_result_t r = db_proxy_update(proxy_tenant(ctx), id, name, url, st, bw, ti, has_transport, tc_json,
                                   has_expires, expires, fb, has_backup, bp, ewd, user_name);
   if (tc_json) free(tc_json);
   cJSON_Delete(body);
@@ -232,7 +238,7 @@ static enum MHD_Result do_delete(struct MHD_Connection *conn, http_ctx_t *ctx, l
 
   char token[128];
   if (!group_write_lock(token, sizeof(token))) return http_send_error(conn, lang, 500, "分组操作正在进行中，请稍后重试");
-  db_result_t r = db_proxy_delete(id);
+  db_result_t r = db_proxy_delete(proxy_tenant(ctx), id);
   if (r.ok) db_proxy_sync_redis();
   group_write_unlock(token);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);
@@ -250,7 +256,7 @@ static enum MHD_Result do_delete_many(struct MHD_Connection *conn, http_ctx_t *c
 
   char token[128];
   if (!group_write_lock(token, sizeof(token))) return http_send_error(conn, lang, 500, "分组操作正在进行中，请稍后重试");
-  db_result_t r = db_proxy_delete_many(ids, count);
+  db_result_t r = db_proxy_delete_many(proxy_tenant(ctx), ids, count);
   if (r.ok) db_proxy_sync_redis();
   group_write_unlock(token);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);
@@ -262,7 +268,7 @@ static enum MHD_Result do_delete_many(struct MHD_Connection *conn, http_ctx_t *c
 // ========== 分组 ==========
 
 static enum MHD_Result do_group_list(struct MHD_Connection *conn, http_ctx_t *ctx) {
-  char *data = db_proxy_group_list_json();
+  char *data = db_proxy_group_list_json(proxy_tenant(ctx));
   enum MHD_Result ret = http_send_ok(conn, ctx->accept_language, data);
   free(data);
   return ret;
@@ -286,7 +292,7 @@ static enum MHD_Result do_group_create(struct MHD_Connection *conn, http_ctx_t *
 
   char user_name[64];
   authz_current_user_name(ctx, user_name, sizeof(user_name));
-  db_result_t r = db_proxy_group_create(name, desc, st, so, tc_json, user_name);
+  db_result_t r = db_proxy_group_create(proxy_tenant(ctx), name, desc, st, so, tc_json, user_name);
   if (tc_json) free(tc_json);
   cJSON_Delete(body);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);
@@ -312,7 +318,7 @@ static enum MHD_Result do_group_update(struct MHD_Connection *conn, http_ctx_t *
 
   char user_name[64];
   authz_current_user_name(ctx, user_name, sizeof(user_name));
-  db_result_t r = db_proxy_group_update(id, name, desc, st, so, has_transport, tc_json, user_name);
+  db_result_t r = db_proxy_group_update(proxy_tenant(ctx), id, name, desc, st, so, has_transport, tc_json, user_name);
   if (tc_json) free(tc_json);
   cJSON_Delete(body);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);
@@ -328,7 +334,7 @@ static enum MHD_Result do_group_delete(struct MHD_Connection *conn, http_ctx_t *
 
   char token[128];
   if (!group_write_lock(token, sizeof(token))) return http_send_error(conn, lang, 500, "分组操作正在进行中，请稍后重试");
-  db_result_t r = db_proxy_group_delete(id);
+  db_result_t r = db_proxy_group_delete(proxy_tenant(ctx), id);
   if (r.ok) db_proxy_sync_redis();
   group_write_unlock(token);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);
@@ -343,7 +349,7 @@ static enum MHD_Result do_groups_batch(struct MHD_Connection *conn, http_ctx_t *
   long ids[512];
   int count = json_id_array(cJSON_GetObjectItem(body, "proxyIds"), ids, 512);
   cJSON_Delete(body);
-  char *data = db_proxy_groups_batch_json(ids, count);
+  char *data = db_proxy_groups_batch_json(proxy_tenant(ctx), ids, count);
   enum MHD_Result ret = http_send_ok(conn, lang, data);
   free(data);
   return ret;
@@ -351,7 +357,7 @@ static enum MHD_Result do_groups_batch(struct MHD_Connection *conn, http_ctx_t *
 
 // GET /proxy/:id/groups
 static enum MHD_Result do_get_proxy_groups(struct MHD_Connection *conn, http_ctx_t *ctx, long id) {
-  char *ids = db_proxy_group_ids_json(id);
+  char *ids = db_proxy_group_ids_json(proxy_tenant(ctx), id);
   cJSON *o = cJSON_CreateObject();
   cJSON_AddItemToObject(o, "groupIds", ids ? cJSON_Parse(ids) : cJSON_CreateArray());
   free(ids);
@@ -377,7 +383,7 @@ static enum MHD_Result do_set_proxy_groups(struct MHD_Connection *conn, http_ctx
 
   char token[128];
   if (!group_write_lock(token, sizeof(token))) return http_send_error(conn, lang, 500, "分组操作正在进行中，请稍后重试");
-  db_result_t r = db_proxy_set_groups(id, gids, count);
+  db_result_t r = db_proxy_set_groups(proxy_tenant(ctx), id, gids, count);
   if (r.ok) db_proxy_sync_redis();
   group_write_unlock(token);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);
@@ -387,7 +393,7 @@ static enum MHD_Result do_set_proxy_groups(struct MHD_Connection *conn, http_ctx
 // ========== 配置（传输层 / 健康检查）==========
 
 static enum MHD_Result do_get_transport(struct MHD_Connection *conn, http_ctx_t *ctx) {
-  char *data = db_proxy_transport_config_json();
+  char *data = db_proxy_transport_config_json(proxy_tenant(ctx));
   enum MHD_Result ret = http_send_ok(conn, ctx->accept_language, data);
   free(data);
   return ret;
@@ -402,7 +408,7 @@ static enum MHD_Result do_update_transport(struct MHD_Connection *conn, http_ctx
   cJSON *patch = ctx->body ? cJSON_Parse(ctx->body) : NULL;
   if (!cJSON_IsObject(patch)) { if (patch) cJSON_Delete(patch); return http_send_biz_error(conn, lang, "VALIDATION_FAILED"); }
   // 现有配置（无则 {}）
-  char *cur = db_proxy_transport_config_json();
+  char *cur = db_proxy_transport_config_json(proxy_tenant(ctx));
   cJSON *merged = cur ? cJSON_Parse(cur) : NULL;
   free(cur);
   if (!cJSON_IsObject(merged)) { if (merged) cJSON_Delete(merged); merged = cJSON_CreateObject(); }
@@ -416,7 +422,7 @@ static enum MHD_Result do_update_transport(struct MHD_Connection *conn, http_ctx
   cJSON_Delete(patch);
   char *json = cJSON_PrintUnformatted(merged);
   cJSON_Delete(merged);
-  db_result_t r = db_proxy_transport_config_update(json);
+  db_result_t r = db_proxy_transport_config_update(proxy_tenant(ctx), json);
   free(json);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);
   // 配置变更广播：让各后端 reload 全局 transport
@@ -424,7 +430,7 @@ static enum MHD_Result do_update_transport(struct MHD_Connection *conn, http_ctx
   char *vs = redis_get(RK_PROXY_ROUTE_VERSION);
   redis_publish(RK_PROXY_CONFIG_CHANGED_CHANNEL, vs ? vs : "0");
   free(vs);
-  char *data = db_proxy_transport_config_json();
+  char *data = db_proxy_transport_config_json(proxy_tenant(ctx));
   enum MHD_Result ret = http_send_ok(conn, lang, data);
   free(data);
   return ret;
@@ -531,7 +537,7 @@ static enum MHD_Result do_create_many(struct MHD_Connection *conn, http_ctx_t *c
   int created = 0;
   if (valid_count > 0) {
     long *ids = calloc(valid_count, sizeof(long));
-    db_result_t r = db_proxy_create_many(names, urls, valid_count, ids);
+    db_result_t r = db_proxy_create_many(proxy_tenant(ctx), names, urls, valid_count, ids);
     if (!r.ok) {
       free(ids); free(names); free(urls);
       cJSON_Delete(errors); cJSON_Delete(created_ids); cJSON_Delete(body);

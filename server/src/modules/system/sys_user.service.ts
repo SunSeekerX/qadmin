@@ -9,6 +9,7 @@ import { bizDateRangeWhere } from 'src/common/env'
 import { AdminKeys, clearUserSessionCache } from 'src/modules/sys_redis_keys'
 import { PaginatedDto } from 'src/common/base_dto'
 import { ApiException } from 'src/common/types'
+import { bizError } from 'src/common/i18n/error_code'
 import { SharedService } from 'src/shared/shared.service'
 import * as tenantHelper from 'src/common/tenant_repository'
 import * as tenantContext from 'src/common/tenant_context'
@@ -89,7 +90,6 @@ export class UserService {
     const deptId = reqUserListDto.deptId ?? ''
     const queryBuilde = this.userRepository
       .createQueryBuilder('user')
-      .innerJoin(SysUser, 'user2', 'user.createBy = user2.userName')
     tenantHelper.applyTenant(queryBuilde, 'user')
     if (deptId) {
       queryBuilde.innerJoinAndMapOne('user.dept', 'sys_dept', 'dept', "dept.dept_id = user.dept_dept_id AND concat('.',dept.mpath) like :v", { v: '%.' + deptId + '.%' })
@@ -130,7 +130,7 @@ export class UserService {
   }
 
   //通过id 查找用户的所有信息
-  async userAllInfo(userId: number): Promise<SysUser> {
+  async userAllInfo(userId: number, dataScopeSql?: string): Promise<SysUser> {
     const qb = this.userRepository
       .createQueryBuilder('user')
       .leftJoinAndMapOne('user.dept', 'sys_dept', 'dept', 'dept.dept_id = user.dept_dept_id AND dept.del_flag = 0')
@@ -139,8 +139,12 @@ export class UserService {
       .leftJoin('sys_user_role', 'ur', 'ur.user_id = user.user_id')
       .leftJoinAndMapMany('user.roles', 'sys_role', 'role', 'role.role_id = ur.role_id AND role.del_flag = 0')
       .where('user.userId = :userId', { userId })
+      .andWhere('user.delFlag = :delFlag', { delFlag: '0' })
     tenantHelper.applyTenant(qb, 'user')
-    return await qb.getOne()
+    if (dataScopeSql) qb.andWhere(dataScopeSql)
+    const user = await qb.getOne()
+    if (!user) throw bizError('NOT_FOUND')
+    return user
   }
 
   /* 通过id 查询用户的所有信息，排除停用和删除的 */
@@ -345,9 +349,7 @@ export class UserService {
     user.salt = ''
     user.updateTime = new Date()
     await this.userRepository.save(user)
-    if (await this.redis.get(AdminKeys.version(userId))) {
-      await this.redis.set(AdminKeys.version(userId), 2) //调整密码版本，强制用户重新登录
-    }
+    await clearUserSessionCache(this.redis, userId)
   }
 
   /* 查询用户被分配的角色和角色列表 */
@@ -416,21 +418,22 @@ export class UserService {
       .createQueryBuilder()
       .update()
       .set({ ...reqUpdataSelfDto, updateTime: new Date() })
-      .where({ userId, ...tenantHelper.tenantWhere() })
+      .where({ userId })
       .execute()
   }
 
   /* 更新自己的密码 */
-  async updateSelfPwd(reqUpdateSelfPwd: dtos.ReqSysUpdateSelfPwd, userName: string) {
-    const user = await this.findOneByUsername(userName)
+  async updateSelfPwd(reqUpdateSelfPwd: dtos.ReqSysUpdateSelfPwd, userId: number) {
+    const user = await tenantContext.runIgnore(() => this.userRepository.findOne({
+      select: { userId: true, password: true },
+      where: { userId, delFlag: '0' },
+    }))
+    if (!user) throw bizError('NOT_FOUND')
     if (!(await bcrypt.compare(reqUpdateSelfPwd.oldPassword, user.password))) throw new ApiException('旧密码错误')
-    user.password = await bcrypt.hash(reqUpdateSelfPwd.newPassword, 10)
-    user.salt = ''
-    user.updateTime = new Date()
-    await this.userRepository.save(user)
-    if (await this.redis.get(AdminKeys.version(user.userId))) {
-      await this.redis.set(AdminKeys.version(user.userId), 2) //调整密码版本，强制用户重新登录
-    }
+    await this.userRepository.update({ userId }, {
+      password: await bcrypt.hash(reqUpdateSelfPwd.newPassword, 10), salt: '', updateTime: new Date(),
+    })
+    await clearUserSessionCache(this.redis, userId)
   }
 
   /* 导入批量插入用户 */

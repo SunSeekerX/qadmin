@@ -1,6 +1,6 @@
 <template>
-  <div class="px-[15px]" @click="toggleClick">
-    <Icon icon="lucide:menu" class="inline-block w-5 h-5 align-middle" :class="{ 'rotate-180': isActive }" />
+  <div @click="toggleClick">
+    <Icon icon="lucide:menu" class="inline-block align-middle" :style="{ width: 'var(--admin-navbar-hamburger-icon-size)', height: 'var(--admin-navbar-hamburger-icon-size)' }" :class="{ 'rotate-180': isActive }" />
   </div>
 </template>
 

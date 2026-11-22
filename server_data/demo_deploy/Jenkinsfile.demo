@@ -102,7 +102,7 @@ pipeline {
                         // declarative pipeline 于是继续进入后续 stage——实测(第 33 次构建)reset 失败后
                         // 前端仍跑完整个 vite build(2642 modules)+6.7M 打包，最后才在部署 stage 里打印
                         // "Current build result is [FAILURE], not going to run." 白跑一场。
-                        // 这也与 DEPLOY.md 声明的"reset 任一步失败即非零退出、流水线中止、不再部署后端"相悖。
+                        // reset 任一步失败必须非零退出并中止流水线,不再部署后端。
                         //
                         // 判定依据是 currentBuild.result：远端 execCommand 带 set -e，reset_data.sh 非零退出
                         // 会让整条远端命令非零，failOnError:true 随即把 result 标成 FAILURE。本 stage 是全流水线

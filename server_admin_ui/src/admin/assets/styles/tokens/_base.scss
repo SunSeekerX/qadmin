@@ -17,14 +17,14 @@
 // 故取满足最窄档的 1.25 / 1.35, 宽控件略宽 ≤5%(工具栏 flex-wrap 会换行, 不溢出)
 // 消费方: uno.config.ts 的 field-w-N 规则; 档位属性由 App.vue 跟随 appStore.size 写在 html 上
 // 兜底放最前: 属性还没写上时(样式先于 JS 生效)宽度不塌成 0; 下面带属性的选择器特异性更高会盖住它
-:root { --admin-field-scale: 1; }
-html[data-admin-size='small'] { --admin-field-scale: 1; }
-html[data-admin-size='default'] { --admin-field-scale: 1.25; }
-html[data-admin-size='large'] { --admin-field-scale: 1.35; }
+:root { --admin-field-scale: 1; --admin-tab-height: 24px; --admin-tab-padding-x: 8px; --admin-tab-nav-padding: 2px; }
+html[data-admin-size='small'] { --admin-field-scale: 1; --admin-tab-height: 24px; --admin-tab-padding-x: 8px; --admin-tab-nav-padding: 2px; }
+html[data-admin-size='default'] { --admin-field-scale: 1.25; --admin-tab-height: 32px; --admin-tab-padding-x: 14px; --admin-tab-nav-padding: 3px; }
+html[data-admin-size='large'] { --admin-field-scale: 1.35; --admin-tab-height: 40px; --admin-tab-padding-x: 18px; --admin-tab-nav-padding: 4px; }
 
 // 基准字号与组件尺寸独立: 组件尺寸只控制控件密度, 基准字号控制文字和 EP 字号变量.
 :root {
-  --admin-font-reference: 16px;
+  --admin-font-reference: 14px;
   --admin-font-fixed-base: var(--admin-font-reference);
   --admin-font-control-small: calc(var(--admin-font-reference) - 2px);
   --admin-font-control-default: var(--admin-font-reference);
@@ -38,8 +38,24 @@ html[data-admin-size='large'] { --admin-field-scale: 1.35; }
   --admin-font-table-header: calc(var(--admin-font-reference) - 1px);
   --admin-line-height-base: 14px;
   --admin-density-scale: 1;
-  --admin-sidebar-width: 200px;
+  --admin-sidebar-width: 176px;
+  --admin-sidebar-min-width: 176px;
+  --admin-sidebar-max-width: 212px;
+  --admin-business-nav-width: var(--admin-business-nav-min-width);
+  --admin-business-nav-min-width: 184px;
+  --admin-business-nav-max-width: var(--admin-sidebar-width);
   --admin-sidebar-collapsed-width: 54px;
+  --admin-header-scale: 1;
+  --admin-navbar-item-padding: 8px;
+  --admin-navbar-edge-gap: 16px;
+  --admin-navbar-icon-size: 18px;
+  --admin-navbar-avatar-size: 40px;
+  --admin-navbar-logo-size: 32px;
+  --admin-navbar-hamburger-padding: 15px;
+  --admin-navbar-hamburger-icon-size: 20px;
+  --t-navbar-height: max(36px, calc(var(--t-navbar-base-height, 50px) * var(--admin-header-scale)));
+  --t-tagsview-height: calc(var(--t-tagsview-base-height, 34px) * var(--admin-header-scale));
+  --t-tag-height: calc(var(--t-tag-base-height, 24px) * var(--admin-header-scale));
 }
 
 html[data-admin-size='small'] {
@@ -47,6 +63,18 @@ html[data-admin-size='small'] {
   --admin-font-tag: calc(var(--admin-font-reference) - 2px);
   --admin-font-table-header: calc(var(--admin-font-reference) - 1px);
   --admin-line-height-base: 14px;
+  --admin-header-scale: 0.8;
+  --admin-navbar-item-padding: 4px;
+  --admin-navbar-edge-gap: 8px;
+  --admin-navbar-icon-size: 16px;
+  --admin-navbar-avatar-size: 28px;
+  --admin-navbar-logo-size: 24px;
+  --admin-navbar-hamburger-padding: 10px;
+  --admin-navbar-hamburger-icon-size: 18px;
+  --admin-sidebar-width: 160px;
+  --admin-sidebar-min-width: 160px;
+  --admin-sidebar-max-width: 196px;
+  --admin-business-nav-min-width: 168px;
 }
 
 html[data-admin-size='default'] {
@@ -55,7 +83,9 @@ html[data-admin-size='default'] {
   --admin-font-table-header: var(--admin-font-reference);
   --admin-line-height-base: 15px;
   --admin-density-scale: 1.08;
-  --admin-sidebar-width: 216px;
+  --admin-sidebar-width: 176px;
+  --admin-sidebar-min-width: 176px;
+  --admin-sidebar-max-width: 212px;
   --admin-sidebar-collapsed-width: 58px;
 }
 
@@ -65,8 +95,19 @@ html[data-admin-size='large'] {
   --admin-font-table-header: calc(var(--admin-font-reference) + 1px);
   --admin-line-height-base: 16px;
   --admin-density-scale: 1.16;
-  --admin-sidebar-width: 228px;
+  --admin-sidebar-width: 192px;
+  --admin-sidebar-min-width: 192px;
+  --admin-sidebar-max-width: 228px;
   --admin-sidebar-collapsed-width: 62px;
+  --admin-header-scale: 1.12;
+  --admin-navbar-item-padding: 10px;
+  --admin-navbar-edge-gap: 20px;
+  --admin-navbar-icon-size: 20px;
+  --admin-navbar-avatar-size: 44px;
+  --admin-navbar-logo-size: 36px;
+  --admin-navbar-hamburger-padding: 18px;
+  --admin-navbar-hamburger-icon-size: 22px;
+  --admin-business-nav-min-width: 200px;
 }
 
 :root[data-admin-theme] {

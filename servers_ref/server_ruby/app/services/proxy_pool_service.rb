@@ -36,7 +36,7 @@ class ProxyPoolService
       begin
         return if redis.exists?(ProxyRedisKeys::CONFIGS) # 双检
 
-        seed_configs_to_redis
+        TenantContext.run_ignore { seed_configs_to_redis }
       ensure
         CronLock.release(ProxyRedisKeys::SEED_LOCK, token)
       end
@@ -92,8 +92,8 @@ class ProxyPoolService
       {
         'workerId' => "ruby-#{shard_id}",
         'version' => redis.get(ProxyRedisKeys::ROUTE_VERSION).to_i,
-        'configsSize' => redis.hlen(ProxyRedisKeys::CONFIGS),
-        'groupsSize' => redis.hlen(ProxyRedisKeys::GROUPS)
+        'configsSize' => BizProxy.count,
+        'groupsSize' => BizProxyGroup.count
       }
     end
 
@@ -105,6 +105,7 @@ class ProxyPoolService
       if group_id
         q = q.joins("INNER JOIN biz_proxy_group_rel ON biz_proxy_group_rel.proxy_id = biz_proxy.id")
              .where('biz_proxy_group_rel.group_id = ?', group_id)
+        q = q.where('biz_proxy_group_rel.tenant_id = ?', BizProxy.current_tenant_id) if TenantContext.enabled? && !TenantContext.ignore?
       end
       q = q.where('name LIKE ?', "%#{name}%") if name && !name.empty?
       q = q.where(status: status) unless status.nil?
@@ -118,12 +119,12 @@ class ProxyPoolService
     end
 
     def find_by_id(id)
-      row = BizProxy.where(id: id).first
-      row ? proxy_row(row) : nil
+      proxy_row(require_owned(BizProxy, id))
     end
 
     # 创建代理。对齐 NestJS create（写路径：MySQL → Redis → INCR → PUBLISH）
     def create(dto)
+      validate_references(dto)
       now = Time.now.utc
       attrs = {
         name: dto['name'], url: dto['url'],
@@ -167,6 +168,8 @@ class ProxyPoolService
 
     # 更新代理。对齐 NestJS update
     def update(id, dto)
+      require_owned(BizProxy, id)
+      validate_references(dto)
       attrs = { update_time: Time.now.utc }
       attrs[:name] = dto['name'] unless dto['name'].nil?
       attrs[:url] = dto['url'] unless dto['url'].nil?
@@ -187,6 +190,7 @@ class ProxyPoolService
     # 删除代理（同时删关联 + Redis HDEL，分组写锁保护）。对齐 NestJS delete
     def delete(id)
       with_group_write_lock do
+        require_owned(BizProxy, id)
         BizProxyGroupRel.where(proxy_id: id).delete_all
         BizProxy.where(id: id).delete_all
         redis.hdel(ProxyRedisKeys::CONFIGS, id.to_s)
@@ -200,6 +204,7 @@ class ProxyPoolService
       return if list.empty?
 
       with_group_write_lock do
+        require_proxy_ids(list)
         BizProxyGroupRel.where(proxy_id: list).delete_all
         BizProxy.where(id: list).delete_all
         redis.pipelined do |pipe|
@@ -217,6 +222,7 @@ class ProxyPoolService
 
     # 创建分组。对齐 NestJS createGroup
     def create_group(dto)
+      validate_references(dto)
       now = Time.now.utc
       attrs = {
         name: dto['name'], description: dto['description'],
@@ -235,6 +241,8 @@ class ProxyPoolService
 
     # 更新分组。对齐 NestJS updateGroup
     def update_group(id, dto)
+      require_owned(BizProxyGroup, id)
+      validate_references(dto)
       attrs = { update_time: Time.now.utc }
       attrs[:name] = dto['name'] unless dto['name'].nil?
       attrs[:description] = dto['description'] unless dto['description'].nil?
@@ -256,6 +264,7 @@ class ProxyPoolService
     # 删除分组（同时删关联 + 更新受影响代理 groupIds，分组写锁保护）。对齐 NestJS deleteGroup
     def delete_group(id)
       with_group_write_lock do
+        require_owned(BizProxyGroup, id)
         affected = BizProxyGroupRel.where(group_id: id).pluck(:proxy_id)
         BizProxyGroupRel.where(group_id: id).delete_all
         BizProxyGroup.where(id: id).delete_all
@@ -270,11 +279,13 @@ class ProxyPoolService
     end
 
     def get_proxy_group_ids(proxy_id)
+      require_owned(BizProxy, proxy_id)
       BizProxyGroupRel.where(proxy_id: proxy_id).pluck(:group_id)
     end
 
     def get_proxies_group_ids(proxy_ids)
       return {} if proxy_ids.nil? || proxy_ids.empty?
+      require_proxy_ids(proxy_ids)
 
       map = {}
       BizProxyGroupRel.where(proxy_id: proxy_ids).each do |rel|
@@ -286,20 +297,20 @@ class ProxyPoolService
     # 设置代理的分组（先删后加 + 校验 + Redis SREM/SADD，分组写锁保护）。对齐 NestJS setProxyGroups
     def set_proxy_groups(proxy_id, group_ids)
       with_group_write_lock do
-        raise ApiException.new("代理 #{proxy_id} 不存在") unless BizProxy.where(id: proxy_id).exists?
+        require_owned(BizProxy, proxy_id)
 
         old_ids = BizProxyGroupRel.where(proxy_id: proxy_id).pluck(:group_id)
         unique_ids = group_ids.map(&:to_i).uniq
         unless unique_ids.empty?
           existing = BizProxyGroup.where(id: unique_ids).pluck(:id)
           invalid = unique_ids - existing
-          raise ApiException.new("分组 #{invalid.join(', ')} 不存在") unless invalid.empty?
+          raise BizError.call('NOT_FOUND') unless invalid.empty?
         end
 
         BizProxyGroupRel.where(proxy_id: proxy_id).delete_all
         unless unique_ids.empty?
           now = Time.now.utc
-          rows = unique_ids.map { |gid| { proxy_id: proxy_id, group_id: gid, create_time: now, update_time: now } }
+          rows = unique_ids.map { |gid| { tenant_id: BizProxyGroupRel.current_tenant_id, proxy_id: proxy_id, group_id: gid, create_time: now, update_time: now } }
           BizProxyGroupRel.insert_all(rows)
         end
 
@@ -315,18 +326,20 @@ class ProxyPoolService
     end
 
     def get_group_proxy_ids(group_id)
+      require_owned(BizProxyGroup, group_id)
       BizProxyGroupRel.where(group_id: group_id).pluck(:proxy_id)
     end
 
     # ========== 传输层配置（全局默认）==========
 
     def get_transport_config
-      row = BizProxyConfig.where(config_key: TRANSPORT_CONFIG_KEY).first
+      row = BizProxyConfig.where(tenant_id: BizProxyConfig.current_tenant_id, config_key: TRANSPORT_CONFIG_KEY).first
       row && row.config_json ? parse_json(row.config_json) : {}
     end
 
     # 更新全局传输配置（partial merge + 清洗 nil + INCR/PUBLISH）。对齐 NestJS updateTransportConfig
     def update_transport_config(partial)
+      validate_references('transportConfig' => partial)
       merged = get_transport_config.merge(partial.reject { |_, v| v.nil? })
       upsert_proxy_config(TRANSPORT_CONFIG_KEY, merged, '传输层配置')
       publish_config_changed
@@ -336,7 +349,7 @@ class ProxyPoolService
     # ========== 健康检查配置 ==========
 
     def get_health_check_config
-      row = BizProxyConfig.where(config_key: HEALTH_CONFIG_KEY).first
+      row = BizProxyConfig.where(tenant_id: BizProxyConfig.current_tenant_id, config_key: HEALTH_CONFIG_KEY).first
       cfg = row && row.config_json ? parse_json(row.config_json) : {}
       { 'cronEnabled' => cfg.key?('cronEnabled') ? cfg['cronEnabled'] : true }
     end
@@ -351,6 +364,22 @@ class ProxyPoolService
     end
 
     private
+
+    def require_owned(model, id)
+      model.where(id: id).first || raise(BizError.call('NOT_FOUND'))
+    end
+
+    def require_proxy_ids(ids)
+      unique = ids.map(&:to_i).uniq
+      raise BizError.call('NOT_FOUND') if BizProxy.where(id: unique).count != unique.length
+    end
+
+    def validate_references(dto)
+      backup_id = dto['backupProxyId'].to_i
+      require_owned(BizProxy, backup_id) if backup_id.positive?
+      profile_id = (dto['transportConfig'] || {})['tlsFingerprintProfileId'].to_i
+      TlsFingerprintService.find_by_id(profile_id) if profile_id.positive?
+    end
 
     # 分组写锁：deleteGroup / setProxyGroups / delete(Many) 共享。对齐 NestJS withGroupWriteLock
     def with_group_write_lock
@@ -432,7 +461,7 @@ class ProxyPoolService
     # upsert biz_proxy_config（config_json 显式 JSON.generate）
     def upsert_proxy_config(key, json_val, description)
       now = Time.now.utc
-      row = BizProxyConfig.where(config_key: key).first
+      row = BizProxyConfig.where(tenant_id: BizProxyConfig.current_tenant_id, config_key: key).first
       if row
         BizProxyConfig.where(id: row.id).update_all(config_json: JSON.generate(json_val), update_time: now)
       else
@@ -456,7 +485,7 @@ class ProxyPoolService
 
     def proxy_row(p)
       {
-        'id' => p.id, 'name' => p.name, 'url' => p.url, 'status' => p.status,
+        'id' => p.id, 'tenantId' => p.tenant_id, 'name' => p.name, 'url' => p.url, 'status' => p.status,
         'isHealthy' => p.is_healthy, 'lastHealthCheck' => p.last_health_check,
         'healthCheckFailures' => p.health_check_failures,
         'totalRequests' => p.total_requests, 'successRequests' => p.success_requests,
@@ -472,7 +501,7 @@ class ProxyPoolService
 
     def group_row(g)
       {
-        'id' => g.id, 'name' => g.name, 'description' => g.description,
+        'id' => g.id, 'tenantId' => g.tenant_id, 'name' => g.name, 'description' => g.description,
         'status' => g.status, 'sort' => g.sort, 'transportConfig' => parse_json(g.transport_config),
         'createTime' => g.create_time, 'updateTime' => g.update_time,
         'createBy' => g.create_by, 'updateBy' => g.update_by, 'remark' => g.remark

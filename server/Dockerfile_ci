@@ -1,0 +1,73 @@
+# ============================================================
+# Stage 1: install deps + build
+# ============================================================
+# Node 与 pnpm 构建、验证；发布端只加载本次验证完成的镜像。
+FROM node:24.16.0-alpine AS builder
+
+RUN apk add --no-cache python3 make g++ \
+    && npm install -g pnpm@12.18.0
+
+WORKDIR /app
+
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+
+COPY tsconfig.json tsconfig.build.json nest-cli.json ./
+COPY src/ src/
+
+# nest-cli 默认 builder 是 swc，node 镜像必须显式 -b tsc；
+# tsc-alias 解析 src/* 路径别名为相对路径，绝不能漏
+RUN pnpm exec jest --runInBand \
+    && pnpm exec nest build -b tsc \
+    && pnpm exec tsc-alias
+
+# 产物和生产依赖一起进入同一镜像，不在发布机重新安装或编译。
+RUN pnpm prune --prod
+
+# 构建期 optional-peer 不进入运行镜像。
+RUN rm -rf node_modules/ts-node node_modules/@swc/core node_modules/@swc/core-linux-x64-musl node_modules/@swc/core-linux-x64-gnu node_modules/@swc/cli
+RUN find node_modules \( \
+        -name "*.md" -o -name "*.ts" ! -name "*.d.ts" \
+        -o -name "LICENSE*" -o -name "README*" -o -name "CHANGELOG*" \
+        -o -name ".eslintrc*" -o -name ".prettierrc*" -o -name ".npmignore" \
+        -o -type d \( -name "__tests__" -o -name "test" -o -name "tests" -o -name "docs" -o -name "example" -o -name "examples" -o -name ".github" \) \
+    \) -exec rm -rf {} + 2>/dev/null || true
+
+# ============================================================
+# Stage 2: production runtime
+# ============================================================
+# 钉精确版本保证 Node ≥24：undici@8 的 engines 下限只是 22.19，但全局 fetch（Node 内置 undici）+ npm undici@8 Agent 当 dispatcher 时，
+# 内置版本必须 ≥7（新 handler 接口 onRequestStart）；Node 22 内置 undici 6 会抛 UND_ERR_INVALID_ARG 导致所有出站请求失败（2026-06-12 生产事故）
+FROM node:24.16.0-alpine
+
+RUN npm install -g pm2@6.0.14 \
+    && pm2 install pm2-logrotate@3.0.0 \
+    && pm2 set pm2-logrotate:max_size 50M \
+    && pm2 set pm2-logrotate:retain 5 \
+    && pm2 set pm2-logrotate:compress true \
+    && pm2 set pm2-logrotate:workerInterval 30 \
+    && pm2 kill \
+    && apk add --no-cache tini curl procps
+
+WORKDIR /app
+
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/package.json ./
+
+# 管理面板前端：独立 web 目录(与运行时 public/upload 解耦)
+# 未打包前端时 web/ 仅含 .gitkeep，main.ts 因无 web/index.html 自动只跑 API
+COPY web/ ./web/
+
+COPY ecosystem.config.js ./
+COPY docker-entrypoint.sh ./
+RUN chmod +x docker-entrypoint.sh \
+    && mkdir -p data/logs data/uploads
+
+ENV NODE_ENV=production TZ=UTC LANG=C.UTF-8
+
+# SERVER_PORT=3100，纯 API 镜像（前端 server_admin_ui 独立部署）
+EXPOSE 3100
+
+ENTRYPOINT ["tini", "--", "./docker-entrypoint.sh"]
+CMD ["pm2-runtime", "start", "ecosystem.config.js", "--env", "production"]

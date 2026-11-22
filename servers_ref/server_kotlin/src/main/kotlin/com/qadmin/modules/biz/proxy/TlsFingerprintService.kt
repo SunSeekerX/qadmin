@@ -2,6 +2,8 @@ package com.qadmin.modules.biz.proxy
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper
 import com.qadmin.common.ApiException
+import com.qadmin.common.TenantContext
+import com.qadmin.modules.system.i18n.BizErrors
 import com.qadmin.shared.ProxyPoolKeys
 import jakarta.annotation.PostConstruct
 import jakarta.annotation.PreDestroy
@@ -31,7 +33,7 @@ class TlsFingerprintService(
 ) : MessageListener {
     private val log = LoggerFactory.getLogger(javaClass)
     private val profileCache = ConcurrentHashMap<Int, TlsFingerprintProfileEntity>()
-    @Volatile private var enabledProfiles: List<TlsFingerprintProfileEntity> = emptyList()
+    @Volatile private var enabledProfiles: Map<Int, List<TlsFingerprintProfileEntity>> = emptyMap()
     @Volatile private var localVersion = 0L
     private var container: RedisMessageListenerContainer? = null
 
@@ -66,14 +68,14 @@ class TlsFingerprintService(
 
     private fun reloadCache() {
         val version = (redis.opsForValue().get(ProxyPoolKeys.TLS_FP_VERSION) ?: "0").toLongOrNull() ?: 0
-        val profiles = repo.selectList(null)
+        val profiles = TenantContext.runIgnore { repo.selectList(null) }
         profileCache.clear()
         val enabled = ArrayList<TlsFingerprintProfileEntity>()
         for (p in profiles) {
             p.id?.let { profileCache[it] = p }
             if (p.status == 1) enabled.add(p)
         }
-        enabledProfiles = enabled
+        enabledProfiles = enabled.groupBy { it.tenantId ?: 0 }
         localVersion = version
         log.info("TLS 指纹配置缓存已加载: {} 个, {} 个启用", profiles.size, enabled.size)
     }
@@ -86,8 +88,14 @@ class TlsFingerprintService(
     // 热路径：profileId → TLS 连接选项（0=不启用 -1=随机 >0=指定）
     fun toTlsConnectOptions(profileId: Int?): Map<String, Any?> {
         if (profileId == null || profileId == 0) return emptyMap()
-        val profile = if (profileId == -1) enabledProfiles.randomOrNull() else profileCache[profileId]
+        val tenantId = TenantContext.requireTenantId()
+        val profile = if (profileId == -1) {
+            val own = enabledProfiles[tenantId].orEmpty()
+            val builtins = if (tenantId == 0) emptyList() else enabledProfiles[0].orEmpty().filter { it.isBuiltin == 1 }
+            (own + builtins).randomOrNull()
+        } else profileCache[profileId] ?: findById(profileId)
         profile ?: return emptyMap()
+        if (profile.tenantId != tenantId && !(profile.tenantId == 0 && profile.isBuiltin == 1)) throw BizErrors.bizError("NOT_FOUND")
         val opts = LinkedHashMap<String, Any?>()
         profile.ciphers?.let { opts["ciphers"] = it }
         profile.ecdhCurve?.let { opts["ecdhCurve"] = it }
@@ -100,14 +108,22 @@ class TlsFingerprintService(
 
     // ========== CRUD ==========
 
-    fun findAll(): List<TlsFingerprintProfileEntity> =
-        repo.selectList(QueryWrapper<TlsFingerprintProfileEntity>().orderByAsc("sort").orderByAsc("id"))
+    private fun profileQuery(shared: Boolean): QueryWrapper<TlsFingerprintProfileEntity> {
+        val query = QueryWrapper<TlsFingerprintProfileEntity>()
+        val tenantId = TenantContext.requireTenantId()
+        return if (shared) query.and { it.eq("tenant_id", tenantId).or { builtin -> builtin.eq("tenant_id", 0).eq("is_builtin", 1) } }
+        else query.eq("tenant_id", tenantId)
+    }
 
-    fun findById(id: Int): TlsFingerprintProfileEntity = repo.selectById(id) ?: throw ApiException("配置不存在")
+    fun findAll(): List<TlsFingerprintProfileEntity> =
+        repo.selectList(profileQuery(true).orderByAsc("sort").orderByAsc("id"))
+
+    fun findById(id: Int): TlsFingerprintProfileEntity = repo.selectOne(profileQuery(true).eq("id", id)) ?: throw BizErrors.bizError("NOT_FOUND")
 
     fun create(dto: CreateTlsFingerprintProfileDto): TlsFingerprintProfileEntity {
         val name = dto.name?.takeIf { it.isNotBlank() } ?: throw ApiException("配置名称不能为空")
         val e = TlsFingerprintProfileEntity().apply {
+            tenantId = TenantContext.requireTenantId()
             this.name = name; description = dto.description; ciphers = dto.ciphers
             ecdhCurve = dto.ecdhCurve; sigalgs = dto.sigalgs; alpnProtocols = dto.alpnProtocols
             minVersion = dto.minVersion; maxVersion = dto.maxVersion
@@ -119,7 +135,7 @@ class TlsFingerprintService(
     }
 
     fun update(id: Int, dto: UpdateTlsFingerprintProfileDto): TlsFingerprintProfileEntity {
-        val exist = repo.selectById(id) ?: throw ApiException("配置不存在")
+        val exist = repo.selectOne(profileQuery(false).eq("id", id)) ?: throw BizErrors.bizError("NOT_FOUND")
         dto.name?.let { exist.name = it }
         dto.description?.let { exist.description = it }
         dto.ciphers?.let { exist.ciphers = it }
@@ -136,7 +152,7 @@ class TlsFingerprintService(
     }
 
     fun remove(id: Int) {
-        val profile = repo.selectById(id) ?: throw ApiException("配置不存在")
+        val profile = repo.selectOne(profileQuery(false).eq("id", id)) ?: throw BizErrors.bizError("NOT_FOUND")
         if (profile.isBuiltin == 1) throw ApiException("内置配置不可删除")
         repo.deleteById(id)
         notifyChanged()

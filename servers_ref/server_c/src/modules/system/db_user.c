@@ -176,10 +176,11 @@ static cJSON *build_user_all_info(long user_id, long tenant_id) {
 
   // 角色对象数组
   cJSON *roles = cJSON_CreateArray();
+  tenant_and(ta, sizeof(ta), "r", tenant_id);
   snprintf(sql, sizeof(sql),
     "SELECT r.role_id, r.role_name, r.role_key FROM sys_role r "
     "INNER JOIN sys_user_role ur ON ur.role_id = r.role_id "
-    "WHERE ur.user_id = %ld AND r.del_flag='0'", user_id);
+    "WHERE ur.user_id = %ld AND r.del_flag='0'%s", user_id, ta);
   res = q(sql);
   if (res) {
     MYSQL_ROW r2;
@@ -196,10 +197,11 @@ static cJSON *build_user_all_info(long user_id, long tenant_id) {
 
   // 岗位对象数组
   cJSON *posts = cJSON_CreateArray();
+  tenant_and(ta, sizeof(ta), "p", tenant_id);
   snprintf(sql, sizeof(sql),
     "SELECT p.post_id, p.post_name, p.post_code FROM sys_post p "
     "INNER JOIN sys_user_post up ON up.post_id = p.post_id "
-    "WHERE up.user_id = %ld", user_id);
+    "WHERE up.user_id = %ld%s", user_id, ta);
   res = q(sql);
   if (res) {
     MYSQL_ROW r2;
@@ -289,10 +291,10 @@ char *db_user_list_json(const char *user_name, const char *phonenumber, const ch
   if (begin_utc && begin_utc[0]) db_escape(esc_begin, begin_utc);
   if (end_utc && end_utc[0]) db_escape(esc_end, end_utc);
 
-  // FROM：主表 su，inner join 创建者 user2（数据权限片段引用 user2/dept）
+  // Target-user data scope must not depend on the creator's current account.
   char from[1024];
   int fo = snprintf(from, sizeof(from),
-    " FROM sys_user su INNER JOIN sys_user user2 ON su.create_by = user2.user_name ");
+    " FROM sys_user su ");
   if (dept_id > 0) {
     snprintf(from + fo, sizeof(from) - fo,
       "INNER JOIN sys_dept dept ON dept.dept_id = su.dept_dept_id AND concat('.',dept.mpath) like '%%.%ld.%%' ",
@@ -391,8 +393,19 @@ bool db_user_name_exists(const char *user_name, long tenant_id, long exclude_use
   return exists;
 }
 
-char *db_user_info_json(long user_id, long tenant_id) {
+char *db_user_info_json(long user_id, long tenant_id, const char *data_scope_sql) {
   db_lock();
+  char ta[64], sql[4096];
+  tenant_and(ta, sizeof(ta), "su", tenant_id);
+  snprintf(sql, sizeof(sql),
+    "SELECT su.user_id FROM sys_user su LEFT JOIN sys_dept dept ON dept.dept_id=su.dept_dept_id "
+    "WHERE su.user_id=%ld AND su.del_flag='0'%s%s%s LIMIT 1", user_id, ta,
+    data_scope_sql && data_scope_sql[0] ? " AND " : "",
+    data_scope_sql ? data_scope_sql : "");
+  MYSQL_RES *visible = q(sql);
+  bool allowed = visible && mysql_num_rows(visible) > 0;
+  if (visible) mysql_free_result(visible);
+  if (!allowed) { db_unlock(); return NULL; }
   cJSON *user = build_user_all_info(user_id, tenant_id);
   cJSON *posts = build_all_posts(tenant_id);
   cJSON *roles = build_all_roles(tenant_id);

@@ -1,6 +1,7 @@
 <template>
-  <div class="app-container max-w-[1056px]">
-    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
+  <div class="app-container">
+    <div class="table-toolbar">
+    <el-form :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="文件名" prop="name">
         <el-input v-model="queryParams.name" placeholder="请输入文件名" clearable style="width: calc(220px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
       </el-form-item>
@@ -29,33 +30,9 @@
           </template>
         </el-popconfirm>
       </el-col>
-      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+      <right-toolbar @queryTable="getList"></right-toolbar>
     </el-row>
-
-    <el-table ref="tableRef" v-loading="loading" :data="fileList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" class="max-w-[992px]">
-      <el-table-column type="selection" width="50" align="center" />
-      <el-table-column label="编号" align="center" prop="id" width="80"  show-overflow-tooltip/>
-      <el-table-column label="文件名" align="center" prop="name" :show-overflow-tooltip="true" />
-      <el-table-column label="类型" align="center" prop="type" width="160" :show-overflow-tooltip="true" />
-      <el-table-column label="大小" align="center" prop="size" width="110" show-overflow-tooltip>
-        <template #default="scope">{{ formatSize(scope.row.size) }}</template>
-      </el-table-column>
-      <el-table-column label="上传时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
-        <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
-      </el-table-column>
-      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'" min-width="160">
-        <template #default="scope">
-          <div @click="onActionClick($event, scope.row)">
-            <button type="button" :class="btn({ type: 'info' })" data-act="download"><el-icon><Download /></el-icon><span>下载</span></button>
-            <button v-if="hasPermiOr(['infra:file:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
-          </div>
-        </template>
-      </el-table-column>
-    </el-table>
-
-    <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
-    <TablePopperHost />
+    </div>
 
     <pagination
       v-show="total > 0"
@@ -65,10 +42,37 @@
       storage-key="infra:file"
       @pagination="getList"
     />
+    <VirtualTable ref="tableRef" v-loading="loading" :data="fileList" :height="tableMaxHeight" @selection-change="handleSelectionChange">
+      <VirtualTableColumn type="selection" width="50" align="center" />
+      <VirtualTableColumn label="编号" align="center" prop="id" width="80"  show-overflow-tooltip/>
+      <VirtualTableColumn label="文件名" align="center" prop="name" :show-overflow-tooltip="true" />
+      <VirtualTableColumn label="类型" align="center" prop="type" width="160" :show-overflow-tooltip="true" />
+      <VirtualTableColumn label="大小" align="center" prop="size" width="110" show-overflow-tooltip>
+        <template #default="scope">{{ formatSize(scope.row.size) }}</template>
+      </VirtualTableColumn>
+      <VirtualTableColumn label="上传时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
+        <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
+      </VirtualTableColumn>
+      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js -->
+      <VirtualTableColumn label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'" min-width="200">
+        <template #default="scope">
+          <div class="table-action-row" @click="onActionClick($event, scope.row)">
+            <button type="button" :class="btn({ link: true, type: 'info' })" data-act="download"><el-icon><Download /></el-icon><span>下载</span></button>
+            <button v-if="hasPermiOr(['infra:file:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+          </div>
+        </template>
+      </VirtualTableColumn>
+    </VirtualTable>
+
+    <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
+    <TablePopperHost />
+
   </div>
 </template>
 
 <script setup name="File">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import { listFile, delFile } from '@/admin/libs/http_api.js'
 import { getToken } from '@/admin/libs/auth.js'
@@ -78,8 +82,8 @@ import { storage, SysKeys } from '@/shared/libs/storage/index.js'
 import { getBaseApi } from '@/shared/libs/backend_config.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import useAppStore from '@/admin/store/modules/app.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
 
 const { proxy } = getCurrentInstance()
@@ -89,7 +93,7 @@ const tableMaxHeight = useTableMaxHeight(tableRef)
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 const { btn, openConfirm, resetTooltip, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
@@ -108,7 +112,6 @@ const onActionClick = (event, row) => {
 
 const fileList = ref([])
 const loading = ref(true)
-const showSearch = ref(true)
 const total = ref(0)
 const ids = ref([])
 const multiple = ref(true)
@@ -142,7 +145,7 @@ async function getList() {
   const response = await listFile(queryParams.value)
   loading.value = false
   if (!response) return
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetTooltip()
   resetConfirm()
   fileList.value = response.data.rows

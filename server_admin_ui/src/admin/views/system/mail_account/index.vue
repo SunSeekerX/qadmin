@@ -1,6 +1,7 @@
 <template>
-  <div class="app-container max-w-[1088px]">
-    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
+  <div class="app-container">
+    <div class="table-toolbar">
+    <el-form :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="邮箱" prop="mail">
         <el-input v-model="queryParams.mail" placeholder="请输入邮箱" clearable style="width: calc(220px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
       </el-form-item>
@@ -20,29 +21,9 @@
       <el-col :span="1.5">
         <el-button type="primary" plain icon="Plus" @click="handleAdd" v-if="hasPermiOr(['system:mail-account:add'])">新增</el-button>
       </el-col>
-      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+      <right-toolbar @queryTable="getList"></right-toolbar>
     </el-row>
-
-    <el-table ref="tableRef" v-loading="loading" :data="accountList" :max-height="tableMaxHeight" class="max-w-[1024px]">
-      <el-table-column label="编号" align="center" prop="id" width="80"  show-overflow-tooltip/>
-      <el-table-column label="别名" align="center" prop="name" :show-overflow-tooltip="true" />
-      <el-table-column label="发件邮箱" align="center" prop="mail" :show-overflow-tooltip="true" />
-      <el-table-column label="SMTP主机" align="center" prop="host" :show-overflow-tooltip="true" />
-      <el-table-column label="端口" align="center" prop="port" width="80"  show-overflow-tooltip/>
-      <el-table-column label="状态" align="center" width="90">
-        <template #default="scope">
-          <span :class="tag({ type: scope.row.status === '0' ? 'success' : 'danger' })">{{ scope.row.status === '0' ? '正常' : '停用' }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'" min-width="160">
-        <template #default="scope">
-          <div @click="onActionClick($event, scope.row)">
-            <button v-if="hasPermiOr(['system:mail-account:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
-            <button v-if="hasPermiOr(['system:mail-account:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
-          </div>
-        </template>
-      </el-table-column>
-    </el-table>
+    </div>
 
     <pagination
       v-show="total > 0"
@@ -52,6 +33,27 @@
       storage-key="system:mail_account"
       @pagination="getList"
     />
+    <VirtualTable ref="tableRef" v-loading="loading" :data="accountList" :height="tableMaxHeight">
+      <VirtualTableColumn label="编号" align="center" prop="id" width="80"  show-overflow-tooltip/>
+      <VirtualTableColumn label="别名" align="center" prop="name" :show-overflow-tooltip="true" />
+      <VirtualTableColumn label="发件邮箱" align="center" prop="mail" :show-overflow-tooltip="true" />
+      <VirtualTableColumn label="SMTP主机" align="center" prop="host" :show-overflow-tooltip="true" />
+      <VirtualTableColumn label="端口" align="center" prop="port" width="80"  show-overflow-tooltip/>
+      <VirtualTableColumn label="状态" align="center" width="90">
+        <template #default="scope">
+          <span :class="tag({ type: scope.row.status === '0' ? 'success' : 'danger' })">{{ scope.row.status === '0' ? '正常' : '停用' }}</span>
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'" min-width="200">
+        <template #default="scope">
+          <div class="table-action-row" @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['system:mail-account:edit'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="hasPermiOr(['system:mail-account:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+          </div>
+        </template>
+      </VirtualTableColumn>
+    </VirtualTable>
+
 
     <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '560px'" append-to-body>
       <el-form ref="accountRef" :model="form" :rules="rules" label-width="auto" :label-position="isMobile ? 'top' : 'right'">
@@ -95,14 +97,16 @@
 </template>
 
 <script setup name="MailAccount">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import useAppStore from '@/admin/store/modules/app.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import { listMailAccount, getMailAccount, addMailAccount, updateMailAccount, delMailAccount } from '@/admin/libs/http_api.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
 
 const { proxy } = getCurrentInstance()
 
@@ -111,7 +115,7 @@ const tableMaxHeight = useTableMaxHeight(tableRef)
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 const { btn, tag, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
@@ -131,7 +135,6 @@ const onActionClick = (event, row) => {
 const accountList = ref([])
 const open = ref(false)
 const loading = ref(true)
-const showSearch = ref(true)
 const total = ref(0)
 const title = ref('')
 
@@ -155,7 +158,7 @@ async function getList() {
   const response = await listMailAccount(queryParams.value)
   loading.value = false
   if (!response) return
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetConfirm()
   accountList.value = response.data.rows
   total.value = response.data.total

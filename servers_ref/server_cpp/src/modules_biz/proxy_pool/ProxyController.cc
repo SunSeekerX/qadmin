@@ -16,7 +16,11 @@ using namespace drogon;
 
 namespace {
 ProxyPoolService proxyService;
-ProxyHealthService healthService(&proxyService);
+ProxyTenant requestTenant(const HttpRequestPtr& req) {
+  return ProxyTenant(DbUtil::currentTenantId(req), Common::reqLang(req));
+}
+ProxyPoolService poolFor(const HttpRequestPtr& req) { return ProxyPoolService(requestTenant(req)); }
+ProxyHealthService healthFor(const HttpRequestPtr& req) { return ProxyHealthService(&proxyService, requestTenant(req)); }
 
 long pathId(const std::string& s, const std::string& lang) {
   try {
@@ -55,7 +59,7 @@ std::vector<long> jsonLongArray(const Json::Value& arr) {
 void ProxyController::init(const HttpRequestPtr& req, std::function<void(const HttpResponsePtr&)>&& callback) {
   try {
     proxyService.seedRedisIfAbsent();  // 首次访问 seed-if-absent
-    callback(Common::ok(proxyService.getInitData()));
+    callback(Common::ok(poolFor(req).getInitData()));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -72,7 +76,7 @@ void ProxyController::list(const HttpRequestPtr& req, std::function<void(const H
     long groupId = qInt(req, "groupId", hasGroup);
     long pageNum = qInt(req, "pageNum", hasPageNum);
     long pageSize = qInt(req, "pageSize", hasPageSize);
-    callback(Common::ok(proxyService.list(req->getParameter("name"), static_cast<int>(status), hasStatus,
+    callback(Common::ok(poolFor(req).list(req->getParameter("name"), static_cast<int>(status), hasStatus,
                                           static_cast<int>(isHealthy), hasHealthy, static_cast<int>(groupId), hasGroup,
                                           pageNum, pageSize)));
   } catch (const ApiException& e) {
@@ -85,7 +89,7 @@ void ProxyController::list(const HttpRequestPtr& req, std::function<void(const H
 
 void ProxyController::routeStats(const HttpRequestPtr& req, std::function<void(const HttpResponsePtr&)>&& callback) {
   try {
-    callback(Common::ok(proxyService.getRouteStats()));
+    callback(Common::ok(poolFor(req).getRouteStats()));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -98,7 +102,7 @@ void ProxyController::getById(const HttpRequestPtr& req, std::function<void(cons
                               std::string id) {
   std::string lang = Common::reqLang(req);
   try {
-    callback(Common::ok(proxyService.findById(pathId(id, lang))));
+    callback(Common::ok(poolFor(req).findById(pathId(id, lang))));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -117,7 +121,7 @@ void ProxyController::create(const HttpRequestPtr& req, std::function<void(const
     if (!body) throw I18n::bizError("VALIDATION_FAILED", lang);
     Validate::reqString(*body, "name", lang);
     Validate::reqString(*body, "url", lang);
-    callback(Common::ok(proxyService.create(*body, DbUtil::currentUserName(req))));
+    callback(Common::ok(poolFor(req).create(*body, DbUtil::currentUserName(req))));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -132,7 +136,7 @@ void ProxyController::batchCreate(const HttpRequestPtr& req, std::function<void(
     Authz::checkPermission(req, "biz:proxy:add", lang);
     auto body = req->getJsonObject();
     if (!body || !body->isMember("items")) throw I18n::bizError("VALIDATION_FAILED", lang);
-    callback(Common::ok(proxyService.createMany((*body)["items"], DbUtil::currentUserName(req))));
+    callback(Common::ok(poolFor(req).createMany((*body)["items"], DbUtil::currentUserName(req))));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -148,7 +152,7 @@ void ProxyController::update(const HttpRequestPtr& req, std::function<void(const
     Authz::checkPermission(req, "biz:proxy:edit", lang);
     auto body = req->getJsonObject();
     if (!body) throw I18n::bizError("VALIDATION_FAILED", lang);
-    proxyService.update(pathId(id, lang), *body, DbUtil::currentUserName(req));
+    poolFor(req).update(pathId(id, lang), *body, DbUtil::currentUserName(req));
     Json::Value out(Json::objectValue);
     out["message"] = "更新成功";
     callback(Common::ok(out));
@@ -165,7 +169,7 @@ void ProxyController::deleteOne(const HttpRequestPtr& req, std::function<void(co
   std::string lang = Common::reqLang(req);
   try {
     Authz::checkPermission(req, "biz:proxy:remove", lang);
-    proxyService.deleteOne(pathId(id, lang));
+    poolFor(req).deleteOne(pathId(id, lang));
     Json::Value out(Json::objectValue);
     out["message"] = "删除成功";
     callback(Common::ok(out));
@@ -183,7 +187,7 @@ void ProxyController::batchDelete(const HttpRequestPtr& req, std::function<void(
   try {
     Authz::checkPermission(req, "biz:proxy:remove", lang);
     auto idList = DbUtil::parseIdList(ids);
-    proxyService.deleteMany(idList);
+    poolFor(req).deleteMany(idList);
     Json::Value out(Json::objectValue);
     out["message"] = "已删除 " + std::to_string(idList.size()) + " 个代理";
     callback(Common::ok(out));
@@ -202,7 +206,7 @@ void ProxyController::checkProxy(const HttpRequestPtr& req, std::function<void(c
   std::string lang = Common::reqLang(req);
   try {
     Authz::checkPermission(req, "biz:proxy:edit", lang);
-    callback(Common::ok(healthService.checkProxyById(pathId(id, lang))));
+    callback(Common::ok(healthFor(req).checkProxyById(pathId(id, lang))));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -218,7 +222,7 @@ void ProxyController::qualityCheck(const HttpRequestPtr& req, std::function<void
   std::string lang = Common::reqLang(req);
   try {
     Authz::checkPermission(req, "biz:proxy:edit", lang);
-    callback(Common::ok(healthService.checkProxyQuality(pathId(id, lang))));
+    callback(Common::ok(healthFor(req).checkProxyQuality(pathId(id, lang))));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -231,7 +235,7 @@ void ProxyController::healthCheckAll(const HttpRequestPtr& req, std::function<vo
   std::string lang = Common::reqLang(req);
   try {
     Authz::checkPermission(req, "biz:proxy:edit", lang);
-    bool started = healthService.tryManualCheckAll();
+    bool started = healthFor(req).tryManualCheckAll();
     Json::Value out(Json::objectValue);
     out["started"] = started;
     out["message"] = started ? "健康检查完成" : "已有健康检查在进行中，请稍后重试";
@@ -266,7 +270,7 @@ void ProxyController::batchCheckUrls(const HttpRequestPtr& req, std::function<vo
     size_t total = urls.size();
     if (truncated) urls.resize(100);
     Json::Value out(Json::objectValue);
-    out["results"] = healthService.checkProxyUrls(urls);
+    out["results"] = healthFor(req).checkProxyUrls(urls);
     out["truncated"] = truncated;
     out["total"] = static_cast<Json::Int64>(total);
     out["checked"] = static_cast<Json::Int64>(urls.size());
@@ -283,7 +287,7 @@ void ProxyController::getHealthHistory(const HttpRequestPtr& req, std::function<
                                        std::string id) {
   std::string lang = Common::reqLang(req);
   try {
-    callback(Common::ok(healthService.getHealthHistory(pathId(id, lang))));
+    callback(Common::ok(healthFor(req).getHealthHistory(pathId(id, lang))));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -297,7 +301,7 @@ void ProxyController::clearHealthHistory(const HttpRequestPtr& req,
   std::string lang = Common::reqLang(req);
   try {
     Authz::checkPermission(req, "biz:proxy:remove", lang);
-    healthService.clearHealthHistory(pathId(id, lang));
+    healthFor(req).clearHealthHistory(pathId(id, lang));
     Json::Value out(Json::objectValue);
     out["message"] = "已清除";
     callback(Common::ok(out));
@@ -313,7 +317,7 @@ void ProxyController::clearHealthHistory(const HttpRequestPtr& req,
 
 void ProxyController::listGroups(const HttpRequestPtr& req, std::function<void(const HttpResponsePtr&)>&& callback) {
   try {
-    callback(Common::ok(proxyService.listGroups()));
+    callback(Common::ok(poolFor(req).listGroups()));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -329,7 +333,7 @@ void ProxyController::createGroup(const HttpRequestPtr& req, std::function<void(
     auto body = req->getJsonObject();
     if (!body) throw I18n::bizError("VALIDATION_FAILED", lang);
     Validate::reqString(*body, "name", lang);
-    callback(Common::ok(proxyService.createGroup(*body, DbUtil::currentUserName(req))));
+    callback(Common::ok(poolFor(req).createGroup(*body, DbUtil::currentUserName(req))));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -345,7 +349,7 @@ void ProxyController::updateGroup(const HttpRequestPtr& req, std::function<void(
     Authz::checkPermission(req, "biz:proxy:edit", lang);
     auto body = req->getJsonObject();
     if (!body) throw I18n::bizError("VALIDATION_FAILED", lang);
-    proxyService.updateGroup(pathId(id, lang), *body, DbUtil::currentUserName(req));
+    poolFor(req).updateGroup(pathId(id, lang), *body, DbUtil::currentUserName(req));
     Json::Value out(Json::objectValue);
     out["message"] = "更新成功";
     callback(Common::ok(out));
@@ -362,7 +366,7 @@ void ProxyController::deleteGroup(const HttpRequestPtr& req, std::function<void(
   std::string lang = Common::reqLang(req);
   try {
     Authz::checkPermission(req, "biz:proxy:remove", lang);
-    proxyService.deleteGroup(pathId(id, lang));
+    poolFor(req).deleteGroup(pathId(id, lang));
     Json::Value out(Json::objectValue);
     out["message"] = "删除成功";
     callback(Common::ok(out));
@@ -378,7 +382,7 @@ void ProxyController::getProxyGroups(const HttpRequestPtr& req, std::function<vo
                                      std::string id) {
   std::string lang = Common::reqLang(req);
   try {
-    auto ids = proxyService.getProxyGroupIds(pathId(id, lang));
+    auto ids = poolFor(req).getProxyGroupIds(pathId(id, lang));
     Json::Value out(Json::objectValue);
     Json::Value arr(Json::arrayValue);
     for (long gid : ids) arr.append(gid);
@@ -399,7 +403,7 @@ void ProxyController::setProxyGroups(const HttpRequestPtr& req, std::function<vo
     Authz::checkPermission(req, "biz:proxy:edit", lang);
     auto body = req->getJsonObject();
     if (!body || !body->isMember("groupIds")) throw I18n::bizError("VALIDATION_FAILED", lang);
-    proxyService.setProxyGroups(pathId(id, lang), jsonLongArray((*body)["groupIds"]));
+    poolFor(req).setProxyGroups(pathId(id, lang), jsonLongArray((*body)["groupIds"]));
     Json::Value out(Json::objectValue);
     out["message"] = "设置成功";
     callback(Common::ok(out));
@@ -418,7 +422,7 @@ void ProxyController::batchGetProxyGroups(const HttpRequestPtr& req,
     auto body = req->getJsonObject();
     std::vector<long> proxyIds;
     if (body && body->isMember("proxyIds")) proxyIds = jsonLongArray((*body)["proxyIds"]);
-    callback(Common::ok(proxyService.batchGetProxyGroups(proxyIds)));
+    callback(Common::ok(poolFor(req).batchGetProxyGroups(proxyIds)));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -432,7 +436,7 @@ void ProxyController::batchGetProxyGroups(const HttpRequestPtr& req,
 void ProxyController::getHealthCheckConfig(const HttpRequestPtr& req,
                                            std::function<void(const HttpResponsePtr&)>&& callback) {
   try {
-    callback(Common::ok(proxyService.getHealthCheckConfig()));
+    callback(Common::ok(poolFor(req).getHealthCheckConfig()));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -448,7 +452,7 @@ void ProxyController::updateHealthCheckConfig(const HttpRequestPtr& req,
     Authz::checkPermission(req, "biz:proxy:edit", lang);
     auto body = req->getJsonObject();
     if (!body) throw I18n::bizError("VALIDATION_FAILED", lang);
-    callback(Common::ok(proxyService.updateHealthCheckConfig(*body)));
+    callback(Common::ok(poolFor(req).updateHealthCheckConfig(*body)));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -460,7 +464,7 @@ void ProxyController::updateHealthCheckConfig(const HttpRequestPtr& req,
 void ProxyController::getTransportConfig(const HttpRequestPtr& req,
                                          std::function<void(const HttpResponsePtr&)>&& callback) {
   try {
-    callback(Common::ok(proxyService.getTransportConfig()));
+    callback(Common::ok(poolFor(req).getTransportConfig()));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -476,7 +480,7 @@ void ProxyController::updateTransportConfig(const HttpRequestPtr& req,
     Authz::checkPermission(req, "biz:proxy:edit", lang);
     auto body = req->getJsonObject();
     if (!body) throw I18n::bizError("VALIDATION_FAILED", lang);
-    callback(Common::ok(proxyService.updateTransportConfig(*body)));
+    callback(Common::ok(poolFor(req).updateTransportConfig(*body)));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -494,7 +498,7 @@ void ProxyController::stressTestStart(const HttpRequestPtr& req, std::function<v
     auto body = req->getJsonObject();
     if (!body || !body->isMember("proxyId") || (*body)["proxyId"].asInt64() <= 0)
       throw ApiException("proxyId 必填", 400);
-    callback(Common::ok(ProxyStressService::instance().startTask(*body, lang)));
+    callback(Common::ok(ProxyStressService::instance().startTask(*body, lang, requestTenant(req))));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -520,7 +524,7 @@ void ProxyController::stressTestStop(const HttpRequestPtr& req, std::function<vo
   std::string lang = Common::reqLang(req);
   try {
     Authz::checkPermission(req, "biz:proxy:edit", lang);
-    ProxyStressService::instance().stopTask(taskId);
+    ProxyStressService::instance().stopTask(taskId, requestTenant(req));
     Json::Value out(Json::objectValue);
     out["message"] = "已停止";
     callback(Common::ok(out));
@@ -534,7 +538,7 @@ void ProxyController::stressTestStop(const HttpRequestPtr& req, std::function<vo
 
 void ProxyController::stressTestTasks(const HttpRequestPtr& req, std::function<void(const HttpResponsePtr&)>&& callback) {
   try {
-    callback(Common::ok(ProxyStressService::instance().listTasks()));
+    callback(Common::ok(ProxyStressService::instance().listTasks(requestTenant(req))));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -558,7 +562,7 @@ void ProxyController::stressTestTargets(const HttpRequestPtr& req,
 void ProxyController::statsDashboard(const HttpRequestPtr& req, std::function<void(const HttpResponsePtr&)>&& callback) {
   try {
     std::string timeRange = req->getParameter("timeRange");
-    callback(Common::ok(ProxyStatsChService::queryDashboard(timeRange.empty() ? "1h" : timeRange)));
+    callback(Common::ok(ProxyStatsChService::queryDashboard(timeRange.empty() ? "1h" : timeRange, requestTenant(req))));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -579,7 +583,7 @@ void ProxyController::statsSwitchLogs(const HttpRequestPtr& req,
     if (!hasPageNum || pageNum <= 0) pageNum = 1;
     long offset = (pageNum - 1) * pageSize;
     callback(Common::ok(ProxyStatsChService::querySwitchLogs(proxyId, hasProxyId, req->getParameter("switchSource"),
-                                                             req->getParameter("contextKey"), pageSize, offset)));
+                                                             req->getParameter("contextKey"), pageSize, offset, requestTenant(req))));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -594,7 +598,7 @@ void ProxyController::latencyTrend(const HttpRequestPtr& req, std::function<void
   try {
     std::string timeRange = req->getParameter("timeRange");
     callback(Common::ok(ProxyStatsChService::queryLatencyTrend(pathId(id, lang), timeRange.empty() ? "1h" : timeRange,
-                                                              req->getParameter("contextKey"))));
+                                                              req->getParameter("contextKey"), requestTenant(req))));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -609,7 +613,7 @@ void ProxyController::contextHistory(const HttpRequestPtr& req, std::function<vo
   try {
     std::string timeRange = req->getParameter("timeRange");
     callback(Common::ok(
-        ProxyStatsChService::queryContextHistory(pathId(id, lang), timeRange.empty() ? "1h" : timeRange)));
+        ProxyStatsChService::queryContextHistory(pathId(id, lang), timeRange.empty() ? "1h" : timeRange, requestTenant(req))));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -625,7 +629,7 @@ void ProxyController::contextStats(const HttpRequestPtr& req, std::function<void
                                    std::string id) {
   std::string lang = Common::reqLang(req);
   try {
-    pathId(id, lang);  // 校验 id 合法（与其他 {id} 端点一致）
+    poolFor(req).findById(pathId(id, lang));
     Json::Value out(Json::objectValue);
     out["workerId"] = WorkerRegistry::instance().workerId();
     out["stats"] = Json::Value(Json::arrayValue);
@@ -643,7 +647,7 @@ void ProxyController::contextStats(const HttpRequestPtr& req, std::function<void
 void ProxyController::listTlsProfiles(const HttpRequestPtr& req,
                                       std::function<void(const HttpResponsePtr&)>&& callback) {
   try {
-    callback(Common::ok(TlsFingerprintService::findAll()));
+    callback(Common::ok(TlsFingerprintService::findAll(requestTenant(req))));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -656,7 +660,7 @@ void ProxyController::getTlsProfile(const HttpRequestPtr& req, std::function<voi
                                     std::string id) {
   std::string lang = Common::reqLang(req);
   try {
-    callback(Common::ok(TlsFingerprintService::findById(pathId(id, lang))));
+    callback(Common::ok(TlsFingerprintService::findById(pathId(id, lang), requestTenant(req))));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -673,7 +677,7 @@ void ProxyController::createTlsProfile(const HttpRequestPtr& req,
     auto body = req->getJsonObject();
     if (!body) throw I18n::bizError("VALIDATION_FAILED", lang);
     Validate::reqString(*body, "name", lang);
-    callback(Common::ok(TlsFingerprintService::create(*body, DbUtil::currentUserName(req))));
+    callback(Common::ok(TlsFingerprintService::create(*body, DbUtil::currentUserName(req), requestTenant(req))));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {
@@ -689,7 +693,7 @@ void ProxyController::updateTlsProfile(const HttpRequestPtr& req, std::function<
     Authz::checkPermission(req, "biz:proxy:edit", lang);
     auto body = req->getJsonObject();
     if (!body) throw I18n::bizError("VALIDATION_FAILED", lang);
-    TlsFingerprintService::update(pathId(id, lang), *body, DbUtil::currentUserName(req));
+    TlsFingerprintService::update(pathId(id, lang), *body, DbUtil::currentUserName(req), requestTenant(req));
     Json::Value out(Json::objectValue);
     out["message"] = "更新成功";
     callback(Common::ok(out));
@@ -706,7 +710,7 @@ void ProxyController::deleteTlsProfile(const HttpRequestPtr& req, std::function<
   std::string lang = Common::reqLang(req);
   try {
     Authz::checkPermission(req, "biz:proxy:remove", lang);
-    TlsFingerprintService::remove(pathId(id, lang), lang);
+    TlsFingerprintService::remove(pathId(id, lang), lang, requestTenant(req));
     Json::Value out(Json::objectValue);
     out["message"] = "删除成功";
     callback(Common::ok(out));
@@ -728,7 +732,7 @@ void ProxyController::testTlsProfile(const HttpRequestPtr& req, std::function<vo
     int port = (*body).isMember("port") && (*body)["port"].isIntegral() ? (*body)["port"].asInt() : 443;
     bool hasProfileId = (*body).isMember("profileId") && (*body)["profileId"].isIntegral();
     long profileId = hasProfileId ? (*body)["profileId"].asInt64() : 0;
-    callback(Common::ok(TlsFingerprintService::testProfile(host, port, profileId, hasProfileId)));
+    callback(Common::ok(TlsFingerprintService::testProfile(host, port, profileId, hasProfileId, requestTenant(req))));
   } catch (const ApiException& e) {
     callback(Common::fail(e));
   } catch (const std::exception& e) {

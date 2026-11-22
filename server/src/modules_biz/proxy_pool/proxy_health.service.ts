@@ -7,6 +7,8 @@ import { Repository } from 'typeorm'
 import * as os from 'os'
 
 import { loggedFetch } from 'src/common/http_logger'
+import * as tenantContext from 'src/common/tenant_context'
+import { bizError } from 'src/common/i18n/error_code'
 import { aggWarn } from 'src/common/log_aggregator'
 import { ProxyPoolService } from './proxy_pool.service'
 import { ProxyConfig } from './proxy.entities'
@@ -99,7 +101,7 @@ export class ProxyHealthService implements OnModuleInit {
   private readonly healthCheckUrl = 'https://www.google.com'
   private readonly healthCheckTimeout = 10000
   private readonly concurrency = 10
-  private healthConfig: HealthCheckConfig = { ...DEFAULT_HEALTH_CONFIG }
+  private healthConfigs = new Map<number, HealthCheckConfig>()
 
   constructor(
     private proxyPoolService: ProxyPoolService,
@@ -116,38 +118,39 @@ export class ProxyHealthService implements OnModuleInit {
 
   // ========== 配置管理 ==========
 
-  getConfig(): HealthCheckConfig { return { ...this.healthConfig } }
+  getConfig(): HealthCheckConfig { return { ...DEFAULT_HEALTH_CONFIG, ...this.healthConfigs.get(tenantContext.isEnabled() ? tenantContext.getRequiredTenantId() : 0) } }
 
   async updateConfig(partial: Partial<HealthCheckConfig>): Promise<HealthCheckConfig> {
-    const merged = { ...this.healthConfig, ...partial }
-    let row = await this.configRepo.findOne({ where: { configKey: HEALTH_CONFIG_KEY } })
+    const tenantId = tenantContext.isEnabled() ? tenantContext.getRequiredTenantId() : 0
+    const merged = { ...this.getConfig(), ...partial }
+    let row = await this.configRepo.findOne({ where: { configKey: HEALTH_CONFIG_KEY, tenantId } })
     if (row) {
       row.configJson = merged
       row.updateTime = new Date()
       await this.configRepo.save(row)
     } else {
-      row = this.configRepo.create({ createTime: new Date(), updateTime: new Date(), configKey: HEALTH_CONFIG_KEY, configValue: '', description: '健康检查配置', configJson: merged })
+      row = this.configRepo.create({ createTime: new Date(), updateTime: new Date(), configKey: HEALTH_CONFIG_KEY, configValue: '', description: '健康检查配置', configJson: merged, tenantId })
       await this.configRepo.save(row)
     }
-    this.healthConfig = merged
+    this.healthConfigs.set(tenantId, merged)
     this.logger.log(`健康检查配置已更新: ${JSON.stringify(merged)}`)
     await this.proxyPoolService.publishConfigChanged()
     return merged
   }
 
   async reloadConfig(): Promise<void> {
-    const row = await this.configRepo.findOne({ where: { configKey: HEALTH_CONFIG_KEY } })
-    this.healthConfig = row?.configJson
-      ? { ...DEFAULT_HEALTH_CONFIG, ...(row.configJson as HealthCheckConfig) }
-      : { ...DEFAULT_HEALTH_CONFIG }
-    this.logger.log(`健康检查配置: ${JSON.stringify(this.healthConfig)}`)
+    const rows = await tenantContext.runIgnore(() => this.configRepo.find({ where: { configKey: HEALTH_CONFIG_KEY } }))
+    this.healthConfigs = new Map(rows.map(row => [row.tenantId, { ...DEFAULT_HEALTH_CONFIG, ...(row.configJson as HealthCheckConfig) }]))
   }
 
   @Cron('0 */2 * * * *')
   async cronCheckAllProxies(): Promise<void> {
-    if (!this.healthConfig.cronEnabled) return
+    await tenantContext.runIgnore(() => this.checkCronProxies())
+  }
+
+  private async checkCronProxies(): Promise<void> {
     // leader election: 动态 TTL 基于代理数量，确保锁不会在检查完成前过期
-    const proxies = this.proxyPoolService.getEnabledProxyConfigs()
+    const proxies = this.proxyPoolService.getEnabledProxyConfigs().filter(p => (this.healthConfigs.get(tenantContext.isEnabled() ? p.tenantId : 0) ?? DEFAULT_HEALTH_CONFIG).cronEnabled)
     const estimatedMs = Math.ceil(proxies.length / this.concurrency) * this.healthCheckTimeout + 10_000
     const lockTtlMs = Math.max(estimatedMs, 30_000)
     // 每次获取使用唯一 token，避免同 worker 旧轮次 finally 误删新锁
@@ -155,7 +158,7 @@ export class ProxyHealthService implements OnModuleInit {
     const acquired = await this.redis.set(proxyRedisKeys.ProxyPoolKeys.healthCheckLock, lockToken, 'PX', lockTtlMs, 'NX')
     if (!acquired) return
     try {
-      await this.checkAllProxies()
+      await this.checkAllProxies(proxies)
     } finally {
       await this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, proxyRedisKeys.ProxyPoolKeys.healthCheckLock, lockToken)
         .catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
@@ -179,19 +182,18 @@ export class ProxyHealthService implements OnModuleInit {
     }
   }
 
-  async checkAllProxies(): Promise<void> {
-    const proxies = this.proxyPoolService.getEnabledProxyConfigs()
+  async checkAllProxies(proxies = this.proxyPoolService.getEnabledProxyConfigs()): Promise<void> {
     if (proxies.length === 0) return
 
     this.logger.log(`开始健康检查，共 ${proxies.length} 个代理`)
 
-    const results = await runConcurrent(proxies, async (proxy) => {
+    const results = await runConcurrent(proxies, (proxy) => tenantContext.runWithTenant(proxy.tenantId, async () => {
       const result = await this.checkProxy(proxy)
       await this.proxyPoolService.onHealthChanged(proxy.id, result.healthy)
       await this.recordHealthCheck(proxy.id, result)
         .catch((e) => this.logger.warn(e instanceof Error ? `记录健康检查历史失败: ${e.message}\n${e.stack || e.message}` : String(e)))
       return result
-    }, this.concurrency)
+    }), this.concurrency)
 
     const healthy = results.filter(r => r.healthy).length
     this.logger.log(`健康检查完成: 健康 ${healthy}, 不健康 ${results.length - healthy}`)
@@ -283,6 +285,7 @@ export class ProxyHealthService implements OnModuleInit {
   }
 
   async getHealthHistory(proxyId: number): Promise<HealthHistoryEntry[]> {
+    if (!this.proxyPoolService.getProxyConfig(proxyId)) throw bizError('NOT_FOUND')
     const redisKey = proxyRedisKeys.ProxyPoolKeys.healthHistory(proxyId)
     const list = await this.redis.lrange(redisKey, 0, -1)
     return list
@@ -298,6 +301,7 @@ export class ProxyHealthService implements OnModuleInit {
   }
 
   async clearHealthHistory(proxyId: number): Promise<void> {
+    if (!this.proxyPoolService.getProxyConfig(proxyId)) throw bizError('NOT_FOUND')
     await this.redis.del(proxyRedisKeys.ProxyPoolKeys.healthHistory(proxyId))
   }
 

@@ -19,6 +19,7 @@
 //   仍写 health_history List + 走 leader 锁/历史/配置全链路（见 knownGaps）。
 #include "handlers.h"
 #include "common/authz.h"
+#include "modules_biz/proxy_pool/proxy_scope.h"
 #include "common/cron_util.h"
 #include "modules_biz/proxy_pool/db_proxy_health.h"
 #include "common/redis.h"
@@ -109,11 +110,11 @@ static void record_health_check(long proxy_id, const char *proxy_url) {
 }
 
 // 全量健康检查：遍历启用代理逐个 record_health_check（占位探测）。对齐 NestJS checkAllProxies
-static void check_all_proxies(void) {
+static void check_all_proxies(long tenant_id) {
   // 堆分配（每行 ~648B，1024 行约 663KB），避免在 cron/请求线程栈上分配大数组
   proxy_health_row_t *proxies = malloc(sizeof(proxy_health_row_t) * 1024);
   if (!proxies) return;
-  int n = db_proxy_health_list_enabled(proxies, 1024);
+  int n = db_proxy_health_list_enabled(tenant_id, proxies, 1024);
   if (n <= 0) { free(proxies); return; }
   log_info("proxy-health", "开始健康检查，共 %d 个代理（占位探测，无对外 HTTP 客户端）", n);
   for (int i = 0; i < n; i++) record_health_check(proxies[i].id, proxies[i].url);
@@ -123,8 +124,8 @@ static void check_all_proxies(void) {
 
 // 带 leader 锁的全量检查（手动/定时入口共用）。抢到锁返回 true 并同步执行完，未抢到返回 false。
 // 对齐 NestJS tryManualCheckAll/cronCheckAllProxies：动态 TTL = ceil(count/concurrency)*timeout + 10s，下限 30s
-static bool try_locked_check_all(const char *source) {
-  long count = db_proxy_health_count_enabled();
+static bool try_locked_check_all(long tenant_id, const char *source) {
+  long count = db_proxy_health_count_enabled(tenant_id);
   long batches = (count + HEALTH_CONCURRENCY - 1) / HEALTH_CONCURRENCY;
   long ttl_ms = batches * HEALTH_CHECK_TIMEOUT_MS + 10000;
   if (ttl_ms < 30000) ttl_ms = 30000;
@@ -134,7 +135,7 @@ static bool try_locked_check_all(const char *source) {
   snprintf(token, sizeof(token), "%s:%s:%ld", worker_id(), source, (long)time(NULL) * 1000 + (long)(clock() % 1000));
 
   if (!redis_set_px_nx(RK_PROXY_HEALTH_CHECK_LOCK, token, (int)ttl_ms)) return false;
-  check_all_proxies();
+  check_all_proxies(tenant_id);
   redis_release_lock(RK_PROXY_HEALTH_CHECK_LOCK, token);
   return true;
 }
@@ -148,7 +149,7 @@ static enum MHD_Result do_health_check_all(struct MHD_Connection *conn, http_ctx
   const char *err = authz_require(ctx, &perm, 1, AUTHZ_OR);
   if (err) return http_send_biz_error(conn, lang, err);
 
-  bool started = try_locked_check_all("manual");
+  bool started = try_locked_check_all(proxy_tenant(ctx), "manual");
   cJSON *data = cJSON_CreateObject();
   cJSON_AddBoolToObject(data, "started", started);
   cJSON_AddStringToObject(data, "message", started ? "健康检查完成" : "已有健康检查在进行中，请稍后重试");
@@ -162,7 +163,7 @@ static enum MHD_Result do_health_check_all(struct MHD_Connection *conn, http_ctx
 // GET /proxy/config/health-check
 static enum MHD_Result do_get_config(struct MHD_Connection *conn, http_ctx_t *ctx) {
   const char *lang = ctx->accept_language;
-  bool enabled = db_proxy_health_get_cron_enabled();
+  bool enabled = db_proxy_health_get_cron_enabled(proxy_tenant(ctx));
   cJSON *data = cJSON_CreateObject();
   cJSON_AddBoolToObject(data, "cronEnabled", enabled);
   char *json = cJSON_PrintUnformatted(data);
@@ -180,13 +181,13 @@ static enum MHD_Result do_put_config(struct MHD_Connection *conn, http_ctx_t *ct
   if (err) return http_send_biz_error(conn, lang, err);
 
   // 合并语义：缺省字段保持原值（对齐 NestJS updateConfig merge）
-  bool current = db_proxy_health_get_cron_enabled();
+  bool current = db_proxy_health_get_cron_enabled(proxy_tenant(ctx));
   cJSON *body = (ctx->body && ctx->body_len) ? cJSON_Parse(ctx->body) : NULL;
   cJSON *ce = body ? cJSON_GetObjectItem(body, "cronEnabled") : NULL;
   bool next = cJSON_IsBool(ce) ? cJSON_IsTrue(ce) : current;
   if (body) cJSON_Delete(body);
 
-  if (!db_proxy_health_set_cron_enabled(next)) return http_send_error(conn, lang, 500, "更新健康检查配置失败");
+  if (!db_proxy_health_set_cron_enabled(proxy_tenant(ctx), next)) return http_send_error(conn, lang, 500, "更新健康检查配置失败");
   // 配置变更广播（INCR route:version + PUBLISH），对齐 NestJS publishConfigChanged
   long ver = redis_incr(RK_PROXY_ROUTE_VERSION);
   char verbuf[32];
@@ -210,8 +211,8 @@ static enum MHD_Result do_health_check_one(struct MHD_Connection *conn, http_ctx
   if (err) return http_send_biz_error(conn, lang, err);
 
   bool found = false;
-  proxy_health_row_t p = db_proxy_health_get(id, &found);
-  if (!found) return http_send_error(conn, lang, 500, "代理不存在");
+  proxy_health_row_t p = db_proxy_health_get(proxy_tenant(ctx), id, &found);
+  if (!found) return http_send_biz_error(conn, lang, "NOT_FOUND");
 
   record_health_check(p.id, p.url);
   cJSON *result = make_health_result(p.url, false);
@@ -230,8 +231,8 @@ static enum MHD_Result do_quality_check(struct MHD_Connection *conn, http_ctx_t 
   if (err) return http_send_biz_error(conn, lang, err);
 
   bool found = false;
-  proxy_health_row_t p = db_proxy_health_get(id, &found);
-  if (!found) return http_send_error(conn, lang, 500, "代理不存在");
+  proxy_health_row_t p = db_proxy_health_get(proxy_tenant(ctx), id, &found);
+  if (!found) return http_send_biz_error(conn, lang, "NOT_FOUND");
 
   const char *targets[] = { "base_connectivity", "openai", "anthropic", "gemini", "codex" };
   cJSON *items = cJSON_CreateArray();
@@ -263,6 +264,9 @@ static enum MHD_Result do_quality_check(struct MHD_Connection *conn, http_ctx_t 
 // GET /proxy/:id/health-history（Redis List，新→旧），对齐 NestJS getHealthHistory（过滤无 time 的脏条目）
 static enum MHD_Result do_get_history(struct MHD_Connection *conn, http_ctx_t *ctx, long id) {
   const char *lang = ctx->accept_language;
+  bool found = false;
+  db_proxy_health_get(proxy_tenant(ctx), id, &found);
+  if (!found) return http_send_biz_error(conn, lang, "NOT_FOUND");
   char key[128];
   rk_proxy_health_history(key, sizeof(key), id);
   int n = 0;
@@ -288,6 +292,9 @@ static enum MHD_Result do_clear_history(struct MHD_Connection *conn, http_ctx_t 
   const char *perm = "biz:proxy:remove";
   const char *err = authz_require(ctx, &perm, 1, AUTHZ_OR);
   if (err) return http_send_biz_error(conn, lang, err);
+  bool found = false;
+  db_proxy_health_get(proxy_tenant(ctx), id, &found);
+  if (!found) return http_send_biz_error(conn, lang, "NOT_FOUND");
   char key[128];
   rk_proxy_health_history(key, sizeof(key), id);
   redis_del(key);
@@ -371,10 +378,8 @@ static void *proxy_health_cron_loop(void *arg) {
     if (cron_matches_minute(expr5, (time_t)(current_minute * 60 + 59), g_env.biz_timezone) &&
         last_minute != current_minute) {
       last_minute = current_minute;
-      // cronEnabled 门控（对齐 NestJS cronCheckAllProxies）
-      if (db_proxy_health_get_cron_enabled()) {
-        try_locked_check_all("cron");
-      }
+      // The scheduler selects each owner's enabled proxies with that owner's cron flag.
+      try_locked_check_all(-2, "cron");
     }
     sleep(60);
   }

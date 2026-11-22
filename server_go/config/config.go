@@ -23,16 +23,19 @@ type ClickHouseConfig struct {
 }
 
 type AppConfig struct {
-	Env         string `mapstructure:"env"`
-	Port        int    `mapstructure:"port"`
-	APIPrefix   string `mapstructure:"api_prefix"`
-	IsDemoEnv   bool   `mapstructure:"is_demo_env"`
-	IsOpenDoc   bool   `mapstructure:"is_open_doc"`
-	MonDiagPublicEnabled bool `mapstructure:"mon_diag_public_enabled"`
-	TokenPeriod int    `mapstructure:"token_period"`
-	DisableCron bool   `mapstructure:"disable_cron"`
-	JwtSecret   string `mapstructure:"jwt_secret"`
-	UploadPath  string `mapstructure:"upload_path"`
+	APIAccessLogEnable   bool   `mapstructure:"api_access_log_enable"`
+	AppRelease           string `mapstructure:"app_release"`
+	Env                  string `mapstructure:"env"`
+	GinDebug             bool   `mapstructure:"gin_debug"`
+	Port                 int    `mapstructure:"port"`
+	APIPrefix            string `mapstructure:"api_prefix"`
+	IsDemoEnv            bool   `mapstructure:"is_demo_env"`
+	IsOpenDoc            bool   `mapstructure:"is_open_doc"`
+	MonDiagPublicEnabled bool   `mapstructure:"mon_diag_public_enabled"`
+	TokenPeriod          int    `mapstructure:"token_period"`
+	DisableCron          bool   `mapstructure:"disable_cron"`
+	JwtSecret            string `mapstructure:"jwt_secret"`
+	UploadPath           string `mapstructure:"upload_path"`
 	// 业务时区：日志时间戳、业务时区时间字符串 ↔ UTC 转换均使用此值，DB 始终存 UTC
 	BizTimezone string `mapstructure:"biz_timezone"`
 	// 多租户总开关，默认开启；设 false 退化为单租户（全部归系统租户 0，不隔离）。对齐 NestJS TENANT_ENABLE
@@ -91,6 +94,9 @@ var configFileUsed string
 //	config.development.yaml   ← 默认
 //	config.production.yaml    ← APP_ENV=production ./server
 func Load() {
+	viper.SetDefault("app.api_access_log_enable", true)
+	_ = viper.BindEnv("app.api_access_log_enable", "API_ACCESS_LOG_ENABLE")
+	_ = viper.BindEnv("app.app_release", "APP_RELEASE")
 	env := os.Getenv("APP_ENV")
 	if env == "" {
 		env = "development"

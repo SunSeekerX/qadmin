@@ -24,6 +24,8 @@ qadmin:
   token-period: ${TOKEN_PERIOD:86400}
   # 多租户总开关，默认开启
   tenant-enable: ${TENANT_ENABLE:true}
+  # 显式开启后，才向第三方 HTTPS 服务发送用户公网 IP 查询地理位置
+  ip-location-enable: ${IP_LOCATION_ENABLE:false}
   # 演示环境（拦截写操作）
   demo-env: ${IS_DEMO_ENV:false}
   # 是否开 swagger（暂未接入 springdoc，占位）

@@ -1,6 +1,7 @@
 <template>
   <div class="app-container">
-    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch" label-width="68px">
+    <div class="table-toolbar">
+    <el-form :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="参数名称" prop="configName">
         <el-input
           v-model="queryParams.configName"
@@ -74,36 +75,9 @@
           >刷新缓存</el-button
         >
       </el-col>
-      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+      <right-toolbar @queryTable="getList"></right-toolbar>
     </el-row>
-
-    <el-table ref="tableRef" v-loading="loading" :data="configList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange">
-      <el-table-column type="selection" width="55" align="center" />
-      <el-table-column width="100" label="参数主键" align="center" prop="configId" />
-      <el-table-column width="160" label="参数名称" align="center" prop="configName" :show-overflow-tooltip="true" />
-      <el-table-column width="160" label="参数键名" align="center" prop="configKey" :show-overflow-tooltip="true" />
-      <el-table-column width="200" label="参数键值" align="center" prop="configValue" :show-overflow-tooltip="true" />
-      <el-table-column width="110" label="系统内置" align="center" prop="configType">
-        <template #default="scope">
-          <dict-tag :options="sys_yes_no" :value="scope.row.configType" />
-        </template>
-      </el-table-column>
-      <el-table-column width="200" label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
-      <el-table-column label="创建时间" align="center" prop="createTime" width="210">
-        <template #default="scope">
-          <span>{{ formatDateTime(scope.row.createTime) }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
-        <template #default="scope">
-          <!-- 操作列纯 HTML button + 整格委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
-          <div class="flex flex-wrap gap-1 justify-center" @click="onActionClick($event, scope.row)">
-            <button v-if="hasPermiOr(['system:config:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
-            <button v-if="hasPermiOr(['system:config:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
-          </div>
-        </template>
-      </el-table-column>
-    </el-table>
+    </div>
 
     <pagination
       v-show="total > 0"
@@ -113,6 +87,34 @@
       storage-key="system:config"
       @pagination="getList"
     />
+    <VirtualTable ref="tableRef" v-loading="loading" :data="configList" :height="tableMaxHeight" @selection-change="handleSelectionChange">
+      <VirtualTableColumn type="selection" width="55" align="center" />
+      <VirtualTableColumn width="100" label="参数主键" align="center" prop="configId" />
+      <VirtualTableColumn width="160" label="参数名称" align="center" prop="configName" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="160" label="参数键名" align="center" prop="configKey" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="200" label="参数键值" align="center" prop="configValue" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="110" label="系统内置" align="center" prop="configType">
+        <template #default="scope">
+          <dict-tag :options="sys_yes_no" :value="scope.row.configType" />
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn width="200" label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
+      <VirtualTableColumn label="创建时间" align="center" prop="createTime" width="210">
+        <template #default="scope">
+          <span>{{ formatDateTime(scope.row.createTime) }}</span>
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn width="200" label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'">
+        <template #default="scope">
+          <!-- 操作列纯 HTML button + 整格委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js -->
+          <div class="table-action-row" @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['system:config:edit'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="hasPermiOr(['system:config:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+          </div>
+        </template>
+      </VirtualTableColumn>
+    </VirtualTable>
+
 
     <!-- 添加或修改参数配置对话框 -->
     <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '500px'" append-to-body>
@@ -149,6 +151,8 @@
 </template>
 
 <script setup name="Config">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import * as config from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
@@ -156,8 +160,8 @@ import * as pagePref from '@/admin/libs/page_pref.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
 
 const { proxy } = getCurrentInstance()
 const { sys_yes_no } = proxy.useDict('sys_yes_no')
@@ -166,7 +170,7 @@ const tableMaxHeight = useTableMaxHeight(tableRef)
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 const { btn, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
@@ -186,7 +190,6 @@ const onActionClick = (event, row) => {
 const configList = ref([])
 const open = ref(false)
 const loading = ref(true)
-const showSearch = ref(true)
 const ids = ref([])
 const single = ref(true)
 const multiple = ref(true)
@@ -218,7 +221,7 @@ const getList = async () => {
   const response = await config.listConfig(proxy.addDateRange(queryParams.value, dateRange.value))
   loading.value = false
   if (!response) return
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetConfirm()
   configList.value = response.data.rows
   total.value = response.data.total

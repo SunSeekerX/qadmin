@@ -4,6 +4,16 @@
 
 import { env } from 'src/common/env'
 
+// Cross-runtime frontend telemetry state. Dirty hours/revision are retained until committed.
+export const FrontendObservabilityKeys = {
+  dirty: 'qadmin:monitor:frontend:dirty', revision: 'qadmin:monitor:frontend:revision',
+  lease: 'qadmin:monitor:frontend:lease', alertRound: 'qadmin:monitor:frontend:alert_round',
+  cleanupRound: 'qadmin:monitor:frontend:cleanup_round', retry: 'qadmin:monitor:frontend:retry',
+  rollupErrors: 'qadmin:monitor:frontend:rollup_errors', alertStates: 'qadmin:monitor:frontend:alert_states',
+} as const
+export const FrontendObservabilityRedisKeyTTL = { LEASE: 60, ALERT_ROUND: 86400, CLEANUP_ROUND: 172800, ROLLUP_ERRORS: 31 * 86400 } as const
+export const FrontendObservabilityRedisKeyLimits = { DIRTY_HOURS: 1024, GROUPS_PER_HOUR: 10000, ALERT_STATES: 10000 } as const
+
 // ========== Hash Field 类型定义 ==========
 
 // qadmin:admin:online:{userId} — Logininfor 实体 + deptName + tokenId
@@ -104,6 +114,12 @@ export const SysKeyPrefix = {
   webConfig: 'qadmin:sys:web_config',
   tableConfig: 'qadmin:sys:table_config',
 } as const
+
+export const GoMemoryKeys = {
+  configUpdatedChannel: 'qadmin:monitor:go_memory:config_updated',
+  configLock: 'qadmin:monitor:go_memory:config_lock',
+} as const
+export const GoMemoryRedisKeyTTL = { configLock: 30_000 } as const
 
 export const SysKeys = {
   // String: 配置值
@@ -260,3 +276,9 @@ export const cacheSet = (redis: Redis, key: string, value: string, ttlSec: numbe
 // 读路径回填（SET NX，防覆盖写路径刚 SET 的新值）
 export const cacheNxSet = (redis: Redis, key: string, value: string, ttlSec: number): Promise<unknown> =>
   redis.set(key, value, 'EX', ttlSec, 'NX')
+
+// API observability registry: config reload and acknowledged browser event replay.
+export const ObservabilityKeys = { clientThrottle: (ip: string) => `qadmin:observability:client_throttle:${ip}`, clientEvent: (hash: string) => `qadmin:observability:client_event:${hash}` } as const
+export const ObservabilityRedisKeyTTL = { CLIENT_EVENT: 8 * 86400 } as const
+export const ObservabilityRedisKeyLimits = { BATCH_EVENTS: 20 } as const
+export const ApiAccessKeys = { configUpdatedChannel: 'qadmin:monitor:api_access:config_updated' } as const

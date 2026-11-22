@@ -154,7 +154,7 @@ watch(searchPool, (list) => {
   font-size: 0 !important;
 
   .search-icon {
-    font-size: 18px;
+    font-size: var(--admin-navbar-icon-size);
     vertical-align: middle;
     cursor: pointer;
   }
@@ -166,7 +166,7 @@ watch(searchPool, (list) => {
     transition: width 0.2s;
     border-radius: 0;
     background: transparent;
-    font-size: 18px;
+    font-size: var(--admin-navbar-icon-size);
     vertical-align: middle;
 
     :deep(.el-input__inner) {
@@ -183,7 +183,7 @@ watch(searchPool, (list) => {
   &.show {
     .header-search-select {
       width: 210px;
-      margin-left: 10px;
+      margin-left: var(--admin-navbar-item-padding);
     }
   }
 }

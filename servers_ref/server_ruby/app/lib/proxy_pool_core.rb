@@ -57,6 +57,7 @@ module ProxyPoolCore
   def build_static_config(p, group_ids, transport_config)
     config = {
       'id' => p.id,
+      'tenantId' => p.tenant_id,
       'name' => p.name,
       'url' => p.url,
       'status' => p.status,
@@ -68,12 +69,16 @@ module ProxyPoolCore
       'hardConcurrencyLimit' => p.hard_concurrency_limit || 0
     }
     config['transportConfig'] = transport_config unless transport_config.nil?
+    config['expiresAtMs'] = (p.expires_at.to_f * 1000).to_i if p.expires_at
+    config['fallbackMode'] = p.fallback_mode || 'none'
+    config['backupProxyId'] = p.backup_proxy_id unless p.backup_proxy_id.nil?
+    config['expiryWarnDays'] = p.expiry_warn_days || 0
     config
   end
 
   # 分组 → Redis groups Hash 的 JSON 形状。对齐 NestJS groupCache 形状
   def build_group_config(g, transport_config)
-    config = { 'id' => g.id, 'name' => g.name, 'status' => g.status }
+    config = { 'id' => g.id, 'tenantId' => g.tenant_id, 'name' => g.name, 'status' => g.status }
     config['transportConfig'] = transport_config unless transport_config.nil?
     config
   end

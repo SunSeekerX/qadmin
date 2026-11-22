@@ -1635,6 +1635,24 @@ LOCK TABLES `sys_user_role` WRITE;
 INSERT INTO `sys_user_role` VALUES (1,1),(2,2),(3,2),(4,3),(5,2),(6,1);
 /*!40000 ALTER TABLE `sys_user_role` ENABLE KEYS */;
 UNLOCK TABLES;
+-- 代理池按租户隔离；上面的演示种子统一归系统租户 0。
+-- 本段属于全量初始化，随建表和种子一次执行，不用于运行时迁移。
+ALTER TABLE `biz_proxy`
+  ADD COLUMN `tenant_id` int NOT NULL DEFAULT '0' COMMENT '租户编号',
+  ADD KEY `idx_proxy_tenant` (`tenant_id`,`id`);
+ALTER TABLE `biz_proxy_group`
+  ADD COLUMN `tenant_id` int NOT NULL DEFAULT '0' COMMENT '租户编号',
+  ADD KEY `idx_proxy_group_tenant` (`tenant_id`,`sort`,`id`);
+ALTER TABLE `biz_proxy_group_rel`
+  ADD COLUMN `tenant_id` int NOT NULL DEFAULT '0' COMMENT '租户编号',
+  ADD KEY `idx_proxy_group_rel_tenant` (`tenant_id`,`proxy_id`);
+ALTER TABLE `biz_proxy_config`
+  ADD COLUMN `tenant_id` int NOT NULL DEFAULT '0' COMMENT '租户编号',
+  DROP INDEX `uk_config_key`,
+  ADD UNIQUE KEY `uk_config_key` (`tenant_id`,`config_key`);
+ALTER TABLE `biz_tls_fingerprint_profile`
+  ADD COLUMN `tenant_id` int NOT NULL DEFAULT '0' COMMENT '租户编号',
+  ADD KEY `idx_tls_profile_tenant` (`tenant_id`,`id`);
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
 
 /*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
@@ -1644,4 +1662,74 @@ UNLOCK TABLES;
 /*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
+
+
+-- API access/error observability.
+-- API 访问监控配置独立存储,与 Relay 无依赖;主键固定为 1.
+CREATE TABLE IF NOT EXISTS `mon_api_access_config` (
+  `id` TINYINT UNSIGNED NOT NULL,
+  `value` TEXT NOT NULL,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `create_by` VARCHAR(30) NOT NULL DEFAULT '',
+  `update_by` VARCHAR(30) NOT NULL DEFAULT '',
+  `remark` VARCHAR(255) NOT NULL DEFAULT '',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 日志监控归属系统监控目录;权限与历史日志入口相互独立.
+INSERT INTO `sys_menu` (`menu_name`,`order_num`,`path`,`component`,`menu_type`,`perms`,`icon`,`parent_menu_id`,`mpath`,`create_time`,`update_time`)
+SELECT 'API 访问日志',35,'api_access','monitor/api_access/index','C','monitor:api_access:list','log',`parent_menu_id`,'',UTC_TIMESTAMP(),UTC_TIMESTAMP()
+FROM (SELECT `menu_id` AS `parent_menu_id` FROM `sys_menu` WHERE `menu_type`='M' AND `path`='monitor' ORDER BY `menu_id` LIMIT 1) AS `monitor_parent`
+WHERE NOT EXISTS (SELECT 1 FROM `sys_menu` WHERE `component`='monitor/api_access/index');
+UPDATE `sys_menu` AS `child` LEFT JOIN `sys_menu` AS `parent` ON `parent`.`menu_id`=`child`.`parent_menu_id`
+SET `child`.`mpath`=CONCAT(COALESCE(`parent`.`mpath`,''),`child`.`menu_id`,'.')
+WHERE `child`.`component`='monitor/api_access/index' AND `child`.`mpath`='';
+INSERT INTO `sys_menu` (`menu_name`,`order_num`,`path`,`menu_type`,`perms`,`parent_menu_id`,`mpath`,`create_time`,`update_time`)
+SELECT 'API 访问日志管理',1,'','F','monitor:api_access:edit',`menu_id`,'',UTC_TIMESTAMP(),UTC_TIMESTAMP() FROM `sys_menu` AS `page`
+WHERE `component`='monitor/api_access/index' AND NOT EXISTS (SELECT 1 FROM `sys_menu` WHERE `perms`='monitor:api_access:edit');
+UPDATE `sys_menu` AS `child` JOIN `sys_menu` AS `parent` ON `parent`.`menu_id`=`child`.`parent_menu_id`
+SET `child`.`mpath`=CONCAT(`parent`.`mpath`,`child`.`menu_id`,'.') WHERE `child`.`perms`='monitor:api_access:edit' AND `child`.`mpath`='';
+INSERT INTO `sys_menu` (`menu_name`,`order_num`,`path`,`component`,`menu_type`,`perms`,`icon`,`parent_menu_id`,`mpath`,`create_time`,`update_time`)
+SELECT '错误日志',36,'observability_errors','monitor/observability_errors/index','C','monitor:errors:list','log',`parent_menu_id`,'',UTC_TIMESTAMP(),UTC_TIMESTAMP()
+FROM (SELECT `menu_id` AS `parent_menu_id` FROM `sys_menu` WHERE `menu_type`='M' AND `path`='monitor' ORDER BY `menu_id` LIMIT 1) AS `monitor_parent`
+WHERE NOT EXISTS (SELECT 1 FROM `sys_menu` WHERE `component`='monitor/observability_errors/index');
+UPDATE `sys_menu` AS `child` LEFT JOIN `sys_menu` AS `parent` ON `parent`.`menu_id`=`child`.`parent_menu_id`
+SET `child`.`mpath`=CONCAT(COALESCE(`parent`.`mpath`,''),`child`.`menu_id`,'.')
+WHERE `child`.`component`='monitor/observability_errors/index' AND `child`.`mpath`='';
+INSERT INTO `sys_menu` (`menu_name`,`order_num`,`path`,`menu_type`,`perms`,`parent_menu_id`,`mpath`,`create_time`,`update_time`)
+SELECT '错误日志管理',1,'','F','monitor:errors:edit',`menu_id`,'',UTC_TIMESTAMP(),UTC_TIMESTAMP() FROM `sys_menu` AS `page`
+WHERE `component`='monitor/observability_errors/index' AND NOT EXISTS (SELECT 1 FROM `sys_menu` WHERE `perms`='monitor:errors:edit');
+UPDATE `sys_menu` AS `child` JOIN `sys_menu` AS `parent` ON `parent`.`menu_id`=`child`.`parent_menu_id`
+SET `child`.`mpath`=CONCAT(`parent`.`mpath`,`child`.`menu_id`,'.') WHERE `child`.`perms`='monitor:errors:edit' AND `child`.`mpath`='';
+
+-- Browser performance configuration and durable alert state are platform-only, not tenant business data.
+CREATE TABLE IF NOT EXISTS `mon_frontend_config` (
+ `id` tinyint unsigned NOT NULL,
+ `config` json NOT NULL,
+ `create_time` datetime DEFAULT NULL COMMENT '创建时间',
+ `update_time` datetime DEFAULT NULL COMMENT '更新时间',
+ `create_by` varchar(30) NOT NULL DEFAULT '' COMMENT '创建人',
+ `update_by` varchar(30) NOT NULL DEFAULT '' COMMENT '更新人',
+ `remark` varchar(255) NOT NULL DEFAULT '' COMMENT '备注',
+ PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+CREATE TABLE IF NOT EXISTS `mon_frontend_alert` (
+ `id` varchar(32) NOT NULL,
+ `state` varchar(16) NOT NULL,
+ `payload` json NOT NULL,
+ `updated_at` datetime NOT NULL,
+ PRIMARY KEY (`id`),
+ KEY `idx_frontend_alert_updated` (`updated_at`,`id`),
+ KEY `idx_frontend_alert_state_updated` (`state`,`updated_at`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+INSERT INTO `sys_menu` (`menu_name`,`parent_menu_id`,`order_num`,`path`,`component`,`is_frame`,`menu_type`,`visible`,`status`,`perms`,`icon`,`create_by`,`create_time`,`remark`)
+SELECT '前端性能',2,15,'/admin/frontend_performance','monitor/frontend_performance/index',1,'C','0','0','monitor:frontend:list','lucide:activity','system',UTC_TIMESTAMP(),'平台前端性能监控'
+WHERE NOT EXISTS (SELECT 1 FROM `sys_menu` WHERE `perms`='monitor:frontend:list');
+UPDATE `sys_menu` SET `mpath`=CONCAT('2.',`menu_id`,'.') WHERE `perms`='monitor:frontend:list';
+INSERT INTO `sys_menu` (`menu_name`,`parent_menu_id`,`order_num`,`path`,`component`,`is_frame`,`menu_type`,`visible`,`status`,`perms`,`icon`,`create_by`,`create_time`)
+SELECT '配置前端监控',`parent`.`menu_id`,1,'','',1,'F','0','0','monitor:frontend:edit','#','system',UTC_TIMESTAMP()
+FROM `sys_menu` AS `parent` WHERE `parent`.`perms`='monitor:frontend:list'
+AND NOT EXISTS (SELECT 1 FROM `sys_menu` WHERE `perms`='monitor:frontend:edit') LIMIT 1;
+UPDATE `sys_menu` SET `mpath`=CONCAT('2.',`parent_menu_id`,'.',`menu_id`,'.') WHERE `perms`='monitor:frontend:edit';
 

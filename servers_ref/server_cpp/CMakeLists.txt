@@ -1,5 +1,13 @@
 cmake_minimum_required(VERSION 3.16)
-project(qadmin_cpp CXX)
+project(qadmin_cpp C CXX)
+set(CMAKE_C_STANDARD 11)
+find_package(CURL REQUIRED)
+find_path(CJSON_INCLUDE_DIR cjson/cJSON.h REQUIRED)
+find_library(CJSON_LIBRARY NAMES cjson REQUIRED)
+find_path(HIREDIS_INCLUDE_DIR hiredis/hiredis.h REQUIRED)
+find_library(HIREDIS_LIBRARY NAMES hiredis REQUIRED)
+find_path(MYSQL_INCLUDE_DIR mysql/mysql.h REQUIRED)
+find_library(MYSQL_LIBRARY NAMES mysqlclient mariadb libmariadb REQUIRED)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -35,6 +43,7 @@ endif()
 file(GLOB_RECURSE SRC
   ${CMAKE_CURRENT_SOURCE_DIR}/main.cc
   ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cc
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/modules/monitor/frontend_native.c
 )
 
 add_executable(${PROJECT_NAME} ${SRC})
@@ -43,9 +52,11 @@ target_include_directories(${PROJECT_NAME} PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src
   ${BCRYPT_INCLUDE_DIR}
   ${XLS_INCLUDE_DIR}
+  ${CJSON_INCLUDE_DIR} ${HIREDIS_INCLUDE_DIR} ${MYSQL_INCLUDE_DIR}
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE Drogon::Drogon ${BCRYPT_LIB} ${XLS_LIB} OpenSSL::Crypto OpenSSL::SSL ZLIB::ZLIB)
+target_link_libraries(${PROJECT_NAME} PRIVATE CURL::libcurl ${CJSON_LIBRARY} ${HIREDIS_LIBRARY} ${MYSQL_LIBRARY})
 
 if(TARGET jwt-cpp::jwt-cpp)
   target_link_libraries(${PROJECT_NAME} PRIVATE jwt-cpp::jwt-cpp)

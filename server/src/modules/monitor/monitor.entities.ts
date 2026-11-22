@@ -3,10 +3,29 @@
 
 import { Type } from 'class-transformer'
 import { IsNumber, IsOptional, IsString } from 'class-validator'
-import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm'
+import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, PrimaryGeneratedColumn } from 'typeorm'
 
 import { BaseEntity } from 'src/common/base_entity'
 import { Excel } from 'src/modules/common/excel.decorator'
+import type { FrontendConfig } from './frontend_observability_rules'
+import type { AlertRow } from './frontend_observability.service'
+
+// Platform monitoring controls are intentionally not TenantBaseEntity.
+@Entity({ name: 'mon_frontend_config' })
+export class MonFrontendConfig extends BaseEntity {
+  @PrimaryColumn({ type: 'tinyint', unsigned: true }) id: number
+  @Column({ type: 'json' }) config: FrontendConfig
+}
+
+@Entity({ name: 'mon_frontend_alert' })
+@Index('idx_frontend_alert_updated', ['updatedAt', 'id'])
+@Index('idx_frontend_alert_state_updated', ['state', 'updatedAt', 'id'])
+export class MonFrontendAlert {
+  @PrimaryColumn({ type: 'varchar', length: 32 }) id: string
+  @Column({ type: 'varchar', length: 16 }) state: string
+  @Column({ type: 'json' }) payload: AlertRow
+  @Column({ name: 'updated_at', type: 'datetime' }) updatedAt: Date
+}
 
 // ========== MonJob ==========
 

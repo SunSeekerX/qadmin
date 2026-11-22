@@ -50,6 +50,7 @@ enum TlsFingerprintKeys {
 enum ProxyStressKeys {
     // Hash: { status, ticket, createdAt, proxyId, mode, result?, error? } — 任务元数据，任何 worker 可读
     static func task(_ taskId: String) -> String { "qadmin:proxy:stress:task:\(taskId)" }
+    static func tenantTasks(_ tenantId: Int) -> String { "qadmin:proxy:stress:tenant:\(tenantId):tasks" }
     // Pub/Sub channel: 进度快照广播，SSE 订阅用
     static func progressChannel(_ taskId: String) -> String { "qadmin:proxy:stress:progress:\(taskId)" }
     // Pub/Sub channel: 跨 worker 停止信号，运行任务的 worker 订阅

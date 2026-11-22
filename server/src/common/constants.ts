@@ -23,3 +23,5 @@ export const TENANT_IGNORE_KEY = 'common:tenantIgnore'
 
 /* 防止重复提交 */
 export const REOEATSUBMIT_METADATA = 'common:repeatSubmit'
+
+export const WORKER_ID = `${process.pid}_nestjs`

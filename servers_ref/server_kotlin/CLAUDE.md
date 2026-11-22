@@ -23,7 +23,7 @@ Kotlin 版系统管理后台后端（qadmin 第四套同构基座）。Spring Bo
 - 禁外键/禁 ORM 关系：多对多走 modules/system/RelationMapper（程序关联，中间表 sys_user_role/sys_role_menu/sys_role_dept/sys_user_post，列 snake_case）。表名逐字对齐 init.sql 的 sys_/mon_ 前缀（实体 @TableName("sys_user") 等）。
 - 密码 Crypto.hashBcrypt(明文) / Crypto.checkBcrypt(明文,hash) = bcrypt，与各端共用 sys_user 表，salt 列留空。
 - 启动禁 DDL/种子（交给共享 init.sql）。Cron 抢锁用与 NestJS/Rust 相同锁 key 字面量保证全局只跑一次。
-- 不自行编译/构建（多窗口并行）；需要装依赖告知用户（Gradle 依赖可直接改 build.gradle.kts，由用户构建）。
+- 本地依赖安装、编译、构建和测试遵循根 AGENTS.md“Windows 宿主机开发验证偏好”：直接使用 Windows 宿主机 JDK/Gradle 与 Windows 依赖、缓存，所需工具及依赖可在宿主机安装后执行。
 
 ## 共存契约
 

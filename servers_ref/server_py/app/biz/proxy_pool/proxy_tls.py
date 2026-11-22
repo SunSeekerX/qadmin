@@ -8,11 +8,14 @@ import ssl
 from sqlalchemy import select
 
 from app.core.redis_keys import TlsFingerprintKeys
+from app.core import tenant_context
+from app.common.error_code import biz_error
 from app.infra.redis import redis
 from app.libs import utc_now
 from app.log import get_logger
 
 from app.biz.proxy_pool.proxy_entities import TlsFingerprintProfile
+from app.biz.proxy_pool.proxy_tenant import scoped, require_owned
 
 logger = get_logger("proxy_pool")
 
@@ -20,6 +23,7 @@ logger = get_logger("proxy_pool")
 def _to_dict(row: TlsFingerprintProfile) -> dict:
     return {
         "id": row.id,
+        "tenantId": row.tenant_id,
         "name": row.name,
         "description": row.description,
         "ciphers": row.ciphers,
@@ -60,18 +64,19 @@ async def _notify_changed() -> None:
 
 
 async def find_all(db) -> list[dict]:
-    rows = (await db.execute(select(TlsFingerprintProfile).order_by(TlsFingerprintProfile.sort.asc(), TlsFingerprintProfile.id.asc()))).scalars().all()
+    rows = (await db.execute(scoped(select(TlsFingerprintProfile).order_by(TlsFingerprintProfile.sort.asc(), TlsFingerprintProfile.id.asc()), TlsFingerprintProfile, shared_builtin=True))).scalars().all()
     return [_to_dict(r) for r in rows]
 
 
 async def find_by_id(db, profile_id: int) -> dict | None:
-    row = (await db.execute(select(TlsFingerprintProfile).where(TlsFingerprintProfile.id == profile_id))).scalar_one_or_none()
+    row = (await db.execute(scoped(select(TlsFingerprintProfile).where(TlsFingerprintProfile.id == profile_id), TlsFingerprintProfile, shared_builtin=True))).scalar_one_or_none()
     return _to_dict(row) if row is not None else None
 
 
 async def create(db, dto: dict) -> dict:
     now = utc_now()
     row = TlsFingerprintProfile(
+        tenant_id=tenant_context.get_required_tenant_id(),
         name=dto["name"],
         description=dto.get("description"),
         ciphers=dto.get("ciphers"),
@@ -93,9 +98,7 @@ async def create(db, dto: dict) -> dict:
 
 
 async def update(db, profile_id: int, dto: dict) -> dict:
-    row = (await db.execute(select(TlsFingerprintProfile).where(TlsFingerprintProfile.id == profile_id))).scalar_one_or_none()
-    if row is None:
-        return {"success": True}
+    row = await require_owned(db, TlsFingerprintProfile, profile_id)
     mapping = {
         "name": "name", "description": "description", "ciphers": "ciphers",
         "ecdhCurve": "ecdh_curve", "sigalgs": "sigalgs", "alpnProtocols": "alpn_protocols",
@@ -111,12 +114,12 @@ async def update(db, profile_id: int, dto: dict) -> dict:
 
 
 async def remove(db, profile_id: int) -> dict:
-    row = (await db.execute(select(TlsFingerprintProfile).where(TlsFingerprintProfile.id == profile_id))).scalar_one_or_none()
-    if row is None:
-        raise ValueError("配置不存在")
+    row = await require_owned(db, TlsFingerprintProfile, profile_id)
+    if row.is_builtin == 1:
+        raise biz_error("FORBIDDEN")
     from sqlalchemy import delete
 
-    await db.execute(delete(TlsFingerprintProfile).where(TlsFingerprintProfile.id == profile_id))
+    await db.execute(scoped(delete(TlsFingerprintProfile).where(TlsFingerprintProfile.id == profile_id), TlsFingerprintProfile))
     await _notify_changed()
     return {"success": True}
 
@@ -162,7 +165,7 @@ def _tls_connect_sync(host: str, port: int, profile: dict | None) -> dict:
 async def test_profile(db, host: str, port: int, profile_id: int | None) -> dict:
     profile = None
     if profile_id and profile_id > 0:
-        profile = await find_by_id(db, profile_id)
+        profile = _to_dict(await require_owned(db, TlsFingerprintProfile, profile_id, shared_builtin=True))
     try:
         return await asyncio.to_thread(_tls_connect_sync, host, port, profile)
     except (TimeoutError, OSError) as e:

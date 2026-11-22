@@ -15,12 +15,14 @@ use qadmin_core::redis_keys;
 use qadmin_core::response::{ApiResponse, PageData};
 use qadmin_core::time_utils;
 use qadmin_infra::app_state::AppState;
+use qadmin_mod_base_tenant::tenant_context;
 
 use std::sync::Arc;
 
 use crate::entities::biz_tls_fingerprint_profile;
 use crate::proxy_pool_sync::ProxyPoolState;
 use crate::proxy_dto::*;
+use crate::proxy_service::{tenant_filter, config_filter, tls_read_filter, validate_transport_profile};
 
 type TlsProfileModel = biz_tls_fingerprint_profile::Model;
 
@@ -31,6 +33,7 @@ pub async fn list(
   State(state): State<AppState>,
 ) -> AppResult<ApiResponse<PageData<TlsProfileModel>>> {
   let profiles = biz_tls_fingerprint_profile::Entity::find()
+    .filter(tls_read_filter())
     .order_by_asc(biz_tls_fingerprint_profile::Column::Sort)
     .order_by_asc(biz_tls_fingerprint_profile::Column::Id)
     .all(&state.db_admin)
@@ -46,10 +49,11 @@ pub async fn get_by_id(
   Path(id): Path<i32>,
 ) -> AppResult<ApiResponse<TlsProfileModel>> {
   let profile = biz_tls_fingerprint_profile::Entity::find_by_id(id)
+    .filter(tls_read_filter())
     .one(&state.db_admin)
     .await
     .db_err()?
-    .ok_or_else(|| AppError::NotFound(format!("TLS 配置 {id} 不存在")))?;
+    .ok_or_else(|| qadmin_core::i18n::biz("NOT_FOUND", None))?;
   Ok(ApiResponse::success(profile))
 }
 
@@ -67,6 +71,7 @@ pub async fn create(
   let now = time_utils::now_utc();
 
   let model = biz_tls_fingerprint_profile::ActiveModel {
+    tenant_id: Set(tenant_context::tenant_for_insert()),
     name: Set(body.name),
     description: Set(body.description),
     ciphers: Set(body.ciphers),
@@ -116,10 +121,11 @@ pub async fn update(
   Json(body): Json<UpdateTlsProfileBody>,
 ) -> AppResult<ApiResponse<serde_json::Value>> {
   let profile = biz_tls_fingerprint_profile::Entity::find_by_id(id)
+    .filter(tenant_filter(biz_tls_fingerprint_profile::Column::TenantId))
     .one(&state.db_admin)
     .await
     .db_err()?
-    .ok_or_else(|| AppError::NotFound(format!("TLS 配置 {id} 不存在")))?;
+    .ok_or_else(|| qadmin_core::i18n::biz("NOT_FOUND", None))?;
 
   let update_by = get_user_name(&state, user.user_id).await;
   let now = time_utils::now_utc();
@@ -200,7 +206,14 @@ pub async fn delete(
   State(state): State<AppState>,
   Path(id): Path<i32>,
 ) -> AppResult<ApiResponse<serde_json::Value>> {
-  biz_tls_fingerprint_profile::Entity::delete_by_id(id)
+  let profile = biz_tls_fingerprint_profile::Entity::find_by_id(id)
+    .filter(tenant_filter(biz_tls_fingerprint_profile::Column::TenantId))
+    .one(&state.db_admin).await.db_err()?
+    .ok_or_else(|| qadmin_core::i18n::biz("NOT_FOUND", None))?;
+  if profile.is_builtin == 1 { return Err(AppError::Forbidden("内置 TLS 配置不可删除".into())); }
+  biz_tls_fingerprint_profile::Entity::delete_many()
+    .filter(biz_tls_fingerprint_profile::Column::Id.eq(id))
+    .filter(tenant_filter(biz_tls_fingerprint_profile::Column::TenantId))
     .exec(&state.db_admin)
     .await
     .db_err()?;
@@ -269,6 +282,7 @@ pub async fn get_transport_config(
   use crate::entities::biz_proxy_config;
 
   let row = biz_proxy_config::Entity::find()
+    .filter(config_filter())
     .filter(biz_proxy_config::Column::ConfigKey.eq("transport"))
     .one(&state.db_admin)
     .await
@@ -298,6 +312,7 @@ pub async fn update_transport_config(
 
   let mut config_json = {
     let row = biz_proxy_config::Entity::find()
+      .filter(config_filter())
       .filter(biz_proxy_config::Column::ConfigKey.eq("transport"))
       .one(&state.db_admin)
       .await
@@ -325,9 +340,11 @@ pub async fn update_transport_config(
   set_transport_field(&mut config_json, "maxCachedSessions", body.max_cached_sessions);
   set_transport_field(&mut config_json, "tlsFingerprintProfileId", body.tls_fingerprint_profile_id);
   let config = serde_json::from_value::<TransportConfig>(config_json.clone()).unwrap_or_default();
+  validate_transport_profile(&state, Some(&config_json)).await?;
   let now = time_utils::now_utc();
 
   let existing = biz_proxy_config::Entity::find()
+    .filter(config_filter())
     .filter(biz_proxy_config::Column::ConfigKey.eq("transport"))
     .one(&state.db_admin)
     .await
@@ -342,6 +359,7 @@ pub async fn update_transport_config(
     }
     None => {
       let model = biz_proxy_config::ActiveModel {
+        tenant_id: Set(tenant_context::tenant_for_insert()),
         config_key: Set("transport".to_string()),
         config_value: Set(None),
         description: Set(Some("传输层配置".to_string())),

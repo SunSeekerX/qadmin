@@ -74,6 +74,7 @@ class ProxyPoolCore
     {
         $config = [
             'id' => (int) $row->id,
+            'tenantId' => (int) $row->tenant_id,
             'name' => $row->name,
             'url' => $row->url,
             'status' => (int) $row->status,
@@ -105,6 +106,7 @@ class ProxyPoolCore
     {
         $cache = [
             'id' => (int) $row->id,
+            'tenantId' => (int) $row->tenant_id,
             'name' => $row->name,
             'status' => (int) $row->status,
         ];

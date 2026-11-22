@@ -12,6 +12,10 @@ static int match(http_ctx_t *ctx, const char *method, const char *path) {
 enum MHD_Result router_dispatch(struct MHD_Connection *conn, http_ctx_t *ctx) {
   const char *lang = ctx->accept_language;
 
+  bool frontend_matched=false;
+  enum MHD_Result frontend_result=register_frontend_routes(conn,ctx,&frontend_matched);
+  if(frontend_matched)return frontend_result;
+
   // ===== 公开端点 =====
   if (match(ctx, "POST", "/login")) return handle_login(conn, ctx);
   if (match(ctx, "POST", "/logout")) return handle_logout(conn, ctx);

@@ -5,6 +5,7 @@ import { DateTime, luxonFrom } from './libs'
 
 // Env
 export const env = {
+ appRelease: process.env.APP_RELEASE || "",
   appEnv: process.env.APP_ENV,
   isDev: process.env.APP_ENV === 'development',
   serverPort: parseInt(process.env.SERVER_PORT || '3456', 10),
@@ -29,10 +30,14 @@ export const env = {
   requestTrace: process.env.REQUEST_TRACE === 'true',
   // WebSocket 网关开关（WEBSOCKET_ENABLE=true 启用）
   websocketEnable: process.env.WEBSOCKET_ENABLE === 'true',
+  // 第三方 IP 地理定位：显式开启才向 HTTPS 服务发送用户公网 IP
+  ipLocationEnable: process.env.IP_LOCATION_ENABLE === 'true',
 
   // CORS 允许的 Origin 列表（逗号分隔）。dev 默认反射任意 Origin 便于本地联调；
   // 非 dev 必须显式配置 CORS_ORIGINS，未配置则不放行任何跨域 Origin（仅同源可用）
   corsOrigins: (process.env.CORS_ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean),
+  // Only these reverse proxies may supply the browser-facing HTTPS protocol/address.
+  trustedProxyRanges: (process.env.TRUSTED_PROXY_RANGES || 'loopback').split(',').map(value => value.trim()).filter(Boolean),
 
   // i18n 国际化：默认按 Accept-Language 协商语言
   // I18N_ENABLED=false 关闭协商，固定用 i18nDefaultLang（只服务中国大陆时设 false 即全程中文）

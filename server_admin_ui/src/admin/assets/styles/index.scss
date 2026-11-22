@@ -1,3 +1,4 @@
+@use './monitor_tables.scss';
 @use './variables.module' as *;
 @use './mixin' as *;
 @use './transition';
@@ -6,6 +7,7 @@
 @use './btn';
 @use './utils';
 @use './table_ctrl'; // 表格多选/展开+ID 统一控件
+@use './table_actions';
 @use './dark'; // token 系统入口
 
 body {
@@ -136,6 +138,15 @@ div:focus {
     clear: both;
     font-size: 0;
   }
+}
+
+html[data-admin-theme] .admin-business-nav {
+  width: var(--admin-business-nav-width);
+  min-width: min(var(--admin-business-nav-min-width), var(--admin-sidebar-width), calc(100vw - 32px));
+  max-width: min(var(--admin-business-nav-max-width), calc(100vw - 32px));
+  flex-shrink: 0;
+  overflow-x: hidden;
+  white-space: nowrap;
 }
 
 html[data-admin-theme] aside {

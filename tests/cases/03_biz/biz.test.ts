@@ -1,4 +1,4 @@
-// 业务模块契约测试（本地无外部依赖）：nav/i18n/api_log/sensitive_word/notify/tenant/proxy_pool 等
+// 业务示例与跨基础/业务边界契约：nav/isay/proxy_pool。
 import { runContractCases } from '@/lib/contract_runner'
 
 import { BIZ_CONTRACTS } from '@/contracts/registry'

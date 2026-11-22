@@ -32,7 +32,7 @@ bool db_user_name_exists(const char *user_name, long tenant_id, long exclude_use
 
 // 单用户详情（含 deptId/postIds/roleIds/posts/roles），返回 ResSysUserInfoDto 形态 data JSON；调用方 free
 // posts/roles 为全量下拉列表；user 含其已选 deptId/postIds/roleIds
-char *db_user_info_json(long user_id, long tenant_id);
+char *db_user_info_json(long user_id, long tenant_id, const char *data_scope_sql);
 
 // 新增用户表单选项：{ posts:[全量岗位], roles:[全量角色] }（对齐 getPostAndRole）；调用方 free
 char *db_user_options_json(long tenant_id);

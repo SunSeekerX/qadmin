@@ -3,6 +3,7 @@ import Vapor
 // 路由注册。所有业务端点挂在 API_GLOBAL_PREFIX 下（与 NestJS 部署一致）。
 // 根路径健康检查免前缀、免鉴权。
 func routes(_ app: Application) throws {
+    if Env.shared.frontendFixtureEnabled { try FrontendPerformanceFixture.routes(app); return }
     let jwt = JWTHelper()
 
     // 根健康检查
@@ -28,6 +29,7 @@ func routes(_ app: Application) throws {
 
     // AI 诊断公开通道（monitor/diag/*）：持 X-Diag-Key 免登录，内部自校验（MON_DIAG_PUBLIC_ENABLED 开关）
     try group.register(collection: MonDiagController())
+    group.on(.POST,"monitor","frontend","events",body:.collect(maxSize:"64kb"),use:FrontendPerformanceController.ingest)
 
     // 社交登录：含公开端点（authorize-url/login）+ 受保护端点（bind/client 等），内部自管 JWTGuard
     try group.register(collection: SocialController(jwt: jwt))
@@ -78,6 +80,7 @@ func routes(_ app: Application) throws {
     try protected.register(collection: MonClickHouseController())
     try protected.register(collection: MonDiagnosticsController())
     try protected.register(collection: MonResourceController())
+    try protected.register(collection: FrontendPerformanceController())
 
     // 批次5 tool/gen 代码生成器 + infra（api_log 访问/错误日志 + file 文件存储）：登录 + 各端点权限串
     try protected.register(collection: GenController())

@@ -28,7 +28,8 @@
       </el-col>
       <!--用户数据-->
       <el-col :span="20" :xs="24">
-        <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch" label-width="68px">
+        <div class="table-toolbar">
+        <el-form :model="queryParams" ref="queryRef" :inline="true">
           <el-form-item label="用户名称" prop="userName">
             <el-input
               v-model="queryParams.userName"
@@ -102,70 +103,10 @@
               >导出</el-button
             >
           </el-col>
-          <right-toolbar v-model:showSearch="showSearch" @queryTable="getList" :columns="columns"></right-toolbar>
+          <right-toolbar @queryTable="getList" :columns="columns"></right-toolbar>
         </el-row>
+        </div>
 
-        <el-table ref="tableRef" v-loading="loading" :data="userList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange">
-          <el-table-column type="selection" width="50" align="center" />
-          <el-table-column width="100" label="用户编号" align="center" key="userId" prop="userId" v-if="columns[0].visible" />
-          <el-table-column width="160"
-            label="用户名称"
-            align="center"
-            key="userName"
-            prop="userName"
-            v-if="columns[1].visible"
-            :show-overflow-tooltip="true"
-          />
-          <el-table-column width="160"
-            label="用户昵称"
-            align="center"
-            key="nickName"
-            prop="nickName"
-            v-if="columns[2].visible"
-            :show-overflow-tooltip="true"
-          />
-          <el-table-column width="140"
-            label="部门"
-            align="center"
-            key="deptName"
-            prop="dept.deptName"
-            v-if="columns[3].visible"
-            :show-overflow-tooltip="true"
-          />
-          <el-table-column
-            label="手机号码"
-            align="center"
-            key="phonenumber"
-            prop="phonenumber"
-            v-if="columns[4].visible"
-            width="130"
-          />
-          <el-table-column width="110" label="状态" align="center" key="status" v-if="columns[5].visible">
-            <template #default="scope">
-              <el-switch
-                v-model="scope.row.status"
-                active-value="0"
-                inactive-value="1"
-                @change="handleStatusChange(scope.row)"
-              ></el-switch>
-            </template>
-          </el-table-column>
-          <el-table-column label="创建时间" align="center" prop="createTime" v-if="columns[6].visible" width="210">
-            <template #default="scope">
-              <span>{{ formatDateTime(scope.row.createTime) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column width="250" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
-            <template #default="scope">
-              <div @click="onActionClick($event, scope.row)">
-                <button v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
-                <button v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
-                <button v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:resetPwd'])" type="button" :class="btn({ type: 'info' })" data-act="resetPwd"><el-icon><Key /></el-icon><span>重置密码</span></button>
-                <button v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:edit'])" type="button" :class="btn({ type: 'info' })" data-act="authRole"><el-icon><CircleCheck /></el-icon><span>分配角色</span></button>
-              </div>
-            </template>
-          </el-table-column>
-        </el-table>
         <pagination
           v-show="total > 0"
           :total="total"
@@ -174,6 +115,67 @@
           storage-key="system:user"
           @pagination="getList"
         />
+        <VirtualTable ref="tableRef" v-loading="loading" :data="userList" :height="tableMaxHeight" @selection-change="handleSelectionChange">
+          <VirtualTableColumn type="selection" width="50" align="center" />
+          <VirtualTableColumn width="100" label="用户编号" align="center" key="userId" prop="userId" v-if="columns[0].visible" />
+          <VirtualTableColumn width="160"
+            label="用户名称"
+            align="center"
+            key="userName"
+            prop="userName"
+            v-if="columns[1].visible"
+            :show-overflow-tooltip="true"
+          />
+          <VirtualTableColumn width="160"
+            label="用户昵称"
+            align="center"
+            key="nickName"
+            prop="nickName"
+            v-if="columns[2].visible"
+            :show-overflow-tooltip="true"
+          />
+          <VirtualTableColumn width="140"
+            label="部门"
+            align="center"
+            key="deptName"
+            prop="dept.deptName"
+            v-if="columns[3].visible"
+            :show-overflow-tooltip="true"
+          />
+          <VirtualTableColumn
+            label="手机号码"
+            align="center"
+            key="phonenumber"
+            prop="phonenumber"
+            v-if="columns[4].visible"
+            width="130"
+          />
+          <VirtualTableColumn width="110" label="状态" align="center" key="status" v-if="columns[5].visible">
+            <template #default="scope">
+              <el-switch
+                v-model="scope.row.status"
+                active-value="0"
+                inactive-value="1"
+                @change="handleStatusChange(scope.row)"
+              ></el-switch>
+            </template>
+          </VirtualTableColumn>
+          <VirtualTableColumn label="创建时间" align="center" prop="createTime" v-if="columns[6].visible" width="210">
+            <template #default="scope">
+              <span>{{ formatDateTime(scope.row.createTime) }}</span>
+            </template>
+          </VirtualTableColumn>
+          <VirtualTableColumn width="380" label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'">
+            <template #default="scope">
+              <div class="table-action-stack" @click="onActionClick($event, scope.row)"><div v-if="(scope.row.userId !== 1 && hasPermiOr(['system:user:edit'])) || (scope.row.userId !== 1 && hasPermiOr(['system:user:remove'])) || (scope.row.userId !== 1 && hasPermiOr(['system:user:resetPwd']))" class="table-action-row">
+                <button v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:edit'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+                <button v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+                <button v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:resetPwd'])" type="button" :class="btn({ link: true, type: 'info' })" data-act="resetPwd"><el-icon><Key /></el-icon><span>重置密码</span></button>
+                </div><div v-if="(scope.row.userId !== 1 && hasPermiOr(['system:user:edit']))" class="table-action-row"><button v-if="scope.row.userId !== 1 && hasPermiOr(['system:user:edit'])" type="button" :class="btn({ link: true, type: 'info' })" data-act="authRole"><el-icon><CircleCheck /></el-icon><span>分配角色</span></button>
+              </div></div>
+            </template>
+          </VirtualTableColumn>
+        </VirtualTable>
       </el-col>
     </el-row>
 
@@ -190,6 +192,7 @@
             <el-form-item label="归属部门" prop="deptId">
               <el-tree-select
                 v-model="form.deptId"
+                filterable
                 :data="deptOptions"
                 :props="{ value: 'id', label: 'label', children: 'children' }"
                 value-key="id"
@@ -255,7 +258,7 @@
         <el-row>
           <el-col :span="12" :xs="24">
             <el-form-item label="岗位">
-              <el-select v-model="form.postIds" multiple placeholder="请选择">
+              <el-select v-model="form.postIds" multiple filterable placeholder="搜索并选择岗位">
                 <el-option
                   v-for="item in postOptions"
                   :key="item.postId"
@@ -268,7 +271,7 @@
           </el-col>
           <el-col :span="12" :xs="24">
             <el-form-item label="角色">
-              <el-select v-model="form.roleIds" multiple placeholder="请选择">
+              <el-select v-model="form.roleIds" multiple filterable placeholder="搜索并选择角色">
                 <el-option
                   v-for="item in roleOptions"
                   :key="item.roleId"
@@ -329,11 +332,16 @@
     </el-dialog>
 
     <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
+    <el-dialog v-model="assignmentOpen" title="分配角色" width="min(850px, 96vw)" class="dialog-tall" append-to-body destroy-on-close :close-on-click-modal="!assignmentBusy" :close-on-press-escape="!assignmentBusy" :show-close="!assignmentBusy">
+      <UserRolesPanel v-if="assignmentOpen && assignmentUserId != null" :user-id="assignmentUserId" @busy="assignmentBusy = $event" @cancel="assignmentOpen = false" @saved="assignmentSaved" />
+    </el-dialog>
     <TablePopperHost />
   </div>
 </template>
 
 <script setup name="User">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import { getToken } from '@/admin/libs/auth.js'
 import * as user from '@/admin/libs/http_api.js'
@@ -343,18 +351,21 @@ import { getBaseApi } from '@/shared/libs/backend_config.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
+import UserRolesPanel from './user_roles_panel.vue'
 
-const router = useRouter()
 const { proxy } = getCurrentInstance()
 const { sys_normal_disable, sys_user_sex } = proxy.useDict('sys_normal_disable', 'sys_user_sex')
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
 const appStore = useAppStore()
+const assignmentOpen = ref(false)
+const assignmentBusy = ref(false)
+const assignmentUserId = ref(null)
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 const { btn, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
@@ -376,7 +387,6 @@ const onActionClick = (event, row) => {
 const userList = ref([])
 const open = ref(false)
 const loading = ref(true)
-const showSearch = ref(true)
 const ids = ref([])
 const single = ref(true)
 const multiple = ref(true)
@@ -461,7 +471,7 @@ async function getList() {
   const res = await user.listUser(proxy.addDateRange(queryParams.value, dateRange.value))
   loading.value = false
   if (!res) return
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetConfirm()
   userList.value = res.data.rows
   total.value = res.data.total
@@ -532,8 +542,14 @@ function handleCommand(command, row) {
 }
 /** 跳转角色分配 */
 function handleAuthRole(row) {
-  const userId = row.userId
-  router.push('/admin/system/user-auth/role/' + userId)
+  assignmentUserId.value = row.userId
+  assignmentBusy.value = false
+  assignmentOpen.value = true
+}
+const assignmentSaved = async () => {
+  assignmentBusy.value = false
+  assignmentOpen.value = false
+  await getList()
 }
 /** 重置密码按钮操作 */
 async function handleResetPwd(row) {
@@ -617,7 +633,7 @@ function cancel() {
 /** 新增按钮操作 */
 async function handleAdd() {
   reset()
-  const response = await user.getUser()
+  const response = await user.getUserOptionsApi()
   if (!response) return
   postOptions.value = response.data.posts
   roleOptions.value = response.data.roles

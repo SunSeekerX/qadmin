@@ -25,6 +25,7 @@
 #include "modules/infra/ApiLogCapture.h"
 #include "modules/infra/ApiLogService.h"
 #include "modules/monitor/DiagProfileBus.h"
+#include "modules/monitor/FrontendController.h"
 #include "modules/monitor/JobService.h"
 #include "modules_biz/proxy_pool/ProxyHealthService.h"
 #include "modules_biz/proxy_pool/ProxyPoolService.h"
@@ -130,11 +131,15 @@ int main() {
   // 这些端点的 20MB 是 handler 内 guardUploadSize/fileLength 的「语义层」限制（解析前早拒，防 multipart 放大），
   // 非框架边界层。[人工决策-2026-06-30 19:23:51] 用户选择保留 20×20 多文件契约，接受单文件端点框架边界=全局值的局限。
   drogon::app().setClientMaxBodySize(static_cast<size_t>(20) * 20 * 1024 * 1024 + 4 * 1024 * 1024);
+  // Only the frontend ingestion handler opts into streaming; existing upload handlers keep their body contract.
+  drogon::app().enableRequestStream();
+  frontendMonitorInstallCors();
 
   // CORS：dev 反射任意 Origin（与 NestJS dev 行为一致）。生产应按 CORS_ORIGINS 收紧，见已知缺口
   drogon::app().registerPostHandlingAdvice(
       [](const drogon::HttpRequestPtr& req, const drogon::HttpResponsePtr& resp) {
         std::string origin = req->getHeader("origin");
+        if (req->path() == "/api-cpp/monitor/frontend/events" && (req->method() == drogon::Post || req->method() == drogon::Options)) return;
         if (!origin.empty()) {
           resp->addHeader("Access-Control-Allow-Origin", origin);
           resp->addHeader("Access-Control-Allow-Credentials", "true");
@@ -306,6 +311,8 @@ int main() {
             << "     - Network:  \033[32mhttp://" << bannerIp << ":" << env.serverPort << env.apiGlobalPrefix << "/\033[0m\n"
             << "\n";
 
+  frontendMonitorStart();
   drogon::app().run();
+  frontendMonitorStop();
   return 0;
 }

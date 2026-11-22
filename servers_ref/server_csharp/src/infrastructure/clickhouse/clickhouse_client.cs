@@ -85,16 +85,16 @@ public sealed class ClickHouseClient : BackgroundService
     }
 
     // 执行 DDL / 无返回值的命令。未就绪抛 unavailable；执行错误原样抛出（携带 CH 返回的错误文本，供 executeDdl 逐条记录）
-    public async Task CommandAsync(string sql)
+    public async Task CommandAsync(string sql, CancellationToken cancellationToken = default)
     {
         if (!_available) throw new ClickHouseUnavailableException();
-        await PostAsync(sql, withDatabase: true, CancellationToken.None);
+        await PostAsync(sql, withDatabase: true, cancellationToken);
     }
 
     // 批量写入：每行序列化为 JSONEachRow（换行分隔），POST 到 INSERT INTO table FORMAT JSONEachRow。
     // CH 仅用于统计分析：未就绪/失败统一抛 ClickHouseUnavailableException（由调用方 flush 回填，不丢不崩）。
     // 行字段名按各列名手填（camelCase 序列化会改名，故传入的 dict key 即列名，原样序列化）。
-    public async Task InsertAsync(string table, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
+    public async Task InsertAsync(string table, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, CancellationToken cancellationToken = default)
     {
         if (rows.Count == 0) return;
         if (!_available) throw new ClickHouseUnavailableException();
@@ -103,7 +103,7 @@ public sealed class ClickHouseClient : BackgroundService
             var sb = new StringBuilder();
             sb.Append("INSERT INTO ").Append(table).Append(" FORMAT JSONEachRow\n");
             foreach (var row in rows) sb.Append(JsonSerializer.Serialize(row)).Append('\n');
-            await PostAsync(sb.ToString(), withDatabase: true, CancellationToken.None);
+            await PostAsync(sb.ToString(), withDatabase: true, cancellationToken);
         }
         catch (ClickHouseUnavailableException) { throw; }
         catch (Exception e)

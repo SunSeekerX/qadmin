@@ -208,7 +208,10 @@ export class DataScopeInterceptor implements NestInterceptor {
     const rolesRaw = await this.redis.get(AdminKeys.roles(userId))
     if (rolesRaw === null) throw new ApiException('登录状态已过期', 401)
     const roleArr: SysRole[] = JSON.parse(rolesRaw)
-    if (!roleArr.map((role) => role.roleKey).includes('admin')) {
+    if (roleArr.some((role) => role.roleKey === 'admin')) {
+      request.dataScope = ''
+      return
+    } else {
       const userDeptId = await this.redis.get(AdminKeys.deptId(userId))
       if (userDeptId === null) throw new ApiException('登录状态已过期', 401)
       const deptId = Number(userDeptId)

@@ -1,6 +1,7 @@
 <template>
   <div class="app-container">
-    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch" label-width="68px">
+    <div class="table-toolbar">
+    <el-form :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="系统模块" prop="title">
         <el-input
           v-model="queryParams.title"
@@ -67,78 +68,9 @@
         >
       </el-col>
       <column-setting v-model="visibleColumns" :columns="COLUMN_DEFS" storage-key="monitor:operlog" />
-      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+      <right-toolbar @queryTable="getList"></right-toolbar>
     </el-row>
-
-    <el-table
-      ref="operlogRef"
-      v-loading="loading"
-      :data="operlogList"
-      :max-height="tableMaxHeight"
-      @selection-change="handleSelectionChange"
-      :default-sort="defaultSort"
-      @sort-change="handleSortChange"
-    >
-      <el-table-column type="selection" width="50" align="center" />
-      <el-table-column v-if="showCol('operId')" width="100" label="日志编号" align="center" prop="operId" />
-      <el-table-column v-if="showCol('title')" width="140" label="系统模块" align="center" prop="title" :show-overflow-tooltip="true" />
-      <el-table-column v-if="showCol('businessType')" width="110" label="操作类型" align="center" prop="businessType">
-        <template #default="scope">
-          <dict-tag :options="sys_oper_type" :value="scope.row.businessType" />
-        </template>
-      </el-table-column>
-      <el-table-column
-        v-if="showCol('operName')"
-        label="操作人员"
-        align="center"
-        width="110"
-        prop="operName"
-        :show-overflow-tooltip="true"
-        sortable="custom"
-        :sort-orders="['descending', 'ascending']"
-      />
-      <el-table-column v-if="showCol('operIp')" label="主机" align="center" prop="operIp" width="130" :show-overflow-tooltip="true" />
-      <el-table-column v-if="showCol('status')" width="110" label="操作状态" align="center" prop="status">
-        <template #default="scope">
-          <dict-tag :options="sys_common_status" :value="scope.row.status" />
-        </template>
-      </el-table-column>
-      <el-table-column
-        v-if="showCol('operTime')"
-        label="操作日期"
-        align="center"
-        prop="operTime"
-        width="210"
-        sortable="custom"
-        :sort-orders="['descending', 'ascending']"
-      >
-        <template #default="scope">
-          <span>{{ formatDateTime(scope.row.operTime) }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column
-        v-if="showCol('costTime')"
-        label="消耗时间"
-        align="center"
-        prop="costTime"
-        width="110"
-        :show-overflow-tooltip="true"
-        sortable="custom"
-        :sort-orders="['descending', 'ascending']"
-      >
-        <template #default="scope">
-          <span>{{ scope.row.costTime }}毫秒</span>
-        </template>
-      </el-table-column>
-      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
-      <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
-        <template #default="scope">
-          <div @click="onActionClick($event, scope.row)">
-            <button v-if="hasPermiOr(['monitor:operlog:query'])" type="button" :class="btn({ type: 'info' })" data-act="view"><el-icon><View /></el-icon><span>详细</span></button>
-          </div>
-        </template>
-      </el-table-column>
-    </el-table>
+    </div>
 
     <pagination
       v-show="total > 0"
@@ -148,6 +80,76 @@
       storage-key="monitor:operlog"
       @pagination="getList"
     />
+    <VirtualTable
+      ref="operlogRef"
+      v-loading="loading"
+      :data="operlogList"
+      :height="tableMaxHeight"
+      @selection-change="handleSelectionChange"
+      :default-sort="defaultSort"
+      @sort-change="handleSortChange"
+    >
+      <VirtualTableColumn type="selection" width="50" align="center" />
+      <VirtualTableColumn v-if="showCol('operId')" width="100" label="日志编号" align="center" prop="operId" />
+      <VirtualTableColumn v-if="showCol('title')" width="140" label="系统模块" align="center" prop="title" :show-overflow-tooltip="true" />
+      <VirtualTableColumn v-if="showCol('businessType')" width="110" label="操作类型" align="center" prop="businessType">
+        <template #default="scope">
+          <dict-tag :options="sys_oper_type" :value="scope.row.businessType" />
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn
+        v-if="showCol('operName')"
+        label="操作人员"
+        align="center"
+        width="110"
+        prop="operName"
+        :show-overflow-tooltip="true"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending', null]"
+      />
+      <VirtualTableColumn v-if="showCol('operIp')" label="主机" align="center" prop="operIp" width="130" :show-overflow-tooltip="true" />
+      <VirtualTableColumn v-if="showCol('status')" width="110" label="操作状态" align="center" prop="status">
+        <template #default="scope">
+          <dict-tag :options="sys_common_status" :value="scope.row.status" />
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn
+        v-if="showCol('operTime')"
+        label="操作日期"
+        align="center"
+        prop="operTime"
+        width="210"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending', null]"
+      >
+        <template #default="scope">
+          <span>{{ formatDateTime(scope.row.operTime) }}</span>
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn
+        v-if="showCol('costTime')"
+        label="消耗时间"
+        align="center"
+        prop="costTime"
+        width="110"
+        :show-overflow-tooltip="true"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending', null]"
+      >
+        <template #default="scope">
+          <span>{{ scope.row.costTime }}毫秒</span>
+        </template>
+      </VirtualTableColumn>
+      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js -->
+      <VirtualTableColumn width="150" label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'">
+        <template #default="scope">
+          <div class="table-action-row" @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['monitor:operlog:query'])" type="button" :class="btn({ link: true, type: 'info' })" data-act="view"><el-icon><View /></el-icon><span>详细</span></button>
+          </div>
+        </template>
+      </VirtualTableColumn>
+    </VirtualTable>
+
 
     <!-- 操作日志详细 -->
     <el-dialog title="操作日志详细" v-model="open" :width="isMobile ? '95%' : '700px'" append-to-body>
@@ -199,13 +201,15 @@
 </template>
 
 <script setup name="Operlog">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import { listOperlog as list, delOperlog, cleanOperlog } from '@/admin/libs/http_api.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import * as modal from '@/admin/libs/modal.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
 import ColumnSetting from '@/admin/components/ColumnSetting/index.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
 
@@ -216,7 +220,7 @@ const tableMaxHeight = useTableMaxHeight(operlogRef)
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 // 本表无 tooltip / 行级二次确认（删除与清空的 popconfirm 在工具栏），故不挂 TablePopperHost
 const { btn } = useTablePopper(computed(() => appStore.size))
@@ -250,7 +254,6 @@ const showCol = (key) => visibleColumns.value.includes(key)
 const operlogList = ref([])
 const open = ref(false)
 const loading = ref(true)
-const showSearch = ref(true)
 const ids = ref([])
 const single = ref(true)
 const multiple = ref(true)
@@ -304,10 +307,11 @@ function handleSelectionChange(selection) {
   multiple.value = !selection.length
 }
 /** 排序触发事件 */
-function handleSortChange(column, prop, order) {
-  queryParams.value.orderByColumn = column.prop
-  queryParams.value.isAsc = column.order
-  getList()
+function handleSortChange({ prop, order }) {
+  queryParams.value.orderByColumn = order ? prop : undefined
+  queryParams.value.isAsc = order || undefined
+  queryParams.value.pageNum = 1
+  return getList()
 }
 /** 详细按钮操作 */
 function handleView(row) {

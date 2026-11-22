@@ -1,16 +1,19 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 
 	"server_go/internal/base/dto"
 	"server_go/internal/base/middleware"
 	svc "server_go/internal/base/service"
-	"server_go/internal/biz/tenant"
+	"server_go/internal/base/tenant"
+	"server_go/pkg/i18n"
 	"server_go/pkg/response"
 )
 
@@ -294,7 +297,7 @@ func (h *UserHandler) ImportData(c *gin.Context) {
 
 // GetPostAndRole GET /system/user — 新增/编辑弹窗获取角色和岗位列表
 func (h *UserHandler) GetPostAndRole(c *gin.Context) {
-	data, err := h.UserSvc.GetUserWithRolesAndPosts(0)
+	data, err := h.UserSvc.GetUserWithRolesAndPosts(0, tenant.TenantFilter(c), "")
 	if err != nil {
 		response.Fail(c, "查询失败")
 		return
@@ -309,8 +312,14 @@ func (h *UserHandler) GetUserInfoByID(c *gin.Context) {
 		response.Ok(c)
 		return
 	}
-	data, err := h.UserSvc.GetUserWithRolesAndPosts(userID)
+	scope, _ := c.Get(middleware.CtxDataScope)
+	dataScope, _ := scope.(string)
+	data, err := h.UserSvc.GetUserWithRolesAndPosts(userID, tenant.TenantFilter(c), dataScope)
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			response.FailBiz(c, middleware.GetLang(c), i18n.Biz("NOT_FOUND", nil))
+			return
+		}
 		response.Fail(c, "查询失败")
 		return
 	}
@@ -437,7 +446,7 @@ func (h *UserHandler) UploadAvatar(c *gin.Context) {
 // GetAuthRole GET /system/user/authRole/:userId
 func (h *UserHandler) GetAuthRole(c *gin.Context) {
 	userID, _ := strconv.Atoi(c.Param("userId"))
-	data, err := h.UserSvc.GetAuthRole(userID)
+	data, err := h.UserSvc.GetAuthRole(userID, tenant.TenantFilter(c))
 	if err != nil {
 		response.Fail(c, "查询失败")
 		return

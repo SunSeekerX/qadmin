@@ -32,8 +32,10 @@ pub async fn list(
 pub async fn detail(
   State(state): State<AppState>,
   Path(user_id): Path<i64>,
+  data_scope: Option<Extension<DataScopeSql>>,
 ) -> AppResult<ApiResponse<UserDetailResult>> {
-  let result = UserService::detail(&state, user_id).await?;
+  let scope = data_scope.as_ref().map(|ds| ds.0.0.as_str());
+  let result = UserService::detail(&state, user_id, scope).await?;
   Ok(ApiResponse::success(result))
 }
 

@@ -12,13 +12,14 @@ use app\common\attributes\DataScope;
 use app\common\attributes\OperLog;
 use app\common\attributes\RepeatSubmit;
 use app\common\attributes\RequiresPermissions;
+use app\modules\system\tenant\TenantContext;
 
 // 用户管理控制器（薄壳）。每个 action 注解镜像 NestJS 装饰器，权限/数据权限/日志以 NestJS 为准
 // authRole/updateAuthRole/changeStatus 用 system:user:edit（对齐 NestJS）；getPostAndRole 用 add|edit、importTemplate 用 system:user:import（对齐 NestJS）
 class UserController
 {
-    // 分页查询用户列表（数据权限 userAlias=user2）
-    #[DataScope(userAlias: 'user2')]
+    // 分页查询用户列表（数据范围作用于目标用户）
+    #[DataScope(userAlias: 'user')]
     #[RequiresPermissions('system:user:query')]
     public function list(Request $request): Response
     {
@@ -40,7 +41,7 @@ class UserController
     // 获取个人信息
     public function profile(Request $request): Response
     {
-        $data = UserService::userAllInfo((int) $request->userId);
+        $data = TenantContext::runIgnore(fn () => UserService::userAllInfo((int) $request->userId));
         $postGroup = $data ? implode('、', array_column($data['posts'], 'postName')) : '';
         $roleGroup = $data ? implode('、', array_column($data['roles'], 'roleName')) : '';
         return Result::data([
@@ -70,8 +71,7 @@ class UserController
         if ($oldPassword === '' || $newPassword === '') {
             throw new ApiException('参数错误');
         }
-        $userName = UserService::resolveOperName((int) $request->userId);
-        UserService::updateSelfPwd($oldPassword, $newPassword, $userName);
+        UserService::updateSelfPwd($oldPassword, $newPassword, (int) $request->userId);
         return Result::ok();
     }
 
@@ -141,9 +141,9 @@ class UserController
         return Result::ok();
     }
 
-    // 导出用户（数据权限 userAlias=user2），@Keep 流；不入响应日志
+    // 导出用户，@Keep 流；不入响应日志
     #[RepeatSubmit]
-    #[DataScope(userAlias: 'user2')]
+    #[DataScope(userAlias: 'user')]
     #[RequiresPermissions('system:user:export')]
     #[OperLog(title: '用户管理', businessType: BusinessType::EXPORT, saveResponse: false)]
     public function export(Request $request): Response
@@ -177,12 +177,13 @@ class UserController
     }
 
     // 通过 id 查询用户信息（须在前面的 profile/pref/authRole 之后注册）
+    #[DataScope(userAlias: 'user')]
     #[RequiresPermissions('system:user:query')]
     public function one(Request $request, $userId): Response
     {
         $posts = UserService::listAllPosts();
         $roles = UserService::listAllRoles();
-        $user = UserService::userAllInfo((int) $userId);
+        $user = UserService::userAllInfo((int) $userId, $request->dataScope);
         if ($user) {
             $user['deptId'] = $user['dept'] ? $user['dept']['deptId'] : null;
             $postIds = array_column($user['posts'], 'postId');

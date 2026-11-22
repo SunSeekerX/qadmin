@@ -4,7 +4,7 @@
 # 公共审计字段（create_time/update_time/create_by/update_by/remark）在各实体显式声明
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Integer, String, Text
+from sqlalchemy import BigInteger, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.mysql import JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -19,6 +19,7 @@ PROXY_STATUS_FAULT = 3
 
 # 公共审计字段（biz_proxy 系列表无 version 列）
 class _AuditMixin:
+    tenant_id: Mapped[int] = mapped_column("tenant_id", Integer, default=0)
     create_time: Mapped[datetime] = mapped_column("create_time")
     update_time: Mapped[datetime] = mapped_column("update_time")
     create_by: Mapped[str] = mapped_column("create_by", String(30), default="")
@@ -99,6 +100,7 @@ class TlsFingerprintProfile(Base, _AuditMixin):
 # 代理池模块配置（biz_proxy_config）；config_key 唯一
 class ProxyConfig(Base, _AuditMixin):
     __tablename__ = "biz_proxy_config"
+    __table_args__ = (UniqueConstraint("tenant_id", "config_key", name="uk_config_key"),)
     id: Mapped[int] = mapped_column("id", Integer, primary_key=True, autoincrement=True)
     config_key: Mapped[str] = mapped_column("config_key", String(50))
     config_value: Mapped[str | None] = mapped_column("config_value", String(255), nullable=True)

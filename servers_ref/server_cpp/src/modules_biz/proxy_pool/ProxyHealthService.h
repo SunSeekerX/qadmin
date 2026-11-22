@@ -13,12 +13,14 @@
 
 #include <string>
 #include <vector>
+#include "modules_biz/proxy_pool/ProxyTenant.h"
 
 class ProxyPoolService;
 
 class ProxyHealthService {
  public:
-  explicit ProxyHealthService(ProxyPoolService* pool) : pool_(pool) {}
+  explicit ProxyHealthService(ProxyPoolService* pool, ProxyTenant tenant = ProxyTenant{})
+      : pool_(pool), tenant_(std::move(tenant)) {}
 
   // 单代理健康检查（不存在抛 NOT_FOUND）
   Json::Value checkProxyById(long proxyId);
@@ -39,6 +41,7 @@ class ProxyHealthService {
 
  private:
   ProxyPoolService* pool_;
+  const ProxyTenant tenant_;
   // 对代理 url 的 TCP 连通性探测，返回 {healthy, latencyMs, error}
   bool probeProxy(const std::string& url, long& latencyMs, std::string& err);
   // 健康状态变更（healthy 状态机 + Redis + publish）
@@ -46,5 +49,5 @@ class ProxyHealthService {
   // 记录健康检查历史到 Redis List
   void recordHealthCheck(long proxyId, bool healthy, long latencyMs, const std::string& err, const std::string& url);
   // 全量检查实现（锁内调用）
-  void checkAllProxies();
+  void checkAllProxies(bool cronOnly = false);
 };

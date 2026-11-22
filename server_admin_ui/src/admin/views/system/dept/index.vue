@@ -1,17 +1,18 @@
 <template>
-  <div class="app-container max-w-[1040px]">
-    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
+  <div class="app-container">
+    <div class="table-toolbar">
+    <el-form :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="部门名称" prop="deptName">
         <el-input
           v-model="queryParams.deptName"
           placeholder="请输入部门名称"
           clearable
-          style="width: calc(200px * var(--admin-field-scale))"
+          class="field-w-40"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
       <el-form-item label="状态" prop="status">
-        <el-select v-model="queryParams.status" placeholder="部门状态" clearable style="width: calc(200px * var(--admin-field-scale))">
+        <el-select v-model="queryParams.status" placeholder="部门状态" clearable class="field-w-40">
           <el-option v-for="dict in sys_normal_disable" :key="dict.value" :label="dict.label" :value="dict.value" />
         </el-select>
       </el-form-item>
@@ -28,39 +29,42 @@
       <el-col :span="1.5">
         <el-button type="info" plain icon="Sort" @click="toggleExpandAll">展开/折叠</el-button>
       </el-col>
-      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+      <right-toolbar @queryTable="getList"></right-toolbar>
     </el-row>
+    </div>
 
-    <el-table
+    <VirtualTable
+      ref="tableRef"
+      :height="tableMaxHeight"
       v-if="refreshTable"
       v-loading="loading"
       :data="deptList"
       row-key="deptId"
       :default-expand-all="isExpandAll"
       :tree-props="{ children: 'children', hasChildren: 'hasChildren' }"
-     class="max-w-[976px]">
-      <el-table-column prop="deptName" label="部门名称" width="260" show-overflow-tooltip></el-table-column>
-      <el-table-column prop="orderNum" label="排序" width="200" show-overflow-tooltip></el-table-column>
-      <el-table-column prop="status" label="状态" width="100" show-overflow-tooltip>
+    >
+      <VirtualTableColumn prop="deptName" label="部门名称" width="260" show-overflow-tooltip></VirtualTableColumn>
+      <VirtualTableColumn prop="orderNum" label="排序" width="80" show-overflow-tooltip></VirtualTableColumn>
+      <VirtualTableColumn prop="status" label="状态" width="100" show-overflow-tooltip>
         <template #default="scope">
           <dict-tag :options="sys_normal_disable" :value="scope.row.status" />
         </template>
-      </el-table-column>
-      <el-table-column label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
+      </VirtualTableColumn>
+      <VirtualTableColumn label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
         <template #default="scope">
           <span>{{ formatDateTime(scope.row.createTime) }}</span>
         </template>
-      </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" min-width="160">
+      </VirtualTableColumn>
+      <VirtualTableColumn label="操作" align="left" class-name="small-padding fixed-width table-action-cell" min-width="320">
         <template #default="scope">
-          <div @click="onActionClick($event, scope.row)">
-            <button v-if="hasPermiOr(['system:dept:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
-            <button v-if="hasPermiOr(['system:dept:add'])" type="button" :class="btn({ type: 'primary' })" data-act="add"><el-icon><Plus /></el-icon><span>新增</span></button>
-            <button v-if="(scope.row.parentId != 0) && hasPermiOr(['system:dept:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+          <div class="table-action-row" @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['system:dept:edit'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="hasPermiOr(['system:dept:add'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="add"><el-icon><Plus /></el-icon><span>新增</span></button>
+            <button v-if="(scope.row.parentId != 0) && hasPermiOr(['system:dept:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
           </div>
         </template>
-      </el-table-column>
-    </el-table>
+      </VirtualTableColumn>
+    </VirtualTable>
 
     <!-- 添加或修改部门对话框 -->
     <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '600px'" append-to-body>
@@ -70,6 +74,7 @@
             <el-form-item label="上级部门" prop="parentId">
               <el-tree-select
                 v-model="form.parentId"
+                filterable
                 :data="deptOptions"
                 :props="{ value: 'deptId', label: 'deptName', children: 'children' }"
                 value-key="deptId"
@@ -128,21 +133,26 @@
 </template>
 
 <script setup name="Dept">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import * as dept from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
 
 const { proxy } = getCurrentInstance()
+const tableRef = ref(null)
+const tableMaxHeight = useTableMaxHeight(tableRef, 24)
 const { sys_normal_disable } = proxy.useDict('sys_normal_disable')
 
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 const { btn, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
@@ -163,7 +173,6 @@ const onActionClick = (event, row) => {
 const deptList = ref([])
 const open = ref(false)
 const loading = ref(true)
-const showSearch = ref(true)
 const title = ref('')
 const deptOptions = ref([])
 const isExpandAll = ref(true)
@@ -192,7 +201,7 @@ const getList = async () => {
   const response = await dept.listDept(queryParams.value)
   loading.value = false
   if (!response) return
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetConfirm()
   deptList.value = proxy.handleTree(response.data, 'deptId')
 }
@@ -239,7 +248,7 @@ const handleAdd = async (row) => {
 }
 /** 展开/折叠操作 */
 const toggleExpandAll = () => {
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetConfirm()
   refreshTable.value = false
   isExpandAll.value = !isExpandAll.value

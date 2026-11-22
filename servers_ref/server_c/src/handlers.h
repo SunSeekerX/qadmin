@@ -6,6 +6,9 @@
 #include <stdbool.h>
 #include "common/http.h"
 
+enum MHD_Result register_frontend_routes(struct MHD_Connection *conn,http_ctx_t *ctx,bool *matched);
+void frontend_monitor_start(void);
+
 // ===== RBAC 模块路由注册（router.c 统一接入）=====
 // 匹配本模块路径则置 *matched=true 并返回响应；否则 *matched=false 让 router 继续分发
 // 内部自跑 auth_guard(JWT 守卫) + authz_require(权限串) + 按需 authz_data_scope

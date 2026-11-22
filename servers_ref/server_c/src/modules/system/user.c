@@ -211,9 +211,9 @@ static enum MHD_Result h_list(struct MHD_Connection *conn, http_ctx_t *ctx) {
   const char *err = authz_require(ctx, (const char *[]){ "system:user:query" }, 1, AUTHZ_OR);
   if (err) return http_send_biz_error(conn, lang, err);
 
-  // 数据权限：userAlias=user2（创建者，对齐 @DataScope({userAlias:'user2'})），deptAlias=dept
+  // Data scope applies to the target user, consistently with the detail endpoint.
   char scope[2048] = "";
-  authz_data_scope(ctx, "dept", "user2", scope, sizeof(scope));
+  if (!authz_data_scope(ctx, "dept", "su", scope, sizeof(scope))) return http_send_biz_error(conn, lang, "SESSION_EXPIRED");
 
   const char *user_name = qp(conn, "userName");
   const char *phone = qp(conn, "phonenumber");
@@ -255,7 +255,10 @@ static enum MHD_Result h_one(struct MHD_Connection *conn, http_ctx_t *ctx, long 
   const char *lang = ctx->accept_language;
   const char *err = authz_require(ctx, (const char *[]){ "system:user:query" }, 1, AUTHZ_OR);
   if (err) return http_send_biz_error(conn, lang, err);
-  char *data = db_user_info_json(user_id, tenant_of(ctx));
+  char scope[2048] = "";
+  if (!authz_data_scope(ctx, "dept", "su", scope, sizeof(scope))) return http_send_biz_error(conn, lang, "SESSION_EXPIRED");
+  char *data = db_user_info_json(user_id, tenant_of(ctx), scope);
+  if (!data) return http_send_biz_error(conn, lang, "NOT_FOUND");
   enum MHD_Result ret = http_send_ok(conn, lang, data);
   free(data);
   return ret;

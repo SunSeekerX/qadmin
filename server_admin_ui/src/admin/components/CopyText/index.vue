@@ -27,7 +27,7 @@
     @click.stop="onClick"
   >
     <!-- break-all 而非 break-word: 单号/key/AK 都是无空格长串，break-word 对它们不生效仍会溢出 -->
-    <span class="break-all">{{ display }}</span>
+    <span :class="nowrap ? 'truncate min-w-0' : 'break-all'">{{ display }}</span>
     <!-- 空值不给复制入口：复制一个 '-' 占位符没有意义，还会让人以为复制成功了
          (判据用 hasValue 而不是 display，display 是补了占位符之后的展示值) -->
     <el-button v-if="hasValue && preferences.interaction === 'select'" plain class="shrink-0" @mousedown.stop @click.stop="copyTextValue">复制</el-button>
@@ -47,6 +47,8 @@ import { hasTextSelection } from '@/shared/libs/display_preferences.js'
 const { preferences } = useAdminDisplay()
 const props = defineProps({
   // 要复制的值。number 也收：表格里的 id/数量列同样有复制需求，调用方不必自己 String()
+  copyValue: { type: [String, Number], default: undefined },
+  nowrap: { type: Boolean, default: false },
   value: { type: [String, Number], default: '' },
   // 值为空时的占位符，与项目里表格空值的既有显示一致
   placeholder: { type: String, default: '-' },
@@ -71,7 +73,7 @@ const onMouseDown = (e) => {
   downY = e.clientY
 }
 
-const copyTextValue = () => { if (hasValue.value) copyToClipboard(text.value, { silent: props.silent }) }
+const copyTextValue = () => { if (hasValue.value) copyToClipboard(String(props.copyValue ?? text.value), { silent: props.silent }) }
 const onKeyDown = (event) => {
   if (event.target !== event.currentTarget || preferences.interaction !== 'copy' || !['Enter', ' '].includes(event.key)) return
   event.preventDefault()
@@ -82,7 +84,7 @@ const onClick = (e) => {
   if (preferences.interaction === 'select' || e.detail > 1 || hasTextSelection(e.currentTarget)) return
   if (!hasValue.value) return
   if (Math.abs(e.clientX - downX) > DRAG_THRESHOLD_PX || Math.abs(e.clientY - downY) > DRAG_THRESHOLD_PX) return
-  copyToClipboard(text.value, { silent: props.silent })
+  copyTextValue()
 }
 </script>
 

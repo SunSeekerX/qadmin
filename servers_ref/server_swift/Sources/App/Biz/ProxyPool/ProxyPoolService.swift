@@ -17,7 +17,7 @@ enum ProxyPoolService {
     static func getInitData(_ sql: SQLDatabase) async throws -> AnyCodable {
         let proxies = try await findAllProxies(sql, order: "id DESC")
         let groups = try await findAllGroups(sql)
-        let rels = try await sql.raw("SELECT proxy_id AS proxyId, group_id AS groupId FROM biz_proxy_group_rel").all(decoding: ProxyGroupRelRow.self)
+        let rels = try await sql.raw("SELECT proxy_id AS proxyId, group_id AS groupId FROM biz_proxy_group_rel WHERE 1=1\(ProxyTenant.and())").all(decoding: ProxyGroupRelRow.self)
         var proxyGroups: [String: [Int]] = [:]
         for rel in rels {
             proxyGroups[String(rel.proxyId), default: []].append(rel.groupId)
@@ -37,10 +37,10 @@ enum ProxyPoolService {
 
     static func findAll(_ sql: SQLDatabase, _ dto: ReqQueryProxy) async throws -> (rows: [ProxyVO], total: Int) {
         var whereFrag: SQLQueryString = " WHERE 1 = 1"
-        var fromFrag: SQLQueryString = " FROM biz_proxy"
+        whereFrag += ProxyTenant.and("biz_proxy")
+        let fromFrag: SQLQueryString = " FROM biz_proxy"
         if let groupId = dto.groupId {
-            fromFrag = " FROM biz_proxy INNER JOIN biz_proxy_group_rel ON biz_proxy_group_rel.proxy_id = biz_proxy.id"
-            whereFrag += " AND biz_proxy_group_rel.group_id = \(bind: groupId)"
+            whereFrag += " AND biz_proxy.id IN (SELECT proxy_id FROM biz_proxy_group_rel WHERE group_id = \(bind: groupId)\(ProxyTenant.and()))"
         }
         if let name = dto.name, !name.isEmpty { whereFrag += " AND biz_proxy.name LIKE \(bind: "%\(name)%")" }
         if let status = dto.status { whereFrag += " AND biz_proxy.status = \(bind: status)" }
@@ -65,19 +65,22 @@ enum ProxyPoolService {
 
     static func findById(_ sql: SQLDatabase, id: Int) async throws -> ProxyVO? {
         var q: SQLQueryString = proxySelectCols
-        q += " FROM biz_proxy WHERE id = \(bind: id) LIMIT 1"
-        return try await mapProxyRows(sql.raw(q)).first
+        q += " FROM biz_proxy WHERE id = \(bind: id)\(ProxyTenant.and()) LIMIT 1"
+        guard let row = try await mapProxyRows(sql.raw(q)).first else { throw ProxyTenant.missing }
+        return row
     }
 
     static func create(_ req: Request, _ dto: ReqCreateProxy, operatorName: String) async throws -> Int {
         let sql = req.sql
         let now = utcNowString()
+        let tenantId = try ProxyTenant.requiredId()
+        try await validateReferences(sql, backupProxyId: dto.backupProxyId, transport: dto.transportConfig)
         let tcJson = encodeTransportConfig(dto.transportConfig)
         let expiresAt = try normalizeExpiry(dto.expiresAt)
         let insert: SQLQueryString = """
-            INSERT INTO biz_proxy (name, url, base_weight, tier, transport_config, expires_at, fallback_mode, backup_proxy_id, expiry_warn_days,
+            INSERT INTO biz_proxy (tenant_id, name, url, base_weight, tier, transport_config, expires_at, fallback_mode, backup_proxy_id, expiry_warn_days,
                                    create_by, update_by, create_time, update_time, remark)
-            VALUES (\(bind: dto.name), \(bind: dto.url), \(bind: dto.baseWeight ?? 30), \(bind: dto.tier ?? 3), \(bind: tcJson),
+            VALUES (\(bind: tenantId), \(bind: dto.name), \(bind: dto.url), \(bind: dto.baseWeight ?? 30), \(bind: dto.tier ?? 3), \(bind: tcJson),
                     \(bind: expiresAt), \(bind: dto.fallbackMode ?? "none"), \(bind: dto.backupProxyId), \(bind: dto.expiryWarnDays ?? 0),
                     \(bind: operatorName), \(bind: operatorName), \(bind: now), \(bind: now), \(bind: dto.remark ?? ""))
             """
@@ -106,11 +109,12 @@ enum ProxyPoolService {
         let sql = req.sql
         let now = utcNowString()
         var createdIds: [Int] = []
+        let tenantId = try ProxyTenant.requiredId()
         // 逐条 INSERT 取回各自 id（条数有限，管理后台低频，对齐 NestJS save(entities) 返回 id 列表）
         for item in valid {
             let insert: SQLQueryString = """
-                INSERT INTO biz_proxy (name, url, create_by, update_by, create_time, update_time, remark)
-                VALUES (\(bind: item.name), \(bind: item.url), \(bind: operatorName), \(bind: operatorName), \(bind: now), \(bind: now), \(bind: ""))
+                INSERT INTO biz_proxy (tenant_id, name, url, create_by, update_by, create_time, update_time, remark)
+                VALUES (\(bind: tenantId), \(bind: item.name), \(bind: item.url), \(bind: operatorName), \(bind: operatorName), \(bind: now), \(bind: now), \(bind: ""))
                 """
             _ = try await sql.raw(insert).all()
             createdIds.append(try await lastInsertId(sql))
@@ -121,6 +125,8 @@ enum ProxyPoolService {
 
     static func update(_ req: Request, id: Int, _ dto: ReqUpdateProxy, operatorName: String) async throws {
         let sql = req.sql
+        _ = try await findById(sql, id: id)
+        try await validateReferences(sql, backupProxyId: dto.backupProxyId, transport: dto.transportConfig)
         var update: SQLQueryString = "UPDATE biz_proxy SET update_by = \(bind: operatorName), update_time = \(bind: utcNowString())"
         if let name = dto.name { update += ", name = \(bind: name)" }
         if let url = dto.url { update += ", url = \(bind: url)" }
@@ -135,7 +141,7 @@ enum ProxyPoolService {
         if let fallbackMode = dto.fallbackMode { update += ", fallback_mode = \(bind: fallbackMode)" }
         if let backupProxyId = dto.backupProxyId { update += ", backup_proxy_id = \(bind: backupProxyId)" }
         if let expiryWarnDays = dto.expiryWarnDays { update += ", expiry_warn_days = \(bind: expiryWarnDays)" }
-        update += " WHERE id = \(bind: id)"
+        update += " WHERE id = \(bind: id)\(ProxyTenant.and())"
         _ = try await sql.raw(update).all()
         try await syncConfigsToRedis(req)
     }
@@ -143,8 +149,9 @@ enum ProxyPoolService {
     static func delete(_ req: Request, id: Int) async throws {
         try await withGroupWriteLock(req) {
             let sql = req.sql
-            _ = try await sql.raw("DELETE FROM biz_proxy_group_rel WHERE proxy_id = \(bind: id)").all()
-            _ = try await sql.raw("DELETE FROM biz_proxy WHERE id = \(bind: id)").all()
+            _ = try await findById(sql, id: id)
+            _ = try await sql.raw("DELETE FROM biz_proxy_group_rel WHERE proxy_id = \(bind: id)\(ProxyTenant.and())").all()
+            _ = try await sql.raw("DELETE FROM biz_proxy WHERE id = \(bind: id)\(ProxyTenant.and())").all()
             _ = try await req.redis.hdel(String(id), from: RedisKey(ProxyPoolKeys.configs)).get()
             try await syncConfigsToRedis(req)
         }
@@ -154,11 +161,14 @@ enum ProxyPoolService {
         if ids.isEmpty { return }
         try await withGroupWriteLock(req) {
             let sql = req.sql
+            try await requireProxyIds(sql, ids: ids)
             var delRel: SQLQueryString = "DELETE FROM biz_proxy_group_rel WHERE proxy_id IN ("
             delRel += SqlUtil.inList(ids); delRel += ")"
+            delRel += ProxyTenant.and()
             _ = try await sql.raw(delRel).all()
             var del: SQLQueryString = "DELETE FROM biz_proxy WHERE id IN ("
             del += SqlUtil.inList(ids); del += ")"
+            del += ProxyTenant.and()
             _ = try await sql.raw(del).all()
             for id in ids { _ = try await req.redis.hdel(String(id), from: RedisKey(ProxyPoolKeys.configs)).get() }
             try await syncConfigsToRedis(req)
@@ -169,17 +179,19 @@ enum ProxyPoolService {
 
     static func findAllGroups(_ sql: SQLDatabase) async throws -> [ProxyGroupVO] {
         var q: SQLQueryString = groupSelectCols
-        q += " FROM biz_proxy_group ORDER BY sort ASC, id ASC"
+        q += " FROM biz_proxy_group WHERE 1=1\(ProxyTenant.and()) ORDER BY sort ASC, id ASC"
         return try await mapGroupRows(sql.raw(q))
     }
 
     static func createGroup(_ req: Request, _ dto: ReqCreateProxyGroup, operatorName: String) async throws -> Int {
         let sql = req.sql
+        let tenantId = try ProxyTenant.requiredId()
+        try await validateReferences(sql, backupProxyId: nil, transport: dto.transportConfig)
         let now = utcNowString()
         let tcJson = encodeTransportConfig(dto.transportConfig)
         let insert: SQLQueryString = """
-            INSERT INTO biz_proxy_group (name, description, status, sort, transport_config, create_by, update_by, create_time, update_time, remark)
-            VALUES (\(bind: dto.name), \(bind: dto.description), \(bind: dto.status ?? 1), \(bind: dto.sort ?? 0), \(bind: tcJson),
+            INSERT INTO biz_proxy_group (tenant_id, name, description, status, sort, transport_config, create_by, update_by, create_time, update_time, remark)
+            VALUES (\(bind: tenantId), \(bind: dto.name), \(bind: dto.description), \(bind: dto.status ?? 1), \(bind: dto.sort ?? 0), \(bind: tcJson),
                     \(bind: operatorName), \(bind: operatorName), \(bind: now), \(bind: now), \(bind: ""))
             """
         _ = try await sql.raw(insert).all()
@@ -190,13 +202,15 @@ enum ProxyPoolService {
 
     static func updateGroup(_ req: Request, id: Int, _ dto: ReqUpdateProxyGroup, operatorName: String) async throws {
         let sql = req.sql
+        try await requireGroups(sql, ids: [id])
+        try await validateReferences(sql, backupProxyId: nil, transport: dto.transportConfig)
         var update: SQLQueryString = "UPDATE biz_proxy_group SET update_by = \(bind: operatorName), update_time = \(bind: utcNowString())"
         if let name = dto.name { update += ", name = \(bind: name)" }
         if let description = dto.description { update += ", description = \(bind: description)" }
         if let status = dto.status { update += ", status = \(bind: status)" }
         if let sort = dto.sort { update += ", sort = \(bind: sort)" }
         if dto.transportConfig != nil { update += ", transport_config = \(bind: encodeTransportConfig(dto.transportConfig))" }
-        update += " WHERE id = \(bind: id)"
+        update += " WHERE id = \(bind: id)\(ProxyTenant.and())"
         _ = try await sql.raw(update).all()
         try await syncGroupsToRedis(req)
     }
@@ -204,10 +218,11 @@ enum ProxyPoolService {
     static func deleteGroup(_ req: Request, id: Int) async throws {
         try await withGroupWriteLock(req) {
             let sql = req.sql
+            try await requireGroups(sql, ids: [id])
             // 受影响代理（更新其 groupIds 后回写 configs）
-            let affected = try await sql.raw("SELECT proxy_id AS proxyId FROM biz_proxy_group_rel WHERE group_id = \(bind: id)").all(decoding: ProxyIdRow.self)
-            _ = try await sql.raw("DELETE FROM biz_proxy_group_rel WHERE group_id = \(bind: id)").all()
-            _ = try await sql.raw("DELETE FROM biz_proxy_group WHERE id = \(bind: id)").all()
+            let affected = try await sql.raw("SELECT proxy_id AS proxyId FROM biz_proxy_group_rel WHERE group_id = \(bind: id)\(ProxyTenant.and())").all(decoding: ProxyIdRow.self)
+            _ = try await sql.raw("DELETE FROM biz_proxy_group_rel WHERE group_id = \(bind: id)\(ProxyTenant.and())").all()
+            _ = try await sql.raw("DELETE FROM biz_proxy_group WHERE id = \(bind: id)\(ProxyTenant.and())").all()
             _ = try await req.redis.hdel(String(id), from: RedisKey(ProxyPoolKeys.groups)).get()
             _ = try await req.redis.delete([RedisKey(ProxyPoolKeys.groupMembers(id))]).get()
             for row in affected { try await syncSingleProxyConfig(req, proxyId: row.proxyId) }
@@ -216,13 +231,16 @@ enum ProxyPoolService {
     }
 
     static func getProxyGroupIds(_ sql: SQLDatabase, proxyId: Int) async throws -> [Int] {
-        try await sql.raw("SELECT group_id AS groupId FROM biz_proxy_group_rel WHERE proxy_id = \(bind: proxyId)").all(decoding: GroupIdRow.self).map { $0.groupId }
+        _ = try await findById(sql, id: proxyId)
+        return try await sql.raw("SELECT group_id AS groupId FROM biz_proxy_group_rel WHERE proxy_id = \(bind: proxyId)\(ProxyTenant.and())").all(decoding: GroupIdRow.self).map { $0.groupId }
     }
 
     static func getProxiesGroupIds(_ sql: SQLDatabase, proxyIds: [Int]) async throws -> [String: [Int]] {
         if proxyIds.isEmpty { return [:] }
+        try await requireProxyIds(sql, ids: proxyIds)
         var q: SQLQueryString = "SELECT proxy_id AS proxyId, group_id AS groupId FROM biz_proxy_group_rel WHERE proxy_id IN ("
         q += SqlUtil.inList(proxyIds); q += ")"
+        q += ProxyTenant.and()
         let rels = try await sql.raw(q).all(decoding: ProxyGroupRelRow.self)
         var result: [String: [Int]] = [:]
         for rel in rels { result[String(rel.proxyId), default: []].append(rel.groupId) }
@@ -233,24 +251,17 @@ enum ProxyPoolService {
         try await withGroupWriteLock(req) {
             let sql = req.sql
             // 锁内校验代理存在
-            let exists = try await sql.raw("SELECT COUNT(*) AS cnt FROM biz_proxy WHERE id = \(bind: proxyId)").first()?.decode(column: "cnt", as: Int.self) ?? 0
-            if exists == 0 { throw apiError("代理 \(proxyId) 不存在") }
+            _ = try await findById(sql, id: proxyId)
             let oldIds = try await getProxyGroupIds(sql, proxyId: proxyId)
             let uniqueIds = Array(Set(groupIds))
             // 校验目标分组存在
-            if !uniqueIds.isEmpty {
-                var q: SQLQueryString = "SELECT id FROM biz_proxy_group WHERE id IN ("
-                q += SqlUtil.inList(uniqueIds); q += ")"
-                let existing = Set(try await q.allGroupIds(sql))
-                let invalid = uniqueIds.filter { !existing.contains($0) }
-                if !invalid.isEmpty { throw apiError("分组 \(invalid.map(String.init).joined(separator: ", ")) 不存在") }
-            }
+            try await requireGroups(sql, ids: uniqueIds)
             // MySQL: delete + insert
-            _ = try await sql.raw("DELETE FROM biz_proxy_group_rel WHERE proxy_id = \(bind: proxyId)").all()
+            _ = try await sql.raw("DELETE FROM biz_proxy_group_rel WHERE proxy_id = \(bind: proxyId)\(ProxyTenant.and())").all()
             if !uniqueIds.isEmpty {
                 let now = utcNowString()
                 for gid in uniqueIds {
-                    _ = try await sql.raw("INSERT INTO biz_proxy_group_rel (proxy_id, group_id, create_by, update_by, create_time, update_time, remark) VALUES (\(bind: proxyId), \(bind: gid), \(bind: ""), \(bind: ""), \(bind: now), \(bind: now), \(bind: ""))").all()
+                    _ = try await sql.raw("INSERT INTO biz_proxy_group_rel (tenant_id, proxy_id, group_id, create_by, update_by, create_time, update_time, remark) VALUES (\(bind: try ProxyTenant.requiredId()), \(bind: proxyId), \(bind: gid), \(bind: ""), \(bind: ""), \(bind: now), \(bind: now), \(bind: ""))").all()
                 }
             }
             // Redis: SREM/SADD 差量更新成员集合
@@ -272,6 +283,7 @@ enum ProxyPoolService {
 
     static func updateTransportConfig(_ req: Request, partial: AnyCodable) async throws -> AnyCodable {
         let sql = req.sql
+        try await validateReferences(sql, backupProxyId: nil, transport: partial)
         // partial merge（去 nil 字段）
         let current = (try await configJsonRaw(sql, key: "transport")).flatMap { jsonToDict($0) } ?? [:]
         var merged = current
@@ -305,7 +317,7 @@ enum ProxyPoolService {
     static func syncConfigsToRedis(_ req: Request) async throws {
         let sql = req.sql
         let proxies = try await findAllProxies(sql, order: "id ASC")
-        let rels = try await sql.raw("SELECT proxy_id AS proxyId, group_id AS groupId FROM biz_proxy_group_rel").all(decoding: ProxyGroupRelRow.self)
+        let rels = try await sql.raw("SELECT proxy_id AS proxyId, group_id AS groupId FROM biz_proxy_group_rel WHERE 1=1\(ProxyTenant.and())").all(decoding: ProxyGroupRelRow.self)
         var groupMap: [Int: [Int]] = [:]
         for rel in rels { groupMap[rel.proxyId, default: []].append(rel.groupId) }
         for p in proxies {
@@ -328,7 +340,7 @@ enum ProxyPoolService {
         let sql = req.sql
         let groups = try await findAllGroups(sql)
         for g in groups {
-            let cache = ProxyGroupCache(id: g.id, name: g.name, status: g.status, transportConfig: decodeTransportConfig(g.transportConfig))
+            let cache = ProxyGroupCache(id: g.id, tenantId: g.tenantId, name: g.name, status: g.status, transportConfig: decodeTransportConfig(g.transportConfig))
             let json = (try? JSONEncoder().encode(cache)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
             _ = try await req.redis.hset(String(g.id), to: json, in: RedisKey(ProxyPoolKeys.groups)).get()
         }
@@ -362,7 +374,7 @@ enum ProxyPoolService {
     // ========== 内部：行映射 + JSON 列处理 ==========
 
     private static let proxySelectCols: SQLQueryString = """
-        SELECT biz_proxy.id, biz_proxy.name, biz_proxy.url, biz_proxy.status, biz_proxy.is_healthy AS isHealthy,
+        SELECT biz_proxy.id, biz_proxy.tenant_id AS tenantId, biz_proxy.name, biz_proxy.url, biz_proxy.status, biz_proxy.is_healthy AS isHealthy,
                biz_proxy.last_health_check AS lastHealthCheck, biz_proxy.health_check_failures AS healthCheckFailures,
                biz_proxy.total_requests AS totalRequests, biz_proxy.success_requests AS successRequests,
                biz_proxy.avg_latency_ms AS avgLatencyMs, biz_proxy.base_weight AS baseWeight, biz_proxy.tier,
@@ -375,7 +387,8 @@ enum ProxyPoolService {
 
     private static func findAllProxies(_ sql: SQLDatabase, order: String) async throws -> [ProxyVO] {
         var q: SQLQueryString = proxySelectCols
-        q += SQLQueryString(stringLiteral: " FROM biz_proxy ORDER BY \(order)")
+        q += " FROM biz_proxy WHERE 1=1\(ProxyTenant.and())"
+        q += SQLQueryString(stringLiteral: " ORDER BY \(order)")
         return try await mapProxyRows(sql.raw(q))
     }
 
@@ -385,6 +398,7 @@ enum ProxyPoolService {
         return rows.map { row in
             ProxyVO(
                 id: (try? row.decode(column: "id", as: Int.self)) ?? 0,
+                tenantId: (try? row.decode(column: "tenantId", as: Int.self)) ?? 0,
                 name: (try? row.decode(column: "name", as: String.self)) ?? "",
                 url: (try? row.decode(column: "url", as: String.self)) ?? "",
                 status: (try? row.decode(column: "status", as: Int.self)) ?? 1,
@@ -414,7 +428,7 @@ enum ProxyPoolService {
     }
 
     private static let groupSelectCols: SQLQueryString = """
-        SELECT id, name, description, status, sort, transport_config AS transportConfig,
+        SELECT id, tenant_id AS tenantId, name, description, status, sort, transport_config AS transportConfig,
                create_by AS createBy, create_time AS createTime, update_by AS updateBy, update_time AS updateTime, remark
         """
 
@@ -423,6 +437,7 @@ enum ProxyPoolService {
         return rows.map { row in
             ProxyGroupVO(
                 id: (try? row.decode(column: "id", as: Int.self)) ?? 0,
+                tenantId: (try? row.decode(column: "tenantId", as: Int.self)) ?? 0,
                 name: (try? row.decode(column: "name", as: String.self)) ?? "",
                 description: (try? row.decode(column: "description", as: String?.self)) ?? nil,
                 status: (try? row.decode(column: "status", as: Int.self)) ?? 1,
@@ -438,9 +453,9 @@ enum ProxyPoolService {
     }
 
     // 实体 → 静态配置（写 Redis configs 用，逐字对齐 NestJS buildStaticConfig）
-    private static func staticConfig(from p: ProxyVO, groupIds: [Int]) -> ProxyStaticConfig {
+    static func staticConfig(from p: ProxyVO, groupIds: [Int]) -> ProxyStaticConfig {
         ProxyStaticConfig(
-            id: p.id, name: p.name, url: p.url, status: p.status,
+            id: p.id, tenantId: p.tenantId, name: p.name, url: p.url, status: p.status,
             isHealthy: p.isHealthy == 1,
             baseWeight: p.baseWeight, tier: p.tier, groupIds: groupIds,
             softConcurrencyLimit: p.softConcurrencyLimit, hardConcurrencyLimit: p.hardConcurrencyLimit,
@@ -490,18 +505,40 @@ enum ProxyPoolService {
     }
 
     private static func configJsonRaw(_ sql: SQLDatabase, key: String) async throws -> String? {
-        guard let row = try await sql.raw("SELECT config_json AS configJson FROM biz_proxy_config WHERE config_key = \(bind: key) LIMIT 1").first() else { return nil }
+        guard let row = try await sql.raw("SELECT config_json AS configJson FROM biz_proxy_config WHERE config_key = \(bind: key) AND tenant_id = \(bind: try ProxyTenant.requiredId()) LIMIT 1").first() else { return nil }
         return (try? row.decode(column: "configJson", as: String?.self)) ?? nil
     }
 
     private static func upsertConfigJson(_ req: Request, key: String, description: String, json: String) async throws {
         let sql = req.sql
         let now = utcNowString()
-        let exists = try await sql.raw("SELECT id FROM biz_proxy_config WHERE config_key = \(bind: key) LIMIT 1").first()
+        let tenantId = try ProxyTenant.requiredId()
+        let exists = try await sql.raw("SELECT id FROM biz_proxy_config WHERE config_key = \(bind: key) AND tenant_id = \(bind: tenantId) LIMIT 1").first()
         if exists != nil {
-            _ = try await sql.raw("UPDATE biz_proxy_config SET config_json = \(bind: json), update_time = \(bind: now) WHERE config_key = \(bind: key)").all()
+            _ = try await sql.raw("UPDATE biz_proxy_config SET config_json = \(bind: json), update_time = \(bind: now) WHERE config_key = \(bind: key) AND tenant_id = \(bind: tenantId)").all()
         } else {
-            _ = try await sql.raw("INSERT INTO biz_proxy_config (config_key, config_value, description, config_json, create_by, update_by, create_time, update_time, remark) VALUES (\(bind: key), \(bind: ""), \(bind: description), \(bind: json), \(bind: ""), \(bind: ""), \(bind: now), \(bind: now), \(bind: ""))").all()
+            _ = try await sql.raw("INSERT INTO biz_proxy_config (tenant_id, config_key, config_value, description, config_json, create_by, update_by, create_time, update_time, remark) VALUES (\(bind: tenantId), \(bind: key), \(bind: ""), \(bind: description), \(bind: json), \(bind: ""), \(bind: ""), \(bind: now), \(bind: now), \(bind: ""))").all()
+        }
+    }
+
+    static func requireProxyIds(_ sql: SQLDatabase, ids: [Int]) async throws {
+        let uniqueIds = Set(ids)
+        if uniqueIds.isEmpty { return }
+        let rows = try await sql.raw("SELECT id FROM biz_proxy WHERE id IN (\(SqlUtil.inList(Array(uniqueIds))))\(ProxyTenant.and())").all()
+        if rows.count != uniqueIds.count { throw ProxyTenant.missing }
+    }
+
+    private static func requireGroups(_ sql: SQLDatabase, ids: [Int]) async throws {
+        let uniqueIds = Set(ids)
+        if uniqueIds.isEmpty { return }
+        let rows = try await sql.raw("SELECT id FROM biz_proxy_group WHERE id IN (\(SqlUtil.inList(Array(uniqueIds))))\(ProxyTenant.and())").all()
+        if rows.count != uniqueIds.count { throw ProxyTenant.missing }
+    }
+
+    private static func validateReferences(_ sql: SQLDatabase, backupProxyId: Int?, transport: AnyCodable?) async throws {
+        if let backupProxyId, backupProxyId > 0 { _ = try await findById(sql, id: backupProxyId) }
+        if let values = transport?.value as? [String: Any], let id = values["tlsFingerprintProfileId"] as? Int, id > 0 {
+            _ = try await TlsFingerprintService.findById(sql, id: id)
         }
     }
 
@@ -535,11 +572,4 @@ extension JSONEncoder {
         e.dateEncodingStrategy = .iso8601
         return e
     }()
-}
-
-// SQLQueryString → [Int] 分组 id 查询小工具（setProxyGroups 校验用）
-private extension SQLQueryString {
-    func allGroupIds(_ sql: SQLDatabase) async throws -> [Int] {
-        try await sql.raw(self).all().compactMap { try? $0.decode(column: "id", as: Int.self) }
-    }
 }

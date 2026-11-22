@@ -31,8 +31,9 @@ export default [
       'docs/**',
       '.husky/**',
       'bin/**',
+      '.local/**',
       'Dockerfile',
-      // 原 .eslintignore 独有项(flat config 不读 .eslintignore, 迁移并入此处)
+      // 历史忽略项统一由 flat config 管理。
       '**/auto-imports.d.ts',
       '**/my-tickets.vue',
     ],

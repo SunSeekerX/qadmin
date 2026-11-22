@@ -93,8 +93,8 @@ impl LoginService {
     }
     // 校验用户真实归属租户合法（存在/未停用/未过期），对齐 NestJS issueTokenForSocial 的 validTenant。
     // 拦截被绑定到失效租户的用户继续通过社交登录拿到后台 token。
-    if qadmin_mod_biz_tenant::tenant_context::is_enabled() {
-      qadmin_mod_biz_tenant::tenant_service::TenantService::valid_tenant(state, user.tenant_id).await?;
+    if qadmin_mod_base_tenant::tenant_context::is_enabled() {
+      qadmin_mod_base_tenant::tenant_service::TenantService::valid_tenant(state, user.tenant_id).await?;
     }
     let pv = Self::get_or_init_password_version(state, user_id).await?;
     let session_id = &uuid::Uuid::new_v4().simple().to_string()[..12];

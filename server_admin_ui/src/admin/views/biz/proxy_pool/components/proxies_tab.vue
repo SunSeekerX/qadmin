@@ -1,20 +1,10 @@
 <template>
   <div>
     <!-- 工具栏 -->
-    <div class="mb-4 flex flex-wrap justify-between gap-2">
-      <div class="flex flex-wrap gap-2">
-        <el-button type="primary" @click="openDialog()" v-if="hasPermiOr(['biz:proxy:add'])">新增代理</el-button>
-        <el-button type="success" @click="openImportDialog" v-if="hasPermiOr(['biz:proxy:add'])">批量导入</el-button>
-        <el-popconfirm v-if="hasPermiOr(['biz:proxy:remove'])" :title="`确定删除 ${selectedRows.length} 个代理？`" width="260" @confirm="handleBatchDelete">
-          <template #reference>
-            <el-button type="danger" :disabled="!selectedRows.length">批量删除</el-button>
-          </template>
-        </el-popconfirm>
-        <el-button @click="handleCheckAll" :loading="checkingAll" v-if="hasPermiOr(['biz:proxy:edit'])">全量健康检查</el-button>
-      </div>
-      <div class="flex flex-wrap gap-2">
+    <div class="table-toolbar">
+      <div class="table-toolbar__search">
         <el-input v-model="keyword" placeholder="搜索名称/URL" clearable style="width: calc(200px * var(--admin-field-scale))" />
-        <el-select v-model="filterGroup" placeholder="分组" clearable style="width: calc(120px * var(--admin-field-scale))">
+        <el-select v-model="filterGroup" placeholder="分组" filterable clearable style="width: calc(120px * var(--admin-field-scale))">
           <el-option v-for="g in store.groups" :key="g.id" :label="g.name" :value="g.id" />
         </el-select>
         <el-select v-model="filterStatus" placeholder="状态" clearable style="width: calc(100px * var(--admin-field-scale))">
@@ -29,12 +19,22 @@
         <el-button type="primary" :icon="Search" @click="handleQuery">搜索</el-button>
         <el-button :icon="Refresh" @click="handleReset">重置</el-button>
       </div>
+      <div class="table-toolbar__actions">
+        <el-button type="primary" @click="openDialog()" v-if="hasPermiOr(['biz:proxy:add'])">新增代理</el-button>
+        <el-button type="success" @click="openImportDialog" v-if="hasPermiOr(['biz:proxy:add'])">批量导入</el-button>
+        <el-popconfirm v-if="hasPermiOr(['biz:proxy:remove'])" :title="`确定删除 ${selectedRows.length} 个代理？`" width="260" @confirm="handleBatchDelete">
+          <template #reference>
+            <el-button type="danger" :disabled="!selectedRows.length">批量删除</el-button>
+          </template>
+        </el-popconfirm>
+        <el-button @click="handleCheckAll" :loading="checkingAll" v-if="hasPermiOr(['biz:proxy:edit'])">全量健康检查</el-button>
+      </div>
     </div>
 
     <!-- 表格 -->
-    <el-table :fit="false" ref="tableRef" :data="filteredList" :row-key="row => row.id" v-loading="store.initLoading" :expand-row-keys="expandedRows" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" @expand-change="handleExpandChange" border>
-      <el-table-column type="selection" :width="TBL_SELECTION_WIDTH" />
-      <el-table-column type="expand" width="1" :class-name="TBL_EXPAND_HIDDEN_CLASS">
+    <VirtualTable :fit="false" ref="tableRef" :data="filteredList" :row-key="row => row.id" v-loading="store.initLoading" :expand-row-keys="expandedRows" :height="tableMaxHeight" @selection-change="handleSelectionChange" @expand-change="handleExpandChange" border>
+      <VirtualTableColumn type="selection" :width="TBL_SELECTION_WIDTH" />
+      <VirtualTableColumn type="expand" width="1" :class-name="TBL_EXPAND_HIDDEN_CLASS">
         <template #default="{ row }">
           <div class="px-4 py-3">
             <div v-if="row._contextStats || row._contextUnavailable" class="text-sm">
@@ -43,26 +43,26 @@
                 <span v-if="row._contextWorkerId" class="text-sm text-t-muted font-normal ml-2">Worker: {{ row._contextWorkerId }}</span>
               </div>
               <el-alert v-if="row._contextUnavailable" type="warning" :closable="false" title="Per-Context 统计暂不可用（运行态快照获取失败）" />
-              <el-table :data="row._contextStats" border v-else-if="row._contextStats.length" class="max-w-[656px]">
-                <el-table-column prop="contextKey" label="Context" width="120"  show-overflow-tooltip/>
-                <el-table-column label="动态权重" width="100">
+              <VirtualTable :data="row._contextStats" border v-else-if="row._contextStats.length" max-height="min(400px, 50dvh)">
+                <VirtualTableColumn prop="contextKey" label="Context" width="120"  show-overflow-tooltip/>
+                <VirtualTableColumn label="动态权重" width="100">
                   <template #default="{ row: s }">{{ s.weight }}</template>
-                </el-table-column>
-                <el-table-column label="成功率" width="100">
+                </VirtualTableColumn>
+                <VirtualTableColumn label="成功率" width="100">
                   <template #default="{ row: s }">{{ (s.successRate * 100).toFixed(1) }}%</template>
-                </el-table-column>
-                <el-table-column label="延迟" width="100">
+                </VirtualTableColumn>
+                <VirtualTableColumn label="延迟" width="100">
                   <template #default="{ row: s }">{{ tools.formatLatency(s.avgLatencyMs) }}</template>
-                </el-table-column>
-                <el-table-column label="请求数" width="100">
+                </VirtualTableColumn>
+                <VirtualTableColumn label="请求数" width="100">
                   <template #default="{ row: s }">{{ tools.formatNumber(s.requests) }}</template>
-                </el-table-column>
-                <el-table-column label="熔断" width="100">
+                </VirtualTableColumn>
+                <VirtualTableColumn label="熔断" width="100">
                   <template #default="{ row: s }">
                     <span :class="tag({ type: tools.CircuitStateMap[s.circuitState]?.type })">{{ tools.CircuitStateMap[s.circuitState]?.label }}</span>
                   </template>
-                </el-table-column>
-              </el-table>
+                </VirtualTableColumn>
+              </VirtualTable>
               <div v-else class="text-t-muted">暂无 context 统计数据</div>
               <!-- ClickHouse 历史统计 -->
               <div class="mt-4 border-t pt-3">
@@ -75,21 +75,21 @@
                   </el-radio-group>
                 </div>
                 <el-alert v-if="row._chUnavailable" type="warning" :closable="false" title="历史统计暂不可用（ClickHouse）" />
-                <el-table v-else-if="row._contextHistory" :data="row._contextHistory" border v-loading="row._chLoading" class="max-w-[560px]">
-                  <el-table-column prop="context_key" label="Context" width="120"  show-overflow-tooltip/>
-                  <el-table-column label="请求数" width="100">
+                <VirtualTable v-else-if="row._contextHistory" :data="row._contextHistory" border v-loading="row._chLoading" max-height="min(400px, 50dvh)">
+                  <VirtualTableColumn prop="context_key" label="Context" width="120"  show-overflow-tooltip/>
+                  <VirtualTableColumn label="请求数" width="100">
                     <template #default="{ row: s }">{{ tools.formatNumber(Number(s.requests)) }}</template>
-                  </el-table-column>
-                  <el-table-column label="成功率" width="100">
+                  </VirtualTableColumn>
+                  <VirtualTableColumn label="成功率" width="100">
                     <template #default="{ row: s }">{{ (Number(s.success_rate) * 100).toFixed(1) }}%</template>
-                  </el-table-column>
-                  <el-table-column label="平均延迟" width="100">
+                  </VirtualTableColumn>
+                  <VirtualTableColumn label="平均延迟" width="100">
                     <template #default="{ row: s }">{{ tools.formatLatency(Math.round(Number(s.avg_latency))) }}</template>
-                  </el-table-column>
-                  <el-table-column label="错误数" width="100">
+                  </VirtualTableColumn>
+                  <VirtualTableColumn label="错误数" width="100">
                     <template #default="{ row: s }">{{ Number(s.errors) }}</template>
-                  </el-table-column>
-                </el-table>
+                  </VirtualTableColumn>
+                </VirtualTable>
                 <!-- 展开区按钮同样走纯 HTML + 委托：expand 内容是懒建但展开后照样每行一份 -->
                 <div v-else @click="onActionClick($event, row)">
                   <button type="button" :class="btn({ loading: row._chLoading })" data-act="loadContextHistory">加载历史</button>
@@ -101,33 +101,33 @@
             </div>
           </div>
         </template>
-      </el-table-column>
-      <el-table-column label="ID" :width="TBL_EXPAND_ID_WIDTH" align="center" :class-name="TBL_EXPAND_ID_CLASS" :label-class-name="TBL_EXPAND_ID_CLASS">
+      </VirtualTableColumn>
+      <VirtualTableColumn label="ID" :width="TBL_EXPAND_ID_WIDTH" align="center" :class-name="TBL_EXPAND_ID_CLASS" :label-class-name="TBL_EXPAND_ID_CLASS">
         <template #default="{ row }">
           <TableExpandId :id="row.id" :expanded="isRowExpanded(row.id)" @toggle="toggleRowExpand(row)" />
         </template>
-      </el-table-column>
-      <el-table-column prop="name" label="名称" min-width="120">
+      </VirtualTableColumn>
+      <VirtualTableColumn prop="name" label="名称" min-width="120">
         <template #default="{ row }"><span class="cursor-pointer" @click="copy(row.name)">{{ row.name }}</span></template>
-      </el-table-column>
-      <el-table-column prop="url" label="URL" min-width="200">
+      </VirtualTableColumn>
+      <VirtualTableColumn prop="url" label="URL" min-width="200">
         <template #default="{ row }"><span class="cursor-pointer font-mono text-sm" @click="copy(row.url)">{{ row.url }}</span></template>
-      </el-table-column>
-      <el-table-column label="等级" width="80">
+      </VirtualTableColumn>
+      <VirtualTableColumn label="等级" width="80">
         <template #default="{ row }">
           <!-- 纯展示标签用 span + tag()：el-tag 渲染出来就是 <span class="el-tag">，class 一致视觉相同、0 组件实例 -->
           <span :class="tag({ type: tools.TierMap[row.tier]?.type })">{{ tools.TierMap[row.tier]?.label ?? 'T' + row.tier }}</span>
         </template>
-      </el-table-column>
-      <el-table-column label="权重" width="70">
+      </VirtualTableColumn>
+      <VirtualTableColumn label="权重" width="70">
         <template #default="{ row }">{{ row.baseWeight ?? 30 }}</template>
-      </el-table-column>
-      <el-table-column label="分组" width="150">
+      </VirtualTableColumn>
+      <VirtualTableColumn label="分组" width="150">
         <template #default="{ row }">
           <span v-for="gid in (store.proxyGroupsMap.get(row.id) || [])" :key="gid" :class="tag()" class="mr-1">{{ store.groupsMap.get(gid)?.name }}</span>
         </template>
-      </el-table-column>
-      <el-table-column label="状态" width="80">
+      </VirtualTableColumn>
+      <VirtualTableColumn label="状态" width="80">
         <template #default="{ row }">
           <el-switch v-if="row.status !== 3 && hasPermiOr(['biz:proxy:edit'])"
             :model-value="row.status === 1"
@@ -136,47 +136,43 @@
           <span v-else-if="row.status !== 3" :class="tag({ type: row.status === 1 ? 'success' : 'info' })">{{ row.status === 1 ? '启用' : '禁用' }}</span>
           <span v-else :class="tag({ type: 'danger' })">故障</span>
         </template>
-      </el-table-column>
-      <el-table-column label="健康" width="80">
+      </VirtualTableColumn>
+      <VirtualTableColumn label="健康" width="80">
         <template #default="{ row }">
           <span :class="tag({ type: row.isHealthy === 1 ? 'success' : 'danger' })">{{ row.isHealthy === 1 ? '健康' : '异常' }}</span>
         </template>
-      </el-table-column>
-      <el-table-column label="延迟" width="80">
+      </VirtualTableColumn>
+      <VirtualTableColumn label="延迟" width="80">
         <template #default="{ row }">{{ tools.formatLatency(row.avgLatencyMs) }}</template>
-      </el-table-column>
-      <el-table-column label="请求数" width="100">
+      </VirtualTableColumn>
+      <VirtualTableColumn label="请求数" width="100">
         <template #default="{ row }">{{ tools.formatNumber(row.totalRequests) }}</template>
-      </el-table-column>
-      <el-table-column label="成功率" width="80">
+      </VirtualTableColumn>
+      <VirtualTableColumn label="成功率" width="80">
         <template #default="{ row }">{{ tools.formatSuccessRate(row.totalRequests, row.successRequests) }}</template>
-      </el-table-column>
+      </VirtualTableColumn>
       <!-- 操作列用纯 HTML button + 整格委托 [人工决策-2026-08-08 12:54:53]
            el-button 单个约 12+ 响应式单元(useDeprecated 的 watch + 3 次 inject + useFormSize/useFormItem
            + 8 个 computed + useButtonCustomStyle)；渲染出来就是 <button class="el-button">，纯 HTML 挂同名
            class 视觉逐像素一致(含 .el-button+.el-button 的 12px 间距)但 0 组件实例。
            btn() 尺寸档位从 appStore.size 派生禁写死，否则导航栏尺寸开关对本列失效。
            权限门禁 v-if="hasPermiOr([...])" 原样保留 —— 委托只改「怎么触发」，不碰「能不能看见」。
-           机制见 views/biz/libs/table_popper.js 头注释 -->
-      <el-table-column label="操作" width="320" :fixed="isMobile ? false : 'right'">
+           机制见 libs/table_popper.js 头注释 -->
+      <VirtualTableColumn align="left" class-name="table-action-cell" label="操作" width="320" :fixed="isMobile ? false : 'right'">
         <template #default="{ row }">
-          <div class="action-btns space-y-1" @click="onActionClick($event, row)">
-            <div class="flex flex-wrap gap-1">
-              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit">编辑</button>
-              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ loading: row._checking })" data-act="check">检查</button>
-              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ type: 'warning' })" data-act="qualityCheck">质量检测</button>
-            </div>
-            <div class="flex flex-wrap gap-1">
-              <button type="button" :class="btn({ type: 'primary', plain: true })" data-act="stats">统计</button>
-              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ type: 'success', plain: true })" data-act="stress">压测</button>
-              <button type="button" :class="btn({ plain: true })" data-act="healthHistory">健康历史</button>
-              <button v-if="row.status === 3 && hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ type: 'success', plain: true })" data-act="recover">恢复</button>
-              <button v-if="hasPermiOr(['biz:proxy:remove'])" type="button" :class="btn({ type: 'danger', plain: true })" data-act="delete">删除</button>
-            </div>
+          <div class="table-actions table-action-row" @click="onActionClick($event, row)">
+              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="edit">编辑</button>
+              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ link: true, loading: row._checking })" data-act="check">检查</button>
+              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ link: true, type: 'warning' })" data-act="qualityCheck">质量检测</button>
+              <button type="button" :class="btn({ link: true, type: 'primary' })" data-act="stats">统计</button>
+              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ link: true, type: 'success' })" data-act="stress">压测</button>
+              <button type="button" :class="btn({ link: true })" data-act="healthHistory">健康历史</button>
+              <button v-if="row.status === 3 && hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ link: true, type: 'success' })" data-act="recover">恢复</button>
+              <button v-if="hasPermiOr(['biz:proxy:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete">删除</button>
           </div>
         </template>
-      </el-table-column>
-    </el-table>
+      </VirtualTableColumn>
+    </VirtualTable>
 
     <!-- 批量导入弹窗 -->
     <el-dialog v-model="importDialogVisible" title="批量导入代理" :width="isMobile ? '95%' : '700px'">
@@ -192,7 +188,7 @@
           </div>
         </el-form-item>
         <el-form-item v-if="hasPermiOr(['biz:proxy:edit'])" label="分组">
-          <el-select v-model="importGroupIds" multiple placeholder="选择分组" style="width: 100%">
+          <el-select v-model="importGroupIds" multiple filterable placeholder="搜索并选择分组" style="width: 100%">
             <el-option v-for="g in store.groups" :key="g.id" :label="g.name" :value="g.id" />
           </el-select>
         </el-form-item>
@@ -200,21 +196,21 @@
       <div v-if="parsedProxies.length" class="mt-4">
         <div class="mb-2 flex justify-between items-center">
           <span class="text-sm">解析结果：{{ parsedProxies.length }} 个代理，健康 {{ healthyCount }} 个</span>
+          <span class="text-sm text-t-muted">已选 {{ selectedImportRows.length }} 个</span>
           <el-button type="primary" @click="handleBatchCheck" :loading="batchChecking" :disabled="!parsedProxies.length" v-if="hasPermiOr(['biz:proxy:edit'])">一键检查</el-button>
         </div>
-        <el-table :data="parsedProxies" max-height="300" border @selection-change="handleImportSelectionChange" ref="importTableRef">
-          <el-table-column type="selection" width="40" />
-          <el-table-column prop="name" label="名称" width="150" />
-          <el-table-column prop="url" label="URL" show-overflow-tooltip />
-          <el-table-column label="健康" width="100">
+        <VirtualTable :data="parsedProxies" max-height="min(300px, 50dvh)" border @selection-change="handleImportSelectionChange" ref="importTableRef">
+          <VirtualTableColumn type="selection" width="40" />
+          <VirtualTableColumn prop="name" label="名称" width="150" />
+          <VirtualTableColumn prop="url" label="URL" show-overflow-tooltip />
+          <VirtualTableColumn label="健康" width="100">
             <template #default="{ row }">
               <span v-if="row._healthy === true" :class="tag({ type: 'success' })">健康 {{ row._latencyMs }}ms</span>
               <span v-else-if="row._healthy === false" :class="tag({ type: 'danger' })">异常</span>
               <span v-else class="text-t-muted text-sm">未检查</span>
             </template>
-          </el-table-column>
-        </el-table>
-        <div class="mt-2 text-sm text-t-muted">已选 {{ selectedImportRows.length }} 个</div>
+          </VirtualTableColumn>
+        </VirtualTable>
       </div>
       <template #footer>
         <el-button @click="importDialogVisible = false">取消</el-button>
@@ -257,7 +253,7 @@
           <div class="text-sm text-t-muted mt-1">0-100，金牌建议 100，银牌 60，铜牌 30</div>
         </el-form-item>
         <el-form-item v-if="hasPermiOr(['biz:proxy:edit'])" label="分组">
-          <el-select v-model="form.groupIds" multiple placeholder="选择分组" style="width: 100%">
+          <el-select v-model="form.groupIds" multiple filterable placeholder="搜索并选择分组" style="width: 100%">
             <el-option v-for="g in store.groups" :key="g.id" :label="g.name" :value="g.id" />
           </el-select>
         </el-form-item>
@@ -302,12 +298,12 @@
     <!-- 健康检查历史弹窗 -->
     <el-dialog v-model="healthHistoryVisible" :width="isMobile ? '95%' : '700px'" destroy-on-close>
       <template #header>
-        <div class="flex items-center justify-between pr-8">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <span>健康检查历史 - {{ healthHistoryProxyName }}</span>
           <el-button v-if="healthHistoryList.length && hasPermiOr(['biz:proxy:remove'])" type="danger" plain @click="handleClearHealthHistory">清除历史</el-button>
         </div>
       </template>
-      <div class="max-h-[70vh] overflow-y-auto">
+      <div>
         <div v-if="healthHistoryLoading" class="text-center py-8">
           <el-icon class="is-loading text-2xl"><Refresh /></el-icon>
         </div>
@@ -355,26 +351,26 @@
           </div>
         </div>
         <!-- 检测项表格 -->
-        <el-table :data="qualityResult.items" border>
-          <el-table-column prop="target" label="检测项" width="160">
+        <VirtualTable :data="qualityResult.items" border max-height="min(400px, 50dvh)">
+          <VirtualTableColumn prop="target" label="检测项" width="160">
             <template #default="{ row }">{{ qualityTargetLabels[row.target] }}</template>
-          </el-table-column>
-          <el-table-column label="状态" width="100">
+          </VirtualTableColumn>
+          <VirtualTableColumn label="状态" width="100">
             <template #default="{ row }">
               <span :class="tag({ type: qualityStatusType[row.status] })">{{ qualityStatusLabel[row.status] }}</span>
             </template>
-          </el-table-column>
-          <el-table-column label="HTTP" width="80">
+          </VirtualTableColumn>
+          <VirtualTableColumn label="HTTP" width="80">
             <template #default="{ row }">
               <span v-if="row.httpStatus">{{ row.httpStatus }}</span>
               <span v-else class="text-t-muted">-</span>
             </template>
-          </el-table-column>
-          <el-table-column label="延迟" width="100">
+          </VirtualTableColumn>
+          <VirtualTableColumn label="延迟" width="100">
             <template #default="{ row }">{{ row.latencyMs }}ms</template>
-          </el-table-column>
-          <el-table-column prop="message" label="说明" show-overflow-tooltip />
-        </el-table>
+          </VirtualTableColumn>
+          <VirtualTableColumn prop="message" label="说明" show-overflow-tooltip />
+        </VirtualTable>
       </div>
     </el-dialog>
 
@@ -416,23 +412,23 @@
       <!-- Context 维度统计 -->
       <div class="bg-t-surface border rounded-lg p-4">
         <h4 class="text-base font-medium mb-2">Context 维度</h4>
-        <el-table :data="statsContextData" border v-loading="statsLoading">
-          <el-table-column prop="context_key" label="Context" width="160">
+        <VirtualTable :data="statsContextData" border v-loading="statsLoading" max-height="min(400px, 50dvh)">
+          <VirtualTableColumn prop="context_key" label="Context" width="160">
             <template #default="{ row }"><span class="cursor-pointer" @click="copy(row.context_key)" title="点击复制">{{ row.context_key }}</span></template>
-          </el-table-column>
-          <el-table-column label="请求数" width="100">
+          </VirtualTableColumn>
+          <VirtualTableColumn label="请求数" width="100">
             <template #default="{ row }">{{ tools.formatNumber(Number(row.requests)) }}</template>
-          </el-table-column>
-          <el-table-column label="成功率" width="100">
+          </VirtualTableColumn>
+          <VirtualTableColumn label="成功率" width="100">
             <template #default="{ row }">{{ (Number(row.success_rate) * 100).toFixed(1) }}%</template>
-          </el-table-column>
-          <el-table-column label="平均延迟" width="100">
+          </VirtualTableColumn>
+          <VirtualTableColumn label="平均延迟" width="100">
             <template #default="{ row }">{{ tools.formatLatency(Math.round(Number(row.avg_latency))) }}</template>
-          </el-table-column>
-          <el-table-column label="错误数" width="100">
+          </VirtualTableColumn>
+          <VirtualTableColumn label="错误数" width="100">
             <template #default="{ row }">{{ Number(row.errors) }}</template>
-          </el-table-column>
-        </el-table>
+          </VirtualTableColumn>
+        </VirtualTable>
       </div>
       </template>
     </el-dialog>
@@ -447,6 +443,8 @@ import { ref, computed, nextTick, onBeforeUnmount, watch } from 'vue'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { echarts, chartDarkMode, getChartColors } from '@/shared/libs/echarts.js'
 import { formatDateTime, formatDateTimeShort } from '@/shared/libs/lib.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
@@ -454,8 +452,8 @@ import { useTableExpand, TBL_SELECTION_WIDTH, TBL_EXPAND_ID_WIDTH, TBL_EXPAND_HI
 import TableExpandId from '@/admin/components/TableExpandId/index.vue'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import * as httpApis from '../http_api.js'
 import { useProxyPoolStore } from '../store.js'
 import * as tools from '../tools.js'
@@ -470,7 +468,7 @@ const tableRef = ref(null)
 const { expandedRows, isRowExpanded, handleExpandChange, toggleRowExpand } = useTableExpand(tableRef)
 const tableMaxHeight = useTableMaxHeight(tableRef)
 
-// 操作列纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 操作列纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 // 本表没有 data-tip（无 el-tooltip 可收），故不取 tipDelegate；将来加提示时再接
 const { btn, tag, openConfirm, resetTooltip, resetConfirm } = useTablePopper(computed(() => appStore.size))
@@ -518,7 +516,7 @@ const filteredList = computed(() => {
 
 // 行集合变化后清共用弹层的行内锚点：本表数据是 store 派生的 computed（没有本地 list.value = 赋值点），
 // 故靠 watch 行数/首尾 id 变化来兜。锚点是行内 DOM，行被卸载后成游离节点，
-// 弹层会留在原地或跳到左上角（tooltip 单实例的固有约束，见 views/biz/libs/table_popper.js）
+// 弹层会留在原地或跳到左上角（tooltip 单实例的固有约束，见 libs/table_popper.js）
 watch(() => filteredList.value.map(p => p.id).join(','), () => {
   resetTooltip()
   resetConfirm()

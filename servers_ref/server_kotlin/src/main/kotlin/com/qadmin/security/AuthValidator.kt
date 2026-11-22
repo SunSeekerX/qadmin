@@ -49,8 +49,19 @@ class AuthValidator(
         if (row.status != "0") throw BizErrors.bizError("USER_DISABLED")
         if (row.tenantId != jwtTenant) throw BizErrors.bizError("SESSION_EXPIRED")
 
+        if (row.tenantId != 0) {
+            val tenant = jdbc.query(
+                "SELECT name, status, (expire_time IS NOT NULL AND expire_time < UTC_TIMESTAMP()) AS expired FROM sys_tenant WHERE tenant_id = ? AND del_flag = '0'",
+                { rs, _ -> TenantAuthRow(rs.getString("name") ?: "", rs.getString("status"), rs.getBoolean("expired")) },
+                row.tenantId,
+            ).firstOrNull() ?: throw BizErrors.bizError("TENANT_NOT_EXIST")
+            if (tenant.status != "0") throw BizErrors.bizError("TENANT_DISABLED", mapOf("name" to tenant.name))
+            if (tenant.expired) throw BizErrors.bizError("TENANT_EXPIRED", mapOf("name" to tenant.name))
+        }
+
         return LoginUser(userId = userId, tenantId = row.tenantId, sessionId = sid, token = token, userName = row.userName ?: "")
     }
 
     private data class AuthRow(val userName: String?, val status: String?, val delFlag: String?, val tenantId: Int)
+    private data class TenantAuthRow(val name: String, val status: String?, val expired: Boolean)
 }

@@ -4,6 +4,7 @@
 #include "common/db.h"
 #include "common/redis.h"
 #include "router.h"
+#include "modules/monitor/frontend_native.h"
 #include "worker/worker.h"
 #include "modules/monitor/cron.h"
 #include "handlers.h"
@@ -26,6 +27,7 @@ typedef struct {
   char *body;
   size_t body_len;
   size_t body_cap;
+  int frontend_oversized;
 } req_state_t;
 
 // 剥离 api_global_prefix，返回剩余 path 指针（指向 url 内部）
@@ -72,6 +74,10 @@ static enum MHD_Result on_request(void *cls, struct MHD_Connection *conn,
   if (*con_cls == NULL) {
     req_state_t *st = calloc(1, sizeof(req_state_t));
     *con_cls = st;
+    const char *length=get_header(conn,"Content-Length");
+    const size_t telemetry_limit=!strcmp(strip_prefix(url),"/monitor/frontend/config")?262144:65536;
+    if(strncmp(strip_prefix(url),"/monitor/frontend/",18)==0 && length && strtoull(length,NULL,10)>telemetry_limit)
+      return http_send_error_status(conn,413,413,"telemetry exceeds 64 KiB");
     return MHD_YES;
   }
 
@@ -79,6 +85,12 @@ static enum MHD_Result on_request(void *cls, struct MHD_Connection *conn,
 
   // POST body 分块累积
   if (*upload_data_size != 0) {
+    const size_t telemetry_limit=!strcmp(strip_prefix(url),"/monitor/frontend/config")?262144:65536;
+    if(strncmp(strip_prefix(url),"/monitor/frontend/",18)==0 && (st->frontend_oversized || st->body_len+*upload_data_size>telemetry_limit)){
+      st->frontend_oversized=1;*upload_data_size=0;
+      MHD_set_connection_option(conn,MHD_CONNECTION_OPTION_TIMEOUT,(unsigned int)5);
+      return MHD_YES;
+    }
     size_t need = st->body_len + *upload_data_size + 1;
     if (need > st->body_cap) {
       st->body_cap = need;
@@ -92,13 +104,14 @@ static enum MHD_Result on_request(void *cls, struct MHD_Connection *conn,
   }
 
   // body 接收完毕，构建 ctx 并分发
+  if(st->frontend_oversized)return http_send_error_status(conn,413,413,"telemetry exceeds 64 KiB");
   const char *accept_lang_hdr = get_header(conn, "Accept-Language");
   const char *lang = i18n_negotiate(accept_lang_hdr);
   char client_ip[64];
   get_client_ip(conn, client_ip, sizeof(client_ip));
 
   // CORS 预检
-  if (strcmp(method, "OPTIONS") == 0) {
+  if (strcmp(method, "OPTIONS") == 0 && strncmp(strip_prefix(url),"/monitor/frontend/",18)!=0) {
     struct MHD_Response *resp = MHD_create_response_from_buffer(0, (void *)"", MHD_RESPMEM_PERSISTENT);
     MHD_add_response_header(resp, "Access-Control-Allow-Origin", "*");
     MHD_add_response_header(resp, "Access-Control-Allow-Methods", "GET,POST,OPTIONS");
@@ -154,6 +167,7 @@ int main(void) {
   cron_start();
   resource_cron_start();
   diag_bus_start();
+  frontend_monitor_start();
   api_log_cron_start();
   proxy_health_cron_start();
   proxy_stress_start();
@@ -208,6 +222,7 @@ int main(void) {
   signal(SIGINT, on_signal);
   signal(SIGTERM, on_signal);
   while (g_running) sleep(1);
+  fo_stop();
 
   MHD_stop_daemon(daemon);
   log_info("main", "已停止");

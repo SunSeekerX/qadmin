@@ -37,9 +37,9 @@ enum ProxyHealthService {
     // 定时检查（受 cronEnabled 门控，由 cron lifecycle 调用）
     static func cronCheckAll(_ app: Application) async {
         do {
-            let cfg = try await ProxyPoolService.getHealthCheckConfig(app.sql)
-            if !cfg.cronEnabled { return }
-            _ = try await tryLockedCheckAll(app: app, source: "cron")
+            _ = try await ProxyTenant.$ignore.withValue(true) {
+                try await tryLockedCheckAll(app: app, source: "cron")
+            }
         } catch {
             app.logger.report(error: error)
         }
@@ -50,7 +50,19 @@ enum ProxyHealthService {
     }
 
     private static func tryLockedCheckAll(app: Application, source: String) async throws -> Bool {
-        let proxies = try await enabledProxies(app.sql)
+        var proxies = try await enabledProxies(app.sql)
+        if source == "cron" {
+            let configs = try await app.sql.raw("SELECT tenant_id AS tenantId, config_json AS configJson FROM biz_proxy_config WHERE config_key = 'health_check'").all()
+            var disabled = Set<Int>()
+            for row in configs {
+                let owner = try row.decode(column: "tenantId", as: Int.self)
+                let raw = (try? row.decode(column: "configJson", as: String.self)) ?? "{}"
+                if let data = raw.data(using: .utf8), let dict = try JSONSerialization.jsonObject(with: data) as? [String: Any], dict["cronEnabled"] as? Bool == false {
+                    disabled.insert(owner)
+                }
+            }
+            proxies = proxies.filter { !disabled.contains(Env.shared.tenantEnable ? $0.tenantId : 0) }
+        }
         let batches = max(1, Int(ceil(Double(proxies.count) / Double(concurrency))))
         let estimatedMs = batches * Int(healthCheckTimeoutSec) * 1000 + 10_000
         let ttlMs = max(estimatedMs, 30_000)
@@ -76,10 +88,14 @@ enum ProxyHealthService {
             func submitNext() {
                 guard let proxy = iterator.next() else { return }
                 group.addTask {
-                    let result = await doCheck(proxyUrl: proxy.url, proxyName: proxy.name)
-                    await onHealthChanged(app, proxyId: proxy.id, healthy: result.healthy)
-                    await recordHealthCheck(app.redis, proxyId: proxy.id, result: result)
-                    return result.healthy
+                    await ProxyTenant.$ignore.withValue(false) {
+                        await ProxyTenant.$owner.withValue(Env.shared.tenantEnable ? proxy.tenantId : 0) {
+                            let result = await doCheck(proxyUrl: proxy.url, proxyName: proxy.name)
+                            await onHealthChanged(app, proxyId: proxy.id, healthy: result.healthy)
+                            await recordHealthCheck(app.redis, proxyId: proxy.id, result: result)
+                            return result.healthy
+                        }
+                    }
                 }
             }
             for _ in 0..<min(concurrency, proxies.count) { submitNext() }
@@ -94,7 +110,7 @@ enum ProxyHealthService {
     // ========== 单代理 ==========
 
     static func checkProxyById(_ req: Request, proxyId: Int) async throws -> HealthCheckResult {
-        guard let proxy = try await proxyRow(req.sql, id: proxyId) else { throw apiError("代理 \(proxyId) 不存在") }
+        guard let proxy = try await proxyRow(req.sql, id: proxyId) else { throw ProxyTenant.missing }
         let result = await doCheck(proxyUrl: proxy.url, proxyName: proxy.name)
         await onHealthChanged(req.application, proxyId: proxyId, healthy: result.healthy)
         await recordHealthCheck(req.redis, proxyId: proxyId, result: result)
@@ -181,10 +197,10 @@ enum ProxyHealthService {
         let now = utcNowString()
         do {
             if healthy {
-                _ = try await sql.raw("UPDATE biz_proxy SET is_healthy = 1, health_check_failures = 0, last_health_check = \(bind: now), update_time = \(bind: now) WHERE id = \(bind: proxyId)").all()
+                _ = try await sql.raw("UPDATE biz_proxy SET is_healthy = 1, health_check_failures = 0, last_health_check = \(bind: now), update_time = \(bind: now) WHERE id = \(bind: proxyId)\(ProxyTenant.and())").all()
             } else {
-                _ = try await sql.raw("UPDATE biz_proxy SET health_check_failures = health_check_failures + 1, last_health_check = \(bind: now), update_time = \(bind: now) WHERE id = \(bind: proxyId)").all()
-                _ = try await sql.raw("UPDATE biz_proxy SET is_healthy = 0, update_time = \(bind: now) WHERE id = \(bind: proxyId) AND health_check_failures >= 3").all()
+                _ = try await sql.raw("UPDATE biz_proxy SET health_check_failures = health_check_failures + 1, last_health_check = \(bind: now), update_time = \(bind: now) WHERE id = \(bind: proxyId)\(ProxyTenant.and())").all()
+                _ = try await sql.raw("UPDATE biz_proxy SET is_healthy = 0, update_time = \(bind: now) WHERE id = \(bind: proxyId) AND health_check_failures >= 3\(ProxyTenant.and())").all()
             }
             // 同步 configs Hash + 路由版本广播（其他转发实例据此重建路由表）
             try await syncProxyConfigAndBroadcast(app, proxyId: proxyId)
@@ -194,14 +210,9 @@ enum ProxyHealthService {
     }
 
     private static func syncProxyConfigAndBroadcast(_ app: Application, proxyId: Int) async throws {
-        guard let p = try await proxyRow(app.sql, id: proxyId) else { return }
-        let groupIds = try await app.sql.raw("SELECT group_id AS groupId FROM biz_proxy_group_rel WHERE proxy_id = \(bind: proxyId)").all(decoding: GroupIdRow.self).map { $0.groupId }
-        let config = ProxyStaticConfig(
-            id: p.id, name: p.name, url: p.url, status: p.status, isHealthy: p.isHealthy == 1,
-            baseWeight: p.baseWeight, tier: p.tier, groupIds: groupIds,
-            softConcurrencyLimit: p.softConcurrencyLimit, hardConcurrencyLimit: p.hardConcurrencyLimit,
-            transportConfig: nil, expiresAtMs: nil, fallbackMode: p.fallbackMode, backupProxyId: nil, expiryWarnDays: 0
-        )
+        guard let p = try await ProxyPoolService.findById(app.sql, id: proxyId) else { return }
+        let groupIds = try await ProxyPoolService.getProxyGroupIds(app.sql, proxyId: proxyId)
+        let config = ProxyPoolService.staticConfig(from: p, groupIds: groupIds)
         let json = (try? JSONEncoder().encode(config)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         _ = try await app.redis.hset(String(proxyId), to: json, in: RedisKey(ProxyPoolKeys.configs)).get()
         let version = try await app.redis.increment(RedisKey(ProxyPoolKeys.routeVersion)).get()
@@ -247,7 +258,7 @@ enum ProxyHealthService {
     // ========== 质量检测 ==========
 
     static func checkProxyQuality(_ req: Request, proxyId: Int) async throws -> AnyCodable {
-        guard let proxy = try await proxyRow(req.sql, id: proxyId) else { throw apiError("代理 \(proxyId) 不存在") }
+        guard let proxy = try await proxyRow(req.sql, id: proxyId) else { throw ProxyTenant.missing }
         guard let client = makeProxyClient(proxy.url) else { throw apiError("不支持的代理协议或 URL 非法") }
         let result = await runQualityCheck(client, proxyId: proxyId)
         try? await client.shutdown()
@@ -338,25 +349,25 @@ enum ProxyHealthService {
     // ========== 内部行查询 ==========
 
     struct ProxyRow: Content {
-        var id: Int; var name: String; var url: String; var status: Int; var isHealthy: Int
+        var id: Int; var tenantId: Int; var name: String; var url: String; var status: Int; var isHealthy: Int
         var baseWeight: Int; var tier: Int; var softConcurrencyLimit: Int; var hardConcurrencyLimit: Int; var fallbackMode: String
     }
 
     private static let proxyRowCols: SQLQueryString = """
-        SELECT id, name, url, status, is_healthy AS isHealthy, base_weight AS baseWeight, tier,
+        SELECT id, tenant_id AS tenantId, name, url, status, is_healthy AS isHealthy, base_weight AS baseWeight, tier,
                soft_concurrency_limit AS softConcurrencyLimit, hard_concurrency_limit AS hardConcurrencyLimit, fallback_mode AS fallbackMode
         FROM biz_proxy
         """
 
     private static func enabledProxies(_ sql: SQLDatabase) async throws -> [ProxyRow] {
         var q: SQLQueryString = proxyRowCols
-        q += " WHERE status = \(bind: ProxyStatus.enabled)"
+        q += " WHERE status = \(bind: ProxyStatus.enabled)\(ProxyTenant.and())"
         return try await sql.raw(q).all(decoding: ProxyRow.self)
     }
 
     private static func proxyRow(_ sql: SQLDatabase, id: Int) async throws -> ProxyRow? {
         var q: SQLQueryString = proxyRowCols
-        q += " WHERE id = \(bind: id) LIMIT 1"
+        q += " WHERE id = \(bind: id)\(ProxyTenant.and()) LIMIT 1"
         return try await sql.raw(q).first(decoding: ProxyRow.self)
     }
 }

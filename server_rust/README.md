@@ -2,6 +2,8 @@
 
 系统管理后台基座 Rust 版。Axum 0.8 + SeaORM + fred.rs + Tokio。
 
+模块目录与 Go 基础/业务划分一致：`mod_base_*` 承载租户、通知、短信、邮件、社交登录、敏感词、文件、API日志、代码生成和WebSocket等通用能力；`mod_system`、`mod_monitor` 保持原有基础职责。`mod_biz_nav`、`mod_biz_isay`、`mod_biz_proxy_pool` 保留为业务示例，应用装配位于 `crates/app`。目录和 crate 包名调整不改变接口、权限、表名或 Redis 契约。
+
 当前开发口径已经固定：
 
 - Rust 保持单进程 worker，不做 PM2/多进程 fork

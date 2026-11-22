@@ -26,3 +26,9 @@ node_modules
 
 # 临时任务检查产物
 .agent_tmp/
+.ci_verified/
+ci_artifacts/
+ci_input/
+
+# 根目录仅提供命令入口,依赖锁由子项目维护.
+/pnpm-lock.yaml

@@ -1,6 +1,7 @@
 <template>
-  <div class="app-container max-w-[1152px]">
-    <el-form :model="queryParams" ref="queryRef" v-show="showSearch" :inline="true" label-width="68px">
+  <div class="app-container">
+    <div class="table-toolbar">
+    <el-form :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="角色名称" prop="roleName">
         <el-input
           v-model="queryParams.roleName"
@@ -66,43 +67,11 @@
           >导出</el-button
         >
       </el-col>
-      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+      <right-toolbar @queryTable="getList"></right-toolbar>
     </el-row>
+    </div>
 
     <!-- 表格数据 -->
-    <el-table ref="tableRef" v-loading="loading" :data="roleList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" class="max-w-[1088px]">
-      <el-table-column type="selection" width="55" align="center" />
-      <el-table-column label="角色编号" prop="roleId" width="120"  show-overflow-tooltip/>
-      <el-table-column label="角色名称" prop="roleName" :show-overflow-tooltip="true" width="150" />
-      <el-table-column label="权限字符" prop="roleKey" :show-overflow-tooltip="true" width="150" />
-      <el-table-column label="显示顺序" prop="roleSort" width="100"  show-overflow-tooltip/>
-      <el-table-column label="状态" align="center" width="100">
-        <template #default="scope">
-          <el-switch
-            v-model="scope.row.status"
-            active-value="0"
-            inactive-value="1"
-            @change="handleStatusChange(scope.row)"
-          ></el-switch>
-        </template>
-      </el-table-column>
-      <el-table-column label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
-        <template #default="scope">
-          <span>{{ formatDateTime(scope.row.createTime) }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'" min-width="160">
-        <template #default="scope">
-          <div @click="onActionClick($event, scope.row)">
-            <button v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
-            <button v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
-            <button v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])" type="button" :class="btn({ type: 'info' })" data-act="dataScope"><el-icon><CircleCheck /></el-icon><span>数据权限</span></button>
-            <button v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])" type="button" :class="btn({ type: 'info' })" data-act="authUser"><el-icon><User /></el-icon><span>分配用户</span></button>
-          </div>
-        </template>
-      </el-table-column>
-    </el-table>
-
     <pagination
       v-show="total > 0"
       :total="total"
@@ -111,6 +80,39 @@
       storage-key="system:role"
       @pagination="getList"
     />
+    <VirtualTable ref="tableRef" v-loading="loading" :data="roleList" :height="tableMaxHeight" @selection-change="handleSelectionChange">
+      <VirtualTableColumn type="selection" width="55" align="center" />
+      <VirtualTableColumn label="角色编号" prop="roleId" width="120"  show-overflow-tooltip/>
+      <VirtualTableColumn label="角色名称" prop="roleName" :show-overflow-tooltip="true" width="150" />
+      <VirtualTableColumn label="权限字符" prop="roleKey" :show-overflow-tooltip="true" width="150" />
+      <VirtualTableColumn label="显示顺序" prop="roleSort" width="100"  show-overflow-tooltip/>
+      <VirtualTableColumn label="状态" align="center" width="100">
+        <template #default="scope">
+          <el-switch
+            v-model="scope.row.status"
+            active-value="0"
+            inactive-value="1"
+            @change="handleStatusChange(scope.row)"
+          ></el-switch>
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
+        <template #default="scope">
+          <span>{{ formatDateTime(scope.row.createTime) }}</span>
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'" min-width="380">
+        <template #default="scope">
+          <div class="table-action-stack" @click="onActionClick($event, scope.row)"><div v-if="(scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])) || (scope.row.roleId !== 1 && hasPermiOr(['system:role:remove']))" class="table-action-row">
+            <button v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+            <button v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])" type="button" :class="btn({ link: true, type: 'info' })" data-act="dataScope"><el-icon><CircleCheck /></el-icon><span>数据权限</span></button>
+            </div><div v-if="(scope.row.roleId !== 1 && hasPermiOr(['system:role:edit']))" class="table-action-row"><button v-if="scope.row.roleId !== 1 && hasPermiOr(['system:role:edit'])" type="button" :class="btn({ link: true, type: 'info' })" data-act="authUser"><el-icon><User /></el-icon><span>分配用户</span></button>
+          </div></div>
+        </template>
+      </VirtualTableColumn>
+    </VirtualTable>
+
 
     <!-- 添加或修改角色配置对话框 -->
     <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '500px'" append-to-body>
@@ -219,11 +221,16 @@
     </el-dialog>
 
     <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
+    <el-dialog v-model="assignmentOpen" :title="assignmentRole ? `分配用户：${assignmentRole.roleName}` : '分配用户'" width="min(1050px, 96vw)" class="dialog-tall" append-to-body destroy-on-close :close-on-click-modal="!assignmentBusy" :close-on-press-escape="!assignmentBusy" :show-close="!assignmentBusy">
+      <RoleUsersPanel v-if="assignmentOpen && assignmentRole" :role-id="assignmentRole.roleId" :role-name="assignmentRole.roleName" :show-heading="false" @busy="assignmentBusy = $event" @close="assignmentOpen = false" />
+    </el-dialog>
     <TablePopperHost />
   </div>
 </template>
 
 <script setup name="Role">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import * as role from '@/admin/libs/http_api.js'
 import { roleMenuTreeselect, treeselect as menuTreeselect } from '@/admin/libs/http_api.js'
@@ -232,19 +239,22 @@ import * as modal from '@/admin/libs/modal.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
+import RoleUsersPanel from './role_users_panel.vue'
 
-const router = useRouter()
 const { proxy } = getCurrentInstance()
 const { sys_normal_disable } = proxy.useDict('sys_normal_disable')
 
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
 const appStore = useAppStore()
+const assignmentOpen = ref(false)
+const assignmentBusy = ref(false)
+const assignmentRole = ref(null)
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 const { btn, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
@@ -266,7 +276,6 @@ const onActionClick = (event, row) => {
 const roleList = ref([])
 const open = ref(false)
 const loading = ref(true)
-const showSearch = ref(true)
 const ids = ref([])
 const single = ref(true)
 const multiple = ref(true)
@@ -316,7 +325,7 @@ const getList = async () => {
   const response = await role.listRole(proxy.addDateRange(queryParams.value, dateRange.value))
   loading.value = false
   if (!response) return
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetConfirm()
   roleList.value = response.data.rows
   total.value = response.data.total
@@ -386,7 +395,9 @@ function handleCommand(command, row) {
 }
 /** 分配用户 */
 function handleAuthUser(row) {
-  router.push('/admin/system/role-auth/user/' + row.roleId)
+  assignmentRole.value = { roleId: row.roleId, roleName: row.roleName }
+  assignmentBusy.value = false
+  assignmentOpen.value = true
 }
 /** 查询菜单树结构 */
 const getMenuTreeselect = async () => {

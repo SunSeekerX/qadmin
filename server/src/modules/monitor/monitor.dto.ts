@@ -3,10 +3,34 @@
 
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger'
 import { Type } from 'class-transformer'
-import { IsInt, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, Min } from 'class-validator'
+import { IsIn, IsInt, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator'
 
 import { PaginationDto, ParamsDto } from 'src/common/base_dto'
 import * as entities from './monitor.entities'
+
+export class MonGoMemoryConfigDto {
+  @ApiProperty({ description: 'Go 内存软上限,整数 MiB;0 表示跟随各进程启动配置' }) @IsInt() @Min(0) @Max(Math.floor(Number.MAX_SAFE_INTEGER / 1048576)) limitMiB: number
+}
+
+export class MonFrontendQueryDto {
+  @IsOptional() @Matches(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/) project = 'qadmin'
+  @IsOptional() @Matches(/^(?:[A-Za-z0-9][A-Za-z0-9_.:-]{0,31})?$/) app?: string
+  @IsOptional() @Matches(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,31}$/) environment = 'production'
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(4320) hours = 24
+  @IsOptional() @IsString() @MaxLength(256) route?: string
+  @IsOptional() @Matches(/^(?:[A-Za-z0-9][A-Za-z0-9_.:-]{0,127})?$/) action?: string
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1000) pageSize?: number
+  @IsOptional() @IsIn(['', 'LCP', 'INP', 'CLS', 'FCP', 'TTFB', 'route_ready', 'action', 'http', 'longtask', 'loaf', 'dom_nodes', 'vue_components']) metric?: string
+  @IsOptional() @IsString() @MaxLength(128) release?: string
+  @IsOptional() @IsIn(['', 'desktop', 'mobile', 'tablet', 'unknown']) device?: string
+  @IsOptional() @Matches(/^(?:[A-Za-z0-9][A-Za-z0-9_.:-]{0,31})?$/) browser?: string
+  @IsOptional() @IsIn(['', 'baseline', 'diagnostic']) sampleClass?: string
+  @IsOptional() @IsIn(['', 'breach', 'healthy']) state?: string
+  @IsOptional() @IsIn(['occurredAt', 'value', 'p75', 'p95', 'count', 'max', 'poorCount', 'errorCount', 'errorRate', 'pageSize']) sort?: string
+  @IsOptional() @IsIn(['asc', 'desc']) order = 'desc'
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10000) page = 1
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000) limit = 50
+}
 
 // ========== ReqChTableDataDto ==========
 

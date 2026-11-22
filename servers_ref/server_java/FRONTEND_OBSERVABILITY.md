@@ -1,0 +1,11 @@
+# Frontend performance collector
+
+Native Java implementation of `/monitor/frontend/{events,config,summary,alerts}`, under the configured API prefix. Kotlin compiles an identical local JVM engine and uses its own Spring/MyBatis/ClickHouse/security adapters; neither worker forwards requests to another backend or executes another language runtime.
+
+The public POST owns JSON/64 KiB/50-event limits, bounded dimensions, project/Origin registration, Redis rate limits and narrow CORS. Read/configuration endpoints require the existing session permissions and platform tenant 0. The configured proxy preserves Host; X-Forwarded-Proto is only trusted from loopback. Non-loopback collectors register the browser Origin explicitly.
+
+The service registers its existing Spring `@Scheduled` 10-second lifecycle. Workers share the `qadmin:monitor:frontend:*` Redis protocol, native ClickHouse raw/hourly/commit tables and MySQL configuration/alert state. Raw 30-day and hourly 180-day retention are supplied by shared DDL, not runtime schema creation. Percentiles merge histogram counts with 1% bins. Diagnostic samples never enter baseline percentiles. HTTP 200 with `attribution.phase=error` counts as failure. Failed hours back off and remain visible; late updates use monotonic epoch revisions. Full-hour commits fence expired workers. Alert dedup is recorded only after durable alert state succeeds.
+
+Run Windows JDK 21 and Maven `test -Dtest=FrontendEngineTest`. `FrontendLiveFixture` is test-only: isolated DB name must start `frontend_fixture_`, storage endpoints come from `DB_*`, `REDIS_*`, `CLICKHOUSE_*`, and `FRONTEND_FIXTURE_PORT`. It uses actual MyBatis stores, CH transport, MVC controllers, public filter and permission interceptor with fixture identity; it also registers the actual scheduled maintenance method. It is not a full production startup/JWT deployment proof.
+
+Build fixture classes with Maven `test-compile dependency:build-classpath -Dmdep.outputFile=target/frontend_fixture_classpath.txt`, then run `com.qadmin.modules.monitor.frontend.FrontendLiveFixture` with test/classes and the generated dependency classpath. The shared integration runner owns the independent containers and process tree. No production changes or existing database rebuilding is performed.

@@ -2,6 +2,7 @@ package response
 
 import (
 	"net/http"
+	"runtime/debug"
 
 	"github.com/gin-gonic/gin"
 
@@ -70,6 +71,7 @@ func OkList(c *gin.Context, list interface{}, total int64) {
 }
 
 func Fail(c *gin.Context, msg string) {
+	RecordFailure(c, msg, 500)
 	c.JSON(http.StatusOK, Result{Code: 500, Msg: msg})
 }
 
@@ -78,6 +80,7 @@ func ValidationFailed(c *gin.Context, msg string) {
 }
 
 func FailCode(c *gin.Context, code int, msg string) {
+	RecordFailure(c, msg, code)
 	c.JSON(http.StatusOK, Result{Code: code, Msg: msg})
 }
 
@@ -98,5 +101,22 @@ func Forbidden(c *gin.Context, msg string) {
 // FailBiz 渲染业务异常到信封：msg 按 lang 翻译，带 errCode 语义码，code/HTTP 状态按注册表
 // 对齐 NestJS bizError() + AllExceptionsFilter
 func FailBiz(c *gin.Context, lang string, e *i18n.BizError) {
+	RecordFailure(c, e.Render(lang), e.BodyCode())
 	c.JSON(e.HTTPStatus(), Result{Code: e.BodyCode(), Msg: e.Render(lang), ErrCode: e.Code})
+}
+
+const FailureKey = "observabilityFailure"
+
+type FailureDiagnostic struct {
+	Message      string
+	Stack        string
+	BusinessCode int
+}
+
+func RecordFailure(c *gin.Context, message string, code int) {
+	stack := ""
+	if code >= 500 {
+		stack = string(debug.Stack())
+	}
+	c.Set(FailureKey, FailureDiagnostic{Message: message, Stack: stack, BusinessCode: code})
 }

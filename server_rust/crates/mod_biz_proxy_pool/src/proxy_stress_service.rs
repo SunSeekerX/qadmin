@@ -4,16 +4,18 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use fred::prelude::*;
-use sea_orm::EntityTrait;
+use sea_orm::{EntityTrait, QueryFilter};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 use qadmin_core::error::{AppError, AppResult, IntoCacheError, IntoDatabaseError};
 use qadmin_infra::app_state::AppState;
+use qadmin_mod_base_tenant::tenant_context;
 
 use crate::entities::biz_proxy;
 use crate::proxy_dto::{PresetTarget, StressStartResult, StressTestRequestBody};
 use crate::redis_keys;
+use crate::proxy_service::tenant_filter;
 
 const PRESET_TARGETS: [PresetTarget; 6] = [
   PresetTarget { id: "google", label: "Google", url: "https://www.google.com", method: "HEAD" },
@@ -47,37 +49,31 @@ impl Drop for StressTaskSubscription {
 
 impl ProxyStressService {
   pub async fn list_tasks(state: &AppState) -> AppResult<Vec<Value>> {
-    let prefix = redis_keys::stress_task("");
-    let pattern = format!("{prefix}*");
-    let mut cursor = "0".to_string();
+    let tenant_id = tenant_context::tenant_for_insert();
+    let index_key = redis_keys::stress_tenant_tasks(tenant_id);
+    let task_ids: Vec<String> = state.redis.smembers(&index_key).await.cache_err()?;
     let mut tasks = Vec::new();
-
-    loop {
-      let (next_cursor, keys): (String, Vec<String>) = state
-        .redis
-        .scan_page(cursor.as_str(), pattern.as_str(), Some(100), None)
-        .await
-        .cache_err()?;
-      cursor = next_cursor;
-
-      for key in keys {
-        let data: HashMap<String, String> = state.redis.hgetall(key.as_str()).await.cache_err()?;
-        if data.get("status").map(|v| v.as_str()) != Some("running") {
+    if task_ids.is_empty() { return Ok(tasks); }
+    let pipe = state.redis.next().pipeline();
+    for task_id in &task_ids {
+      let _: () = pipe.hgetall(redis_keys::stress_task(task_id)).await.cache_err()?;
+    }
+    let rows: Vec<HashMap<String, String>> = pipe.all().await.cache_err()?;
+    let mut stale = Vec::new();
+    for (task_id, data) in task_ids.into_iter().zip(rows) {
+        if data.get("status").map(|v| v.as_str()) != Some("running") || data.get("tenantId").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0) != tenant_id {
+          stale.push(task_id);
           continue;
         }
         tasks.push(json!({
-          "taskId": key.strip_prefix(&prefix).unwrap_or(key.as_str()),
+          "taskId": task_id,
           "status": data.get("status").cloned().unwrap_or_default(),
           "createdAt": data.get("createdAt").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0),
           "proxyId": data.get("proxyId").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0),
           "mode": data.get("mode").cloned().unwrap_or_default(),
         }));
-      }
-
-      if cursor == "0" {
-        break;
-      }
     }
+    if !stale.is_empty() { state.redis.srem::<(), _, _>(&index_key, stale).await.cache_err()?; }
 
     tasks.sort_by(|a, b| {
       let a_created = a.get("createdAt").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -92,6 +88,7 @@ impl ProxyStressService {
   }
 
   pub async fn start_task(state: &AppState, body: StressTestRequestBody) -> AppResult<StressStartResult> {
+    let tenant_id = tenant_context::tenant_for_insert();
     let proxy_id = body.proxy_id.unwrap_or(0);
     if proxy_id <= 0 {
       return Err(AppError::BadRequest("proxyId 必填".to_string()));
@@ -99,10 +96,11 @@ impl ProxyStressService {
     let mode = normalize_mode(body.mode.as_deref())?;
 
     let proxy = biz_proxy::Entity::find_by_id(proxy_id)
+      .filter(tenant_filter(biz_proxy::Column::TenantId))
       .one(&state.db_admin)
       .await
       .db_err()?
-      .ok_or_else(|| AppError::NotFound(format!("代理 {} 不存在", proxy_id)))?;
+      .ok_or_else(|| qadmin_core::i18n::biz("NOT_FOUND", None))?;
     if mode == "socks_diag" {
       validate_socks_diag_proxy(&proxy.url)?;
       return Err(AppError::Validation("SOCKS 诊断需要真实握手拆分/IP 轮转/DNS/长连接/复用测试，Rust 当前未实现，拒绝返回占位结果".to_string()));
@@ -146,6 +144,7 @@ impl ProxyStressService {
         vec![
           ("status".to_string(), "running".to_string()),
           ("ticket".to_string(), ticket.clone()),
+          ("tenantId".to_string(), tenant_id.to_string()),
           ("createdAt".to_string(), created_at),
           ("proxyId".to_string(), proxy_id.to_string()),
           ("mode".to_string(), mode),
@@ -158,6 +157,10 @@ impl ProxyStressService {
       .expire::<(), _>(&task_key, redis_keys::TTL_STRESS_TASK as i64, None)
       .await
       .cache_err()?;
+
+    let index_key = redis_keys::stress_tenant_tasks(tenant_id);
+    state.redis.sadd::<(), _, _>(&index_key, task_id.as_str()).await.cache_err()?;
+    state.redis.expire::<(), _>(&index_key, redis_keys::TTL_STRESS_TASK as i64, None).await.cache_err()?;
 
     let state_for_task = state.clone();
     let task_id_for_task = task_id.clone();
@@ -190,6 +193,9 @@ impl ProxyStressService {
           .redis
           .decr::<i64, _>(redis_keys::stress_active_count())
           .await;
+        if let Err(e) = state_for_task.redis.srem::<(), _, _>(&index_key, task_id_for_task.as_str()).await {
+          tracing::error!("清理租户压测任务索引失败: {e}");
+        }
       }
     });
 
@@ -198,7 +204,11 @@ impl ProxyStressService {
 
   pub async fn stop_task(state: &AppState, task_id: &str) -> AppResult<Option<String>> {
     let task_key = redis_keys::stress_task(task_id);
-    let status: Option<String> = state.redis.hget(&task_key, "status").await.cache_err()?;
+    let task: HashMap<String, String> = state.redis.hgetall(&task_key).await.cache_err()?;
+    if task.get("tenantId").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0) != tenant_context::tenant_for_insert() {
+      return Err(qadmin_core::i18n::biz("NOT_FOUND", None));
+    }
+    let status = task.get("status").cloned();
     let Some(status) = status else { return Ok(Some("任务不存在或已完成".to_string())) };
     if status != "running" {
       return Ok(Some(format!("任务状态为 {status}，无法停止")));
@@ -435,6 +445,11 @@ fn start_progress_publisher(
   started_at: Instant,
 ) -> tokio::task::JoinHandle<()> {
   tokio::spawn(async move {
+    let tenant_id = match state.redis.hget::<Option<i32>, _, _>(&task_key, "tenantId").await {
+      Ok(value) => value.unwrap_or(0),
+      Err(e) => { tracing::error!("读取压测任务租户失败: {e}"); return; }
+    };
+    let index_key = redis_keys::stress_tenant_tasks(tenant_id);
     let mut interval = tokio::time::interval(Duration::from_secs(1));
     loop {
       interval.tick().await;
@@ -467,6 +482,9 @@ fn start_progress_publisher(
       if let Err(e) = state.redis.expire::<(), _>(&task_key, redis_keys::TTL_STRESS_TASK as i64, None).await {
         tracing::error!("续期代理压测任务失败: {e}");
       }
+      if let Err(e) = state.redis.expire::<(), _>(&index_key, redis_keys::TTL_STRESS_TASK as i64, None).await {
+        tracing::error!("续租租户压测任务索引失败: {e}");
+      }
       if let Err(e) = state.redis.expire::<(), _>(redis_keys::stress_active_count(), redis_keys::TTL_STRESS_ACTIVE_COUNT as i64, None).await {
         tracing::error!("续期代理压测活跃计数失败: {e}");
       }
@@ -486,6 +504,11 @@ fn start_step_progress_publisher(
   started_at: Instant,
 ) -> tokio::task::JoinHandle<()> {
   tokio::spawn(async move {
+    let tenant_id = match state.redis.hget::<Option<i32>, _, _>(&task_key, "tenantId").await {
+      Ok(value) => value.unwrap_or(0),
+      Err(e) => { tracing::error!("读取压测任务租户失败: {e}"); return; }
+    };
+    let index_key = redis_keys::stress_tenant_tasks(tenant_id);
     let mut interval = tokio::time::interval(Duration::from_secs(1));
     loop {
       interval.tick().await;
@@ -514,6 +537,9 @@ fn start_step_progress_publisher(
       }
       if let Err(e) = state.redis.expire::<(), _>(&task_key, redis_keys::TTL_STRESS_TASK as i64, None).await {
         tracing::error!("续期代理压测任务失败: {e}");
+      }
+      if let Err(e) = state.redis.expire::<(), _>(&index_key, redis_keys::TTL_STRESS_TASK as i64, None).await {
+        tracing::error!("续租租户压测任务索引失败: {e}");
       }
       if let Err(e) = state.redis.expire::<(), _>(redis_keys::stress_active_count(), redis_keys::TTL_STRESS_ACTIVE_COUNT as i64, None).await {
         tracing::error!("续期代理压测活跃计数失败: {e}");
@@ -777,6 +803,7 @@ async fn record_bandwidth_request(
 
 async fn publish_terminal(state: &AppState, task_id: &str, status: &str, result: Value) -> AppResult<()> {
   let task_key = redis_keys::stress_task(task_id);
+  let tenant_id: Option<i32> = state.redis.hget(&task_key, "tenantId").await.cache_err()?;
   state
     .redis
     .hset::<(), _, _>(
@@ -807,6 +834,9 @@ async fn publish_terminal(state: &AppState, task_id: &str, status: &str, result:
     .decr::<i64, _>(redis_keys::stress_active_count())
     .await
     .cache_err()?;
+  if let Some(tenant_id) = tenant_id {
+    state.redis.srem::<(), _, _>(redis_keys::stress_tenant_tasks(tenant_id), task_id).await.cache_err()?;
+  }
   Ok(())
 }
 

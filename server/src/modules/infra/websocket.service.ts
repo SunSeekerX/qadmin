@@ -1,38 +1,62 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
-import { WebSocketServer, WebSocket } from 'ws'
+import type { WebSocketServer, WebSocket } from 'ws'
 import { Server as HttpServer, IncomingMessage } from 'http'
 
 import { appEvents } from 'src/common/app_events'
+import { env } from 'src/common/env'
+import { AuthService } from '../system/sys_auth.service'
+import { TenantService } from '../system/sys_tenant.service'
+import { Payload } from '../login/login.interface'
 
 // 原生 WebSocket 推送，仅依赖 ws；握手时用 JWT 认证，维护 userId -> 连接集合做定向推送
 // 由 main.ts 启动后用 HTTP server 初始化
 // 局限：userSockets 为单实例内存态，多实例定向推送需自行接 Redis 广播
 @Injectable()
-export class WebsocketService {
+export class WebsocketService implements OnApplicationShutdown {
   private wss: WebSocketServer | null = null
   private readonly userSockets = new Map<number, Set<WebSocket>>()
+  private readonly socketTokens = new WeakMap<WebSocket, string>()
   private readonly logger = new Logger(WebsocketService.name)
-
-  constructor(private readonly jwtService: JwtService) {}
-
-  init(server: HttpServer) {
-    if (this.wss) return
-    this.wss = new WebSocketServer({ server, path: '/ws' })
-    this.wss.on('connection', (socket, request) => this.onConnection(socket, request))
-    // 订阅业务事件 → 推送给目标用户（站内信等；未启用 WS 时本订阅不存在，emit 为 no-op）
-    appEvents.on('notify', ({ userId, content }) => this.sendToUser(userId, 'notify', { content }))
+  private readonly onNotify = ({ userId, content }: { userId: number; content: string }) => {
+    this.sendToUser(userId, 'notify', { content }).catch(e => this.logger.error(e instanceof Error ? (e.stack || e.message) : String(e)))
   }
 
-  private onConnection(socket: WebSocket, request: IncomingMessage) {
+  constructor(
+    private readonly jwtService: JwtService,
+    private readonly authService: AuthService,
+    private readonly tenantService: TenantService,
+  ) {}
+
+  async init(server: HttpServer) {
+    if (this.wss) return
+    const { WebSocketServer } = await import('ws')
+    this.wss = new WebSocketServer({ server, path: '/ws' })
+    this.wss.on('connection', (socket, request) => {
+      this.onConnection(socket, request).catch(e => this.logger.error(e instanceof Error ? (e.stack || e.message) : String(e)))
+    })
+    // 订阅业务事件 → 推送给目标用户（站内信等；未启用 WS 时本订阅不存在，emit 为 no-op）
+    appEvents.on('notify', this.onNotify)
+  }
+
+  private async authenticate(token: string): Promise<Payload> {
+    const payload = this.jwtService.verify<Payload>(token)
+    await this.authService.validateToken(payload.userId, payload.pv, token, payload.tenantId)
+    if (env.tenantEnable) await this.tenantService.validTenant(payload.tenantId)
+    return payload
+  }
+
+  private async onConnection(socket: WebSocket, request: IncomingMessage) {
     try {
       const token = this.extractToken(request)
       if (!token) {
         socket.close()
         return
       }
-      const payload: any = this.jwtService.verify(token)
+      const payload = await this.authenticate(token)
+      if (socket.readyState !== 1) return
       const userId = payload.userId
+      this.socketTokens.set(socket, token)
       if (!this.userSockets.has(userId)) this.userSockets.set(userId, new Set())
       this.userSockets.get(userId).add(socket)
       socket.on('close', () => {
@@ -44,7 +68,7 @@ export class WebsocketService {
       })
     } catch (e) {
       this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
-      socket.close()
+      socket.close(1008, 'Session expired')
     }
   }
 
@@ -58,18 +82,41 @@ export class WebsocketService {
   }
 
   /* 推送给指定用户的所有连接 */
-  sendToUser(userId: number, event: string, data: any) {
+  async sendToUser(userId: number, event: string, data: any): Promise<void> {
     const set = this.userSockets.get(userId)
     if (!set) return
     const payload = JSON.stringify({ event, data })
-    for (const socket of set) if (socket.readyState === WebSocket.OPEN) socket.send(payload)
+    await Promise.all([...set].map(socket => this.sendAuthenticated(socket, payload)))
   }
 
   /* 广播给所有连接 */
-  broadcast(event: string, data: any) {
+  async broadcast(event: string, data: any): Promise<void> {
     if (!this.wss) return
     const payload = JSON.stringify({ event, data })
-    for (const socket of this.wss.clients) if (socket.readyState === WebSocket.OPEN) socket.send(payload)
+    await Promise.all([...this.wss.clients].map(socket => this.sendAuthenticated(socket, payload)))
+  }
+
+  private async sendAuthenticated(socket: WebSocket, payload: string): Promise<void> {
+    if (socket.readyState !== 1) return
+    const token = this.socketTokens.get(socket)
+    if (!token) return
+    try {
+      // 每次推送重验：已经建立的连接也必须遵守退出登录、强退、禁用和令牌过期。
+      await this.authenticate(token)
+      if (socket.readyState === 1) socket.send(payload)
+    } catch (e) {
+      this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
+      socket.close(1008, 'Session expired')
+    }
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    appEvents.off('notify', this.onNotify)
+    if (!this.wss) return
+    for (const socket of this.wss.clients) socket.terminate()
+    await new Promise<void>(resolve => this.wss.close(() => resolve()))
+    this.userSockets.clear()
+    this.wss = null
   }
 
   /* 当前在线用户数 */

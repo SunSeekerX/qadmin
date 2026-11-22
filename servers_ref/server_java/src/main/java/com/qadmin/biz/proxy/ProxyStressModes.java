@@ -2,7 +2,6 @@ package com.qadmin.biz.proxy;
 
 import java.io.InputStream;
 import java.net.HttpURLConnection;
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -166,7 +165,7 @@ final class ProxyStressModes {
       long dlStart = System.currentTimeMillis();
       HttpURLConnection conn = null;
       try {
-        conn = (HttpURLConnection) URI.create(req.bandwidthUrl).toURL().openConnection(svc.buildProxyShared(proxy.getUrl()));
+        conn = ProxyHttp.open(proxy.getUrl(), req.bandwidthUrl);
         conn.setRequestMethod("GET");
         conn.setConnectTimeout(timeoutMs);
         conn.setReadTimeout(timeoutMs);
@@ -242,7 +241,7 @@ final class ProxyStressModes {
       long t0 = System.currentTimeMillis();
       HttpURLConnection conn = null;
       try {
-        conn = (HttpURLConnection) URI.create(ipTarget).toURL().openConnection(svc.buildProxyShared(proxy.getUrl()));
+        conn = ProxyHttp.open(proxy.getUrl(), ipTarget);
         conn.setRequestMethod("GET");
         conn.setConnectTimeout(timeoutMs);
         conn.setReadTimeout(timeoutMs);
@@ -330,7 +329,7 @@ final class ProxyStressModes {
     while (System.currentTimeMillis() < deadline && !cancelled.get()) {
       HttpURLConnection conn = null;
       try {
-        conn = (HttpURLConnection) URI.create("https://www.google.com").toURL().openConnection(svc.buildProxyShared(proxy.getUrl()));
+        conn = ProxyHttp.open(proxy.getUrl(), "https://www.google.com");
         conn.setRequestMethod("HEAD");
         conn.setConnectTimeout(timeoutMs);
         conn.setReadTimeout(timeoutMs);

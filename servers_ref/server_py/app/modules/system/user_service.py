@@ -146,7 +146,7 @@ def _list_row_to_dict(user: User, dept: dict | None) -> dict:
 
 
 # 分页查询用户列表（userName/phonenumber 模糊，status 精确，deptId 走 mpath 子树过滤，params 日期范围按 create_time）
-# data_scope_sql: 数据范围 SQL 片段（dept/user2 别名），由 data_scope 依赖算出；空串=不限（对齐 NestJS dataScope）
+# data_scope_sql: 数据范围 SQL 片段（dept/sys_user 别名），由 data_scope 依赖算出；空串=不限
 async def list_user(db, query: dict, data_scope_sql: str = "") -> tuple[list[dict], int]:
     conditions = [User.del_flag == "0"]
     clause = tenant_clause(User)
@@ -169,20 +169,19 @@ async def list_user(db, query: dict, data_scope_sql: str = "") -> tuple[list[dic
     base = select(User)
     count_base = select(func.count()).select_from(User)
     dept_joined = False
-    # 数据范围：innerJoin 创建人 user2(user.createBy=user2.userName) + leftJoin dept(别名 dept)，应用范围 SQL 片段
+    scoped_dept = aliased(Dept, name="dept")
     if data_scope_sql:
-        creator = aliased(User, name="user2")
-        base = base.join(creator, User.create_by == creator.user_name).outerjoin(Dept, User.dept_id == Dept.dept_id).where(text(data_scope_sql))
-        count_base = count_base.join(creator, User.create_by == creator.user_name).outerjoin(Dept, User.dept_id == Dept.dept_id).where(text(data_scope_sql))
+        base = base.outerjoin(scoped_dept, User.dept_id == scoped_dept.dept_id).where(text(data_scope_sql))
+        count_base = count_base.outerjoin(scoped_dept, User.dept_id == scoped_dept.dept_id).where(text(data_scope_sql))
         dept_joined = True
     if dept_id:
         # deptId 走部门子树：concat('.', dept.mpath) like '%.deptId.%'
         pattern = f"%.{dept_id}.%"
         if not dept_joined:
-            base = base.join(Dept, User.dept_id == Dept.dept_id)
-            count_base = count_base.join(Dept, User.dept_id == Dept.dept_id)
-        base = base.where(func.concat(".", Dept.mpath).like(pattern))
-        count_base = count_base.where(func.concat(".", Dept.mpath).like(pattern))
+            base = base.join(scoped_dept, User.dept_id == scoped_dept.dept_id)
+            count_base = count_base.join(scoped_dept, User.dept_id == scoped_dept.dept_id)
+        base = base.where(func.concat(".", scoped_dept.mpath).like(pattern))
+        count_base = count_base.where(func.concat(".", scoped_dept.mpath).like(pattern))
 
     total = (await db.execute(count_base.where(*conditions))).scalar_one()
     stmt = base.where(*conditions).order_by(User.create_time.asc())
@@ -223,8 +222,11 @@ async def find_one_by_username_state(db, username: str) -> User | None:
 
 
 # 取用户全量信息（含角色/部门/岗位 + postIds/roleIds），不限 status/del_flag（对齐 userAllInfo，供 one/profile/authRole 用）
-async def user_all_info(db, user_id: int) -> dict | None:
-    stmt = select(User).where(User.user_id == user_id)
+async def user_all_info(db, user_id: int, data_scope_sql: str = "") -> dict | None:
+    stmt = select(User).where(User.user_id == user_id, User.del_flag == "0")
+    if data_scope_sql:
+        scoped_dept = aliased(Dept, name="dept")
+        stmt = stmt.outerjoin(scoped_dept, User.dept_id == scoped_dept.dept_id).where(text(data_scope_sql))
     clause = tenant_clause(User)
     if clause is not None:
         stmt = stmt.where(clause)
@@ -472,7 +474,7 @@ async def update_user(db, dto: dict, oper: str) -> None:
     await _insert_user_posts(db, user_id, post_ids)
     await _insert_user_roles(db, user_id, role_ids)
     await db.commit()
-    await _bump_version_if_present(user_id)
+    await clear_user_session_cache(user_id)
 
 
 # 逻辑删除用户（del_flag='2'，叠加租户过滤；对齐 delete）
@@ -546,7 +548,7 @@ async def update_auth_role(db, user_id: int, role_ids: list[int], oper: str) -> 
     await clear_user_session_cache(user_id)
 
 
-# 更新本人用户信息（昵称/手机/邮箱/性别/头像；叠加租户过滤；对齐 updataProfile）
+# 更新已认证用户本人的资料，user_id 全局唯一，不随平台当前查看的租户切换。
 async def update_profile(db, user_id: int, dto: dict) -> None:
     values = {}
     for field, column in (
@@ -559,31 +561,20 @@ async def update_profile(db, user_id: int, dto: dict) -> None:
         return
     values["update_time"] = utc_now()
     stmt = update(User).where(User.user_id == user_id).values(**values)
-    clause = tenant_clause(User)
-    if clause is not None:
-        stmt = stmt.where(clause)
     await db.execute(stmt)
     await db.commit()
 
 
 # 更新本人密码（bcrypt 校验旧密码，改版本强制重登；对齐 updateSelfPwd）
-async def update_self_pwd(db, username: str, old_password: str, new_password: str) -> None:
-    user = await find_one_by_username(db, username)
-    if not user:
+async def update_self_pwd(db, user_id: int, old_password: str, new_password: str) -> None:
+    with tenant_context.ignore():
+        user = await find_by_id(db, user_id)
+    if not user or user.del_flag != "0":
         raise ApiException("用户不存在")
     if not check_bcrypt(old_password, user.password):
         raise ApiException("旧密码错误")
     new_pwd = hash_bcrypt(new_password)
     stmt = update(User).where(User.user_id == user.user_id).values(password=new_pwd, salt="", update_time=utc_now())
-    clause = tenant_clause(User)
-    if clause is not None:
-        stmt = stmt.where(clause)
     await db.execute(stmt)
     await db.commit()
-    await _bump_version_if_present(user.user_id)
-
-
-# 改密后：若 admin:user:version:{uid} 存在则置 2 强制重登（对齐 NestJS USER_VERSION_KEY 逻辑）
-async def _bump_version_if_present(user_id: int) -> None:
-    if await redis.get(AdminKeys.version(user_id)) is not None:
-        await redis.set(AdminKeys.version(user_id), 2)
+    await clear_user_session_cache(user.user_id)

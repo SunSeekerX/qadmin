@@ -3,7 +3,7 @@ import Vapor
 // 数据权限 WHERE 片段生成（对齐 NestJS interceptors.ts DataScopeInterceptor.setDataScope / C# DataScopeFilter.BuildScope）。
 // 控制器在列表端点内显式调用 buildDataScope，把返回片段交给 service 拼进 raw SQL 的 WHERE。
 // 字节级复刻 NestJS 现状：
-//   - admin 角色 → 跳过角色循环，兜底 (userAlias.user_id = userId) 自引用（非"无过滤"，这是 NestJS 现状）
+//   - admin 角色 → 不附加数据范围；租户过滤仍由调用方执行
 //   - 非 admin 含 dataScope='1' → 返回 ""（不追加过滤 = 全部数据）
 //   - 否则各角色按 dataScope OR 累加，最终为空再兜底自引用
 //   - "" 语义 = 不追加过滤（对应 NestJS request.dataScope 未设置）
@@ -32,6 +32,7 @@ enum AuthzService {
         }
 
         let isAdmin = roles.contains { $0.roleKey == "admin" }
+        if isAdmin { return "" }
         var sqlString = ""
         if !isAdmin {
             // dept_id 缓存缺失 → 会话过期（对齐 NestJS userDeptId === null）

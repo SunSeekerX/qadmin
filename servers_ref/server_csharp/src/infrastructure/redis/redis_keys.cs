@@ -6,6 +6,16 @@ namespace QAdmin.Infrastructure.Redis;
 // worker 注册：用 Go/Rust 的 qadmin: 体系，让 C# 作为 worker 出现。
 public static class RedisKeys
 {
+    // Shared frontend telemetry state; no tenant-specific data is stored here.
+    public const string FrontendDirty="qadmin:monitor:frontend:dirty";
+    public const string FrontendRevision="qadmin:monitor:frontend:revision";
+    public const string FrontendLease="qadmin:monitor:frontend:lease";
+    public const string FrontendAlertRound="qadmin:monitor:frontend:alert_round";
+    public const string FrontendCleanupRound="qadmin:monitor:frontend:cleanup_round";
+    public const string FrontendRetry="qadmin:monitor:frontend:retry";
+    public const string FrontendErrors="qadmin:monitor:frontend:rollup_errors";
+    public const string FrontendAlertStates="qadmin:monitor:frontend:alert_states";
+    public static string FrontendRate(string ip)=>"qadmin:monitor:frontend:rate:"+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(ip)))[..32];
     // ===== 验证码 =====
     public static string CaptchaImg(string uuid) => $"qadmin:captcha:{uuid}";
 
@@ -84,9 +94,12 @@ public static class ProxyKeys
     // 运行态 per-context 统计 Hash 前缀（SCAN 用）：qadmin:proxy:stats:{proxyId}:{ctx}
     public const string StatsPrefix = "qadmin:proxy:stats:";
     public static string StatsPattern(object proxyId) => $"qadmin:proxy:stats:{proxyId}:*";
+    public static string StatsKeys(int proxyId) => $"qadmin:proxy:stats_keys:{proxyId}";
     public const string StatsProbeSuffix = ":probe";
     // 分组写操作分布式锁
     public const string GroupWriteLock = "qadmin:proxy:group_write_lock";
+    public const string TlsVersion = "qadmin:tls_fp:version";
+    public const string TlsChangedChannel = "qadmin:tls_fp:changed";
 }
 
 public static class ProxyKeyTtl
@@ -105,6 +118,7 @@ public static class ProxyStressKeys
 {
     // Hash: { status, ticket, createdAt, proxyId, mode, result?, error? }
     public static string Task(string taskId) => $"qadmin:proxy:stress:task:{taskId}";
+    public static string TenantTasks(int tenantId) => $"qadmin:proxy:stress:tenant:{tenantId}:tasks";
     public const string TaskPattern = "qadmin:proxy:stress:task:*";
     public const string TaskPrefix = "qadmin:proxy:stress:task:";
     // Pub/Sub: 进度快照广播，SSE 订阅

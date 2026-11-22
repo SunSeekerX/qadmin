@@ -4,10 +4,11 @@ import { useStorage, useToggle } from '@vueuse/core'
 import useSettingsStore from '@/admin/store/modules/settings.js'
 import { applyTheme } from '@/admin/libs/theme_tokens.js'
 import { useAdminDisplay } from '@/admin/libs/display.js'
+import { ADMIN_LAYOUT_DEFAULTS } from '@/admin/libs/display_defaults.js'
 import { beginThemeChange } from '@/shared/libs/theme_transition.js'
 
-export const colorMode = useStorage('admin-dark-mode', 'auto')
-if (!['auto', 'light', 'dark'].includes(colorMode.value)) colorMode.value = 'auto'
+export const colorMode = useStorage('admin-dark-mode', ADMIN_LAYOUT_DEFAULTS.colorMode)
+if (!['auto', 'light', 'dark'].includes(colorMode.value)) colorMode.value = ADMIN_LAYOUT_DEFAULTS.colorMode
 const { systemDark } = useAdminDisplay()
 export const isDark = computed({
   get: () => colorMode.value === 'auto' ? systemDark.value : colorMode.value === 'dark',

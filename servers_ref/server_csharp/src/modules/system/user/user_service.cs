@@ -48,9 +48,13 @@ public sealed class UserService
         await _db.Queryable<SysUser>().Where(u => u.UserId == userId && u.DelFlag == "0").FirstAsync();
 
     // 加载用户 + 部门 + 角色 + 岗位（getInfo / getRouters / detail / profile）
-    public async Task<SysUser?> LoadUserWithRelationsAsync(int userId)
+    public async Task<SysUser?> LoadUserWithRelationsAsync(int userId, string? dataScope = null)
     {
-        var user = await FindByIdAsync(userId);
+        var user = string.IsNullOrEmpty(dataScope) ? await FindByIdAsync(userId)
+            : (await _db.Ado.SqlQueryAsync<SysUser>(
+                "SELECT `user`.* FROM sys_user `user` LEFT JOIN sys_dept dept ON `user`.dept_dept_id=dept.dept_id "
+                + "WHERE `user`.user_id=@uid AND `user`.del_flag='0' AND " + dataScope + TenantContext.SqlAnd("`user`"),
+                new { uid = userId })).FirstOrDefault();
         if (user == null) return null;
         user.Roles = await LoadRolesAsync(userId);
         user.Posts = await _db.Ado.SqlQueryAsync<SysPost>(
@@ -74,10 +78,7 @@ public sealed class UserService
     public async Task<List<SysRole>> ListAllRolesAsync() =>
         await _db.Queryable<SysRole>().Where(r => r.DelFlag == "0").OrderBy(r => r.RoleSort).ToListAsync();
 
-    // ===== 列表（含数据权限片段，别名 dept / user2） =====
-
-    // 字节级对齐 NestJS user.service.list：主表 sys_user 别名 `user`，INNER JOIN sys_user user2 ON user.createBy=user2.userName，
-    // LEFT JOIN dept；数据权限片段引用 user2(创建者)/dept；返回完整 User 实体 + 嵌套 dept。
+    // ===== 列表和详情共用目标用户 user / dept 数据范围 =====
     public async Task<PageResult<SysUser>> ListAsync(ReqUserList req, string dataScope)
     {
         var where = " WHERE `user`.del_flag='0' ";
@@ -92,7 +93,6 @@ public sealed class UserService
         where += TenantContext.SqlAnd("`user`"); // raw SQL 租户隔离（全局过滤器管不到裸 SQL）
 
         var from = " FROM `sys_user` `user` " +
-                   "INNER JOIN `sys_user` user2 ON `user`.create_by = user2.user_name " +
                    "LEFT JOIN sys_dept dept ON `user`.dept_dept_id = dept.dept_id ";
         var total = Convert.ToInt64(await _db.Ado.GetScalarAsync(
             $"SELECT COUNT(DISTINCT `user`.user_id){from}{where}", pars));

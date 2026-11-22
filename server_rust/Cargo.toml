@@ -8,16 +8,16 @@ members = [
     "crates/mod_monitor",
     "crates/mod_biz_nav",
     "crates/mod_biz_proxy_pool",
-    "crates/mod_biz_tenant",
-    "crates/mod_biz_gen",
-    "crates/mod_biz_sensitive_word",
-    "crates/mod_biz_mail",
-    "crates/mod_biz_api_log",
-    "crates/mod_biz_notify",
-    "crates/mod_biz_social",
-    "crates/mod_biz_sms",
-    "crates/mod_biz_file",
-    "crates/mod_biz_websocket",
+    "crates/mod_base_tenant",
+    "crates/mod_base_gen",
+    "crates/mod_base_sensitive_word",
+    "crates/mod_base_mail",
+    "crates/mod_base_api_log",
+    "crates/mod_base_notify",
+    "crates/mod_base_social",
+    "crates/mod_base_sms",
+    "crates/mod_base_file",
+    "crates/mod_base_websocket",
     "crates/mod_biz_isay",
     "crates/app",
 ]
@@ -53,7 +53,7 @@ http-body-util = "0.1"
 # regex（上游错误清洗）
 regex = "1"
 
-# 邮件发送（mod_biz_mail，rustls 避免 openssl 系统依赖）
+# 邮件发送（mod_base_mail，rustls 避免 openssl 系统依赖）
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1-rustls-tls", "builder"] }
 
 # auth
@@ -105,17 +105,20 @@ qadmin_mod_system = { path = "crates/mod_system" }
 qadmin_mod_monitor = { path = "crates/mod_monitor" }
 qadmin_mod_biz_nav = { path = "crates/mod_biz_nav" }
 qadmin_mod_biz_proxy_pool = { path = "crates/mod_biz_proxy_pool" }
-qadmin_mod_biz_tenant = { path = "crates/mod_biz_tenant" }
-qadmin_mod_biz_gen = { path = "crates/mod_biz_gen" }
-qadmin_mod_biz_sensitive_word = { path = "crates/mod_biz_sensitive_word" }
-qadmin_mod_biz_mail = { path = "crates/mod_biz_mail" }
-qadmin_mod_biz_api_log = { path = "crates/mod_biz_api_log" }
-qadmin_mod_biz_notify = { path = "crates/mod_biz_notify" }
-qadmin_mod_biz_social = { path = "crates/mod_biz_social" }
-qadmin_mod_biz_sms = { path = "crates/mod_biz_sms" }
-qadmin_mod_biz_file = { path = "crates/mod_biz_file" }
-qadmin_mod_biz_websocket = { path = "crates/mod_biz_websocket" }
+qadmin_mod_base_tenant = { path = "crates/mod_base_tenant" }
+qadmin_mod_base_gen = { path = "crates/mod_base_gen" }
+qadmin_mod_base_sensitive_word = { path = "crates/mod_base_sensitive_word" }
+qadmin_mod_base_mail = { path = "crates/mod_base_mail" }
+qadmin_mod_base_api_log = { path = "crates/mod_base_api_log" }
+qadmin_mod_base_notify = { path = "crates/mod_base_notify" }
+qadmin_mod_base_social = { path = "crates/mod_base_social" }
+qadmin_mod_base_sms = { path = "crates/mod_base_sms" }
+qadmin_mod_base_file = { path = "crates/mod_base_file" }
+qadmin_mod_base_websocket = { path = "crates/mod_base_websocket" }
 qadmin_mod_biz_isay = { path = "crates/mod_biz_isay" }
+
+[profile.dev]
+debug = "line-tables-only"
 
 [profile.release]
 lto = true

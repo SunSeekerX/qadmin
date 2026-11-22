@@ -2,13 +2,14 @@
 
 namespace app\biz\proxy_pool;
 
-use support\Db;
 use support\Redis;
 use app\common\ApiException;
 use app\common\DistributedLock;
 use app\common\Logger;
 use app\common\Lua;
 use app\common\RedisKeys;
+use app\modules\system\tenant\TenantContext;
+use app\modules\system\i18n\BizErrors;
 
 // 代理池服务（CRUD + 分组 + 传输层配置 + Redis 镜像/版本广播），对齐 NestJS proxy_pool.service.ts
 //
@@ -22,7 +23,7 @@ use app\common\RedisKeys;
 class ProxyPoolService
 {
     private const PROXY_COLS = [
-        'create_time', 'update_time', 'create_by', 'update_by', 'remark', 'id', 'name', 'url', 'status',
+        'tenant_id', 'create_time', 'update_time', 'create_by', 'update_by', 'remark', 'id', 'name', 'url', 'status',
         'is_healthy', 'last_health_check', 'health_check_failures', 'total_requests', 'success_requests',
         'avg_latency_ms', 'base_weight', 'tier', 'soft_concurrency_limit', 'hard_concurrency_limit',
         'last_capacity_probe', 'transport_config', 'expires_at', 'fallback_mode', 'backup_proxy_id', 'expiry_warn_days',
@@ -33,9 +34,9 @@ class ProxyPoolService
     // GET /proxy/init：代理(DESC) + 分组(sort) + 关联映射 + 健康检查配置 + 全局传输配置
     public static function getInitData(): array
     {
-        $proxies = Db::table('biz_proxy')->orderByDesc('id')->get(self::PROXY_COLS)->all();
-        $groups = Db::table('biz_proxy_group')->orderBy('sort', 'asc')->orderBy('id', 'asc')->get()->all();
-        $rels = Db::table('biz_proxy_group_rel')->get(['proxy_id', 'group_id'])->all();
+        $proxies = ProxyTenant::table('biz_proxy')->orderByDesc('id')->get(self::PROXY_COLS)->all();
+        $groups = ProxyTenant::table('biz_proxy_group')->orderBy('sort', 'asc')->orderBy('id', 'asc')->get()->all();
+        $rels = ProxyTenant::table('biz_proxy_group_rel')->get(['proxy_id', 'group_id'])->all();
 
         $proxyGroups = [];
         foreach ($rels as $rel) {
@@ -55,7 +56,7 @@ class ProxyPoolService
     // GET /proxy/list：name 模糊 + status/isHealthy 精确；无分页参数返回全量
     public static function findAll(array $query, int $skip, int $take): array
     {
-        $q = Db::table('biz_proxy');
+        $q = ProxyTenant::table('biz_proxy');
         if (isset($query['name'])) {
             $q->where('name', 'like', '%' . $query['name'] . '%');
         }
@@ -76,15 +77,16 @@ class ProxyPoolService
 
     public static function findById(int $id): ?array
     {
-        $row = Db::table('biz_proxy')->where('id', $id)->first(self::PROXY_COLS);
-        return $row ? self::mapProxy($row) : null;
+        return self::mapProxy(ProxyTenant::requireOwned('biz_proxy', $id));
     }
 
     // POST /proxy：写 MySQL -> 写 Redis 镜像 -> 广播
     public static function create(array $dto): array
     {
+        ProxyTenant::validateReferences($dto);
         $now = gmdate('Y-m-d H:i:s');
         $insert = [
+            'tenant_id' => ProxyTenant::id(),
             'name' => $dto['name'],
             'url' => $dto['url'],
             'create_time' => $now,
@@ -105,7 +107,7 @@ class ProxyPoolService
         }
         self::applyExpiryInsert($dto, $insert);
 
-        $id = (int) Db::table('biz_proxy')->insertGetId($insert);
+        $id = (int) ProxyTenant::table('biz_proxy')->insertGetId($insert);
         self::syncSingleProxyToRedis($id);
         self::publishConfigChanged();
         return ['id' => $id, 'message' => '创建成功'];
@@ -138,7 +140,8 @@ class ProxyPoolService
         foreach (array_chunk($valid, 1000) as $chunk) {
             // 逐条 insertGetId 以收集自增 ID（批量 insert 不回 ID）；同批包内顺序写入
             foreach ($chunk as $item) {
-                $createdIds[] = (int) Db::table('biz_proxy')->insertGetId([
+                $createdIds[] = (int) ProxyTenant::table('biz_proxy')->insertGetId([
+                    'tenant_id' => ProxyTenant::id(),
                     'name' => $item['name'],
                     'url' => $item['url'],
                     'create_time' => $now,
@@ -160,10 +163,8 @@ class ProxyPoolService
     // PUT /proxy/{id}
     public static function update(int $id, array $dto): array
     {
-        $exists = Db::table('biz_proxy')->where('id', $id)->exists();
-        if (!$exists) {
-            throw new ApiException("代理 {$id} 不存在", 404);
-        }
+        ProxyTenant::requireOwned('biz_proxy', $id);
+        ProxyTenant::validateReferences($dto);
         $update = ['update_time' => gmdate('Y-m-d H:i:s')];
         foreach (['name' => 'name', 'url' => 'url', 'remark' => 'remark'] as $dk => $col) {
             if (array_key_exists($dk, $dto)) {
@@ -185,7 +186,7 @@ class ProxyPoolService
         }
         self::applyExpiryUpdate($dto, $update);
 
-        Db::table('biz_proxy')->where('id', $id)->update($update);
+        ProxyTenant::table('biz_proxy')->where('id', $id)->update($update);
         self::syncSingleProxyToRedis($id);
         self::publishConfigChanged();
         return ['message' => '更新成功'];
@@ -195,8 +196,9 @@ class ProxyPoolService
     public static function delete(int $id): array
     {
         self::withGroupWriteLock(function () use ($id) {
-            Db::table('biz_proxy_group_rel')->where('proxy_id', $id)->delete();
-            Db::table('biz_proxy')->where('id', $id)->delete();
+            ProxyTenant::requireOwned('biz_proxy', $id);
+            ProxyTenant::table('biz_proxy_group_rel')->where('proxy_id', $id)->delete();
+            ProxyTenant::table('biz_proxy')->where('id', $id)->delete();
             Redis::hDel(RedisKeys::PROXY_CONFIGS, (string) $id);
             // 从所有分组成员集合移除（孤儿清理由路由后端 reconcile 兜底，这里精确删已知关联）
             self::publishConfigChanged();
@@ -211,8 +213,9 @@ class ProxyPoolService
             return ['message' => '已删除 0 个代理'];
         }
         self::withGroupWriteLock(function () use ($ids) {
-            Db::table('biz_proxy_group_rel')->whereIn('proxy_id', $ids)->delete();
-            Db::table('biz_proxy')->whereIn('id', $ids)->delete();
+            ProxyTenant::requireIds('biz_proxy', $ids);
+            ProxyTenant::table('biz_proxy_group_rel')->whereIn('proxy_id', $ids)->delete();
+            ProxyTenant::table('biz_proxy')->whereIn('id', $ids)->delete();
             Redis::hDel(RedisKeys::PROXY_CONFIGS, ...array_map('strval', $ids));
             self::publishConfigChanged();
         });
@@ -223,14 +226,16 @@ class ProxyPoolService
 
     public static function findAllGroups(): array
     {
-        $groups = Db::table('biz_proxy_group')->orderBy('sort', 'asc')->orderBy('id', 'asc')->get()->all();
+        $groups = ProxyTenant::table('biz_proxy_group')->orderBy('sort', 'asc')->orderBy('id', 'asc')->get()->all();
         return array_map([self::class, 'mapGroup'], $groups);
     }
 
     public static function createGroup(array $dto): array
     {
+        ProxyTenant::validateReferences($dto);
         $now = gmdate('Y-m-d H:i:s');
         $insert = [
+            'tenant_id' => ProxyTenant::id(),
             'name' => $dto['name'],
             'description' => $dto['description'] ?? null,
             'status' => isset($dto['status']) ? (int) $dto['status'] : 1,
@@ -245,7 +250,7 @@ class ProxyPoolService
             $tc = ProxyPoolCore::sanitizeTransportConfig($dto['transportConfig']);
             $insert['transport_config'] = $tc ? json_encode($tc, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
         }
-        $id = (int) Db::table('biz_proxy_group')->insertGetId($insert);
+        $id = (int) ProxyTenant::table('biz_proxy_group')->insertGetId($insert);
         self::writeGroupToRedis($id);
         self::publishConfigChanged();
         return ['id' => $id, 'message' => '创建成功'];
@@ -253,10 +258,8 @@ class ProxyPoolService
 
     public static function updateGroup(int $id, array $dto): array
     {
-        $exists = Db::table('biz_proxy_group')->where('id', $id)->exists();
-        if (!$exists) {
-            throw new ApiException("分组 {$id} 不存在", 404);
-        }
+        ProxyTenant::requireOwned('biz_proxy_group', $id);
+        ProxyTenant::validateReferences($dto);
         $update = ['update_time' => gmdate('Y-m-d H:i:s')];
         if (array_key_exists('name', $dto)) {
             $update['name'] = $dto['name'];
@@ -274,7 +277,7 @@ class ProxyPoolService
             $tc = ProxyPoolCore::sanitizeTransportConfig($dto['transportConfig']);
             $update['transport_config'] = $tc ? json_encode($tc, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
         }
-        Db::table('biz_proxy_group')->where('id', $id)->update($update);
+        ProxyTenant::table('biz_proxy_group')->where('id', $id)->update($update);
         self::writeGroupToRedis($id);
         self::publishConfigChanged();
         return ['message' => '更新成功'];
@@ -284,9 +287,10 @@ class ProxyPoolService
     public static function deleteGroup(int $id): array
     {
         self::withGroupWriteLock(function () use ($id) {
-            $affected = Db::table('biz_proxy_group_rel')->where('group_id', $id)->pluck('proxy_id')->all();
-            Db::table('biz_proxy_group_rel')->where('group_id', $id)->delete();
-            Db::table('biz_proxy_group')->where('id', $id)->delete();
+            ProxyTenant::requireOwned('biz_proxy_group', $id);
+            $affected = ProxyTenant::table('biz_proxy_group_rel')->where('group_id', $id)->pluck('proxy_id')->all();
+            ProxyTenant::table('biz_proxy_group_rel')->where('group_id', $id)->delete();
+            ProxyTenant::table('biz_proxy_group')->where('id', $id)->delete();
             Redis::hDel(RedisKeys::PROXY_GROUPS, (string) $id);
             Redis::del(RedisKeys::proxyGroupMembers($id));
             // 受影响代理重写镜像（groupIds 已变）
@@ -301,7 +305,8 @@ class ProxyPoolService
     // GET /proxy/{id}/groups
     public static function getProxyGroupIds(int $proxyId): array
     {
-        return array_map('intval', Db::table('biz_proxy_group_rel')->where('proxy_id', $proxyId)->pluck('group_id')->all());
+        ProxyTenant::requireOwned('biz_proxy', $proxyId);
+        return array_map('intval', ProxyTenant::table('biz_proxy_group_rel')->where('proxy_id', $proxyId)->pluck('group_id')->all());
     }
 
     // POST /proxy/groups/batch
@@ -310,7 +315,8 @@ class ProxyPoolService
         if (!$proxyIds) {
             return [];
         }
-        $rels = Db::table('biz_proxy_group_rel')->whereIn('proxy_id', $proxyIds)->get(['proxy_id', 'group_id'])->all();
+        ProxyTenant::requireIds('biz_proxy', $proxyIds);
+        $rels = ProxyTenant::table('biz_proxy_group_rel')->whereIn('proxy_id', $proxyIds)->get(['proxy_id', 'group_id'])->all();
         $map = [];
         foreach ($rels as $rel) {
             $map[(int) $rel->proxy_id][] = (int) $rel->group_id;
@@ -322,23 +328,22 @@ class ProxyPoolService
     public static function setProxyGroups(int $proxyId, array $groupIds): array
     {
         self::withGroupWriteLock(function () use ($proxyId, $groupIds) {
-            if (!Db::table('biz_proxy')->where('id', $proxyId)->exists()) {
-                throw new ApiException("代理 {$proxyId} 不存在", 400);
-            }
+            ProxyTenant::requireOwned('biz_proxy', $proxyId);
             $uniqueIds = array_values(array_unique($groupIds));
             if ($uniqueIds) {
-                $existing = array_map('intval', Db::table('biz_proxy_group')->whereIn('id', $uniqueIds)->pluck('id')->all());
+                $existing = array_map('intval', ProxyTenant::table('biz_proxy_group')->whereIn('id', $uniqueIds)->pluck('id')->all());
                 $invalid = array_diff($uniqueIds, $existing);
                 if ($invalid) {
-                    throw new ApiException('分组 ' . implode(', ', $invalid) . ' 不存在', 400);
+                    throw BizErrors::bizError('NOT_FOUND');
                 }
             }
-            $oldGroupIds = array_map('intval', Db::table('biz_proxy_group_rel')->where('proxy_id', $proxyId)->pluck('group_id')->all());
+            $oldGroupIds = array_map('intval', ProxyTenant::table('biz_proxy_group_rel')->where('proxy_id', $proxyId)->pluck('group_id')->all());
 
-            Db::table('biz_proxy_group_rel')->where('proxy_id', $proxyId)->delete();
+            ProxyTenant::table('biz_proxy_group_rel')->where('proxy_id', $proxyId)->delete();
             if ($uniqueIds) {
                 $now = gmdate('Y-m-d H:i:s');
                 $rows = array_map(fn ($gid) => [
+                    'tenant_id' => ProxyTenant::id(),
                     'proxy_id' => $proxyId,
                     'group_id' => $gid,
                     'create_time' => $now,
@@ -347,7 +352,7 @@ class ProxyPoolService
                     'update_by' => '',
                     'remark' => '',
                 ], $uniqueIds);
-                Db::table('biz_proxy_group_rel')->insert($rows);
+                ProxyTenant::table('biz_proxy_group_rel')->insert($rows);
             }
 
             // Redis 成员集合差量 + 代理镜像
@@ -367,12 +372,13 @@ class ProxyPoolService
 
     public static function getTransportConfig(): array
     {
-        $row = Db::table('biz_proxy_config')->where('config_key', 'transport')->first(['config_json']);
+        $row = ProxyTenant::table('biz_proxy_config')->where('config_key', 'transport')->first(['config_json']);
         return $row ? (ProxyPoolCore::decodeJson($row->config_json) ?? []) : [];
     }
 
     public static function updateTransportConfig(array $partial): array
     {
+        ProxyTenant::validateReferences(['transportConfig' => $partial]);
         $merged = [];
         foreach (array_merge(self::getTransportConfig(), $partial) as $k => $v) {
             if ($v !== null) {
@@ -381,11 +387,12 @@ class ProxyPoolService
         }
         $now = gmdate('Y-m-d H:i:s');
         $json = json_encode($merged, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $row = Db::table('biz_proxy_config')->where('config_key', 'transport')->first(['id']);
+        $row = ProxyTenant::table('biz_proxy_config')->where('config_key', 'transport')->first(['id']);
         if ($row) {
-            Db::table('biz_proxy_config')->where('id', $row->id)->update(['config_json' => $json, 'update_time' => $now]);
+            ProxyTenant::table('biz_proxy_config')->where('id', $row->id)->update(['config_json' => $json, 'update_time' => $now]);
         } else {
-            Db::table('biz_proxy_config')->insert([
+            ProxyTenant::table('biz_proxy_config')->insert([
+                'tenant_id' => ProxyTenant::id(),
                 'config_key' => 'transport',
                 'config_value' => '',
                 'description' => '传输层配置',
@@ -408,7 +415,13 @@ class ProxyPoolService
     {
         $contextKeys = [];
         $statesSize = 0;
-        foreach (self::scanStatsKeys() as $key) {
+        $proxyIds = ProxyTenant::table('biz_proxy')->pluck('id')->all();
+        $keys = self::statsKeys($proxyIds);
+        $active = Redis::pipeline(function ($pipe) use ($keys) {
+            foreach ($keys as $key) { $pipe->exists($key); }
+        });
+        foreach ($keys as $index => $key) {
+            if (empty($active[$index])) { continue; }
             $suffix = substr($key, strlen(RedisKeys::PROXY_STATS_PREFIX));
             if (str_ends_with($suffix, RedisKeys::PROXY_STATS_PROBE_SUFFIX)) {
                 continue;
@@ -432,9 +445,14 @@ class ProxyPoolService
     // GET /proxy/{id}/context-stats：聚合该代理所有 context 的 Redis 分片运行态（多分片取最近活跃）
     public static function getProxyContextStats(int $proxyId): array
     {
+        ProxyTenant::requireOwned('biz_proxy', $proxyId);
         $stats = [];
         $prefix = RedisKeys::PROXY_STATS_PREFIX;
-        foreach (self::scanStatsKeys() as $key) {
+        $keys = self::statsKeys([$proxyId]);
+        $shards = Redis::pipeline(function ($pipe) use ($keys) {
+            foreach ($keys as $key) { $pipe->hGetAll($key); }
+        });
+        foreach ($keys as $index => $key) {
             $suffix = substr($key, strlen($prefix));
             if (str_ends_with($suffix, RedisKeys::PROXY_STATS_PROBE_SUFFIX)) {
                 continue;
@@ -444,7 +462,7 @@ class ProxyPoolService
                 continue;
             }
             $contextKey = substr($suffix, $colon + 1);
-            $shardMap = Redis::hGetAll($key);
+            $shardMap = $shards[$index];
             if (!$shardMap) {
                 continue;
             }
@@ -487,7 +505,7 @@ class ProxyPoolService
             if (Redis::exists(RedisKeys::PROXY_CONFIGS)) {
                 return;
             }
-            self::seedAllToRedis();
+            TenantContext::runIgnore(fn () => self::seedAllToRedis());
         }, RedisKeys::TTL_PROXY_SYNC_LOCK_MS);
         if ($result === null) {
             Logger::info('proxy', '未获取到 seed 锁，其他后端正在种子');
@@ -497,9 +515,9 @@ class ProxyPoolService
     // 全量种子（HSETNX 逐条，不 DEL 共享 key），对齐 seedConfigsToRedis
     private static function seedAllToRedis(): void
     {
-        $proxies = Db::table('biz_proxy')->get(self::PROXY_COLS)->all();
-        $rels = Db::table('biz_proxy_group_rel')->get(['proxy_id', 'group_id'])->all();
-        $groups = Db::table('biz_proxy_group')->get()->all();
+        $proxies = ProxyTenant::table('biz_proxy')->get(self::PROXY_COLS)->all();
+        $rels = ProxyTenant::table('biz_proxy_group_rel')->get(['proxy_id', 'group_id'])->all();
+        $groups = ProxyTenant::table('biz_proxy_group')->get()->all();
 
         $proxyGroupMap = [];
         $groupMembers = [];
@@ -532,7 +550,7 @@ class ProxyPoolService
 
     private static function writeProxyConfigToRedis(int $id): void
     {
-        $row = Db::table('biz_proxy')->where('id', $id)->first(self::PROXY_COLS);
+        $row = ProxyTenant::table('biz_proxy')->where('id', $id)->first(self::PROXY_COLS);
         if (!$row) {
             Redis::hDel(RedisKeys::PROXY_CONFIGS, (string) $id);
             return;
@@ -544,7 +562,7 @@ class ProxyPoolService
 
     private static function writeGroupToRedis(int $id): void
     {
-        $row = Db::table('biz_proxy_group')->where('id', $id)->first();
+        $row = ProxyTenant::table('biz_proxy_group')->where('id', $id)->first();
         if (!$row) {
             Redis::hDel(RedisKeys::PROXY_GROUPS, (string) $id);
             return;
@@ -576,18 +594,23 @@ class ProxyPoolService
 
     // ========== 工具 ==========
 
-    // SCAN qadmin:proxy:stats:*（禁 KEYS，对齐通用规则）
-    private static function scanStatsKeys(): array
+    // 仅读取所属代理的运行态索引；避免租户请求遍历全站 Redis。
+    private static function statsKeys(array $proxyIds): array
     {
         $keys = [];
-        $cursor = '0';
-        do {
-            // predis: scan($cursor, ['match'=>..,'count'=>..]) 返回 [cursor, keys]
-            [$cursor, $batch] = Redis::scan($cursor, ['match' => RedisKeys::PROXY_STATS_PATTERN, 'count' => 100]);
-            foreach ($batch ?: [] as $k) {
-                $keys[] = $k;
+        foreach (array_chunk($proxyIds, 500) as $ids) {
+            $members = Redis::pipeline(function ($pipe) use ($ids) {
+                foreach ($ids as $proxyId) { $pipe->zRange(RedisKeys::proxyStatsKeys((int) $proxyId), 0, -1); }
+            });
+            foreach ($ids as $index => $proxyId) {
+                $prefix = RedisKeys::PROXY_STATS_PREFIX . $proxyId . ':';
+                foreach ($members[$index] as $key) {
+                    if (str_starts_with($key, $prefix) && !str_ends_with($key, RedisKeys::PROXY_STATS_PROBE_SUFFIX)) {
+                        $keys[] = $key;
+                    }
+                }
             }
-        } while ((string) $cursor !== '0');
+        }
         return $keys;
     }
 
@@ -667,6 +690,7 @@ class ProxyPoolService
             'updateBy' => $row->update_by,
             'remark' => $row->remark,
             'id' => (int) $row->id,
+            'tenantId' => (int) $row->tenant_id,
             'name' => $row->name,
             'url' => $row->url,
             'status' => (int) $row->status,
@@ -698,6 +722,7 @@ class ProxyPoolService
             'updateBy' => $row->update_by,
             'remark' => $row->remark,
             'id' => (int) $row->id,
+            'tenantId' => (int) $row->tenant_id,
             'name' => $row->name,
             'description' => $row->description,
             'status' => (int) $row->status,

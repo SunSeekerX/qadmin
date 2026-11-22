@@ -68,11 +68,11 @@ html[data-admin-theme] {
     }
 
     .menu-icon {
-      margin-right: calc(16px * var(--admin-density-scale));
+      margin-right: calc(8px * var(--admin-density-scale));
     }
 
     .svg-icon {
-      margin-right: calc(16px * var(--admin-density-scale));
+      margin-right: calc(8px * var(--admin-density-scale));
     }
 
     .el-menu {
@@ -86,8 +86,8 @@ html[data-admin-theme] {
       --el-menu-hover-bg-color: var(--t-sidebar-bg-hover);
       --el-menu-item-height: var(--admin-menu-item-height);
       --el-menu-sub-item-height: var(--admin-menu-item-height);
-      --el-menu-base-level-padding: calc(20px * var(--admin-density-scale));
-      --el-menu-level-padding: calc(20px * var(--admin-density-scale));
+      --el-menu-base-level-padding: calc(10px * var(--admin-density-scale));
+      --el-menu-level-padding: calc(10px * var(--admin-density-scale));
       --el-menu-item-font-size: var(--admin-font-base);
     }
 
@@ -240,7 +240,7 @@ html[data-admin-theme] {
 
     &.hideSidebar {
       .sidebar-container {
-        transform: translate3d(-var(--admin-sidebar-width), 0, 0);
+        transform: translateX(-100%);
         transition-duration: 0.3s;
         pointer-events: none;
       }

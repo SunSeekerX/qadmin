@@ -8,6 +8,8 @@ use app\common\ApiException;
 use app\common\Crypto;
 use app\common\RedisKeys;
 use app\common\Env;
+use app\common\SessionCache;
+use app\modules\system\i18n\BizErrors;
 use app\modules\system\tenant\TenantClause;
 use app\modules\system\tenant\TenantContext;
 
@@ -128,12 +130,11 @@ class UserService
     // ========== 列表 / 导出 ==========
 
     // 分页查询用户列表。reqDto: 已校验的查询条件数组；dataScopeSql: 数据权限 SQL 片段或 null
-    // 对齐 NestJS UserService.list：INNER JOIN user2 自连接、dept join、create_time ASC、take 缺省为 0
+    // 数据范围作用于目标用户，与详情和导出使用相同的 user/dept 别名。
     public static function list(array $dto, ?string $dataScopeSql): array
     {
         $deptId = $dto['deptId'] ?? '';
-        $qb = Db::table('sys_user as user')
-            ->join('sys_user as user2', 'user.create_by', '=', 'user2.user_name');
+        $qb = Db::table('sys_user as user');
         if ($deptId !== '' && $deptId !== null) {
             $qb->join('sys_dept as dept', function ($join) use ($deptId) {
                 $join->on('user.dept_dept_id', '=', 'dept.dept_id')
@@ -267,13 +268,16 @@ class UserService
     }
 
     // 通过 id 查用户全量信息（dept del_flag=0 / posts 全量 / roles del_flag=0），用于 profile/one/authRole
-    public static function userAllInfo(int $userId): ?array
+    public static function userAllInfo(int $userId, ?string $dataScopeSql = null): ?array
     {
-        $uq = Db::table('sys_user')->where('user_id', $userId);
-        TenantClause::apply($uq);
-        $user = $uq->first();
+        $uq = Db::table('sys_user as user')->where('user.user_id', $userId)->where('user.del_flag', '0');
+        TenantClause::apply($uq, 'user');
+        if ($dataScopeSql !== null && $dataScopeSql !== '') {
+            $uq->leftJoin('sys_dept as dept', 'user.dept_dept_id', '=', 'dept.dept_id')->whereRaw($dataScopeSql);
+        }
+        $user = $uq->first(['user.*']);
         if (!$user) {
-            return null;
+            throw BizErrors::bizError('NOT_FOUND');
         }
 
         $dept = null;
@@ -589,19 +593,17 @@ class UserService
         }
         $set['update_time'] = gmdate('Y-m-d H:i:s');
         $q = Db::table('sys_user')->where('user_id', $userId);
-        TenantClause::apply($q);
         $q->update($set);
     }
 
     // 更新自己的密码（bcrypt 校验旧密码）
-    public static function updateSelfPwd(string $oldPassword, string $newPassword, string $userName): void
+    public static function updateSelfPwd(string $oldPassword, string $newPassword, int $userId): void
     {
-        $user = self::findOneByUsername($userName);
+        $user = Db::table('sys_user')->where('user_id', $userId)->where('del_flag', '0')->first();
         if (!$user || !Crypto::checkBcrypt($oldPassword, $user->password)) {
             throw new ApiException('旧密码错误');
         }
         $q = Db::table('sys_user')->where('user_id', $user->user_id);
-        TenantClause::apply($q);
         $q->update([
             'password' => Crypto::hashBcrypt($newPassword),
             'salt' => '',
@@ -676,9 +678,7 @@ class UserService
     // 仅当版本号 key 已存在（用户在线）时置 2，触发下次请求 pv 不匹配重登
     private static function bumpVersionIfExists(int $userId): void
     {
-        if (Redis::get(RedisKeys::adminVersion($userId)) !== null) {
-            Redis::set(RedisKeys::adminVersion($userId), 2);
-        }
+        SessionCache::clearUserSessionCache($userId);
     }
 
     // 从 Redis 取操作者 userName（对齐 NestJS UserInfoPipe 读 admin:userName:token:{uid}）

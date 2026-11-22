@@ -231,20 +231,20 @@
       <!-- 阶梯/探索结果表 -->
       <div v-if="result.steps?.length" class="bg-t-surface border rounded-lg p-4">
         <div class="font-medium mb-2 text-sm">各级结果</div>
-        <el-table :data="result.steps" border>
-          <el-table-column prop="concurrency" label="并发" width="70" />
-          <el-table-column label="请求" width="70"><template #default="{ row }">{{ row.totalRequests }}</template></el-table-column>
-          <el-table-column label="错误率" width="75"><template #default="{ row }"><span :class="row.errorRate > 10 ? 'text-red-500' : ''">{{ row.errorRate }}%</span></template></el-table-column>
-          <el-table-column label="RPS" width="70"><template #default="{ row }">{{ row.rps }}</template></el-table-column>
-          <el-table-column label="Avg" width="65"><template #default="{ row }">{{ row.latencyAvg }}ms</template></el-table-column>
-          <el-table-column label="P95" width="65"><template #default="{ row }">{{ row.latencyP95 }}ms</template></el-table-column>
-          <el-table-column label="P99" width="65"><template #default="{ row }">{{ row.latencyP99 }}ms</template></el-table-column>
-          <el-table-column label="Jitter" width="65"><template #default="{ row }">{{ row.latencyStdDev }}</template></el-table-column>
-          <el-table-column label="错误"><template #default="{ row }">
+        <VirtualTable :data="result.steps" border max-height="min(400px, 50dvh)">
+          <VirtualTableColumn prop="concurrency" label="并发" width="70" />
+          <VirtualTableColumn label="请求" width="70"><template #default="{ row }">{{ row.totalRequests }}</template></VirtualTableColumn>
+          <VirtualTableColumn label="错误率" width="75"><template #default="{ row }"><span :class="row.errorRate > 10 ? 'text-red-500' : ''">{{ row.errorRate }}%</span></template></VirtualTableColumn>
+          <VirtualTableColumn label="RPS" width="70"><template #default="{ row }">{{ row.rps }}</template></VirtualTableColumn>
+          <VirtualTableColumn label="Avg" width="65"><template #default="{ row }">{{ row.latencyAvg }}ms</template></VirtualTableColumn>
+          <VirtualTableColumn label="P95" width="65"><template #default="{ row }">{{ row.latencyP95 }}ms</template></VirtualTableColumn>
+          <VirtualTableColumn label="P99" width="65"><template #default="{ row }">{{ row.latencyP99 }}ms</template></VirtualTableColumn>
+          <VirtualTableColumn label="Jitter" width="65"><template #default="{ row }">{{ row.latencyStdDev }}</template></VirtualTableColumn>
+          <VirtualTableColumn label="错误"><template #default="{ row }">
             <span v-for="(count, errType) in (row.errorBreakdown || {})" :key="errType" class="text-sm text-red-400 mr-2">{{ errorTypeLabels[errType] || errType }}:{{ count }}</span>
             <span v-if="!Object.keys(row.errorBreakdown || {}).length" class="text-t-muted">-</span>
-          </template></el-table-column>
-        </el-table>
+          </template></VirtualTableColumn>
+        </VirtualTable>
       </div>
       <!-- 最终图表 -->
       <div v-if="chartData.length > 1" class="bg-t-surface border rounded-lg p-4">
@@ -266,6 +266,8 @@ import { ref, computed, nextTick, watch, onBeforeUnmount } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { echarts, getChartColors } from '@/shared/libs/echarts.js'
 import { createRealtimeUpdater } from '@/shared/libs/realtime_flash.js'
 import { formatUtc } from '@/shared/libs/lib.js'

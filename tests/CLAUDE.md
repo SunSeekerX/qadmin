@@ -15,13 +15,13 @@ tests/ 是 qadmin 多语言同构后端的跨端 API 健壮性 + 返回格式一
 ## 心智模型（动手前先装进脑子）
 
 - 多语言同构后端共享一套基础设施：NestJS(server/ :3000 /api)、Go(server_go/ :9721 /api-go)、Rust(server_rust/ :9811 /api-rust) 共用同一 MySQL(qadmin_dev) + 同一 Redis + 同一 ClickHouse。语言只是实现不同，对外契约应一致——这正是要测的。
-- NestJS 是唯一真值源：契约以 NestJS 为准。后端缺写接口返回 404/501 → lifecycle 判失败暴露同构缺口（8 后端均承诺对齐 NestJS、可运行，不再静默 skip）；compare 出现 status_mismatch/insufficient 是要发现的同构差异，不是 harness 的 bug。
+- Go 为主线，NestJS/Rust 保持共享契约兼容。后端缺接口返回 404/501 必须暴露缺口，不静默 skip；compare 出现 status_mismatch/insufficient 应定位实际差异。
 - 三个数据源角色：MySQL 权威；Redis 运行态（登录态/缓存/在线/计数）；ClickHouse 弱依赖、仅分析。
 
 ## 铁律
 
-### 1. 运行环境（Windows + bun）
-本环境是 Windows：用 Windows bun 运行测试（bun run test:go/bun run test:rust/bun run test:nestjs/bun run test:compare）。tests 属前端栈，依赖使用 Windows pnpm 管理；Agent 可从 WSL 调用 Windows 工具完成任务所需的安装和测试，无需逐项确认，不用 Linux 工具重装 Windows 依赖。
+### 1. 运行环境（Windows Node.js LTS + pnpm）
+使用 Windows Node.js LTS 与 pnpm。沿用 Windows 依赖与缓存，从 WSL 调用 Windows 工具；测试入口是否包含 seed、清理或其他写入，必须逐项核对，命令本身不扩大授权。
 
 执行前核对 package.json 实际脚本、目标服务与数据库；包含 seed、flush:redis 或共享数据清理的入口仍须符合专项授权，不能把此类操作视为纯只读对拍。保留下文的测试数据隔离、串行执行与外部 key 边界。
 

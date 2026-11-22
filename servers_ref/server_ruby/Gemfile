@@ -19,3 +19,6 @@ gem 'rack-cors', '~> 2.0'
 
 # .env.development 加载（启动引导，早于 Env 模块）
 gem 'dotenv-rails', '~> 3.0'
+
+# Windows does not ship an IANA timezone database; native development uses tzinfo-data.
+gem 'tzinfo-data', platforms: :windows

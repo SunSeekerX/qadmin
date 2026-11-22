@@ -7,6 +7,7 @@
 #include <cstring>
 #include <future>
 #include <iostream>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -150,14 +151,15 @@ void ProxyHealthService::onHealthChanged(long proxyId, bool healthy) {
   std::string now = DbUtil::utcNow();
   if (healthy) {
     // 读旧 is_healthy 判断是否需要广播
-    Result r = db->execSqlSync("SELECT is_healthy FROM biz_proxy WHERE id = ?", proxyId);
+    Result r = db->execSqlSync("SELECT is_healthy FROM biz_proxy WHERE id = ?" + tenant_.andSql(), proxyId);
+    if (r.empty()) return;
     bool wasHealthy = !r.empty() && r[0]["is_healthy"].as<int>() == 1;
     db->execSqlSync(
         "UPDATE biz_proxy SET is_healthy = 1, health_check_failures = 0, last_health_check = ?, update_time = ? "
-        "WHERE id = ?",
+        "WHERE id = ?" + tenant_.andSql(),
         now, now, proxyId);
     if (!wasHealthy) {
-      pool_->syncProxyToRedis(proxyId);  // configs Hash 同步新 isHealthy
+      ProxyPoolService(tenant_).syncProxyToRedis(proxyId);
       pool_->publishConfigChanged();
     }
     return;
@@ -165,15 +167,15 @@ void ProxyHealthService::onHealthChanged(long proxyId, bool healthy) {
   // 不健康：failures+1
   db->execSqlSync(
       "UPDATE biz_proxy SET health_check_failures = health_check_failures + 1, last_health_check = ?, "
-      "update_time = ? WHERE id = ?",
+      "update_time = ? WHERE id = ?" + tenant_.andSql(),
       now, now, proxyId);
-  Result r = db->execSqlSync("SELECT is_healthy, health_check_failures FROM biz_proxy WHERE id = ?", proxyId);
+  Result r = db->execSqlSync("SELECT is_healthy, health_check_failures FROM biz_proxy WHERE id = ?" + tenant_.andSql(), proxyId);
   if (r.empty()) return;
   int failures = r[0]["health_check_failures"].as<int>();
   bool wasHealthy = r[0]["is_healthy"].as<int>() == 1;
   if (failures >= kHealthFailThreshold && wasHealthy) {
-    db->execSqlSync("UPDATE biz_proxy SET is_healthy = 0, update_time = ? WHERE id = ?", now, proxyId);
-    pool_->syncProxyToRedis(proxyId);
+    db->execSqlSync("UPDATE biz_proxy SET is_healthy = 0, update_time = ? WHERE id = ?" + tenant_.andSql(), now, proxyId);
+    ProxyPoolService(tenant_).syncProxyToRedis(proxyId);
     pool_->publishConfigChanged();
   }
 }
@@ -201,8 +203,8 @@ void ProxyHealthService::recordHealthCheck(long proxyId, bool healthy, long late
 }
 
 Json::Value ProxyHealthService::checkProxyById(long proxyId) {
-  Result r = DbUtil::db()->execSqlSync("SELECT url FROM biz_proxy WHERE id = ?", proxyId);
-  if (r.empty()) throw ApiException("代理 " + std::to_string(proxyId) + " 不存在", 500);
+  Result r = DbUtil::db()->execSqlSync("SELECT url FROM biz_proxy WHERE id = ?" + tenant_.andSql(), proxyId);
+  if (r.empty()) tenant_.notFound();
   std::string url = r[0]["url"].as<std::string>();
   long latencyMs = 0;
   std::string err;
@@ -223,8 +225,8 @@ Json::Value ProxyHealthService::checkProxyById(long proxyId) {
 // 前端只识别 target=base_connectivity/openai/anthropic/gemini/codex、status=pass/warn/fail、grade=A-F，
 // 故对齐 server_c 既有形态：5 个已知 target 全 status=fail + grade=F，诚实说明写在各项 message（不伪造通过）。
 Json::Value ProxyHealthService::checkProxyQuality(long proxyId) {
-  Result r = DbUtil::db()->execSqlSync("SELECT url, name FROM biz_proxy WHERE id = ?", proxyId);
-  if (r.empty()) throw ApiException("代理 " + std::to_string(proxyId) + " 不存在", 500);
+  Result r = DbUtil::db()->execSqlSync("SELECT url, name FROM biz_proxy WHERE id = ?" + tenant_.andSql(), proxyId);
+  if (r.empty()) tenant_.notFound();
 
   long long nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                         std::chrono::system_clock::now().time_since_epoch())
@@ -256,20 +258,38 @@ Json::Value ProxyHealthService::checkProxyQuality(long proxyId) {
   return out;
 }
 
-void ProxyHealthService::checkAllProxies() {
-  Result proxies = DbUtil::db()->execSqlSync("SELECT id, url FROM biz_proxy WHERE status = 1");
+void ProxyHealthService::checkAllProxies(bool cronOnly) {
+  auto db = DbUtil::db();
+  Result proxies = db->execSqlSync("SELECT id, tenant_id, url FROM biz_proxy WHERE status = 1" + tenant_.andSql());
+  std::set<int> disabled;
+  if (cronOnly) {
+    auto configs = db->execSqlSync(std::string("SELECT tenant_id, config_json FROM biz_proxy_config WHERE config_key = 'health_check'") +
+                                   (Env::get().tenantEnable ? "" : " AND tenant_id = 0"));
+    for (const auto& row : configs) {
+      if (row["config_json"].isNull()) continue;
+      Json::Value config;
+      Json::Reader reader;
+      if (reader.parse(row["config_json"].as<std::string>(), config) && config["cronEnabled"].isBool() && !config["cronEnabled"].asBool())
+        disabled.insert(row["tenant_id"].as<int>());
+    }
+  }
   // 并发探测（对齐 NestJS concurrency=10）：探测是阻塞 socket 调用，放线程池并行跑，
   // 避免 24 个代理串行叠加 10s 超时导致整体 >30s。探测纯本地无共享状态；探测结果收齐后
   // 再串行写 Redis/DB（onHealthChanged/recordHealthCheck 走共享 client，不在多线程里并发写）。
   struct ProbeItem {
     long id;
+    int tenantId;
     std::string url;
     bool healthy = false;
     long latencyMs = 0;
     std::string err;
   };
   std::vector<ProbeItem> items;
-  for (const auto& p : proxies) items.push_back({p["id"].as<long>(), p["url"].as<std::string>(), false, 0, ""});
+  for (const auto& p : proxies) {
+    int owner = Env::get().tenantEnable ? p["tenant_id"].as<int>() : 0;
+    if (disabled.count(owner)) continue;
+    items.push_back({p["id"].as<long>(), owner, p["url"].as<std::string>(), false, 0, ""});
+  }
 
   constexpr size_t kConcurrency = 10;
   for (size_t base = 0; base < items.size(); base += kConcurrency) {
@@ -284,9 +304,10 @@ void ProxyHealthService::checkAllProxies() {
 
   int healthyCnt = 0;
   for (const auto& it : items) {
-    onHealthChanged(it.id, it.healthy);
+    ProxyHealthService owned(pool_, ProxyTenant(it.tenantId, tenant_.lang));
+    owned.onHealthChanged(it.id, it.healthy);
     try {
-      recordHealthCheck(it.id, it.healthy, it.latencyMs, it.err, it.url);
+      owned.recordHealthCheck(it.id, it.healthy, it.latencyMs, it.err, it.url);
     } catch (const std::exception& e) {
       std::cerr << "[proxyHealth] 记录历史失败: " << e.what() << '\n';
     }
@@ -310,12 +331,10 @@ bool ProxyHealthService::tryManualCheckAll() {
 }
 
 void ProxyHealthService::cronCheckAllProxies() {
-  Json::Value cfg = pool_->getHealthCheckConfig();
-  if (!cfg["cronEnabled"].asBool()) return;
   std::string token = shardId() + ":" + std::to_string(std::time(nullptr));
   if (!RedisUtil::setNxPx(ProxyRedisKeys::kHealthCheckLock, token, 60000)) return;
   try {
-    checkAllProxies();
+    checkAllProxies(true);
   } catch (const std::exception& e) {
     std::cerr << "[proxyHealth] cron 全量检查异常: " << e.what() << '\n';
   }
@@ -339,6 +358,7 @@ Json::Value ProxyHealthService::checkProxyUrls(const std::vector<std::string>& u
 }
 
 Json::Value ProxyHealthService::getHealthHistory(long proxyId) {
+  ProxyPoolService(tenant_).findById(proxyId);
   auto list = RedisUtil::lrange(ProxyRedisKeys::healthHistory(proxyId), 0, -1);
   Json::Value out(Json::arrayValue);
   Json::Reader reader;
@@ -350,5 +370,6 @@ Json::Value ProxyHealthService::getHealthHistory(long proxyId) {
 }
 
 void ProxyHealthService::clearHealthHistory(long proxyId) {
+  ProxyPoolService(tenant_).findById(proxyId);
   RedisUtil::del(ProxyRedisKeys::healthHistory(proxyId));
 }

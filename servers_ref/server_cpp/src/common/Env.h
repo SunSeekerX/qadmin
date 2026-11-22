@@ -33,6 +33,7 @@ class Env {
   int dbPort = 3306;
   std::string dbUser;
   std::string dbPassword;
+  std::string mysqlPluginDir;
   std::string dbDatabase;
 
   // ===== Redis =====

@@ -16,7 +16,7 @@
   <ItemGroup>
     <!-- ORM：SqlSugar（禁关系映射，程序关联，大量 raw SQL） -->
     <PackageReference Include="SqlSugarCore" Version="5.1.4.*" />
-    <PackageReference Include="MySqlConnector" Version="2.4.*" />
+    <PackageReference Include="MySqlConnector" Version="2.6.*" />
     <!-- Redis -->
     <PackageReference Include="StackExchange.Redis" Version="2.8.*" />
     <!-- 文件存储：S3 / FTP / SFTP -->

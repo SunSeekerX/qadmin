@@ -107,8 +107,7 @@ void UserController::list(const HttpRequestPtr& req, std::function<void(const Ht
   std::string lang = Common::reqLang(req);
   try {
     Authz::checkPermission(req, "system:user:query", lang);
-    // 数据权限：userAlias=user2（创建者，对齐 NestJS @DataScope({userAlias:'user2'})），deptAlias=dept 默认
-    std::string scope = Authz::dataScope(req, "dept", "user2", lang);
+    std::string scope = Authz::dataScope(req, "dept", "user", lang);
     long deptId = 0;
     std::string deptStr = req->getParameter("deptId");
     if (!deptStr.empty()) try { deptId = std::stol(deptStr); } catch (...) { deptId = 0; }
@@ -124,12 +123,12 @@ void UserController::list(const HttpRequestPtr& req, std::function<void(const Ht
   }
 }
 
-// 导出用户列表 Excel（对齐 NestJS @Post('export')，数据权限 userAlias=user2 + status 字典 sys_normal_disable）
+// 导出用户列表 Excel（数据权限作用于目标用户，status 字典 sys_normal_disable）。
 void UserController::exportExcel(const HttpRequestPtr& req, std::function<void(const HttpResponsePtr&)>&& callback) {
   std::string lang = Common::reqLang(req);
   try {
     Authz::checkPermission(req, "system:user:export", lang);
-    std::string scope = Authz::dataScope(req, "dept", "user2", lang);
+    std::string scope = Authz::dataScope(req, "dept", "user", lang);
     long deptId = 0;
     std::string deptStr = req->getParameter("deptId");
     if (!deptStr.empty()) try { deptId = std::stol(deptStr); } catch (...) { deptId = 0; }
@@ -382,7 +381,7 @@ void UserController::getProfile(const HttpRequestPtr& req, std::function<void(co
   std::string lang = Common::reqLang(req);
   try {
     long userId = DbUtil::currentUserId(req);
-    Json::Value user = userService.userAllInfo(req, userId);
+    Json::Value user = userService.userAllInfo(req, userId, "", true);
     Json::Value data(Json::objectValue);
     data["user"] = user;
     // postGroup = posts.postName 用 '、' join；roleGroup = roles.roleName 用 '、' join
@@ -424,8 +423,7 @@ void UserController::updateSelfPwd(const HttpRequestPtr& req, std::function<void
   try {
     auto body = req->getJsonObject();
     if (!body) throw I18n::bizError("VALIDATION_FAILED", lang);
-    std::string userName = DbUtil::currentUserName(req);
-    userService.updateSelfPwd(req, (*body)["oldPassword"].asString(), (*body)["newPassword"].asString(), userName);
+    userService.updateSelfPwd(req, (*body)["oldPassword"].asString(), (*body)["newPassword"].asString());
     callback(Common::ok());
   } catch (const ApiException& e) {
     callback(Common::fail(e));
@@ -466,7 +464,7 @@ void UserController::one(const HttpRequestPtr& req, std::function<void(const Htt
   try {
     Authz::checkPermission(req, "system:user:query", lang);
     long id = pathId(userId, lang);
-    Json::Value user = userService.userAllInfo(req, id);
+    Json::Value user = userService.userAllInfo(req, id, Authz::dataScope(req, "dept", "user", lang));
     Json::Value data(Json::objectValue);
     data["user"] = user;
     Json::Value postIds(Json::arrayValue), roleIds(Json::arrayValue);

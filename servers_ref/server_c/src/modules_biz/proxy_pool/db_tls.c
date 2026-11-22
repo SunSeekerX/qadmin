@@ -91,10 +91,12 @@ static cJSON *row_to_obj(MYSQL_ROW row) {
   return o;
 }
 
-char *db_tls_list_json(void) {
+char *db_tls_list_json(long tenant_id) {
   db_lock();
   cJSON *rows = cJSON_CreateArray();
-  MYSQL_RES *res = q("SELECT " SELECT_COLS " FROM biz_tls_fingerprint_profile ORDER BY sort ASC, id ASC");
+  char sql[1024];
+  snprintf(sql, sizeof(sql), "SELECT " SELECT_COLS " FROM biz_tls_fingerprint_profile WHERE tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id) OR (tenant_id=0 AND is_builtin=1) ORDER BY sort ASC, id ASC", tenant_id);
+  MYSQL_RES *res = q(sql);
   if (res) {
     MYSQL_ROW row;
     while ((row = mysql_fetch_row(res)) != NULL) cJSON_AddItemToArray(rows, row_to_obj(row));
@@ -109,10 +111,10 @@ char *db_tls_list_json(void) {
   return out;
 }
 
-char *db_tls_one_json(long id) {
-  char sql[512];
+char *db_tls_one_json(long tenant_id, long id) {
+  char sql[1024];
   db_lock();
-  snprintf(sql, sizeof(sql), "SELECT " SELECT_COLS " FROM biz_tls_fingerprint_profile WHERE id=%ld LIMIT 1", id);
+  snprintf(sql, sizeof(sql), "SELECT " SELECT_COLS " FROM biz_tls_fingerprint_profile WHERE id=%ld AND (tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id) OR (tenant_id=0 AND is_builtin=1)) LIMIT 1", id, tenant_id);
   cJSON *o = NULL;
   MYSQL_RES *res = q(sql);
   if (res) {
@@ -145,9 +147,10 @@ static void free_clause(const char *c) {
   if (c && c != NULL_CLAUSE) free((void *)c);
 }
 
-db_result_t db_tls_create(const char *name, const char *description, const char *ciphers,
+db_result_t db_tls_create(long tenant_id, const char *name, const char *description, const char *ciphers,
                           const char *ecdh_curve, const char *sigalgs, const char *alpn_json,
                           const char *min_version, const char *max_version, const char *cu_by) {
+  long owner_id = tenant_id < 0 ? 0 : tenant_id;
   db_result_t out = { 0 };
   if (!name || !name[0]) { snprintf(out.err, sizeof(out.err), "配置名称不能为空"); return out; }
   char now[32]; utc_now(now, sizeof(now));
@@ -179,10 +182,10 @@ db_result_t db_tls_create(const char *name, const char *description, const char 
 
   snprintf(sql, cap,
     "INSERT INTO biz_tls_fingerprint_profile "
-    "(name, description, ciphers, ecdh_curve, sigalgs, alpn_protocols, min_version, max_version, "
+    "(tenant_id, name, description, ciphers, ecdh_curve, sigalgs, alpn_protocols, min_version, max_version, "
     "is_builtin, status, sort, create_by, update_by, create_time, update_time) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 0, 1, 0, '%s', '%s', '%s', '%s')",
-    name_v, desc_v, cipher_v, ecdh_v, sig_v, alpn_v, min_v, max_v, by_esc, by_esc, now, now);
+    "VALUES (%ld, %s, %s, %s, %s, %s, %s, %s, %s, 0, 1, 0, '%s', '%s', '%s', '%s')",
+    owner_id, name_v, desc_v, cipher_v, ecdh_v, sig_v, alpn_v, min_v, max_v, by_esc, by_esc, now, now);
   int aff = exec_sql(sql);
   if (aff >= 0) out.affected = (long)mysql_insert_id(db_conn());
   db_unlock();
@@ -195,7 +198,7 @@ db_result_t db_tls_create(const char *name, const char *description, const char 
   return out;
 }
 
-db_result_t db_tls_update(long id, bool has_name, const char *name,
+db_result_t db_tls_update(long tenant_id, long id, bool has_name, const char *name,
                           bool has_desc, const char *description,
                           bool has_ciphers, const char *ciphers,
                           bool has_ecdh, const char *ecdh_curve,
@@ -214,6 +217,12 @@ db_result_t db_tls_update(long id, bool has_name, const char *name,
   if (!set) { snprintf(out.err, sizeof(out.err), "内存不足"); return out; }
 
   db_lock();
+  char check[256];
+  snprintf(check, sizeof(check), "SELECT id FROM biz_tls_fingerprint_profile WHERE id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id) AND is_builtin=0 LIMIT 1", id, tenant_id);
+  MYSQL_RES *existing = q(check);
+  bool owned = existing && mysql_num_rows(existing) > 0;
+  if (existing) mysql_free_result(existing);
+  if (!owned) { free(set); db_unlock(); snprintf(out.err, sizeof(out.err), "配置不存在或为内置配置"); return out; }
   int off = 0;
   // 每个参与列：取 clause → 拼 SET → free；钳制 off 防超长输入下溢越界
   const char *v;
@@ -234,7 +243,7 @@ db_result_t db_tls_update(long id, bool has_name, const char *name,
 
   char *sql = malloc(cap + 128);
   if (!sql) { free(set); db_unlock(); snprintf(out.err, sizeof(out.err), "内存不足"); return out; }
-  snprintf(sql, cap + 128, "UPDATE biz_tls_fingerprint_profile SET %s WHERE id=%ld", set, id);
+  snprintf(sql, cap + 128, "UPDATE biz_tls_fingerprint_profile SET %s WHERE id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id) AND is_builtin=0", set, id, tenant_id);
   int aff = exec_sql(sql);
   db_unlock();
   free(set); free(sql);
@@ -244,17 +253,17 @@ db_result_t db_tls_update(long id, bool has_name, const char *name,
   return out;
 }
 
-db_result_t db_tls_delete(long id) {
+db_result_t db_tls_delete(long tenant_id, long id) {
   db_result_t out = { 0 };
-  char sql[128];
+  char sql[256];
   db_lock();
   // 校验存在（对齐 NestJS remove：不存在抛错）
-  snprintf(sql, sizeof(sql), "SELECT id FROM biz_tls_fingerprint_profile WHERE id=%ld LIMIT 1", id);
+  snprintf(sql, sizeof(sql), "SELECT id FROM biz_tls_fingerprint_profile WHERE id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id) AND is_builtin=0 LIMIT 1", id, tenant_id);
   bool exists = false;
   MYSQL_RES *res = q(sql);
   if (res) { if (mysql_fetch_row(res)) exists = true; mysql_free_result(res); }
   if (!exists) { db_unlock(); snprintf(out.err, sizeof(out.err), "配置不存在"); return out; }
-  snprintf(sql, sizeof(sql), "DELETE FROM biz_tls_fingerprint_profile WHERE id=%ld", id);
+  snprintf(sql, sizeof(sql), "DELETE FROM biz_tls_fingerprint_profile WHERE id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id) AND is_builtin=0", id, tenant_id);
   int aff = exec_sql(sql);
   db_unlock();
   if (aff < 0) { snprintf(out.err, sizeof(out.err), "删除失败"); return out; }

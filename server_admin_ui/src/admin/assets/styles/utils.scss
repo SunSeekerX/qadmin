@@ -90,39 +90,151 @@ h6 {
   font-weight: 700;
 }
 
-.el-dialog:not(.is-fullscreen) {
-  margin-top: 6vh !important;
+// 所有后台弹窗共用一个滚动边界, 标题与操作区不参与滚动。
+html[data-admin-theme] .el-dialog {
+  --admin-dialog-gap: min(6dvh, 48px);
+  --admin-dialog-padding: calc(16px * var(--admin-density-scale));
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100% - 24px);
+  max-height: calc(100dvh - var(--admin-dialog-gap) * 2);
+  margin: var(--admin-dialog-gap) auto !important;
+  padding: 0;
+  overflow: hidden;
+
+  > .el-dialog__header,
+  > .el-dialog__footer {
+    flex: none;
+    padding: calc(12px * var(--admin-density-scale)) var(--admin-dialog-padding);
+  }
+
+  > .el-dialog__header {
+    border-bottom: 1px solid var(--admin-border);
+    overflow-wrap: anywhere;
+
+    &.show-close {
+      padding-right: 52px;
+    }
+  }
+
+  > .el-dialog__body {
+    flex: 0 1 auto;
+    min-height: 0;
+    padding: var(--admin-dialog-padding);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  > .el-dialog__footer {
+    border-top: 1px solid var(--admin-border);
+  }
+
+  > .el-dialog__footer,
+  > .el-dialog__footer > .dialog-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: calc(4px * var(--admin-density-scale));
+
+    .el-button + .el-button {
+      margin-left: 0;
+    }
+  }
+
+  .el-descriptions__content {
+    overflow-wrap: anywhere;
+  }
+
+  &.is-fullscreen {
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0 !important;
+  }
 }
 
-// 头部固定 body 内部滚动; 120px = top 5vh 下的 header + 底部留白
-.el-dialog.scrollbar .el-dialog__body {
-  max-height: calc(93vh - 120px);
-  padding: 10px 20px 0;
-  overflow: auto;
-  overflow-x: hidden;
+// 搜索与列表操作各自成组; 空间不足时操作整组换到表格正上方。
+.table-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(8px * var(--admin-density-scale)) calc(12px * var(--admin-density-scale));
+  margin-bottom: calc(12px * var(--admin-density-scale));
+
+  > .el-form,
+  > .table-toolbar__search {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: inherit;
+    max-width: 100%;
+  }
+
+  > .el-row,
+  > .table-toolbar__actions {
+    display: flex;
+    flex: 1 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(4px * var(--admin-density-scale));
+    max-width: 100%;
+    margin: 0 !important;
+  }
+
+  > .el-form > .el-form-item {
+    max-width: 100%;
+    margin: 0;
+  }
+
+  > .el-row > .el-col {
+    flex: none;
+    width: auto;
+    max-width: 100%;
+    padding: 0 !important;
+  }
+
+  .el-form-item__content {
+    min-width: 0;
+    gap: calc(4px * var(--admin-density-scale));
+  }
+
+  .el-button + .el-button {
+    margin-left: 0;
+  }
+
+  .el-input,
+  .el-select,
+  .el-date-editor {
+    max-width: 100%;
+  }
+
+  .top-right-btn {
+    margin-left: auto;
+  }
 }
 
 // ========== 弹窗定高标准件(与 llysc 同源) ==========
-.dialog-tall.el-dialog {
-  --dialog-tall-gap: 4vh;
-  margin: var(--dialog-tall-gap) auto !important;
-  height: calc(100vh - var(--dialog-tall-gap) * 2);
-  max-height: calc(100vh - var(--dialog-tall-gap) * 2);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+html[data-admin-theme] .dialog-tall.el-dialog {
+  --admin-dialog-gap: 4dvh;
+  height: calc(100dvh - var(--admin-dialog-gap) * 2);
 }
 .dialog-tall.el-dialog > .el-dialog__header,
 .dialog-tall.el-dialog > .el-dialog__footer {
   flex-shrink: 0;
 }
-.dialog-tall.el-dialog > .el-dialog__body {
+html[data-admin-theme] .dialog-tall.el-dialog > .el-dialog__body {
   flex: 1;
   min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: auto;
   display: flex;
   flex-direction: column;
+
+  > * {
+    flex-shrink: 0;
+  }
 }
 .dialog-tabs-fixed {
   display: flex;
@@ -187,41 +299,11 @@ h6 {
   min-height: 0;
 }
 @media (max-width: 767px) {
-  .dialog-tall.el-dialog {
-    --dialog-tall-gap: 8px;
-    height: auto;
-    max-height: calc(100vh - var(--dialog-tall-gap) * 2);
-    display: block;
-    overflow-y: auto;
-  }
-  .dialog-tall.el-dialog > .el-dialog__body {
-    display: block;
-    overflow-x: hidden;
-    overflow-y: auto;
-  }
-  .dialog-tabs-fixed {
-    display: block;
-    height: auto;
-    flex: none;
-  }
-  .dialog-tabs-fixed > .el-tabs__content,
-  .el-dialog:not(.dialog-tall) .dialog-tabs-fixed > .el-tabs__content {
-    flex: none;
-    height: auto;
-    max-height: 60vh;
-  }
-  .dialog-tabs-fixed .el-tab-pane {
-    display: block;
-  }
-  .dialog-fill {
-    display: block;
-    height: auto;
-    flex: none;
-  }
-  .dialog-tall.el-dialog > .el-dialog__body > .el-table,
-  .dialog-tall.el-dialog > .el-dialog__body > .dialog-fill {
-    flex: none;
-    height: auto;
+  html[data-admin-theme] .el-dialog {
+    --admin-dialog-gap: 8px;
+    max-width: calc(100% - 16px);
+    // 百分比宽度的图标/代码选择器在手机上也使用可用宽度。
+    width: calc(100% - 16px);
   }
 }
 

@@ -16,6 +16,7 @@ import (
 	socksProxy "golang.org/x/net/proxy"
 	"gorm.io/gorm"
 
+	"server_go/internal/base/tenant"
 	proxycore "server_go/internal/biz/proxy_pool/core"
 	proxymodel "server_go/internal/biz/proxy_pool/model"
 	"server_go/internal/biz/proxy_pool/rediskey"
@@ -93,6 +94,14 @@ func NewProxyHealthService(db *gorm.DB, poolSvc *ProxyPoolService) *ProxyHealthS
 	}
 }
 
+func (s *ProxyHealthService) ForTenant(tenantID *int) *ProxyHealthService {
+	return &ProxyHealthService{
+		DB: s.DB, PoolService: s.PoolService.ForTenant(tenantID), runtimeSvc: s.runtimeSvc,
+		healthCheckURL: s.healthCheckURL, healthCheckTimeout: s.healthCheckTimeout,
+		concurrency: s.concurrency,
+	}
+}
+
 // SetRuntimeService 注入运行态服务
 func (s *ProxyHealthService) SetRuntimeService(rs *ProxyRuntimeService) {
 	s.runtimeSvc = rs
@@ -122,8 +131,8 @@ func (s *ProxyHealthService) ReloadConfig() error {
 // CheckProxyByID 检查单个代理健康
 func (s *ProxyHealthService) CheckProxyByID(proxyID int) (*HealthCheckResult, error) {
 	var p proxymodel.ProxyPool
-	if err := s.DB.First(&p, proxyID).Error; err != nil {
-		return nil, fmt.Errorf("代理 %d 不存在", proxyID)
+	if err := s.PoolService.Query().First(&p, proxyID).Error; err != nil {
+		return nil, err
 	}
 
 	result := s.checkProxy(p.URL, p.Name)
@@ -152,7 +161,7 @@ func (s *ProxyHealthService) tryLockedCheckAll(source string) (bool, error) {
 	lockToken := fmt.Sprintf("%s:%d", source, time.Now().UnixNano())
 
 	var proxyCount int64
-	if err := s.DB.Model(&proxymodel.ProxyPool{}).Where("status = ?", proxymodel.ProxyStatusEnabled).Count(&proxyCount).Error; err != nil {
+	if err := s.PoolService.Query().Model(&proxymodel.ProxyPool{}).Where("status = ?", proxymodel.ProxyStatusEnabled).Count(&proxyCount).Error; err != nil {
 		return false, err
 	}
 	batches := (proxyCount + int64(s.concurrency) - 1) / int64(s.concurrency)
@@ -170,7 +179,7 @@ func (s *ProxyHealthService) tryLockedCheckAll(source string) (bool, error) {
 	}
 	defer rds.Client.Eval(ctx, rediskey.ReleaseLockLua, []string{lockKey}, lockToken)
 
-	if err := s.checkAllProxiesInternal(); err != nil {
+	if err := s.checkAllProxiesInternal(source == "cron"); err != nil {
 		return true, err
 	}
 	return true, nil
@@ -178,13 +187,36 @@ func (s *ProxyHealthService) tryLockedCheckAll(source string) (bool, error) {
 
 // CheckAllProxies 检查所有启用的代理（内部调用，不带锁）
 func (s *ProxyHealthService) CheckAllProxies() error {
-	return s.checkAllProxiesInternal()
+	return s.checkAllProxiesInternal(false)
 }
 
-func (s *ProxyHealthService) checkAllProxiesInternal() error {
+func (s *ProxyHealthService) checkAllProxiesInternal(cronOnly bool) error {
 	var proxies []proxymodel.ProxyPool
-	if err := s.DB.Where("status = ?", proxymodel.ProxyStatusEnabled).Find(&proxies).Error; err != nil {
+	if err := s.PoolService.Query().Where("status = ?", proxymodel.ProxyStatusEnabled).Find(&proxies).Error; err != nil {
 		return err
+	}
+	if cronOnly {
+		var configs []proxymodel.ProxyConfig
+		if err := s.DB.Where("config_key = ?", healthConfigKey).Find(&configs).Error; err != nil {
+			return err
+		}
+		disabled := make(map[int]bool)
+		for _, cfg := range configs {
+			if enabled, ok := cfg.ConfigJSON["cronEnabled"].(bool); ok && !enabled {
+				disabled[cfg.TenantID] = true
+			}
+		}
+		filtered := proxies[:0]
+		for _, proxy := range proxies {
+			owner := proxy.TenantID
+			if !tenant.IsEnabled() {
+				owner = 0
+			}
+			if !disabled[owner] {
+				filtered = append(filtered, proxy)
+			}
+		}
+		proxies = filtered
 	}
 	if len(proxies) == 0 {
 		return nil
@@ -232,10 +264,6 @@ func (s *ProxyHealthService) checkAllProxiesInternal() error {
 
 // CronCheckAllProxies 定时健康检查（受 cronEnabled 门控，由 CronManager 调用，带 Redis 锁防多实例重复执行）
 func (s *ProxyHealthService) CronCheckAllProxies() {
-	cfg := s.GetConfig()
-	if cfg == nil || !cfg.CronEnabled {
-		return
-	}
 	started, err := s.tryLockedCheckAll("cron")
 	if err != nil {
 		healthLog.Warnf("定时健康检查执行失败: %v", err)
@@ -287,8 +315,8 @@ func (s *ProxyHealthService) BatchCheckURLs(urls []string) []map[string]interfac
 // QualityCheck 质量检测
 func (s *ProxyHealthService) QualityCheck(proxyID int) (*QualityCheckResult, error) {
 	var p proxymodel.ProxyPool
-	if err := s.DB.First(&p, proxyID).Error; err != nil {
-		return nil, fmt.Errorf("代理 %d 不存在", proxyID)
+	if err := s.PoolService.Query().First(&p, proxyID).Error; err != nil {
+		return nil, err
 	}
 
 	healthLog.Infof("开始质量检测: 代理 %d (%s)", proxyID, p.Name)
@@ -443,6 +471,9 @@ func (s *ProxyHealthService) QualityCheck(proxyID int) (*QualityCheckResult, err
 
 // GetHealthHistory 获取健康检查历史
 func (s *ProxyHealthService) GetHealthHistory(proxyID int) ([]HealthHistoryEntry, error) {
+	if _, err := s.PoolService.GetByID(proxyID); err != nil {
+		return nil, err
+	}
 	ctx := context.Background()
 	redisKey := rediskey.ProxyHealthHistory(proxyID)
 	list, err := rds.Client.LRange(ctx, redisKey, 0, -1).Result()
@@ -467,6 +498,9 @@ func (s *ProxyHealthService) GetHealthHistory(proxyID int) ([]HealthHistoryEntry
 
 // ClearHealthHistory 清除健康检查历史
 func (s *ProxyHealthService) ClearHealthHistory(proxyID int) error {
+	if _, err := s.PoolService.GetByID(proxyID); err != nil {
+		return err
+	}
 	ctx := context.Background()
 	redisKey := rediskey.ProxyHealthHistory(proxyID)
 	return rds.Client.Del(ctx, redisKey).Err()

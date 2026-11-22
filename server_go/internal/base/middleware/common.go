@@ -149,8 +149,13 @@ func RequiresPermissions(perms []string, logical string) gin.HandlerFunc {
 }
 
 // CORS 跨域中间件
+var FrontendTelemetryCORS func(*gin.Context) bool
+
 func CORS() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if FrontendTelemetryCORS != nil && FrontendTelemetryCORS(c) {
+			return
+		}
 		c.Header("Access-Control-Allow-Origin", "*")
 		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		c.Header("Access-Control-Allow-Headers", "Origin, Content-Type, Authorization")

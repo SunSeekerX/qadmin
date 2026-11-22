@@ -79,13 +79,13 @@ export class ClickHouseService implements OnModuleInit, OnModuleDestroy {
   }
 
   // 同步写入: 等待确认后返回（learned_snapshot/kiro_rpm_history 用, 写后才清内存）
-  async insert(table: string, rows: Record<string, any>[]): Promise<void> {
+  async insert(table: string, rows: Record<string, any>[], timeoutMs = 30000): Promise<void> {
     if (rows.length === 0) return
     if (!this.available) throw new ClickHouseUnavailableException()
     await this.client.insert({
       table,
       values: rows,
-      format: 'JSONEachRow',
+      format: 'JSONEachRow', abort_signal: AbortSignal.timeout(timeoutMs),
     })
   }
 
@@ -108,8 +108,8 @@ export class ClickHouseService implements OnModuleInit, OnModuleDestroy {
   }
 
   // 执行 DDL / 无返回值的命令
-  async command(sql: string): Promise<void> {
+  async command(sql: string, options?: { params?: Record<string, unknown>; signal?: AbortSignal }): Promise<void> {
     if (!this.available) throw new ClickHouseUnavailableException()
-    await this.client.command({ query: sql })
+    await this.client.command({ query: sql, query_params: options?.params, abort_signal: options?.signal ?? AbortSignal.timeout(30000) })
   }
 }

@@ -14,23 +14,6 @@
       </el-form-item>
     </el-form>
     <el-row>
-      <el-table
-        @row-click="clickRow"
-        ref="table"
-        :data="dbTableList"
-        @selection-change="handleSelectionChange"
-        :max-height="tableMaxHeight"
-      >
-        <el-table-column type="selection" width="55"></el-table-column>
-        <el-table-column prop="tableName" label="表名称" :show-overflow-tooltip="true"></el-table-column>
-        <el-table-column prop="tableComment" label="表描述" :show-overflow-tooltip="true"></el-table-column>
-        <el-table-column prop="createTime" label="创建时间" align="center" width="210">
-          <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
-        </el-table-column>
-        <el-table-column prop="updateTime" label="更新时间" align="center" width="210">
-          <template #default="scope"><span>{{ formatDateTime(scope.row.updateTime) }}</span></template>
-        </el-table-column>
-      </el-table>
       <pagination
         v-show="total > 0"
         :total="total"
@@ -39,6 +22,23 @@
         storage-key="tool:gen_import_table"
         @pagination="getList"
       />
+      <VirtualTable
+        @row-click="clickRow"
+        ref="table"
+        :data="dbTableList"
+        @selection-change="handleSelectionChange"
+        :max-height="tableMaxHeight"
+      >
+        <VirtualTableColumn type="selection" width="55"></VirtualTableColumn>
+        <VirtualTableColumn prop="tableName" label="表名称" :show-overflow-tooltip="true"></VirtualTableColumn>
+        <VirtualTableColumn prop="tableComment" label="表描述" :show-overflow-tooltip="true"></VirtualTableColumn>
+        <VirtualTableColumn prop="createTime" label="创建时间" align="center" width="210">
+          <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
+        </VirtualTableColumn>
+        <VirtualTableColumn prop="updateTime" label="更新时间" align="center" width="210">
+          <template #default="scope"><span>{{ formatDateTime(scope.row.updateTime) }}</span></template>
+        </VirtualTableColumn>
+      </VirtualTable>
     </el-row>
     <template #footer>
       <div class="dialog-footer">
@@ -50,6 +50,8 @@
 </template>
 
 <script setup>
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { listDbTable, importTable } from '@/admin/libs/http_api.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import * as modal from '@/admin/libs/modal.js'

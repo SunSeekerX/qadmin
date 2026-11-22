@@ -13,6 +13,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qadmin.common.IpUtil;
 import com.qadmin.common.PageTable;
+import com.qadmin.config.AppProperties;
 import com.qadmin.modules.monitor.log.dto.LogDto;
 import com.qadmin.modules.monitor.log.entity.Logininfor;
 import com.qadmin.modules.monitor.log.entity.OperLog;
@@ -37,13 +38,15 @@ public class LogService {
   private final OperLogMapper operLogMapper;
   private final RedisService redis;
   private final ObjectMapper mapper;
+  private final AppProperties props;
 
   public LogService(LogininforMapper logininforMapper, OperLogMapper operLogMapper,
-                    RedisService redis, ObjectMapper mapper) {
+                    RedisService redis, ObjectMapper mapper, AppProperties props) {
     this.logininforMapper = logininforMapper;
     this.operLogMapper = operLogMapper;
     this.redis = redis;
     this.mapper = mapper;
+    this.props = props;
   }
 
   // 写一行登录日志 + 登录成功时写在线 session key（对齐 addLogininfor）
@@ -54,7 +57,7 @@ public class LogService {
     Logininfor row = new Logininfor();
     String ip = IpUtil.getReqIp(request);
     String[] ua = IpUtil.parseUa(request.getHeader("user-agent"));
-    String loginLocation = IpUtil.getLocation(ip);
+    String loginLocation = IpUtil.getLocation(ip, props.isIpLocationEnable());
     String loginTimeStr = LocalDateTime.now(ZoneOffset.UTC).format(LOGIN_TIME_FMT);
 
     row.setUserName(username == null ? "" : username);

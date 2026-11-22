@@ -1,8 +1,9 @@
 <template>
-  <div class="app-container max-w-[880px]">
-    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
+  <div class="app-container">
+    <div class="table-toolbar">
+    <el-form :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="敏感词" prop="word">
-        <el-input v-model="queryParams.word" placeholder="请输入敏感词" clearable style="width: calc(200px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
+        <el-input v-model="queryParams.word" placeholder="请输入敏感词" clearable class="field-w-40" @keyup.enter="handleQuery" />
       </el-form-item>
       <el-form-item label="状态" prop="status">
         <el-select v-model="queryParams.status" placeholder="状态" clearable style="width: calc(160px * var(--admin-field-scale))">
@@ -30,30 +31,9 @@
       <el-col :span="1.5">
         <el-button type="success" plain icon="MagicStick" @click="openTest">检测文本</el-button>
       </el-col>
-      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+      <right-toolbar @queryTable="getList"></right-toolbar>
     </el-row>
-
-    <el-table ref="tableRef" v-loading="loading" :data="wordList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" class="max-w-[816px]">
-      <el-table-column type="selection" width="50" align="center" />
-      <el-table-column label="编号" align="center" prop="id" width="80"  show-overflow-tooltip/>
-      <el-table-column label="敏感词" align="center" prop="word" :show-overflow-tooltip="true" />
-      <el-table-column label="状态" align="center" width="100">
-        <template #default="scope">
-          <span :class="tag({ type: scope.row.status === '0' ? 'success' : 'danger' })">{{ scope.row.status === '0' ? '正常' : '停用' }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
-        <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
-      </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'" min-width="160">
-        <template #default="scope">
-          <div @click="onActionClick($event, scope.row)">
-            <button v-if="hasPermiOr(['system:sensitive-word:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
-            <button v-if="hasPermiOr(['system:sensitive-word:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
-          </div>
-        </template>
-      </el-table-column>
-    </el-table>
+    </div>
 
     <pagination
       v-show="total > 0"
@@ -63,6 +43,28 @@
       storage-key="system:sensitive_word"
       @pagination="getList"
     />
+    <VirtualTable ref="tableRef" v-loading="loading" :data="wordList" :height="tableMaxHeight" @selection-change="handleSelectionChange">
+      <VirtualTableColumn type="selection" width="50" align="center" />
+      <VirtualTableColumn label="编号" align="center" prop="id" width="80"  show-overflow-tooltip/>
+      <VirtualTableColumn label="敏感词" align="center" prop="word" :show-overflow-tooltip="true" />
+      <VirtualTableColumn label="状态" align="center" width="100">
+        <template #default="scope">
+          <span :class="tag({ type: scope.row.status === '0' ? 'success' : 'danger' })">{{ scope.row.status === '0' ? '正常' : '停用' }}</span>
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
+        <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
+      </VirtualTableColumn>
+      <VirtualTableColumn label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'" min-width="200">
+        <template #default="scope">
+          <div class="table-action-row" @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['system:sensitive-word:edit'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="hasPermiOr(['system:sensitive-word:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+          </div>
+        </template>
+      </VirtualTableColumn>
+    </VirtualTable>
+
 
     <!-- 新增/编辑 -->
     <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '500px'" append-to-body>
@@ -105,6 +107,8 @@
 </template>
 
 <script setup name="SensitiveWord">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { listSensitiveWord, getSensitiveWord, addSensitiveWord, updateSensitiveWord, delSensitiveWord, testSensitiveWord } from '@/admin/libs/http_api.js'
@@ -112,8 +116,8 @@ import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
 
 const { proxy } = getCurrentInstance()
 
@@ -122,7 +126,7 @@ const tableMaxHeight = useTableMaxHeight(tableRef)
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 const { btn, tag, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
@@ -142,7 +146,6 @@ const onActionClick = (event, row) => {
 const wordList = ref([])
 const open = ref(false)
 const loading = ref(true)
-const showSearch = ref(true)
 const total = ref(0)
 const title = ref('')
 const ids = ref([])
@@ -171,7 +174,7 @@ async function getList() {
   const response = await listSensitiveWord(queryParams.value)
   loading.value = false
   if (!response) return
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetConfirm()
   wordList.value = response.data.rows
   total.value = response.data.total

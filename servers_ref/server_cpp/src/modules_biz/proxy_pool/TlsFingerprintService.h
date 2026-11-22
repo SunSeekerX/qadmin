@@ -9,20 +9,21 @@
 #include <json/json.h>
 
 #include <string>
+#include "modules_biz/proxy_pool/ProxyTenant.h"
 
 namespace TlsFingerprintService {
 
 // 列表（sort ASC, id ASC）
-Json::Value findAll();
+Json::Value findAll(const ProxyTenant& tenant);
 // 详情（不存在返回 null）
-Json::Value findById(long id);
+Json::Value findById(long id, const ProxyTenant& tenant);
 // 创建（is_builtin=0 status=1 sort=0）→ {id}
-Json::Value create(const Json::Value& body, const std::string& userName);
+Json::Value create(const Json::Value& body, const std::string& userName, const ProxyTenant& tenant);
 // 更新（含 status/sort）
-void update(long id, const Json::Value& body, const std::string& userName);
+void update(long id, const Json::Value& body, const std::string& userName, const ProxyTenant& tenant);
 // 删除（内置不可删）
-void remove(long id, const std::string& lang);
+void remove(long id, const std::string& lang, const ProxyTenant& tenant);
 // 测试：对 host:port 真发 TLS 握手，按 profileId 设置指纹参数。返回 {protocol,cipher,authorized,error?}
-Json::Value testProfile(const std::string& host, int port, long profileId, bool hasProfileId);
+Json::Value testProfile(const std::string& host, int port, long profileId, bool hasProfileId, const ProxyTenant& tenant);
 
 }  // namespace TlsFingerprintService

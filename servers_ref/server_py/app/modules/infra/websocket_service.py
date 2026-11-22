@@ -5,14 +5,22 @@ import asyncio
 import json
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from jwt import InvalidTokenError
 
-from app.core import app_events
+from app.core import app_events, tenant_context
 from app.core.security import parse_token
+from app.core.response import ApiException
+from app.db.session import SessionFactory
+from app.log import get_logger
+from app.modules.system import auth_service, tenant_service
 
 router = APIRouter()
 
 # userId -> 该用户的所有活跃连接
 _user_sockets: dict[int, set[WebSocket]] = {}
+_socket_tokens: dict[WebSocket, str] = {}
+_socket_locks: dict[WebSocket, asyncio.Lock] = {}
+logger = get_logger("websocket")
 # ws 推送在事件回调（同步上下文）里发起，需投递到事件循环
 _loop: asyncio.AbstractEventLoop | None = None
 
@@ -43,10 +51,47 @@ def online_user_count() -> int:
 
 
 async def _safe_send(socket: WebSocket, payload: str) -> None:
-    try:
-        await socket.send_text(payload)
-    except Exception:
-        pass
+    lock = _socket_locks.get(socket)
+    if lock is None:
+        return
+    async with lock:
+        token = _socket_tokens.get(socket)
+        if token is None:
+            return
+        try:
+            await _authenticate(token)
+            await socket.send_text(payload)
+        except (ApiException, InvalidTokenError, WebSocketDisconnect):
+            logger.debug("WebSocket 会话已失效", exc_info=True)
+            _socket_tokens.pop(socket, None)
+            try:
+                await socket.close(code=1008)
+            except Exception:
+                logger.debug("关闭失效 WebSocket 时连接已结束", exc_info=True)
+        except Exception:
+            logger.exception("WebSocket 推送失败")
+            _socket_tokens.pop(socket, None)
+            try:
+                await socket.close(code=1011)
+            except Exception:
+                logger.debug("关闭 WebSocket 时连接已结束", exc_info=True)
+
+
+async def _authenticate(token: str) -> dict:
+    payload = parse_token(token)
+    async with SessionFactory() as db:
+        tenant_id = await auth_service.validate_token(db, payload["userId"], payload["pv"], token, payload.get("tenantId", 0))
+        if tenant_context.is_enabled():
+            await tenant_service.valid_tenant(db, tenant_id)
+    return payload
+
+
+async def _accept_session(websocket: WebSocket, token: str):
+    payload = await _authenticate(token)
+    await websocket.accept()
+    _socket_tokens[websocket] = token
+    _socket_locks[websocket] = asyncio.Lock()
+    return payload["userId"]
 
 
 # token 取自连接 URL 的 query（ws://host/ws?token=xxx）或 sec-websocket-protocol 头（对齐 extractToken）
@@ -65,12 +110,15 @@ async def ws_endpoint(websocket: WebSocket):
         await websocket.close()
         return
     try:
-        payload = parse_token(token)
-        user_id = payload["userId"]
-    except Exception:
-        await websocket.close()
+        user_id = await _accept_session(websocket, token)
+    except (ApiException, InvalidTokenError):
+        logger.debug("WebSocket 握手认证失败", exc_info=True)
+        await websocket.close(code=1008)
         return
-    await websocket.accept()
+    except Exception:
+        logger.exception("WebSocket 握手校验失败")
+        await websocket.close(code=1011)
+        return
     _user_sockets.setdefault(user_id, set()).add(websocket)
     try:
         while True:
@@ -78,6 +126,8 @@ async def ws_endpoint(websocket: WebSocket):
     except WebSocketDisconnect:
         pass
     finally:
+        _socket_tokens.pop(websocket, None)
+        _socket_locks.pop(websocket, None)
         sockets = _user_sockets.get(user_id)
         if sockets:
             sockets.discard(websocket)

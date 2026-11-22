@@ -13,6 +13,10 @@ struct Env {
     let bizTimezone: String
     let tenantEnable: Bool
     let isDemoEnv: Bool
+    let frontendMaintenanceDisabled: Bool
+    let frontendFixtureEnabled: Bool
+    let frontendFixtureContainer: Bool
+    let frontendFixtureBackground: Bool
 
     // i18n
     let i18nEnabled: Bool
@@ -65,7 +69,11 @@ struct Env {
         let appEnv = Environment.get("APP_ENV") ?? "development"
         self.appEnv = appEnv
         self.isDev = appEnv == "development"
-        self.serverPort = Env.int("SERVER_PORT", 10111)
+        self.frontendMaintenanceDisabled = Environment.get("DISABLE_CRON") == "true"
+        self.frontendFixtureEnabled = Environment.get("FRONTEND_FIXTURE_PORT") != nil
+        self.frontendFixtureContainer = Environment.get("FRONTEND_FIXTURE_CONTAINER") == "true"
+        self.frontendFixtureBackground = Environment.get("FRONTEND_FIXTURE_BACKGROUND") == "true"
+        self.serverPort = self.frontendFixtureEnabled ? Env.int("FRONTEND_FIXTURE_PORT",10111) : Env.int("SERVER_PORT", 10111)
         self.apiGlobalPrefix = Environment.get("API_GLOBAL_PREFIX") ?? ""
         self.tokenPeriod = Env.int("TOKEN_PERIOD", 86400)
         self.bizTimezone = Environment.get("BIZ_TIMEZONE") ?? "Asia/Shanghai"

@@ -23,6 +23,7 @@ $processes = [
 ];
 
 if (!$disableCron) {
+    $processes['frontend_monitor'] = ['handler' => app\process\FrontendMonitor::class, 'count' => 1];
     // 定时任务调度器：每秒 tick，到点的 job 抢分布式锁执行，跨端恰好执行一次
     $processes['job_scheduler'] = [
         'handler' => app\process\JobScheduler::class,

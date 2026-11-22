@@ -11,7 +11,7 @@
 CC ?= gcc
 CFLAGS ?= -O2 -Wall -Wextra -std=c11 -D_GNU_SOURCE -Isrc
 LDFLAGS ?=
-LIBS = -lmicrohttpd -lhiredis -lmysqlclient -lcjson -ljwt -ljansson -lbcrypt -lcrypto -lpthread
+LIBS = -lmicrohttpd -lhiredis -lmysqlclient -lcjson -ljwt -ljansson -lbcrypt -lcrypto -lpthread -lcurl -lm
 
 SRC = $(shell find src -name '*.c')
 OBJ = $(SRC:.c=.o)

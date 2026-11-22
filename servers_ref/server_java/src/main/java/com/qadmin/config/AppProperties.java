@@ -26,6 +26,7 @@ public class AppProperties {
   private String i18nForceLang;
   // 性能诊断公开通道开关（env MON_DIAG_PUBLIC_ENABLED，默认 false → /monitor/diag/* 全 404）
   private boolean monDiagPublicEnabled;
+  private boolean ipLocationEnable;
   // ClickHouse（仅分析用，弱依赖）：走 HTTP 接口（8123），url 留空则 CH 客户端永久 disabled（统计端点降级）
   // [人工决策-2026-06-20 17:26:57] 引入 ClickHouse（仅分析用，弱依赖），env CLICKHOUSE_URL/USER/PASSWORD/DATABASE/DDL_DIR
   private String clickhouseUrl;
@@ -85,6 +86,9 @@ public class AppProperties {
   // 性能诊断公开通道是否开启（关闭时 /monitor/diag/* 全 404，对外不暴露端点存在）
   public boolean isMonDiagPublicEnabled() { return monDiagPublicEnabled; }
   public void setMonDiagPublicEnabled(boolean v) { this.monDiagPublicEnabled = v; }
+
+  public boolean isIpLocationEnable() { return ipLocationEnable; }
+  public void setIpLocationEnable(boolean v) { this.ipLocationEnable = v; }
 
   // ClickHouse HTTP 地址（默认 http://localhost:8123）；空 → CH 客户端 disabled，统计端点降级
   public String getClickhouseUrl() { return clickhouseUrl; }

@@ -23,14 +23,22 @@ class ProxyHealthService
     def tick
       now = Time.now.utc
       return unless CronMatch.matches_minute?(CronMatch.normalize(CRON_EXPR), now)
-      return unless ProxyPoolService.get_health_check_config['cronEnabled']
 
       cron_check_all_proxies
     end
 
     # leader election：动态 TTL 基于代理数量，确保锁不会在检查完成前过期。对齐 NestJS cronCheckAllProxies
     def cron_check_all_proxies
+      TenantContext.run_ignore { cron_check_all_tenants }
+    end
+
+    def cron_check_all_tenants
       proxies = enabled_proxies
+      disabled = BizProxyConfig.where(config_key: ProxyPoolService::HEALTH_CONFIG_KEY).filter_map do |row|
+        config = ProxyPoolService.send(:parse_json, row.config_json) || {}
+        row.tenant_id if config['cronEnabled'] == false
+      end
+      proxies = proxies.reject { |p| disabled.include?(TenantContext.enabled? ? p.tenant_id : 0) }
       lock_ttl_ms = [proxies.length * HEALTH_CHECK_TIMEOUT * 1000 + 10_000, 30_000].max
       token = "#{shard_id}:#{(Time.now.to_f * 1000).to_i}"
       acquired = redis.set(ProxyRedisKeys::HEALTH_CHECK_LOCK, token, nx: true, px: lock_ttl_ms)
@@ -65,12 +73,14 @@ class ProxyHealthService
       return if proxies.empty?
 
       proxies.each do |p|
-        result = check_proxy(p)
-        on_health_changed(p.id, result[:healthy])
-        begin
-          record_health_check(p.id, result)
-        rescue StandardError => e
-          warn e.full_message
+        TenantContext.run(TenantContext.enabled? ? p.tenant_id : 0) do
+          result = check_proxy(p)
+          on_health_changed(p.id, result[:healthy])
+          begin
+            record_health_check(p.id, result)
+          rescue StandardError => e
+            warn e.full_message
+          end
         end
       end
     end
@@ -78,7 +88,7 @@ class ProxyHealthService
     # 检查单个代理（按 ID）。对齐 NestJS checkProxyById
     def check_proxy_by_id(proxy_id)
       p = BizProxy.where(id: proxy_id).first
-      raise ApiException.new("代理 #{proxy_id} 不存在") if p.nil?
+      raise BizError.call('NOT_FOUND') if p.nil?
 
       result = check_proxy(p)
       on_health_changed(proxy_id, result[:healthy])
@@ -112,7 +122,7 @@ class ProxyHealthService
 
     def check_proxy_quality(proxy_id)
       p = BizProxy.where(id: proxy_id).first
-      raise ApiException.new("代理 #{proxy_id} 不存在") if p.nil?
+      raise BizError.call('NOT_FOUND') if p.nil?
 
       items = []
       exit_ip = ''
@@ -179,6 +189,7 @@ class ProxyHealthService
     end
 
     def get_health_history(proxy_id)
+      ProxyPoolService.find_by_id(proxy_id)
       redis.lrange(ProxyRedisKeys.health_history(proxy_id), 0, -1).filter_map do |item|
         JSON.parse(item)
       rescue JSON::ParserError => e
@@ -188,6 +199,7 @@ class ProxyHealthService
     end
 
     def clear_health_history(proxy_id)
+      ProxyPoolService.find_by_id(proxy_id)
       redis.del(ProxyRedisKeys.health_history(proxy_id))
     end
 

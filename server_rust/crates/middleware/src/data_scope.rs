@@ -62,6 +62,10 @@ pub async fn data_scope_middleware(
     .and_then(|s| serde_json::from_str(&s).ok())
     .unwrap_or_default();
 
+  if roles.iter().any(|r| r.get("roleKey").and_then(|v| v.as_str()) == Some("admin")) {
+    return next.run(req).await;
+  }
+
   let dept_alias = &ds_opt.dept_alias;
   let user_alias = &ds_opt.user_alias;
   let mut conditions: Vec<String> = Vec::new();

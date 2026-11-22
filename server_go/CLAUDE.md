@@ -2,7 +2,7 @@
 
 ## 项目概述
 
-Go 版系统管理后台后端，全量对齐 NestJS，共享同一个 MySQL + Redis。表命名对齐同源项目（llysc）：系统表 sys_ 前缀，监控表 mon_ 前缀。
+Go 为主线后端，NestJS/Rust 保持接口与存储契约兼容，共享 MySQL + Redis。结构以 init.sql 为基准。系统表 sys_ 前缀，监控表 mon_ 前缀。
 
 ## 业务模块（internal/biz/，全量对齐 NestJS）
 
@@ -26,4 +26,5 @@ TypeORM 自动序列化 JSON 列，GORM 的 Updates(map[string]interface{}) 不�
 go run ./cmd/server        # 开发运行
 go build ./cmd/server      # 构建
 go test ./...              # 全量测试
+go run ./cmd/schema_baseline # 修改 init.sql 后重新生成 Nest/Rust 共用的结构投影；不连接数据库
 make dev                   # 热重载（需要 air）

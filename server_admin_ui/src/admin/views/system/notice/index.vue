@@ -1,12 +1,13 @@
 <template>
-  <div class="app-container max-w-[1136px]">
-    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
+  <div class="app-container">
+    <div class="table-toolbar">
+    <el-form :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="公告标题" prop="noticeTitle">
         <el-input
           v-model="queryParams.noticeTitle"
           placeholder="请输入公告标题"
           clearable
-          style="width: calc(200px * var(--admin-field-scale))"
+          class="field-w-40"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -15,12 +16,12 @@
           v-model="queryParams.createBy"
           placeholder="请输入操作人员"
           clearable
-          style="width: calc(200px * var(--admin-field-scale))"
+          class="field-w-40"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
       <el-form-item label="类型" prop="noticeType">
-        <el-select v-model="queryParams.noticeType" placeholder="公告类型" clearable style="width: calc(200px * var(--admin-field-scale))">
+        <el-select v-model="queryParams.noticeType" placeholder="公告类型" clearable class="field-w-40">
           <el-option v-for="dict in sys_notice_type" :key="dict.value" :label="dict.label" :value="dict.value" />
         </el-select>
       </el-form-item>
@@ -53,39 +54,9 @@
           </template>
         </el-popconfirm>
       </el-col>
-      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+      <right-toolbar @queryTable="getList"></right-toolbar>
     </el-row>
-
-    <el-table ref="tableRef" v-loading="loading" :data="noticeList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" class="max-w-[1072px]">
-      <el-table-column type="selection" width="55" align="center" />
-      <el-table-column label="序号" align="center" prop="noticeId" width="100"  show-overflow-tooltip/>
-      <el-table-column label="公告标题" align="center" prop="noticeTitle" :show-overflow-tooltip="true" />
-      <el-table-column label="公告类型" align="center" prop="noticeType" width="100" show-overflow-tooltip>
-        <template #default="scope">
-          <dict-tag :options="sys_notice_type" :value="scope.row.noticeType" />
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" align="center" prop="status" width="100" show-overflow-tooltip>
-        <template #default="scope">
-          <dict-tag :options="sys_notice_status" :value="scope.row.status" />
-        </template>
-      </el-table-column>
-      <el-table-column label="创建者" align="center" prop="createBy" width="100"  show-overflow-tooltip/>
-      <el-table-column label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
-        <template #default="scope">
-          <span>{{ formatDateTime(scope.row.createTime) }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'" min-width="160">
-        <template #default="scope">
-          <!-- 操作列纯 HTML button + 整格委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
-          <div class="flex flex-wrap gap-1 justify-center" @click="onActionClick($event, scope.row)">
-            <button v-if="hasPermiOr(['system:notice:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
-            <button v-if="hasPermiOr(['system:notice:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
-          </div>
-        </template>
-      </el-table-column>
-    </el-table>
+    </div>
 
     <pagination
       v-show="total > 0"
@@ -95,6 +66,37 @@
       storage-key="system:notice"
       @pagination="getList"
     />
+    <VirtualTable ref="tableRef" v-loading="loading" :data="noticeList" :height="tableMaxHeight" @selection-change="handleSelectionChange">
+      <VirtualTableColumn type="selection" width="55" align="center" />
+      <VirtualTableColumn label="序号" align="center" prop="noticeId" width="100"  show-overflow-tooltip/>
+      <VirtualTableColumn label="公告标题" align="center" prop="noticeTitle" :show-overflow-tooltip="true" />
+      <VirtualTableColumn label="公告类型" align="center" prop="noticeType" width="100" show-overflow-tooltip>
+        <template #default="scope">
+          <dict-tag :options="sys_notice_type" :value="scope.row.noticeType" />
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn label="状态" align="center" prop="status" width="100" show-overflow-tooltip>
+        <template #default="scope">
+          <dict-tag :options="sys_notice_status" :value="scope.row.status" />
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn label="创建者" align="center" prop="createBy" width="100"  show-overflow-tooltip/>
+      <VirtualTableColumn label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
+        <template #default="scope">
+          <span>{{ formatDateTime(scope.row.createTime) }}</span>
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'" min-width="200">
+        <template #default="scope">
+          <!-- 操作列纯 HTML button + 整格委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js -->
+          <div class="table-action-row" @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['system:notice:edit'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="hasPermiOr(['system:notice:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+          </div>
+        </template>
+      </VirtualTableColumn>
+    </VirtualTable>
+
 
     <!-- 添加或修改公告对话框 -->
     <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '780px'" append-to-body>
@@ -147,6 +149,8 @@
 </template>
 
 <script setup name="Notice">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import * as notice from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
@@ -154,8 +158,8 @@ import * as pagePref from '@/admin/libs/page_pref.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
 
 const { proxy } = getCurrentInstance()
 const { sys_notice_status, sys_notice_type } = proxy.useDict('sys_notice_status', 'sys_notice_type')
@@ -165,7 +169,7 @@ const tableMaxHeight = useTableMaxHeight(tableRef)
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 const { btn, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
@@ -185,7 +189,6 @@ const onActionClick = (event, row) => {
 const noticeList = ref([])
 const open = ref(false)
 const loading = ref(true)
-const showSearch = ref(true)
 const ids = ref([])
 const single = ref(true)
 const multiple = ref(true)
@@ -215,7 +218,7 @@ const getList = async () => {
   const response = await notice.listNotice(queryParams.value)
   loading.value = false
   if (!response) return
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetConfirm()
   noticeList.value = response.data.rows
   total.value = response.data.total

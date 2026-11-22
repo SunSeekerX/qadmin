@@ -28,10 +28,10 @@ RUN apt-get update -qq \
 WORKDIR /app
 
 COPY --from=builder /app/qadmin_app ./qadmin_app
-COPY docker-entrypoint.sh ./docker-entrypoint.sh
+COPY docker_entrypoint.sh ./docker_entrypoint.sh
 
 # 容器内数据目录：日志 + 上传（与 nest 对齐，宿主机挂载到此）
-RUN chmod +x docker-entrypoint.sh && mkdir -p /app/data/logs /app/data/uploads
+RUN chmod +x docker_entrypoint.sh && mkdir -p /app/data/logs /app/data/uploads
 
 ENV TZ=UTC
 
@@ -40,4 +40,4 @@ EXPOSE 9812
 
 # 靠 APP_ENV 选 .env 文件：docker run --env APP_ENV=production
 # entrypoint 负责日志落盘（tee 双写 app.log/err.log）+ copytruncate 轮转（50MB×5 gz），对齐 server/docker-entrypoint-bun.sh
-ENTRYPOINT ["./docker-entrypoint.sh"]
+ENTRYPOINT ["./docker_entrypoint.sh"]

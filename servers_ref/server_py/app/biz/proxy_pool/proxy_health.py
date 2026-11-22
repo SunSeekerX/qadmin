@@ -9,6 +9,7 @@ import httpx
 from sqlalchemy import select
 
 from app.core.redis_keys import ProxyPoolKeys, ProxyPoolKeyLimits, ProxyPoolKeyTTL
+from app.core import tenant_context
 from app.infra.redis import redis
 from app.libs import utc_now
 from app.log import get_logger
@@ -18,6 +19,7 @@ from app.biz.proxy_pool import proxy_core
 logger = get_logger("proxy_pool")
 from app.biz.proxy_pool import proxy_stats_buffer
 from app.biz.proxy_pool.proxy_entities import PROXY_STATUS_ENABLED, Proxy, ProxyConfig
+from app.biz.proxy_pool.proxy_tenant import scoped, require_owned, config_query, config_owner
 
 _HEALTH_CHECK_URL = "https://www.google.com"
 _HEALTH_CHECK_TIMEOUT = 10.0
@@ -30,7 +32,7 @@ _HEALTH_CONTEXT_KEY = "health_check"
 
 # 把一次探测结果写进 CH 请求日志 buffer（本端唯一产生请求结果数据的点，ctx='health_check'）
 # 纯内存 append，不 await、不抛（buffer 内部已限上限），CH 不可用走 flush 旁路不影响健康主流程
-def _record_health_to_ch(proxy_id: int, result: dict) -> None:
+def _record_health_to_ch(tenant_id: int, proxy_id: int, result: dict) -> None:
     healthy = result["healthy"]
     ok = 1 if healthy else 0
     # 失败按状态码优先、再按错误串归类传输层错误（成功时 insert 侧会强制 'ok'）
@@ -42,7 +44,7 @@ def _record_health_to_ch(proxy_id: int, result: dict) -> None:
         error_type = proxy_core.classify_proxy_error(Exception(str(result["error"])))
     else:
         error_type = "other"
-    proxy_stats_buffer.record_request_log(proxy_id, _HEALTH_CONTEXT_KEY, ok, result.get("latencyMs", 0), error_type)
+    proxy_stats_buffer.record_request_log(tenant_id, proxy_id, _HEALTH_CONTEXT_KEY, ok, result.get("latencyMs", 0), error_type)
 
 
 # httpx 代理参数（socks5+tls 非标准，httpx 不支持，调用方据 None 返回判定不可探测）
@@ -64,7 +66,7 @@ def _build_async_client(proxy_url: str) -> httpx.AsyncClient | None:
 
 
 async def get_config(db) -> dict:
-    row = (await db.execute(select(ProxyConfig).where(ProxyConfig.config_key == _HEALTH_CONFIG_KEY))).scalar_one_or_none()
+    row = (await db.execute(config_query(ProxyConfig, _HEALTH_CONFIG_KEY))).scalar_one_or_none()
     if row and row.config_json:
         return {**_DEFAULT_HEALTH_CONFIG, **row.config_json}
     return {**_DEFAULT_HEALTH_CONFIG}
@@ -74,12 +76,12 @@ async def update_config(db, partial: dict) -> dict:
     current = await get_config(db)
     merged = {**current, **{k: v for k, v in partial.items() if v is not None}}
     now = utc_now()
-    row = (await db.execute(select(ProxyConfig).where(ProxyConfig.config_key == _HEALTH_CONFIG_KEY))).scalar_one_or_none()
+    row = (await db.execute(config_query(ProxyConfig, _HEALTH_CONFIG_KEY))).scalar_one_or_none()
     if row is not None:
         row.config_json = merged
         row.update_time = now
     else:
-        db.add(ProxyConfig(config_key=_HEALTH_CONFIG_KEY, config_value="", description="健康检查配置", config_json=merged, create_time=now, update_time=now))
+        db.add(ProxyConfig(tenant_id=config_owner(), config_key=_HEALTH_CONFIG_KEY, config_value="", description="健康检查配置", config_json=merged, create_time=now, update_time=now))
     await db.flush()
     # 广播配置变更（数据面健康 cron 开关搭车同步）
     from app.biz.proxy_pool import proxy_service
@@ -110,14 +112,12 @@ async def _probe(proxy_url: str) -> dict:
 
 
 async def check_proxy_by_id(db, proxy_id: int) -> dict:
-    row = (await db.execute(select(Proxy).where(Proxy.id == proxy_id))).scalar_one_or_none()
-    if row is None:
-        raise ValueError(f"代理 {proxy_id} 不存在")
+    row = await require_owned(db, Proxy, proxy_id)
     result = await _probe(row.url)
     result["request"] = {"url": _HEALTH_CHECK_URL, "method": "HEAD", "proxy": proxy_core.mask_proxy_url(row.url)}
     await _on_health_changed(db, row, result["healthy"])
     await record_health_check(proxy_id, result)
-    _record_health_to_ch(proxy_id, result)
+    _record_health_to_ch(row.tenant_id, proxy_id, result)
     return result
 
 
@@ -158,8 +158,12 @@ async def try_manual_check_all(db) -> bool:
         await redis.eval(RELEASE_LOCK_LUA, 1, ProxyPoolKeys.health_check_lock, token)
 
 
-async def _check_all(db) -> None:
-    rows = (await db.execute(select(Proxy).where(Proxy.status == PROXY_STATUS_ENABLED))).scalars().all()
+async def _check_all(db, *, cron: bool = False) -> None:
+    rows = (await db.execute(scoped(select(Proxy).where(Proxy.status == PROXY_STATUS_ENABLED), Proxy))).scalars().all()
+    if cron:
+        configs = (await db.execute(select(ProxyConfig).where(ProxyConfig.config_key == _HEALTH_CONFIG_KEY))).scalars().all()
+        disabled = {row.tenant_id for row in configs if (row.config_json or {}).get("cronEnabled") is False}
+        rows = [row for row in rows if (row.tenant_id if tenant_context.is_enabled() else 0) not in disabled]
     if not rows:
         return
     sem = asyncio.Semaphore(_CONCURRENCY)
@@ -169,7 +173,7 @@ async def _check_all(db) -> None:
             result = await _probe(row.url)
             result["request"] = {"url": _HEALTH_CHECK_URL, "method": "HEAD", "proxy": proxy_core.mask_proxy_url(row.url)}
             await _on_health_changed(db, row, result["healthy"])
-            _record_health_to_ch(row.id, result)
+            _record_health_to_ch(row.tenant_id, row.id, result)
             try:
                 await record_health_check(row.id, result)
             except Exception:
@@ -210,7 +214,8 @@ async def record_health_check(proxy_id: int, result: dict) -> None:
     await pipe.execute()
 
 
-async def get_health_history(proxy_id: int) -> list[dict]:
+async def get_health_history(db, proxy_id: int) -> list[dict]:
+    await require_owned(db, Proxy, proxy_id)
     raw = await redis.lrange(ProxyPoolKeys.health_history(proxy_id), 0, -1)
     out: list[dict] = []
     for item in raw:
@@ -223,7 +228,8 @@ async def get_health_history(proxy_id: int) -> list[dict]:
     return out
 
 
-async def clear_health_history(proxy_id: int) -> None:
+async def clear_health_history(db, proxy_id: int) -> None:
+    await require_owned(db, Proxy, proxy_id)
     await redis.delete(ProxyPoolKeys.health_history(proxy_id))
 
 
@@ -233,9 +239,7 @@ _QUALITY_TIMEOUT = 8.0
 
 
 async def check_proxy_quality(db, proxy_id: int) -> dict:
-    row = (await db.execute(select(Proxy).where(Proxy.id == proxy_id))).scalar_one_or_none()
-    if row is None:
-        raise ValueError(f"代理 {proxy_id} 不存在")
+    row = await require_owned(db, Proxy, proxy_id)
 
     items: list[dict] = []
     exit_ip = ""

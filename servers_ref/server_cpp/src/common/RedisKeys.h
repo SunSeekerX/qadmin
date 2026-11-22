@@ -86,6 +86,10 @@ inline std::string diagProfileResult(const std::string& requestId, const std::st
 // ===== 资源监控 Redis 内存采样快照（List，对齐 NestJS SysKeys.redisMemSnapshot）=====
 inline const std::string kRedisMemSnapshot = "qadmin:sys:mem_snapshot";
 
+// Shared native frontend core: dirty/revision persist; lease60s; alert_round24h;
+// cleanup_round48h; retry sorted hour queue; rollup_errors/alert_states31d bounded hashes.
+inline const std::string kFrontendPrefix = "qadmin:monitor:frontend:";
+
 // ===== TTL（秒）=====
 constexpr int kCaptchaTtl = 300;
 constexpr int kLoginAttemptsTtl = 3600;

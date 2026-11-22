@@ -19,7 +19,7 @@ use qadmin_middleware::{
   repeat_submit::repeat_submit_middleware, request_log::request_log_middleware,
   role_guard::role_guard_middleware, throttle::throttle_middleware,
 };
-use qadmin_mod_biz_tenant::middleware::{tenant_context_middleware, tenant_security_middleware};
+use qadmin_mod_base_tenant::middleware::{tenant_context_middleware, tenant_security_middleware};
 
 pub async fn build_router(
   state: AppState,
@@ -44,10 +44,12 @@ pub async fn build_router(
   // System 公开路由（login/logout/captcha，不经过 jwt_auth 守卫链）
   let system_public_routes = qadmin_mod_system::public_routes(state.clone())
     .merge(qadmin_mod_monitor::public_routes(state.clone()))
+    .merge(qadmin_mod_monitor::api_observability::public_routes(state.clone()))
+    .merge(qadmin_mod_monitor::frontend_observability::public_routes(state.clone()))
     .merge(qadmin_mod_biz_nav::public_routes(state.clone()))
     .merge(qadmin_mod_biz_isay::public_routes(state.clone()))
-    .merge(qadmin_mod_biz_tenant::public_routes(state.clone()))
-    .merge(qadmin_mod_biz_social::public_routes(state.clone()))
+    .merge(qadmin_mod_base_tenant::public_routes(state.clone()))
+    .merge(qadmin_mod_base_social::public_routes(state.clone()))
     .layer(from_fn_with_state(state.clone(), throttle_middleware))
     .layer(from_fn(request_log_middleware));
 
@@ -55,24 +57,26 @@ pub async fn build_router(
   let admin_routes = Router::new()
     .merge(qadmin_mod_system::routes(state.clone()))
     .merge(qadmin_mod_monitor::routes(state.clone()))
+    .merge(qadmin_mod_monitor::api_observability::routes(state.clone()))
+    .merge(qadmin_mod_monitor::frontend_observability::routes(state.clone()))
     .merge(qadmin_mod_biz_nav::routes(state.clone()))
     .merge(qadmin_mod_biz_isay::routes(state.clone()))
     .merge(qadmin_mod_biz_proxy_pool::routes(state.clone(), proxy_pool.clone()))
-    .merge(qadmin_mod_biz_tenant::routes(state.clone()))
-    .merge(qadmin_mod_biz_gen::routes(state.clone()))
-    .merge(qadmin_mod_biz_sensitive_word::routes(state.clone()))
-    .merge(qadmin_mod_biz_mail::routes(state.clone()))
-    .merge(qadmin_mod_biz_api_log::routes(state.clone()))
-    .merge(qadmin_mod_biz_notify::routes(state.clone()))
-    .merge(qadmin_mod_biz_social::routes(state.clone()))
-    .merge(qadmin_mod_biz_sms::routes(state.clone()))
-    .merge(qadmin_mod_biz_file::routes(state.clone()))
+    .merge(qadmin_mod_base_tenant::routes(state.clone()))
+    .merge(qadmin_mod_base_gen::routes(state.clone()))
+    .merge(qadmin_mod_base_sensitive_word::routes(state.clone()))
+    .merge(qadmin_mod_base_mail::routes(state.clone()))
+    .merge(qadmin_mod_base_api_log::routes(state.clone()))
+    .merge(qadmin_mod_base_notify::routes(state.clone()))
+    .merge(qadmin_mod_base_social::routes(state.clone()))
+    .merge(qadmin_mod_base_sms::routes(state.clone()))
+    .merge(qadmin_mod_base_file::routes(state.clone()))
     .layer(axum::Extension(trend_sampler))
     // 最内层（route_layer 确保在 route-level Extension 注入之后执行）
     .route_layer(from_fn_with_state(state.clone(), data_scope_middleware))
     .route_layer(from_fn_with_state(state.clone(), operation_log_middleware))
     // API 访问日志记录（jwt 之后，捕获 user_id；热路径 fire-and-forget）
-    .route_layer(from_fn_with_state(state.clone(), qadmin_mod_biz_api_log::middleware::api_access_log_middleware))
+    // Legacy API log queries remain available; new collection writes monitor tables.
     // 守卫链
     .route_layer(from_fn_with_state(state.clone(), permission_guard_middleware))
     .route_layer(from_fn_with_state(state.clone(), demo_guard_middleware))
@@ -97,7 +101,7 @@ pub async fn build_router(
     }))
     .with_state(state.clone())
     // WebSocket 握手路径必须保留在根路径 /ws，和 NestJS 及共享前端一致
-    .merge(qadmin_mod_biz_websocket::routes(state.clone()))
+    .merge(qadmin_mod_base_websocket::routes(state.clone()))
     // System 公开路由（login/logout/captcha）必须在 admin_routes 之前
     .nest(&state.config.app.api_prefix, system_public_routes)
     .nest(&state.config.app.api_prefix, admin_routes)
@@ -107,11 +111,13 @@ pub async fn build_router(
     // 内容编码解压（zstd/gzip/deflate）
     .layer(from_fn(content_decode_middleware))
     .layer(RequestBodyLimitLayer::new(50 * 1024 * 1024)) // 50MB
-    .layer(CorsLayer::permissive())
+    .layer(CorsLayer::permissive().expose_headers([axum::http::HeaderName::from_static("x-request-id")]))
     // 最外层：把 Axum 默认的 422（JSON 反序列化失败）转为 400 + VALIDATION_FAILED
     .layer(from_fn(unprocessable_to_validation))
     // 最最外层：把 Axum 默认的 405（Method Not Allowed）转为 404 JSON，对齐 NestJS
-    .layer(from_fn(method_not_allowed_to_not_found));
+    .layer(from_fn(method_not_allowed_to_not_found))
+    .layer(from_fn(qadmin_mod_monitor::api_observability::capture))
+    .layer(from_fn(qadmin_mod_monitor::frontend_observability::cors));
 
   (router, proxy_pool)
 }

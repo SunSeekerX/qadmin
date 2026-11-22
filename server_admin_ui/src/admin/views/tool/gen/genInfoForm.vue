@@ -128,7 +128,7 @@
                 <el-icon><question-filled /></el-icon>
               </el-tooltip>
             </template>
-            <el-select v-model="info.treeCode" placeholder="请选择">
+            <el-select v-model="info.treeCode" filterable placeholder="请选择">
               <el-option
                 v-for="(column, index) in info.columns"
                 :key="index"
@@ -146,7 +146,7 @@
                 <el-icon><question-filled /></el-icon>
               </el-tooltip>
             </template>
-            <el-select v-model="info.treeParentCode" placeholder="请选择">
+            <el-select v-model="info.treeParentCode" filterable placeholder="请选择">
               <el-option
                 v-for="(column, index) in info.columns"
                 :key="index"
@@ -164,7 +164,7 @@
                 <el-icon><question-filled /></el-icon>
               </el-tooltip>
             </template>
-            <el-select v-model="info.treeName" placeholder="请选择">
+            <el-select v-model="info.treeName" filterable placeholder="请选择">
               <el-option
                 v-for="(column, index) in info.columns"
                 :key="index"
@@ -188,7 +188,7 @@
                 <el-icon><question-filled /></el-icon>
               </el-tooltip>
             </template>
-            <el-select v-model="info.subTableName" placeholder="请选择" @change="subSelectChange">
+            <el-select v-model="info.subTableName" filterable placeholder="请选择" @change="subSelectChange">
               <el-option
                 v-for="(table, index) in tables"
                 :key="index"
@@ -206,7 +206,7 @@
                 <el-icon><question-filled /></el-icon>
               </el-tooltip>
             </template>
-            <el-select v-model="info.subTableFkName" placeholder="请选择">
+            <el-select v-model="info.subTableFkName" filterable placeholder="请选择">
               <el-option
                 v-for="(column, index) in subColumns"
                 :key="index"

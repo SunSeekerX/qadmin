@@ -1,18 +1,19 @@
 <template>
   <div class="dialog-fill">
     <div class="mb-3 break-all text-[var(--el-text-color-secondary)]">字典类型: {{ dictType }}</div>
-    <el-form :model="queryParams" ref="queryRef" :inline="!isMobile" :label-position="isMobile ? 'top' : 'left'" v-show="showSearch">
+    <div class="table-toolbar">
+    <el-form :model="queryParams" ref="queryRef" :inline="!isMobile" :label-position="isMobile ? 'top' : 'left'">
       <el-form-item label="字典标签" prop="dictLabel">
         <el-input
           v-model="queryParams.dictLabel"
           placeholder="请输入字典标签"
           clearable
-          style="width: calc(200px * var(--admin-field-scale))"
+          class="field-w-40"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
       <el-form-item label="状态" prop="status">
-        <el-select v-model="queryParams.status" filterable placeholder="数据状态" clearable style="width: calc(200px * var(--admin-field-scale))" @change="handleQuery">
+        <el-select v-model="queryParams.status" filterable placeholder="数据状态" clearable class="field-w-40" @change="handleQuery">
           <el-option v-for="dict in sys_normal_disable" :key="dict.value" :label="dict.label" :value="dict.value" />
         </el-select>
       </el-form-item>
@@ -48,42 +49,9 @@
           >导出</el-button
         >
       </el-col>
-      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+      <right-toolbar @queryTable="getList"></right-toolbar>
     </el-row>
-
-    <el-table v-loading="loading" :data="dataList" :height="isMobile ? undefined : '100%'" @selection-change="handleSelectionChange">
-      <el-table-column type="selection" width="55" align="center" />
-      <el-table-column width="120" label="字典编码" align="center" prop="dictCode" />
-      <el-table-column width="150" label="字典标签" align="center" prop="dictLabel" show-overflow-tooltip>
-        <template #default="scope">
-          <span v-if="!scope.row.listClass || scope.row.listClass == 'default'">{{ scope.row.dictLabel }}</span>
-          <span v-else :class="tag({ type: scope.row.listClass == 'primary' ? 'primary' : scope.row.listClass })">{{
-            scope.row.dictLabel
-          }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column width="200" label="字典键值" align="center" prop="dictValue" show-overflow-tooltip />
-      <el-table-column width="110" label="字典排序" align="center" prop="dictSort" />
-      <el-table-column width="110" label="状态" align="center" prop="status">
-        <template #default="scope">
-          <dict-tag :options="sys_normal_disable" :value="scope.row.status" />
-        </template>
-      </el-table-column>
-      <el-table-column width="200" label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
-      <el-table-column label="创建时间" align="center" prop="createTime" width="210">
-        <template #default="scope">
-          <span>{{ formatDateTime(scope.row.createTime) }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
-        <template #default="scope">
-          <div @click="onActionClick($event, scope.row)">
-            <button v-if="hasPermiOr(['system:dict:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
-            <button v-if="hasPermiOr(['system:dict:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
-          </div>
-        </template>
-      </el-table-column>
-    </el-table>
+    </div>
 
     <pagination
       v-show="total > 0"
@@ -94,6 +62,40 @@
       :auto-scroll="false"
       @pagination="getList"
     />
+    <VirtualTable ref="tableRef" v-loading="loading" :data="dataList" :height="tableMaxHeight" @selection-change="handleSelectionChange">
+      <VirtualTableColumn type="selection" width="55" align="center" />
+      <VirtualTableColumn width="120" label="字典编码" align="center" prop="dictCode" />
+      <VirtualTableColumn width="150" label="字典标签" align="center" prop="dictLabel" show-overflow-tooltip>
+        <template #default="scope">
+          <span v-if="!scope.row.listClass || scope.row.listClass == 'default'">{{ scope.row.dictLabel }}</span>
+          <span v-else :class="tag({ type: scope.row.listClass == 'primary' ? 'primary' : scope.row.listClass })">{{
+            scope.row.dictLabel
+          }}</span>
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn width="200" label="字典键值" align="center" prop="dictValue" show-overflow-tooltip />
+      <VirtualTableColumn width="110" label="字典排序" align="center" prop="dictSort" />
+      <VirtualTableColumn width="110" label="状态" align="center" prop="status">
+        <template #default="scope">
+          <dict-tag :options="sys_normal_disable" :value="scope.row.status" />
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn width="200" label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
+      <VirtualTableColumn label="创建时间" align="center" prop="createTime" width="210">
+        <template #default="scope">
+          <span>{{ formatDateTime(scope.row.createTime) }}</span>
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn width="200" label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'">
+        <template #default="scope">
+          <div class="table-action-row" @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['system:dict:edit'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="hasPermiOr(['system:dict:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+          </div>
+        </template>
+      </VirtualTableColumn>
+    </VirtualTable>
+
 
     <!-- 添加或修改参数配置对话框 -->
     <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '500px'" append-to-body>
@@ -148,6 +150,9 @@
 </template>
 
 <script setup name="Data">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import useDictStore from '@/admin/store/modules/dict.js'
 import useAppStore from '@/admin/store/modules/app.js'
@@ -155,19 +160,21 @@ import * as dictData from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
 
 const props = defineProps({
   dictType: { type: String, required: true },
 })
 
 const { proxy } = getCurrentInstance()
+const tableRef = ref(null)
+const tableMaxHeight = useTableMaxHeight(tableRef)
 const { sys_normal_disable } = proxy.useDict('sys_normal_disable')
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 const { btn, tag, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
@@ -187,7 +194,6 @@ const onActionClick = (event, row) => {
 const dataList = ref([])
 const open = ref(false)
 const loading = ref(true)
-const showSearch = ref(true)
 const ids = ref([])
 const single = ref(true)
 const multiple = ref(true)
@@ -227,7 +233,7 @@ const getList = async () => {
   const response = await dictData.listData(queryParams.value)
   loading.value = false
   if (!response) return
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetConfirm()
   dataList.value = response.data.rows
   total.value = response.data.total

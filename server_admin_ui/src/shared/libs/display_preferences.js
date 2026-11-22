@@ -156,11 +156,11 @@ export const DISPLAY_CODE_FONTS = Object.freeze({
   consolas: "Consolas, 'Liberation Mono', monospace",
 })
 
-export const normalizeDisplayPreferences = (raw) =>
+export const normalizeDisplayPreferences = (raw, defaults = DISPLAY_DEFAULTS) =>
   Object.fromEntries(
     DISPLAY_FIELDS.map((field) => [
       field.key,
-      field.options.some((item) => item.value === raw?.[field.key]) ? raw[field.key] : field.default,
+      field.options.some((item) => item.value === raw?.[field.key]) ? raw[field.key] : defaults[field.key],
     ]),
   )
 

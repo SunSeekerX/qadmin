@@ -8,12 +8,14 @@ from datetime import timezone
 from sqlalchemy import delete, func, insert, select
 
 from app.core.redis_keys import ProxyPoolKeys
+from app.core import tenant_context
 from app.infra.redis import redis
 from app.infra.worker import WORKER_ID
 from app.libs import parse_time_string, utc_now
 from app.log import get_logger
 
 from app.biz.proxy_pool import proxy_core
+from app.biz.proxy_pool.proxy_tenant import scoped, require_owned, require_ids, validate_references, config_query, config_owner
 
 logger = get_logger("proxy_pool")
 from app.biz.proxy_pool.proxy_entities import (
@@ -32,6 +34,7 @@ _TRANSPORT_CONFIG_KEY = "transport"
 def _proxy_to_dict(row: Proxy) -> dict:
     return {
         "id": row.id,
+        "tenantId": row.tenant_id,
         "name": row.name,
         "url": row.url,
         "status": row.status,
@@ -62,6 +65,7 @@ def _proxy_to_dict(row: Proxy) -> dict:
 def _group_to_dict(row: ProxyGroup) -> dict:
     return {
         "id": row.id,
+        "tenantId": row.tenant_id,
         "name": row.name,
         "description": row.description,
         "status": row.status,
@@ -79,6 +83,7 @@ def _group_to_dict(row: ProxyGroup) -> dict:
 def _static_config(row: Proxy, group_ids: list[int]) -> dict:
     return {
         "id": row.id,
+        "tenantId": row.tenant_id,
         "name": row.name,
         "url": row.url,
         "status": row.status,
@@ -98,7 +103,7 @@ def _static_config(row: Proxy, group_ids: list[int]) -> dict:
 
 
 def _group_config(row: ProxyGroup) -> dict:
-    return {"id": row.id, "name": row.name, "status": row.status, "transportConfig": row.transport_config or None}
+    return {"id": row.id, "tenantId": row.tenant_id, "name": row.name, "status": row.status, "transportConfig": row.transport_config or None}
 
 
 # ========== Redis 配置广播（数据面 L1 缓存失效用）==========
@@ -115,11 +120,11 @@ async def _publish_config_changed() -> None:
 
 # 同步单个代理静态配置到 Redis configs hash
 async def _sync_proxy_to_redis(db, proxy_id: int) -> None:
-    row = (await db.execute(select(Proxy).where(Proxy.id == proxy_id))).scalar_one_or_none()
+    row = (await db.execute(scoped(select(Proxy).where(Proxy.id == proxy_id), Proxy))).scalar_one_or_none()
     if row is None:
         await redis.hdel(ProxyPoolKeys.configs, str(proxy_id))
         return
-    rels = (await db.execute(select(ProxyGroupRel.group_id).where(ProxyGroupRel.proxy_id == proxy_id))).scalars().all()
+    rels = (await db.execute(scoped(select(ProxyGroupRel.group_id).where(ProxyGroupRel.proxy_id == proxy_id), ProxyGroupRel))).scalars().all()
     await redis.hset(ProxyPoolKeys.configs, str(proxy_id), json.dumps(_static_config(row, list(rels))))
 
 
@@ -150,9 +155,11 @@ def _normalize_expiry(dto: dict) -> dict:
 
 
 async def create(db, dto: dict) -> dict:
+    await validate_references(db, dto)
     now = utc_now()
     tc = proxy_core.sanitize_transport_config(dto.get("transportConfig"))
     row = Proxy(
+        tenant_id=tenant_context.get_required_tenant_id(),
         name=dto["name"],
         url=dto["url"],
         remark=dto.get("remark") or "",
@@ -190,7 +197,7 @@ async def create_many(db, items: list[dict]) -> dict:
     created_ids: list[int] = []
     # 批量 INSERT（无 RETURNING，逐行 flush 取自增 id；管理端低频，规模有限）
     for item in valid:
-        row = Proxy(name=item["name"], url=item["url"], create_time=now, update_time=now)
+        row = Proxy(tenant_id=tenant_context.get_required_tenant_id(), name=item["name"], url=item["url"], create_time=now, update_time=now)
         db.add(row)
         await db.flush()
         created_ids.append(row.id)
@@ -202,9 +209,8 @@ async def create_many(db, items: list[dict]) -> dict:
 
 
 async def update(db, proxy_id: int, dto: dict) -> dict:
-    row = (await db.execute(select(Proxy).where(Proxy.id == proxy_id))).scalar_one_or_none()
-    if row is None:
-        return {"success": True}
+    row = await require_owned(db, Proxy, proxy_id)
+    await validate_references(db, dto)
     if dto.get("name") is not None:
         row.name = dto["name"]
     if dto.get("url") is not None:
@@ -229,8 +235,9 @@ async def update(db, proxy_id: int, dto: dict) -> dict:
 
 
 async def delete_one(db, proxy_id: int) -> dict:
-    await db.execute(delete(ProxyGroupRel).where(ProxyGroupRel.proxy_id == proxy_id))
-    await db.execute(delete(Proxy).where(Proxy.id == proxy_id))
+    await require_owned(db, Proxy, proxy_id)
+    await db.execute(scoped(delete(ProxyGroupRel).where(ProxyGroupRel.proxy_id == proxy_id), ProxyGroupRel))
+    await db.execute(scoped(delete(Proxy).where(Proxy.id == proxy_id), Proxy))
     await redis.hdel(ProxyPoolKeys.configs, str(proxy_id))
     await _publish_config_changed()
     return {"success": True}
@@ -239,8 +246,9 @@ async def delete_one(db, proxy_id: int) -> dict:
 async def delete_many(db, ids: list[int]) -> dict:
     if not ids:
         return {"success": True}
-    await db.execute(delete(ProxyGroupRel).where(ProxyGroupRel.proxy_id.in_(ids)))
-    await db.execute(delete(Proxy).where(Proxy.id.in_(ids)))
+    await require_ids(db, Proxy, ids)
+    await db.execute(scoped(delete(ProxyGroupRel).where(ProxyGroupRel.proxy_id.in_(ids)), ProxyGroupRel))
+    await db.execute(scoped(delete(Proxy).where(Proxy.id.in_(ids)), Proxy))
     if ids:
         await redis.hdel(ProxyPoolKeys.configs, *[str(i) for i in ids])
     await _publish_config_changed()
@@ -248,7 +256,7 @@ async def delete_many(db, ids: list[int]) -> dict:
 
 
 async def find_all(db, name: str | None, status: int | None, is_healthy: int | None, page_num, page_size) -> tuple[list[dict], int]:
-    base = select(Proxy)
+    base = scoped(select(Proxy), Proxy)
     if name:
         base = base.where(Proxy.name.like(f"%{name}%"))
     if status is not None:
@@ -266,7 +274,7 @@ async def find_all(db, name: str | None, status: int | None, is_healthy: int | N
 
 
 async def find_by_id(db, proxy_id: int) -> dict | None:
-    row = (await db.execute(select(Proxy).where(Proxy.id == proxy_id))).scalar_one_or_none()
+    row = (await db.execute(scoped(select(Proxy).where(Proxy.id == proxy_id), Proxy))).scalar_one_or_none()
     return _proxy_to_dict(row) if row is not None else None
 
 
@@ -274,9 +282,9 @@ async def find_by_id(db, proxy_id: int) -> dict | None:
 
 
 async def get_init_data(db, health_config: dict) -> dict:
-    proxies = (await db.execute(select(Proxy).order_by(Proxy.id.desc()))).scalars().all()
-    groups = (await db.execute(select(ProxyGroup).order_by(ProxyGroup.sort.asc(), ProxyGroup.id.asc()))).scalars().all()
-    rels = (await db.execute(select(ProxyGroupRel))).scalars().all()
+    proxies = (await db.execute(scoped(select(Proxy).order_by(Proxy.id.desc()), Proxy))).scalars().all()
+    groups = (await db.execute(scoped(select(ProxyGroup).order_by(ProxyGroup.sort.asc(), ProxyGroup.id.asc()), ProxyGroup))).scalars().all()
+    rels = (await db.execute(scoped(select(ProxyGroupRel), ProxyGroupRel))).scalars().all()
     proxy_groups: dict[int, list[int]] = {}
     for rel in rels:
         proxy_groups.setdefault(rel.proxy_id, []).append(rel.group_id)
@@ -293,24 +301,31 @@ async def get_init_data(db, health_config: dict) -> dict:
 # py 不承载数据面，routeTable/fallbackTable 无本地实例，按 Redis 运行态聚合出近似展示值
 
 
-async def get_route_stats() -> dict:
-    version = 0
-    proxy_states_size = 0
-    context_keys: set[str] = set()
-    try:
-        version = int(await redis.get(ProxyPoolKeys.route_version) or 0)
-        prefix = ProxyPoolKeys.stats_prefix
-        async for key in redis.scan_iter(match=ProxyPoolKeys.stats_pattern, count=100):
-            suffix = key[len(prefix):]
-            if suffix.endswith(ProxyPoolKeys.stats_probe_suffix):
-                continue
-            idx = suffix.find(":")
-            if idx < 0:
-                continue
-            proxy_states_size += 1
-            context_keys.add(suffix[idx + 1:])
-    except Exception:
-        logger.exception("route-stats 读取失败")
+async def _stats_keys(proxy_ids: list[int]) -> list[str]:
+    if not proxy_ids:
+        return []
+    pipe = redis.pipeline(transaction=False)
+    for proxy_id in proxy_ids:
+        pipe.zrange(ProxyPoolKeys.stats_keys(proxy_id), 0, -1)
+    members = await pipe.execute()
+    keys: list[str] = []
+    for proxy_id, rows in zip(proxy_ids, members):
+        prefix = f"{ProxyPoolKeys.stats_prefix}{proxy_id}:"
+        keys.extend(key for key in rows if key.startswith(prefix) and not key.endswith(ProxyPoolKeys.stats_probe_suffix))
+    return keys
+
+
+async def get_route_stats(db) -> dict:
+    proxy_ids = list((await db.execute(scoped(select(Proxy.id), Proxy))).scalars().all())
+    keys = await _stats_keys(proxy_ids)
+    pipe = redis.pipeline(transaction=False)
+    for key in keys:
+        pipe.exists(key)
+    active = await pipe.execute() if keys else []
+    keys = [key for key, exists in zip(keys, active) if exists]
+    version = int(await redis.get(ProxyPoolKeys.route_version) or 0)
+    proxy_states_size = len(keys)
+    context_keys = {key[len(ProxyPoolKeys.stats_prefix):].split(":", 1)[1] for key in keys}
     return {
         "workerId": WORKER_ID,
         "version": version,
@@ -323,28 +338,21 @@ async def get_route_stats() -> dict:
 
 
 # 单代理 per-context 运行态统计（读共享 Redis 分片，聚合各 worker 分片的 5m 窗口）
-async def get_proxy_context_stats(proxy_id: int) -> dict:
+async def get_proxy_context_stats(db, proxy_id: int) -> dict:
+    await require_owned(db, Proxy, proxy_id)
     stats: list[dict] = []
-    try:
-        prefix = ProxyPoolKeys.stats_prefix
-        pattern = f"{prefix}{proxy_id}:*"
-        now_ms = int(utc_now().timestamp() * 1000)
-        async for key in redis.scan_iter(match=pattern, count=100):
-            suffix = key[len(prefix):]
-            if suffix.endswith(ProxyPoolKeys.stats_probe_suffix):
-                continue
-            idx = suffix.find(":")
-            if idx < 0:
-                continue
-            context_key = suffix[idx + 1:]
-            shard_map = await redis.hgetall(key)
-            agg = _aggregate_shards(shard_map.values(), now_ms)
-            if agg is None:
-                continue
-            agg["contextKey"] = context_key
-            stats.append(agg)
-    except Exception:
-        logger.exception("context-stats 读取失败")
+    keys = await _stats_keys([proxy_id])
+    pipe = redis.pipeline(transaction=False)
+    for key in keys:
+        pipe.hgetall(key)
+    shards = await pipe.execute() if keys else []
+    now_ms = int(utc_now().timestamp() * 1000)
+    for key, shard_map in zip(keys, shards):
+        agg = _aggregate_shards(shard_map.values(), now_ms)
+        if agg is None:
+            continue
+        agg["contextKey"] = key[len(f"{ProxyPoolKeys.stats_prefix}{proxy_id}:"):]
+        stats.append(agg)
     return {"workerId": WORKER_ID, "stats": stats}
 
 
@@ -391,12 +399,13 @@ def _aggregate_shards(shard_jsons, now_ms: int) -> dict | None:
 
 
 async def get_transport_config(db) -> dict:
-    row = (await db.execute(select(ProxyConfig).where(ProxyConfig.config_key == _TRANSPORT_CONFIG_KEY))).scalar_one_or_none()
+    row = (await db.execute(config_query(ProxyConfig, _TRANSPORT_CONFIG_KEY))).scalar_one_or_none()
     return (row.config_json if row and row.config_json else {})
 
 
 async def update_transport_config(db, partial: dict) -> dict:
-    row = (await db.execute(select(ProxyConfig).where(ProxyConfig.config_key == _TRANSPORT_CONFIG_KEY))).scalar_one_or_none()
+    await validate_references(db, {"transportConfig": partial})
+    row = (await db.execute(config_query(ProxyConfig, _TRANSPORT_CONFIG_KEY))).scalar_one_or_none()
     current = row.config_json if row and row.config_json else {}
     merged = proxy_core.sanitize_transport_config({**current, **proxy_core._filter_defined(partial)}) or {}
     now = utc_now()
@@ -404,7 +413,7 @@ async def update_transport_config(db, partial: dict) -> dict:
         row.config_json = merged
         row.update_time = now
     else:
-        db.add(ProxyConfig(config_key=_TRANSPORT_CONFIG_KEY, config_value="", description="传输层配置", config_json=merged, create_time=now, update_time=now))
+        db.add(ProxyConfig(tenant_id=config_owner(), config_key=_TRANSPORT_CONFIG_KEY, config_value="", description="传输层配置", config_json=merged, create_time=now, update_time=now))
     await db.flush()
     await _publish_config_changed()
     return merged
@@ -414,14 +423,16 @@ async def update_transport_config(db, partial: dict) -> dict:
 
 
 async def find_all_groups(db) -> list[dict]:
-    rows = (await db.execute(select(ProxyGroup).order_by(ProxyGroup.sort.asc(), ProxyGroup.id.asc()))).scalars().all()
+    rows = (await db.execute(scoped(select(ProxyGroup).order_by(ProxyGroup.sort.asc(), ProxyGroup.id.asc()), ProxyGroup))).scalars().all()
     return [_group_to_dict(r) for r in rows]
 
 
 async def create_group(db, dto: dict) -> dict:
+    await validate_references(db, dto)
     now = utc_now()
     tc = proxy_core.sanitize_transport_config(dto.get("transportConfig"))
     row = ProxyGroup(
+        tenant_id=tenant_context.get_required_tenant_id(),
         name=dto["name"],
         description=dto.get("description"),
         status=dto.get("status") if dto.get("status") is not None else 1,
@@ -438,9 +449,8 @@ async def create_group(db, dto: dict) -> dict:
 
 
 async def update_group(db, group_id: int, dto: dict) -> dict:
-    row = (await db.execute(select(ProxyGroup).where(ProxyGroup.id == group_id))).scalar_one_or_none()
-    if row is None:
-        return {"success": True}
+    row = await require_owned(db, ProxyGroup, group_id)
+    await validate_references(db, dto)
     if dto.get("name") is not None:
         row.name = dto["name"]
     if dto.get("description") is not None:
@@ -459,10 +469,11 @@ async def update_group(db, group_id: int, dto: dict) -> dict:
 
 
 async def delete_group(db, group_id: int) -> dict:
+    await require_owned(db, ProxyGroup, group_id)
     # 受影响代理：更新其 groupIds（Redis configs）
-    affected = (await db.execute(select(ProxyGroupRel.proxy_id).where(ProxyGroupRel.group_id == group_id))).scalars().all()
-    await db.execute(delete(ProxyGroupRel).where(ProxyGroupRel.group_id == group_id))
-    await db.execute(delete(ProxyGroup).where(ProxyGroup.id == group_id))
+    affected = (await db.execute(scoped(select(ProxyGroupRel.proxy_id).where(ProxyGroupRel.group_id == group_id), ProxyGroupRel))).scalars().all()
+    await db.execute(scoped(delete(ProxyGroupRel).where(ProxyGroupRel.group_id == group_id), ProxyGroupRel))
+    await db.execute(scoped(delete(ProxyGroup).where(ProxyGroup.id == group_id), ProxyGroup))
     await redis.hdel(ProxyPoolKeys.groups, str(group_id))
     await redis.delete(ProxyPoolKeys.group_members(group_id))
     for pid in set(affected):
@@ -475,14 +486,15 @@ async def delete_group(db, group_id: int) -> dict:
 
 
 async def get_proxy_group_ids(db, proxy_id: int) -> list[int]:
-    rels = (await db.execute(select(ProxyGroupRel.group_id).where(ProxyGroupRel.proxy_id == proxy_id))).scalars().all()
+    await require_owned(db, Proxy, proxy_id)
+    rels = (await db.execute(scoped(select(ProxyGroupRel.group_id).where(ProxyGroupRel.proxy_id == proxy_id), ProxyGroupRel))).scalars().all()
     return list(rels)
 
 
 async def get_proxies_group_ids(db, proxy_ids: list[int]) -> dict[int, list[int]]:
     if not proxy_ids:
         return {}
-    rels = (await db.execute(select(ProxyGroupRel).where(ProxyGroupRel.proxy_id.in_(proxy_ids)))).scalars().all()
+    rels = (await db.execute(scoped(select(ProxyGroupRel).where(ProxyGroupRel.proxy_id.in_(proxy_ids)), ProxyGroupRel))).scalars().all()
     result: dict[int, list[int]] = {}
     for rel in rels:
         result.setdefault(rel.proxy_id, []).append(rel.group_id)
@@ -490,23 +502,16 @@ async def get_proxies_group_ids(db, proxy_ids: list[int]) -> dict[int, list[int]
 
 
 async def set_proxy_groups(db, proxy_id: int, group_ids: list[int]) -> dict:
-    proxy_exists = (await db.execute(select(func.count()).select_from(Proxy).where(Proxy.id == proxy_id))).scalar_one()
-    if not proxy_exists:
-        raise ValueError(f"代理 {proxy_id} 不存在")
+    await require_owned(db, Proxy, proxy_id)
     unique_ids = list(dict.fromkeys(group_ids))
-    if unique_ids:
-        existing = (await db.execute(select(ProxyGroup.id).where(ProxyGroup.id.in_(unique_ids)))).scalars().all()
-        existing_set = set(existing)
-        invalid = [g for g in unique_ids if g not in existing_set]
-        if invalid:
-            raise ValueError(f"分组 {', '.join(map(str, invalid))} 不存在")
-    old_ids = set((await db.execute(select(ProxyGroupRel.group_id).where(ProxyGroupRel.proxy_id == proxy_id))).scalars().all())
+    await require_ids(db, ProxyGroup, unique_ids)
+    old_ids = set((await db.execute(scoped(select(ProxyGroupRel.group_id).where(ProxyGroupRel.proxy_id == proxy_id), ProxyGroupRel))).scalars().all())
     # MySQL: delete + 批量 insert
-    await db.execute(delete(ProxyGroupRel).where(ProxyGroupRel.proxy_id == proxy_id))
+    await db.execute(scoped(delete(ProxyGroupRel).where(ProxyGroupRel.proxy_id == proxy_id), ProxyGroupRel))
     if unique_ids:
         now = utc_now()
         await db.execute(insert(ProxyGroupRel).values(
-            [{"proxy_id": proxy_id, "group_id": g, "create_time": now, "update_time": now} for g in unique_ids]
+            [{"tenant_id": tenant_context.get_required_tenant_id(), "proxy_id": proxy_id, "group_id": g, "create_time": now, "update_time": now} for g in unique_ids]
         ))
     await db.flush()
     # Redis: 只改涉及的分组成员 + 该代理 configs

@@ -12,7 +12,7 @@ WORKDIR /app
 # 工具链 + 依赖：cmake/g++ 镜像已带；补 entr(文件变更触发重建)、jwt-cpp、libbcrypt、libxls
 # autoconf/automake/libtool：libxls 走 autotools 构建需要
 RUN apt-get update -qq \
-    && apt-get install -y -qq --no-install-recommends git ca-certificates entr autoconf automake libtool autoconf-archive gettext pkg-config \
+    && apt-get install -y -qq --no-install-recommends git ca-certificates entr autoconf automake libtool autoconf-archive gettext pkg-config libcjson-dev libcurl4-openssl-dev libhiredis-dev default-libmysqlclient-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # jwt-cpp（header-only）

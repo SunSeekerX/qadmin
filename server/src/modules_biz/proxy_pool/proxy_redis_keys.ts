@@ -24,6 +24,8 @@ export const ProxyPoolKeys = {
   statsPrefix: STATS_PREFIX,
   // Hash: 运行时统计 per-context（权重/滑动窗口/熔断状态）
   stats: (proxyId: number, ctx: string) => `${STATS_PREFIX}${proxyId}:${ctx}`,
+  // ZSet: member=stats key，score=Redis 写入毫秒；随统计一起续租并清理过期成员
+  statsKeys: (proxyId: number) => `qadmin:proxy:stats_keys:${proxyId}`,
   // List: 健康检查历史（最多 50 条，7 天 TTL）
   healthHistory: (proxyId: number) => `qadmin:proxy:health_history:${proxyId}`,
   // Pub/Sub channel: 配置变更通知广播
@@ -45,7 +47,24 @@ export const RELEASE_LOCK_LUA = `if redis.call('get',KEYS[1])==ARGV[1] then retu
 // compare-and-expire: 仅当锁的 owner 匹配时才续租
 export const RENEW_LOCK_LUA = `if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('expire',KEYS[1],ARGV[2]) else return 0 end`
 
+// KEYS: stats hash、按代理索引；ARGV: shard、JSON（恢复索引时留空）、TTL秒。
+export const WRITE_STATS_LUA = `
+if ARGV[2] ~= '' then
+  local kind = redis.call('TYPE', KEYS[1]).ok
+  if kind ~= 'none' and kind ~= 'hash' then redis.call('DEL', KEYS[1]) end
+  redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+end
+if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+redis.call('EXPIRE', KEYS[1], ARGV[3])
+local clock = redis.call('TIME')
+local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+redis.call('ZADD', KEYS[2], now, KEYS[1])
+redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now - tonumber(ARGV[3]) * 1000)
+redis.call('EXPIRE', KEYS[2], ARGV[3])
+return 1`
+
 export const ProxyPoolKeyTTL = {
+  STATS: 120,
   HEALTH_HISTORY: 7 * 24 * 60 * 60, // 7 天
 } as const
 
@@ -65,6 +84,8 @@ export const TlsFingerprintKeys = {
 export const ProxyStressKeys = {
   // Hash: { status, ticket, createdAt, proxyId, mode, result?, error? } — 任务元数据，任何 worker 可读
   task: (taskId: string) => `qadmin:proxy:stress:task:${taskId}`,
+  // Set: 当前租户运行中的 taskId；完成时移除，随任务租期续期
+  tenantTasks: (tenantId: number) => `qadmin:proxy:stress:tenant:${tenantId}:tasks`,
   // Pub/Sub channel: 进度快照广播，SSE 订阅用
   progressChannel: (taskId: string) => `qadmin:proxy:stress:progress:${taskId}`,
   // Pub/Sub channel: 跨 worker 停止信号，运行任务的 worker 订阅

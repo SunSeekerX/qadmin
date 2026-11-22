@@ -29,24 +29,26 @@ enum TlsFingerprintService {
 
     static func findAll(_ sql: SQLDatabase) async throws -> [TlsFingerprintProfileVO] {
         var q: SQLQueryString = cols
-        q += " ORDER BY sort ASC, id ASC"
+        q += " WHERE 1=1\(ProxyTenant.tlsReadAnd()) ORDER BY sort ASC, id ASC"
         return try await sql.raw(q).all(decoding: TlsProfileRow.self).map(toVO)
     }
 
     static func findById(_ sql: SQLDatabase, id: Int) async throws -> TlsFingerprintProfileVO? {
         var q: SQLQueryString = cols
-        q += " WHERE id = \(bind: id) LIMIT 1"
-        return try await sql.raw(q).first(decoding: TlsProfileRow.self).map(toVO)
+        q += " WHERE id = \(bind: id)\(ProxyTenant.tlsReadAnd()) LIMIT 1"
+        guard let row = try await sql.raw(q).first(decoding: TlsProfileRow.self) else { throw ProxyTenant.missing }
+        return toVO(row)
     }
 
     static func create(_ req: Request, _ dto: ReqCreateTlsProfile) async throws -> Int {
         let sql = req.sql
         let now = utcNowString()
+        let tenantId = try ProxyTenant.requiredId()
         let alpn = encodeStringArray(dto.alpnProtocols)
         let insert: SQLQueryString = """
-            INSERT INTO biz_tls_fingerprint_profile (name, description, ciphers, ecdh_curve, sigalgs, alpn_protocols,
+            INSERT INTO biz_tls_fingerprint_profile (tenant_id, name, description, ciphers, ecdh_curve, sigalgs, alpn_protocols,
                    min_version, max_version, is_builtin, status, sort, create_time, update_time)
-            VALUES (\(bind: dto.name), \(bind: dto.description), \(bind: dto.ciphers), \(bind: dto.ecdhCurve), \(bind: dto.sigalgs), \(bind: alpn),
+            VALUES (\(bind: tenantId), \(bind: dto.name), \(bind: dto.description), \(bind: dto.ciphers), \(bind: dto.ecdhCurve), \(bind: dto.sigalgs), \(bind: alpn),
                     \(bind: dto.minVersion), \(bind: dto.maxVersion), \(bind: 0), \(bind: 1), \(bind: 0), \(bind: now), \(bind: now))
             """
         _ = try await sql.raw(insert).all()
@@ -57,6 +59,7 @@ enum TlsFingerprintService {
 
     static func update(_ req: Request, id: Int, _ dto: ReqUpdateTlsProfile) async throws {
         let sql = req.sql
+        try await requireOwned(sql, id: id)
         var update: SQLQueryString = "UPDATE biz_tls_fingerprint_profile SET update_time = \(bind: utcNowString())"
         if let name = dto.name { update += ", name = \(bind: name)" }
         if let description = dto.description { update += ", description = \(bind: description)" }
@@ -68,16 +71,17 @@ enum TlsFingerprintService {
         if let maxVersion = dto.maxVersion { update += ", max_version = \(bind: maxVersion)" }
         if let status = dto.status { update += ", status = \(bind: status)" }
         if let sort = dto.sort { update += ", sort = \(bind: sort)" }
-        update += " WHERE id = \(bind: id)"
+        update += " WHERE id = \(bind: id)\(ProxyTenant.and())"
         _ = try await sql.raw(update).all()
         try await notifyChanged(req)
     }
 
     static func remove(_ req: Request, id: Int) async throws {
         let sql = req.sql
-        guard let profile = try await findById(sql, id: id) else { throw apiError("配置不存在") }
+        try await requireOwned(sql, id: id)
+        guard let profile = try await findById(sql, id: id) else { throw ProxyTenant.missing }
         if profile.isBuiltin == 1 { throw apiError("内置配置不可删除") }
-        _ = try await sql.raw("DELETE FROM biz_tls_fingerprint_profile WHERE id = \(bind: id)").all()
+        _ = try await sql.raw("DELETE FROM biz_tls_fingerprint_profile WHERE id = \(bind: id)\(ProxyTenant.and())").all()
         try await notifyChanged(req)
     }
 
@@ -125,12 +129,19 @@ enum TlsFingerprintService {
         guard let pid = profileId, pid != 0 else { return nil }
         if pid == -1 {
             var q: SQLQueryString = cols
-            q += " WHERE status = 1 ORDER BY rand() LIMIT 1"
+            q += " WHERE status = 1\(ProxyTenant.tlsReadAnd()) ORDER BY rand() LIMIT 1"
             return try await sql.raw(q).first(decoding: TlsProfileRow.self)
         }
         var q: SQLQueryString = cols
-        q += " WHERE id = \(bind: pid) LIMIT 1"
-        return try await sql.raw(q).first(decoding: TlsProfileRow.self)
+        q += " WHERE id = \(bind: pid)\(ProxyTenant.tlsReadAnd()) LIMIT 1"
+        guard let row = try await sql.raw(q).first(decoding: TlsProfileRow.self) else { throw ProxyTenant.missing }
+        return row
+    }
+
+    private static func requireOwned(_ sql: SQLDatabase, id: Int) async throws {
+        guard try await sql.raw("SELECT id FROM biz_tls_fingerprint_profile WHERE id = \(bind: id)\(ProxyTenant.and())").first() != nil else {
+            throw ProxyTenant.missing
+        }
     }
 
     private static func parseTlsVersion(_ v: String?) -> TLSVersion? {

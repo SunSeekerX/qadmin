@@ -1,5 +1,8 @@
 import { storage, SysKeys } from '@/shared/libs/storage/index.js'
 import { DEFAULT_ADMIN_BASE_FONT_SIZE, normalizeAdminBaseFontSize } from '@/admin/libs/font_settings.js'
+import { ADMIN_LAYOUT_DEFAULTS } from '@/admin/libs/display_defaults.js'
+
+export const MOBILE_WIDTH = 992
 
 const useAppStore = defineStore('app', {
   state: () => ({
@@ -10,7 +13,7 @@ const useAppStore = defineStore('app', {
     },
     device: 'desktop',
     // 组件尺寸: main.js 的 app.use(ElementPlus, computed) 读它驱动全站 EP 组件与函数式弹层, 见该处注释
-    size: storage.get(SysKeys.size, 'small'),
+    size: storage.get(SysKeys.size, ADMIN_LAYOUT_DEFAULTS.size),
     baseFontSize: normalizeAdminBaseFontSize(storage.get(SysKeys.baseFontSize, DEFAULT_ADMIN_BASE_FONT_SIZE)),
   }),
   actions: {

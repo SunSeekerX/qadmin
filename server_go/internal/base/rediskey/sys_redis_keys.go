@@ -200,10 +200,10 @@ const (
 	TTLCaptcha      = 5 * time.Minute  // 验证码
 	TTLAdminToken   = 24 * time.Hour   // 管理员 token（可通过 config 覆盖）
 	TTLAdminOnline  = 24 * time.Hour   // 在线信息
-	TTLLoginAttempt  = 1 * time.Hour    // 登录失败计数
-	TTLRepeatSubmit  = 5 * time.Second  // 防重复提交
-	TTLThrottle      = 60 * time.Second // 限流计数
-	TTLDictCache     = 24 * time.Hour   // 字典缓存
+	TTLLoginAttempt = 1 * time.Hour    // 登录失败计数
+	TTLRepeatSubmit = 5 * time.Second  // 防重复提交
+	TTLThrottle     = 60 * time.Second // 限流计数
+	TTLDictCache    = 24 * time.Hour   // 字典缓存
 	TTLConfigCache  = 24 * time.Hour   // 配置缓存
 	TTLHeartbeat    = 30 * time.Second // Worker 心跳
 	TTLSnapshot     = 60 * time.Second // Worker 快照
@@ -211,3 +211,29 @@ const (
 
 // 跨后端契约：与 NestJS SysRedisKeyLimits.MEM_SNAPSHOT_MAX 一致（每小时一次≈7天）
 const SysRedisKeyLimitsMemSnapshotMax = 168
+
+// API access configuration broadcasts and browser error replay IDs.
+const APIAccessConfigChannel = "qadmin:monitor:api_access:config_updated"
+
+const GoMemoryConfigChannel = "qadmin:monitor:go_memory:config_updated"
+const GoMemoryConfigLock = "qadmin:monitor:go_memory:config_lock"
+const GoMemoryRedisKeyTTL = 30 * time.Second
+
+func ObservabilityClientEvent(hash string) string { return "qadmin:observability:client_event:" + hash }
+
+const ObservabilityRedisKeyTTLClientEvent = 8 * 24 * time.Hour
+const ObservabilityRedisKeyLimitsBatchEvents = 20
+
+// Browser performance processing is shared by Go/Nest/Rust; state is bounded by dirty UTC hours and issue dimensions.
+const FrontendDirtyKey = "qadmin:monitor:frontend:dirty"
+const FrontendRevisionKey = "qadmin:monitor:frontend:revision"
+const FrontendLeaseKey = "qadmin:monitor:frontend:lease"
+const FrontendAlertRoundKey = "qadmin:monitor:frontend:alert_round"
+const FrontendCleanupRoundKey = "qadmin:monitor:frontend:cleanup_round"
+const FrontendRetryKey = "qadmin:monitor:frontend:retry"
+const FrontendRollupErrorsKey = "qadmin:monitor:frontend:rollup_errors"
+const FrontendAlertStatesKey = "qadmin:monitor:frontend:alert_states"
+
+func ObservabilityClientThrottle(ip string) string {
+	return "qadmin:observability:client_throttle:" + ip
+}

@@ -13,7 +13,7 @@
       v-if="!settingsStore.topNav"
     />
     <template v-if="tagsInline">
-      <span class="shrink-0 w-px h-4 mx-2 bg-[var(--t-border)]" />
+      <span class="navbar-divider shrink-0 w-px h-4 bg-[var(--t-border)]" />
       <tags-view inline />
     </template>
     <top-nav id="topmenu-container" class="topmenu-container" v-if="settingsStore.topNav" />
@@ -37,15 +37,15 @@
 
       <!-- 暗色切换：桌面端图标，移动端收进头像菜单 -->
       <div class="right-menu-item hover-effect" v-if="appStore.device !== 'mobile'" @click="toggleDark()">
-        <i v-if="isDark" class="i-lucide-sun w-[18px] h-[18px]" />
-        <i v-else class="i-lucide-moon w-[18px] h-[18px]" />
+        <i v-if="isDark" class="i-lucide-sun" />
+        <i v-else class="i-lucide-moon" />
       </div>
 
       <el-popover v-if="appStore.device !== 'mobile'" placement="bottom" :width="320" trigger="click" @show="loadRecent">
         <template #reference>
           <div class="right-menu-item hover-effect flex items-center leading-none" style="cursor: pointer">
             <el-badge :value="unreadCount" :hidden="unreadCount === 0" :max="99">
-              <el-icon :size="18"><Bell /></el-icon>
+              <el-icon :style="{ fontSize: 'var(--admin-navbar-icon-size)' }"><Bell /></el-icon>
             </el-badge>
           </div>
         </template>
@@ -103,7 +103,7 @@
             <img :src="userStore.avatar || logoImg" class="user-avatar" />
             <span
               v-if="appStore.device !== 'mobile'"
-              class="ml-2 text-sm whitespace-nowrap text-[var(--el-text-color-primary)]"
+              class="avatar-name text-sm whitespace-nowrap text-[var(--el-text-color-primary)]"
               >{{ userStore.name }}</span
             >
             <el-icon><caret-bottom /></el-icon>
@@ -326,15 +326,23 @@ function setLayout() {
   box-shadow: none;
 
   .hamburger-container {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
     height: 100%;
+    padding-inline: var(--admin-navbar-hamburger-padding);
     transition: background var(--t-transition-fast) ease;
-    line-height: 46px;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
 
     &:hover {
       background: var(--t-bg-hover);
     }
+  }
+
+  .navbar-divider {
+    margin-inline: var(--admin-navbar-item-padding);
   }
 
   .breadcrumb-container {
@@ -361,7 +369,7 @@ function setLayout() {
 
   .topmenu-container {
     position: absolute;
-    left: 50px;
+    left: calc(var(--admin-navbar-hamburger-padding) * 2 + var(--admin-navbar-hamburger-icon-size));
   }
 
   .errLog-container {
@@ -374,7 +382,7 @@ function setLayout() {
     display: flex;
     height: 100%;
     margin-left: auto;
-    line-height: 50px;
+    line-height: var(--t-navbar-height);
 
     &:focus {
       outline: none;
@@ -385,9 +393,9 @@ function setLayout() {
       align-items: center;
       justify-content: center;
       height: 100%;
-      padding: 0 8px;
+      padding: 0 var(--admin-navbar-item-padding);
       color: var(--t-text-secondary);
-      font-size: 18px;
+      font-size: var(--admin-navbar-icon-size);
       vertical-align: text-bottom;
 
       &.hover-effect {
@@ -402,26 +410,25 @@ function setLayout() {
     }
 
     .avatar-container {
-      margin-right: 16px;
-
-      @media (max-width: 991px) {
-        margin-right: 12px;
-      }
+      margin-right: var(--admin-navbar-edge-gap);
 
       .avatar-wrapper {
         position: relative;
-        margin-top: 5px;
 
         .user-avatar {
-          width: 40px;
-          height: 40px;
+          width: var(--admin-navbar-avatar-size);
+          height: var(--admin-navbar-avatar-size);
           border-radius: var(--t-radius);
           cursor: pointer;
         }
 
+        .avatar-name {
+          margin-left: var(--admin-navbar-item-padding);
+        }
+
         i {
           margin-left: 4px;
-          font-size: 14px;
+          font-size: var(--admin-font-reference);
           cursor: pointer;
         }
       }

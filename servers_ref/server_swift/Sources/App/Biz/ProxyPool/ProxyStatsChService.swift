@@ -16,12 +16,19 @@ final class ProxyStatsChService: @unchecked Sendable {
 
     private func query(_ client: Client, _ sql: String) async throws -> [[String: AnyCodable]] {
         guard let baseUrl = Env.shared.clickhouseUrl else { throw degraded() }
+        var scopedSql = sql
+        if Env.shared.tenantEnable, !ProxyTenant.ignore {
+            let tenantId = try ProxyTenant.requiredId()
+            if let range = sql.range(of: " WHERE ") {
+                scopedSql.replaceSubrange(range, with: " WHERE tenant_id = \(tenantId) AND ")
+            }
+        }
         let db = Env.shared.clickhouseDatabase
         let uri = URI(string: "\(baseUrl)/?database=\(db)&default_format=JSON")
         let res = try await client.post(uri) { out in
             out.headers.add(name: "X-ClickHouse-User", value: Env.shared.clickhouseUser)
             out.headers.add(name: "X-ClickHouse-Key", value: Env.shared.clickhousePassword)
-            out.body = ByteBuffer(string: sql)
+            out.body = ByteBuffer(string: scopedSql)
         }
         guard res.status.code >= 200 && res.status.code < 300, let body = res.body else { throw degraded() }
         let decoded = try JSONDecoder().decode(ChStatsResponse.self, from: Data(buffer: body))

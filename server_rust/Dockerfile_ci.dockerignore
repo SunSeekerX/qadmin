@@ -1,0 +1,13 @@
+**
+!server_rust/
+!server_rust/**
+!tests/
+!tests/fixtures/
+!tests/fixtures/**
+server_rust/target/
+server_rust/.cargo/
+server_rust/.git/
+server_rust/.env
+server_rust/.env.*
+server_rust/codegen-output/
+server_rust/*.log

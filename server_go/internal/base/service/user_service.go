@@ -421,14 +421,22 @@ func (s *UserService) SetUserRoles(userID int, roleIDs []int) error {
 }
 
 // GetUserWithRolesAndPosts 获取用户详情 + 角色 + 岗位（编辑弹窗用）
-func (s *UserService) GetUserWithRolesAndPosts(userID int) (map[string]interface{}, error) {
+func (s *UserService) GetUserWithRolesAndPosts(userID int, tenantID *int, dataScope string) (map[string]interface{}, error) {
 	// 所有岗位和角色（给下拉框用）
 	var posts []basemodel.SysPost
-	if err := s.DB.Order("post_sort").Find(&posts).Error; err != nil {
+	postQuery := s.DB.Order("post_sort")
+	if tenantID != nil {
+		postQuery = postQuery.Where("tenant_id = ?", *tenantID)
+	}
+	if err := postQuery.Find(&posts).Error; err != nil {
 		return nil, err
 	}
 	var roles []basemodel.SysRole
-	if err := s.DB.Where("del_flag = '0'").Order("role_sort").Find(&roles).Error; err != nil {
+	roleQuery := s.DB.Where("del_flag = '0'").Order("role_sort")
+	if tenantID != nil {
+		roleQuery = roleQuery.Where("tenant_id = ?", *tenantID)
+	}
+	if err := roleQuery.Find(&roles).Error; err != nil {
 		return nil, err
 	}
 
@@ -450,7 +458,16 @@ func (s *UserService) GetUserWithRolesAndPosts(userID int) (map[string]interface
 	// 如果有指定用户，还要带出用户信息和已选 IDs
 	if userID > 0 {
 		var user basemodel.SysUser
-		if err := s.DB.Where("user_id = ? AND del_flag = '0'", userID).First(&user).Error; err != nil {
+		userQuery := s.DB.Table("sys_user AS user").Select("user.*").
+			Joins("LEFT JOIN sys_dept AS dept ON user.dept_dept_id = dept.dept_id").
+			Where("user.user_id = ? AND user.del_flag = '0'", userID)
+		if tenantID != nil {
+			userQuery = userQuery.Where("user.tenant_id = ?", *tenantID)
+		}
+		if dataScope != "" {
+			userQuery = userQuery.Where(dataScope)
+		}
+		if err := userQuery.Take(&user).Error; err != nil {
 			return nil, err
 		}
 
@@ -683,15 +700,23 @@ func (s *UserService) UpdateSelfPassword(userID int, oldPassword, newPassword st
 }
 
 // GetAuthRole 获取用户被分配的角色和角色列表
-func (s *UserService) GetAuthRole(userID int) (map[string]interface{}, error) {
+func (s *UserService) GetAuthRole(userID int, tenantID *int) (map[string]interface{}, error) {
 	var user basemodel.SysUser
-	if err := s.DB.Where("user_id = ? AND del_flag = '0'", userID).First(&user).Error; err != nil {
+	userQuery := s.DB.Where("user_id = ? AND del_flag = '0'", userID)
+	if tenantID != nil {
+		userQuery = userQuery.Where("tenant_id = ?", *tenantID)
+	}
+	if err := userQuery.First(&user).Error; err != nil {
 		return nil, err
 	}
 
 	// 所有角色
 	var allRoles []basemodel.SysRole
-	if err := s.DB.Where("del_flag = '0'").Order("role_sort").Find(&allRoles).Error; err != nil {
+	roleQuery := s.DB.Where("del_flag = '0'").Order("role_sort")
+	if tenantID != nil {
+		roleQuery = roleQuery.Where("tenant_id = ?", *tenantID)
+	}
+	if err := roleQuery.Find(&allRoles).Error; err != nil {
 		return nil, err
 	}
 

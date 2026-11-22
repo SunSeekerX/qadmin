@@ -1,6 +1,6 @@
 # CLAUDE.md - server_rust
 
-全量对齐 NestJS 的同构后端（见 [人工决策-2026-06-19 14:02:41]，推翻此前「归档/纯基座」定位）。
+Go 主线的兼容后端，继续保持与 Go/NestJS 的共享接口与存储契约；结构检查以 init.sql 为基准。
 
 - 技术栈：Axum 0.8 + SeaORM + fred.rs + Tokio，crates/ 模块化架构，开发端口 9811
 - 遵守根 CLAUDE.md「多后端架构与协同契约」；所有后端共享同一个 MySQL + Redis，表命名对齐同源项目（llysc）：系统表 sys_ 前缀，监控表 mon_ 前缀

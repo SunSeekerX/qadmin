@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "purpose": "All runtimes use the same shortest round-trip decimal text for valid threshold doubles, without exponent notation or fractional trailing zeros. This is a shared test fixture, not a new wire field.",
+  "cases": [
+    { "name": "integer encoded as float", "input": 200.0, "canonical": "200" },
+    { "name": "standard CLS threshold", "input": 0.1, "canonical": "0.1" },
+    { "name": "minimum valid threshold in exponent notation", "input": 1e-6, "canonical": "0.000001" },
+    { "name": "sixteen significant fractional digits", "input": 0.1234567890123456, "canonical": "0.1234567890123456" },
+    { "name": "seventeen significant digits", "input": 1.2345678901234567, "canonical": "1.2345678901234567" },
+    { "name": "integer upper bound", "input": 86400000.0, "canonical": "86400000" }
+  ],
+  "signatureCase": {
+    "config": {
+      "enabled": true,
+      "projects": [
+        { "id": "zeta", "name": "Zeta", "enabled": true, "origins": [] },
+        { "id": "alpha", "name": "Disabled", "enabled": false, "origins": [] },
+        { "id": "qadmin", "name": "qadmin", "enabled": true, "origins": [] }
+      ],
+      "alerts": {
+        "enabled": true,
+        "windowMinutes": 15.0,
+        "minSamples": 20.0,
+        "consecutiveWindows": 2.0,
+        "thresholds": {
+          "action": 1e-6,
+          "TTFB": 1.2345678901234567,
+          "INP": 200.0,
+          "FCP": 0.1234567890123456,
+          "CLS": 0.1
+        }
+      }
+    },
+    "expectedSignature": "true;15;20;2;CLS=0.1,FCP=0.1234567890123456,INP=200,TTFB=1.2345678901234567,action=0.000001;qadmin,zeta",
+    "expectedSha256": "72a2aae76066f6a75b0ad1d79f42ced5c3e4d714caded3fbcca755cb23326aaf",
+    "windowIndex": 1992888,
+    "dataRevision": "1793606477000",
+    "expectedStateRound": "72a2aae76066f6a75b0ad1d79f42ced5c3e4d714caded3fbcca755cb23326aaf:1992888",
+    "expectedDataRound": "72a2aae76066f6a75b0ad1d79f42ced5c3e4d714caded3fbcca755cb23326aaf:1992888:1793606477000"
+  }
+}

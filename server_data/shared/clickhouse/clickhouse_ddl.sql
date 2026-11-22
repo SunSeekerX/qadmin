@@ -18,6 +18,7 @@ CREATE DATABASE IF NOT EXISTS __DB__;
 -- 代理请求级明细 (支持分钟级 sparkline、分位数、错误分类)
 CREATE TABLE IF NOT EXISTS __DB__.biz_proxy_request_log (
     event_time DateTime,
+    tenant_id UInt32 DEFAULT 0,
     proxy_id UInt32,
     context_key LowCardinality(String),
     success UInt8,
@@ -25,7 +26,7 @@ CREATE TABLE IF NOT EXISTS __DB__.biz_proxy_request_log (
     error_type LowCardinality(String)
 ) ENGINE = MergeTree()
 PARTITION BY toYYYYMM(event_time)
-ORDER BY (proxy_id, context_key, event_time)
+ORDER BY (tenant_id, proxy_id, context_key, event_time)
 TTL event_time + INTERVAL 90 DAY DELETE
 SETTINGS index_granularity = 8192;
 
@@ -48,6 +49,7 @@ SETTINGS index_granularity = 8192;
 -- 代理切换日志
 CREATE TABLE IF NOT EXISTS __DB__.biz_proxy_switch_log (
     event_time DateTime64(3),
+    tenant_id UInt32 DEFAULT 0,
     proxy_id_from UInt32,
     proxy_id_to UInt32,
     context_key LowCardinality(String),
@@ -58,6 +60,122 @@ CREATE TABLE IF NOT EXISTS __DB__.biz_proxy_switch_log (
     detail String DEFAULT ''
 ) ENGINE = MergeTree()
 PARTITION BY toYYYYMM(event_time)
-ORDER BY (event_time, proxy_id_from)
+ORDER BY (tenant_id, event_time, proxy_id_from)
 TTL toDate(event_time) + INTERVAL 30 DAY DELETE
 SETTINGS index_granularity = 8192;
+
+-- API access/error observability.
+CREATE TABLE IF NOT EXISTS __DB__.mon_api_access_log
+(
+    `event_time` DateTime64(3, 'UTC'),
+    `event_id` String,
+    `request_params` String CODEC(ZSTD(3)),
+    `user_id` UInt32,
+    `runtime` LowCardinality(String),
+    `worker_id` LowCardinality(String),
+    `method` LowCardinality(String),
+    `path` String CODEC(ZSTD(3)),
+    `route` String CODEC(ZSTD(3)),
+    `query` String CODEC(ZSTD(3)),
+    `status_code` UInt16,
+    `duration_ms` UInt32,
+    `threshold_ms` UInt32,
+    `is_slow` UInt8,
+    `exemption` String CODEC(ZSTD(3)),
+    `aborted` UInt8,
+    `client_ip` String,
+    `user_agent` String CODEC(ZSTD(3)),
+    `trace_id` String,
+    `client_request_id` String
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMMDD(event_time)
+ORDER BY (event_time, event_id)
+TTL event_time + toIntervalDay(90)
+SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS __DB__.mon_error_log
+(
+    `event_time` DateTime64(3),
+    `source` LowCardinality(String) DEFAULT '',
+    `app` LowCardinality(String) DEFAULT '',
+    `runtime` LowCardinality(String) DEFAULT '',
+    `error_type` LowCardinality(String) DEFAULT '',
+    `fingerprint` String DEFAULT '',
+    `message` String CODEC(ZSTD(3)),
+    `stack` String CODEC(ZSTD(3)),
+    `method` LowCardinality(String) DEFAULT '',
+    `path` String DEFAULT '',
+    `route` String DEFAULT '',
+    `status_code` UInt16 DEFAULT 0,
+    `duration_ms` UInt32 DEFAULT 0,
+    `trace_id` String DEFAULT '',
+    `client_request_id` String DEFAULT '',
+    `release` String DEFAULT '',
+    `session_id` String DEFAULT '',
+    `user_agent` String DEFAULT '',
+    `client_ip` String DEFAULT '',
+    `metadata` String CODEC(ZSTD(3)),
+    `event_id` String DEFAULT '',
+    `occurred_at` DateTime64(3) DEFAULT event_time,
+    `category` LowCardinality(String) DEFAULT '',
+    `business_code` UInt32 DEFAULT 0
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMM(event_time)
+ORDER BY (event_time, event_id)
+TTL toDate(event_time) + toIntervalDay(90)
+SETTINGS index_granularity = 8192;
+
+-- Frontend performance: raw snapshots 30 days, mergeable hourly histograms 180 days.
+
+CREATE TABLE IF NOT EXISTS __DB__.mon_frontend_event
+(
+ `occurred_at` DateTime64(3, 'UTC'),
+ `updated_at` UInt64,
+ `id` String,
+ `project` LowCardinality(String),
+ `app` LowCardinality(String),
+ `environment` LowCardinality(String),
+ `release` String,
+ `session_id` String,
+ `metric` LowCardinality(String),
+ `value` Float64,
+ `sample_class` LowCardinality(String),
+ `sample_rate` Float64,
+ `route` String,
+ `action` String,
+ `device` LowCardinality(String),
+ `browser` LowCardinality(String),
+ `page_size` UInt16,
+ `status` UInt16,
+ `request_id` String,
+ `trace_id` String,
+ `payload` String CODEC(ZSTD(3))
+)
+ENGINE = ReplacingMergeTree(updated_at)
+PARTITION BY toYYYYMM(occurred_at)
+ORDER BY (project, app, environment, toDate(occurred_at), id)
+TTL toDateTime(occurred_at) + INTERVAL 30 DAY;
+
+CREATE TABLE IF NOT EXISTS __DB__.mon_frontend_hourly
+(
+ `hour` DateTime('UTC'),
+ `revision` UInt64,
+ `project` LowCardinality(String), `app` LowCardinality(String), `environment` LowCardinality(String),
+ `release` String, `route` String, `action` String,
+ `metric` LowCardinality(String), `device` LowCardinality(String), `browser` LowCardinality(String),
+ `page_size` UInt16, `count` UInt64, `error_count` UInt64, `maximum` Float64, `buckets` Array(UInt32), `counts` Array(UInt64)
+)
+ENGINE = ReplacingMergeTree(revision)
+PARTITION BY toYYYYMM(hour)
+ORDER BY (hour, project, app, environment, route, metric, revision, release, action, device, browser, page_size)
+TTL hour + INTERVAL 180 DAY;
+CREATE TABLE IF NOT EXISTS __DB__.mon_frontend_hour_commit
+(
+ `hour` DateTime('UTC'), `revision` UInt64
+)
+ENGINE = ReplacingMergeTree(revision)
+PARTITION BY toYYYYMM(hour)
+ORDER BY hour
+TTL hour + INTERVAL 180 DAY;

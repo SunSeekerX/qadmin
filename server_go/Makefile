@@ -4,7 +4,10 @@ APP_NAME := server
 CMD_DIR := ./cmd/server
 BIN_DIR := ./tmp
 BIN := $(BIN_DIR)/$(APP_NAME)
-.PHONY: build run dev test lint fmt vet tidy clean help
+.PHONY: build run dev test lint fmt vet tidy clean help schema
+
+schema: ## 从 init.sql 生成跨端结构检查投影（不连接数据库）
+	go run ./cmd/schema_baseline
 
 build: ## 编译
 	@mkdir -p $(BIN_DIR)

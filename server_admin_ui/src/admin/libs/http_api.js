@@ -3,6 +3,10 @@
 import request from '@/admin/libs/request.js'
 import { parseStrEmpty } from '@/admin/libs/utils.js'
 
+export const getGoMemoryConfigApi = () => request({ url: '/monitor/go_memory/config', method: 'GET' }).catch(() => null)
+export const saveGoMemoryConfigApi = (data) => request({ url: '/monitor/go_memory/config', method: 'PUT', data }).catch(() => null)
+export const getMonWorkerMetricsApi = () => request({ url: '/monitor/worker/metrics', method: 'GET' }).catch(() => null)
+
 // ========== 登录 / 认证 ==========
 export const login = (username, password, code, uuid, tenantId) =>
   request({ url: '/login', method: 'POST', headers: { isToken: false, 'tenant-id': tenantId }, data: { username, password, code, uuid, tenantId } })
@@ -167,6 +171,7 @@ export const deptTreeSelect = (roleId) => request({ url: `/system/dept/roleDeptT
 
 // ========== 系统-用户 ==========
 export const listUser = (params) => request({ url: '/system/user/list', method: 'GET', params })
+export const getUserOptionsApi = () => request({ url: '/system/user', method: 'GET' })
 export const getUser = (userId) => request({ url: `/system/user/${parseStrEmpty(userId)}`, method: 'GET' })
 export const addUser = (data) => request({ url: '/system/user', method: 'POST', data })
 export const updateUser = (data) => request({ url: '/system/user', method: 'PUT', data })

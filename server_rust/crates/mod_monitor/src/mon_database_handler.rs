@@ -7,6 +7,11 @@ use qadmin_infra::app_state::AppState;
 use crate::monitor_dto::TableDataQuery;
 use crate::mon_database_service::DatabaseService;
 
+pub async fn schema_diff(State(state): State<AppState>) -> AppResult<ApiResponse<serde_json::Value>> {
+  let result = crate::mysql_schema_diff::schema_diff(&state).await?;
+  Ok(ApiResponse::success(result))
+}
+
 // GET /monitor/database/tables
 pub async fn tables(
   State(state): State<AppState>,

@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // StressTask 压测任务
 type StressTask struct {
 	ID        string
+	TenantID  int
 	Ticket    string
 	Request   StressTestRequest
 	CreatedAt time.Time
@@ -90,11 +92,12 @@ func NewStressTaskManager(svc *ProxyStressService) *StressTaskManager {
 const maxConcurrentTasks = 5
 
 // StartTask 启动压测任务，返回 taskId 和 ticket（对齐 NestJS: 活跃任务数限制）
-func (m *StressTaskManager) StartTask(req StressTestRequest) (string, string, error) {
+func (m *StressTaskManager) StartTask(requestCtx context.Context, tenantID int, req StressTestRequest) (string, string, error) {
+	if err := m.service.checkProxyOwnership(requestCtx, tenantID, req.ProxyID); err != nil { return "", "", err }
 	m.mu.Lock()
 	activeCount := 0
 	for _, t := range m.tasks {
-		if t.status == "running" {
+		if t.GetStatus() == "running" {
 			activeCount++
 		}
 	}
@@ -109,6 +112,7 @@ func (m *StressTaskManager) StartTask(req StressTestRequest) (string, string, er
 
 	task := &StressTask{
 		ID:        taskID,
+		TenantID:  tenantID,
 		Ticket:    ticket,
 		Request:   req,
 		status:    "running",
@@ -134,7 +138,7 @@ func (m *StressTaskManager) StartTask(req StressTestRequest) (string, string, er
 			task.subsMu.Unlock()
 		}
 
-		result, err := m.service.RunStressTest(ctx, req, onProgress)
+		result, err := m.service.RunStressTest(ctx, tenantID, req, onProgress)
 
 		var doneSnap ProgressSnapshot
 		if err != nil {
@@ -162,12 +166,12 @@ func (m *StressTaskManager) StartTask(req StressTestRequest) (string, string, er
 }
 
 // StopTask 停止压测任务
-func (m *StressTaskManager) StopTask(taskID string) error {
+func (m *StressTaskManager) StopTask(tenantID int, taskID string) error {
 	m.mu.RLock()
 	task, ok := m.tasks[taskID]
 	m.mu.RUnlock()
-	if !ok {
-		return fmt.Errorf("任务 %s 不存在", taskID)
+	if !ok || task.TenantID != tenantID {
+		return gorm.ErrRecordNotFound
 	}
 	if task.GetStatus() != "running" {
 		return fmt.Errorf("任务 %s 状态为 %s，无法停止", taskID, task.GetStatus())
@@ -184,12 +188,12 @@ func (m *StressTaskManager) GetTask(taskID string) *StressTask {
 }
 
 // ListRunningTasks 返回当前运行中的任务列表
-func (m *StressTaskManager) ListRunningTasks() []map[string]interface{} {
+func (m *StressTaskManager) ListRunningTasks(tenantID int) []map[string]interface{} {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	result := make([]map[string]interface{}, 0)
 	for _, t := range m.tasks {
-		if t.GetStatus() == "running" {
+		if t.TenantID == tenantID && t.GetStatus() == "running" {
 			result = append(result, map[string]interface{}{
 				"taskId":    t.ID,
 				"status":    t.GetStatus(),

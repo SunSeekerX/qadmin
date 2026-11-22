@@ -102,7 +102,7 @@ async def insert(table: str, rows: list[dict]) -> None:
     sql = f"INSERT INTO {table} FORMAT JSONEachRow\n{body}"
     try:
         async with httpx.AsyncClient(timeout=_READ_TIMEOUT) as http:
-            res = await http.post(settings.clickhouse_url, params={"database": settings.clickhouse_database}, headers=_AUTH_HEADERS, content=sql)
+            res = await http.post(settings.clickhouse_url, params={"database": settings.clickhouse_database, "date_time_input_format": "best_effort"}, headers=_AUTH_HEADERS, content=sql)
     except Exception:
         logger.exception(f"insert connect failed table={table} rows={len(rows)}")
         raise ClickHouseUnavailable()

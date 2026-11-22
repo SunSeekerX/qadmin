@@ -8,7 +8,7 @@ qadmin_core = { workspace = true }
 qadmin_infra = { workspace = true }
 qadmin_middleware = { workspace = true }
 qadmin_mod_system = { workspace = true }
-qadmin_mod_biz_tenant = { workspace = true }
+qadmin_mod_base_tenant = { workspace = true }
 axum = { workspace = true }
 sea-orm = { workspace = true }
 serde = { workspace = true }
@@ -24,3 +24,14 @@ tokio = { workspace = true }
 tokio-stream = { workspace = true }
 reqwest = { workspace = true }
 validator = { workspace = true }
+sha2 = { workspace = true }
+
+regex = { workspace = true }
+uuid = { workspace = true }
+base64 = { workspace = true }
+http-body-util = { workspace = true }
+http-body = "1"
+futures-util = { workspace = true }
+
+[dev-dependencies]
+tower = { workspace = true, features = ["util"] }

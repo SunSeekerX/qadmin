@@ -2,12 +2,13 @@
 
 namespace app\biz\proxy_pool;
 
-use support\Db;
 use support\Redis;
 use Workerman\Timer;
 use app\common\ApiException;
 use app\common\Logger;
 use app\common\RedisKeys;
+use app\modules\system\tenant\TenantContext;
+use app\modules\system\i18n\BizErrors;
 
 // 代理压测服务，对齐 NestJS proxy_stress.service.ts
 //
@@ -40,29 +41,35 @@ class ProxyStressService
         return self::PRESET_TARGETS;
     }
 
-    // ========== 任务列表（SCAN task hash，仅 running）==========
+    // ========== 任务列表（本租户任务索引，仅 running）==========
 
     public static function listTasks(): array
     {
         $tasks = [];
-        $prefix = RedisKeys::PROXY_STRESS_TASK_PREFIX;
-        $cursor = '0';
-        do {
-            [$cursor, $batch] = Redis::scan($cursor, ['match' => $prefix . '*', 'count' => 100]);
-            foreach ($batch ?: [] as $key) {
-                $data = Redis::hGetAll($key);
-                if (($data['status'] ?? '') !== 'running') {
+        $tenantId = ProxyTenant::id();
+        $indexKey = RedisKeys::proxyStressTenantTasks($tenantId);
+        $taskIds = Redis::sMembers($indexKey);
+        $stale = [];
+        foreach (array_chunk($taskIds, 500) as $ids) {
+            $rows = Redis::pipeline(function ($pipe) use ($ids) {
+                foreach ($ids as $id) { $pipe->hGetAll(RedisKeys::proxyStressTask($id)); }
+            });
+            foreach ($ids as $i => $taskId) {
+                $data = $rows[$i];
+                if (($data['status'] ?? '') !== 'running' || (int) ($data['tenantId'] ?? 0) !== $tenantId) {
+                    $stale[] = $taskId;
                     continue;
                 }
                 $tasks[] = [
-                    'taskId' => substr($key, strlen($prefix)),
+                    'taskId' => $taskId,
                     'status' => $data['status'],
                     'createdAt' => (int) ($data['createdAt'] ?? 0),
                     'proxyId' => (int) ($data['proxyId'] ?? 0),
                     'mode' => $data['mode'] ?? '',
                 ];
             }
-        } while ((string) $cursor !== '0');
+        }
+        if ($stale) { Redis::sRem($indexKey, ...$stale); }
         usort($tasks, fn ($a, $b) => $b['createdAt'] <=> $a['createdAt']);
         return $tasks;
     }
@@ -72,6 +79,9 @@ class ProxyStressService
     public static function startTask(array $req): array
     {
         self::validateAndClamp($req);
+        $proxy = ProxyTenant::requireOwned('biz_proxy', $req['proxyId']);
+        $tenantId = ProxyTenant::id();
+        $indexKey = RedisKeys::proxyStressTenantTasks($tenantId);
 
         // 原子并发限制
         $active = Redis::incr(RedisKeys::PROXY_STRESS_ACTIVE_COUNT);
@@ -81,34 +91,33 @@ class ProxyStressService
         }
         Redis::expire(RedisKeys::PROXY_STRESS_ACTIVE_COUNT, RedisKeys::TTL_PROXY_STRESS_ACTIVE);
 
-        $proxy = Db::table('biz_proxy')->where('id', $req['proxyId'])->first(['id', 'name', 'url']);
-        if (!$proxy) {
-            Redis::decr(RedisKeys::PROXY_STRESS_ACTIVE_COUNT);
-            throw new ApiException("代理 {$req['proxyId']} 不存在", 400);
-        }
-
         $taskId = bin2hex(random_bytes(16));
         $ticket = bin2hex(random_bytes(16));
         $taskKey = RedisKeys::proxyStressTask($taskId);
         Redis::hMSet($taskKey, [
             'status' => 'running',
             'ticket' => $ticket,
+            'tenantId' => (string) $tenantId,
             'createdAt' => (string) (int) (microtime(true) * 1000),
             'proxyId' => (string) $req['proxyId'],
             'mode' => $req['mode'],
         ]);
         Redis::expire($taskKey, RedisKeys::TTL_PROXY_STRESS_TASK);
+        Redis::sAdd($indexKey, $taskId);
+        Redis::expire($indexKey, RedisKeys::TTL_PROXY_STRESS_TASK);
         Redis::del(RedisKeys::proxyStressProgress($taskId));
         Redis::del(RedisKeys::proxyStressStop($taskId));
 
         // 一次性定时器后台执行（HTTP 立即返回）
-        Timer::add(0.01, function () use ($taskId, $proxy, $req) {
-            try {
-                self::runStressTest($taskId, $proxy, $req);
-            } catch (\Throwable $e) {
-                Logger::error('proxy-stress', "任务 {$taskId} 异常: {$e->getMessage()}\n" . $e->getTraceAsString());
-                self::finishTask($taskId, 'error', null, $e->getMessage());
-            }
+        Timer::add(0.01, function () use ($taskId, $proxy, $req, $tenantId) {
+            TenantContext::runWithTenant($tenantId, function () use ($taskId, $proxy, $req) {
+                try {
+                    self::runStressTest($taskId, $proxy, $req);
+                } catch (\Throwable $e) {
+                    Logger::error('proxy-stress', "任务 {$taskId} 异常: {$e->getMessage()}\n" . $e->getTraceAsString());
+                    self::finishTask($taskId, 'error', null, $e->getMessage());
+                }
+            });
         }, [], false);
 
         return ['taskId' => $taskId, 'ticket' => $ticket];
@@ -117,7 +126,11 @@ class ProxyStressService
     // POST /proxy/stress-test/stop/{taskId}：写停止标志位（幂等）
     public static function stopTask(string $taskId): ?string
     {
-        $status = Redis::hGet(RedisKeys::proxyStressTask($taskId), 'status');
+        $task = Redis::hGetAll(RedisKeys::proxyStressTask($taskId));
+        if (!$task || (int) ($task['tenantId'] ?? 0) !== ProxyTenant::id()) {
+            throw BizErrors::bizError('NOT_FOUND');
+        }
+        $status = $task['status'];
         if (!$status || $status !== 'running') {
             return null;
         }
@@ -681,6 +694,9 @@ class ProxyStressService
         $key = RedisKeys::proxyStressProgress($taskId);
         Redis::rPush($key, json_encode($snap, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         Redis::expire($key, RedisKeys::TTL_PROXY_STRESS_TASK);
+        Redis::expire(RedisKeys::proxyStressTask($taskId), RedisKeys::TTL_PROXY_STRESS_TASK);
+        Redis::expire(RedisKeys::proxyStressTenantTasks(ProxyTenant::id()), RedisKeys::TTL_PROXY_STRESS_TASK);
+        Redis::expire(RedisKeys::PROXY_STRESS_ACTIVE_COUNT, RedisKeys::TTL_PROXY_STRESS_ACTIVE);
     }
 
     private static function finishTask(string $taskId, string $status, ?array $result, ?string $error): void
@@ -699,6 +715,7 @@ class ProxyStressService
         $terminal = ['type' => $status];
         $terminal['data'] = $result ?? ['error' => $error];
         self::pushProgress($taskId, $terminal);
+        Redis::sRem(RedisKeys::proxyStressTenantTasks(ProxyTenant::id()), $taskId);
         Redis::decr(RedisKeys::PROXY_STRESS_ACTIVE_COUNT);
     }
 

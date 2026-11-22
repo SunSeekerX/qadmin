@@ -18,7 +18,8 @@ class UserService {
                    const std::string& status, long deptId, const std::string& dataScopeSql, long roleId, bool reverse,
                    long skip, long take);
   // 用户详情（含 dept/posts/roles + postIds/roleIds），one/authRole 用
-  Json::Value userAllInfo(const drogon::HttpRequestPtr& req, long userId);
+  Json::Value userAllInfo(const drogon::HttpRequestPtr& req, long userId,
+                          const std::string& dataScopeSql = "", bool self = false);
   // 全部角色（下拉用）
   Json::Value listAllRoles(const drogon::HttpRequestPtr& req);
 
@@ -31,9 +32,8 @@ class UserService {
                 const std::string& userName);
   // 个人中心：更新自己的信息（仅更新 body 中出现的 biz 字段，对齐 NestJS 部分更新语义）
   void updateProfile(const drogon::HttpRequestPtr& req, const Json::Value& body, long userId);
-  // 个人中心：改自己的密码（按 userName 查用户校验旧密码，对齐 NestJS updateSelfPwd）
-  void updateSelfPwd(const drogon::HttpRequestPtr& req, const std::string& oldPassword, const std::string& newPassword,
-                     const std::string& userName);
+  // 个人中心：按认证用户 ID 校验旧密码并清理既有会话。
+  void updateSelfPwd(const drogon::HttpRequestPtr& req, const std::string& oldPassword, const std::string& newPassword);
   void updateAuthRole(const drogon::HttpRequestPtr& req, long userId, const std::vector<long>& roleIds,
                       const std::string& userName);
   void changeStatus(const drogon::HttpRequestPtr& req, long userId, const std::string& status,

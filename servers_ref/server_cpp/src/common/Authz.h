@@ -86,7 +86,7 @@ inline void checkRole(const drogon::HttpRequestPtr& req, const std::string& role
 }
 
 // ===== 数据权限（字节级复刻 interceptors.ts setDataScope）=====
-// 返回追加到 WHERE 的片段（含外层括号），空串=不追加过滤（全部数据 / admin 走 fail-closed 自引用）
+// 返回追加到 WHERE 的片段（含外层括号），空串=全部数据或管理员。
 // 别名白名单校验防注入；roles 缓存缺失 → 401
 inline std::string dataScope(const drogon::HttpRequestPtr& req, const std::string& deptAlias,
                              const std::string& userAlias, const std::string& lang) {
@@ -102,10 +102,11 @@ inline std::string dataScope(const drogon::HttpRequestPtr& req, const std::strin
   Json::Reader reader;
   if (!reader.parse(*rolesRaw, roles) || !roles.isArray()) roles = Json::Value(Json::arrayValue);
 
-  // admin 角色：跳过循环（最终走 fail-closed 自引用，对齐 NestJS 现状）
+  // 管理员不受数据范围限制；租户边界由各查询独立限制。
   bool isAdmin = false;
   for (const auto& role : roles)
     if (role["roleKey"].asString() == "admin") isAdmin = true;
+  if (isAdmin) return "";
 
   std::string sqlString;
   if (!isAdmin) {
@@ -134,7 +135,7 @@ inline std::string dataScope(const drogon::HttpRequestPtr& req, const std::strin
       }
     }
   }
-  // fail-closed：非 admin 无任何规则（及 admin 跳过循环后）只能看自己（对齐 NestJS）
+  // 非管理员无规则时只能看自己。
   if (sqlString.empty()) sqlString = " OR " + userAlias + ".user_id = " + std::to_string(userId);
   return "(" + sqlString.substr(4) + ")";
 }

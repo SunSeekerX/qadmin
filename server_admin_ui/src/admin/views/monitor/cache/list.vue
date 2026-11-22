@@ -8,7 +8,7 @@
             <span style="vertical-align: middle">缓存列表</span>
             <el-button style="float: right" type="info" icon="Refresh" @click="refreshCacheNames()">刷新</el-button>
           </template>
-          <el-table
+          <VirtualTable
             ref="nameTableRef"
             v-loading="loading"
             :data="cacheNames"
@@ -16,27 +16,27 @@
             highlight-current-row
             @row-click="getCacheKeys"
             style="width: 100%"
-           class="max-w-[736px]">
-            <el-table-column label="序号" width="60" type="index"></el-table-column>
+          >
+            <VirtualTableColumn label="序号" width="60" type="index"></VirtualTableColumn>
 
-            <el-table-column
+            <VirtualTableColumn
               label="缓存名称"
               align="center"
               prop="cacheName"
               :show-overflow-tooltip="true"
               :formatter="nameFormatter"
-            ></el-table-column>
+            ></VirtualTableColumn>
 
-            <el-table-column label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
-            <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
-            <el-table-column label="操作" align="center" class-name="small-padding fixed-width" min-width="160">
+            <VirtualTableColumn label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
+            <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js -->
+            <VirtualTableColumn label="操作" align="left" class-name="small-padding fixed-width table-action-cell" min-width="160">
               <template #default="scope">
-                <div @click="onNameActionClick($event, scope.row)">
-                  <button v-if="hasPermiOr(['monitor:cache:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="clearName"><el-icon><Delete /></el-icon><span>删除</span></button>
+                <div class="table-action-row" @click="onNameActionClick($event, scope.row)">
+                  <button v-if="hasPermiOr(['monitor:cache:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="clearName"><el-icon><Delete /></el-icon><span>删除</span></button>
                 </div>
               </template>
-            </el-table-column>
-          </el-table>
+            </VirtualTableColumn>
+          </VirtualTable>
         </el-card>
       </el-col>
 
@@ -47,7 +47,7 @@
             <span style="vertical-align: middle">键名列表</span>
             <el-button style="float: right" type="info" icon="Refresh" @click="refreshCacheKeys()">刷新</el-button>
           </template>
-          <el-table
+          <VirtualTable
             ref="keyTableRef"
             v-loading="subLoading"
             :data="cacheKeys"
@@ -55,19 +55,19 @@
             highlight-current-row
             @row-click="handleCacheValue"
             style="width: 100%"
-           class="max-w-[464px]">
-            <el-table-column label="序号" width="60" type="index"></el-table-column>
-            <el-table-column label="缓存键名" align="center" :show-overflow-tooltip="true" :formatter="keyFormatter">
-            </el-table-column>
-            <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
-            <el-table-column label="操作" align="center" class-name="small-padding fixed-width" min-width="160">
+          >
+            <VirtualTableColumn label="序号" width="60" type="index"></VirtualTableColumn>
+            <VirtualTableColumn label="缓存键名" align="center" :show-overflow-tooltip="true" :formatter="keyFormatter">
+            </VirtualTableColumn>
+            <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js -->
+            <VirtualTableColumn label="操作" align="left" class-name="small-padding fixed-width table-action-cell" min-width="160">
               <template #default="scope">
-                <div @click="onKeyActionClick($event, scope.row)">
-                  <button v-if="hasPermiOr(['monitor:cache:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="clearKey"><el-icon><Delete /></el-icon><span>删除</span></button>
+                <div class="table-action-row" @click="onKeyActionClick($event, scope.row)">
+                  <button v-if="hasPermiOr(['monitor:cache:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="clearKey"><el-icon><Delete /></el-icon><span>删除</span></button>
                 </div>
               </template>
-            </el-table-column>
-          </el-table>
+            </VirtualTableColumn>
+          </VirtualTable>
         </el-card>
       </el-col>
 
@@ -104,16 +104,18 @@
 </template>
 
 <script setup name="CacheList">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import * as cache from '@/admin/libs/http_api.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import useAppStore from '@/admin/store/modules/app.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
 import * as modal from '@/admin/libs/modal.js'
 
 const appStore = useAppStore()
 
-// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 // 两张表无 tooltip / 二次确认（清理缓存原本就无二次确认），故不挂 TablePopperHost
 const { btn } = useTablePopper(computed(() => appStore.size))

@@ -1,12 +1,13 @@
 <template>
   <div class="app-container">
     <!-- 搜索栏 -->
-    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
+    <div class="table-toolbar">
+    <el-form :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="租户名" prop="name">
-        <el-input v-model="queryParams.name" placeholder="请输入租户名" clearable style="width: calc(200px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
+        <el-input v-model="queryParams.name" placeholder="请输入租户名" clearable class="field-w-40" @keyup.enter="handleQuery" />
       </el-form-item>
       <el-form-item label="状态" prop="status">
-        <el-select v-model="queryParams.status" placeholder="租户状态" clearable style="width: calc(200px * var(--admin-field-scale))">
+        <el-select v-model="queryParams.status" placeholder="租户状态" clearable class="field-w-40">
           <el-option label="正常" value="0" />
           <el-option label="停用" value="1" />
         </el-select>
@@ -22,39 +23,11 @@
       <el-col :span="1.5">
         <el-button type="primary" plain icon="Plus" @click="handleAdd" v-if="hasPermiOr(['system:tenant:add'])">新增</el-button>
       </el-col>
-      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+      <right-toolbar @queryTable="getList"></right-toolbar>
     </el-row>
+    </div>
 
     <!-- 表格 -->
-    <el-table ref="tableRef" v-loading="loading" :data="tenantList" :max-height="tableMaxHeight">
-      <el-table-column label="租户编号" align="center" prop="tenantId" width="100" />
-      <el-table-column width="160" label="租户名" align="center" prop="name" :show-overflow-tooltip="true" />
-      <el-table-column width="150" label="联系人" align="center" prop="contactName" />
-      <el-table-column width="130" label="联系手机" align="center" prop="contactMobile" />
-      <el-table-column width="180" label="绑定域名" align="center" prop="website" :show-overflow-tooltip="true" />
-      <el-table-column label="账号数量" align="center" prop="accountCount" width="90" />
-      <el-table-column label="过期时间" align="center" prop="expireTime" width="210">
-        <template #default="scope">
-          <span>{{ formatDate(scope.row.expireTime) }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" align="center" width="90">
-        <template #default="scope">
-          <span :class="tag({ type: scope.row.status === '0' ? 'success' : 'danger' })">
-            {{ scope.row.status === '0' ? '正常' : '停用' }}
-          </span>
-        </template>
-      </el-table-column>
-      <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
-        <template #default="scope">
-          <div @click="onActionClick($event, scope.row)">
-            <button v-if="(scope.row.tenantId !== 0) && hasPermiOr(['system:tenant:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
-            <button v-if="(scope.row.tenantId !== 0) && hasPermiOr(['system:tenant:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
-          </div>
-        </template>
-      </el-table-column>
-    </el-table>
-
     <pagination
       v-show="total > 0"
       :total="total"
@@ -63,6 +36,35 @@
       storage-key="system:tenant"
       @pagination="getList"
     />
+    <VirtualTable ref="tableRef" v-loading="loading" :data="tenantList" :height="tableMaxHeight">
+      <VirtualTableColumn label="租户编号" align="center" prop="tenantId" width="100" />
+      <VirtualTableColumn width="160" label="租户名" align="center" prop="name" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="150" label="联系人" align="center" prop="contactName" />
+      <VirtualTableColumn width="130" label="联系手机" align="center" prop="contactMobile" />
+      <VirtualTableColumn width="180" label="绑定域名" align="center" prop="website" :show-overflow-tooltip="true" />
+      <VirtualTableColumn label="账号数量" align="center" prop="accountCount" width="90" />
+      <VirtualTableColumn label="过期时间" align="center" prop="expireTime" width="210">
+        <template #default="scope">
+          <span>{{ formatDate(scope.row.expireTime) }}</span>
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn label="状态" align="center" width="90">
+        <template #default="scope">
+          <span :class="tag({ type: scope.row.status === '0' ? 'success' : 'danger' })">
+            {{ scope.row.status === '0' ? '正常' : '停用' }}
+          </span>
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn width="200" label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'">
+        <template #default="scope">
+          <div class="table-action-row" @click="onActionClick($event, scope.row)">
+            <button v-if="(scope.row.tenantId !== 0) && hasPermiOr(['system:tenant:edit'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="(scope.row.tenantId !== 0) && hasPermiOr(['system:tenant:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+          </div>
+        </template>
+      </VirtualTableColumn>
+    </VirtualTable>
+
 
     <!-- 新增/编辑弹窗 -->
     <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '600px'" append-to-body>
@@ -71,7 +73,7 @@
           <el-input v-model="form.name" placeholder="请输入租户名" />
         </el-form-item>
         <el-form-item label="套餐" prop="packageId">
-          <el-select v-model="form.packageId" placeholder="请选择套餐" class="w-full">
+          <el-select v-model="form.packageId" filterable placeholder="搜索并选择套餐" class="w-full">
             <el-option v-for="item in packageOptions" :key="item.packageId" :label="item.name" :value="item.packageId" />
           </el-select>
         </el-form-item>
@@ -122,6 +124,8 @@
 </template>
 
 <script setup name="Tenant">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { listTenant, getTenant, addTenant, updateTenant, delTenant } from '@/admin/libs/http_api.js'
@@ -130,8 +134,8 @@ import * as pagePref from '@/admin/libs/page_pref.js'
 import * as modal from '@/admin/libs/modal.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { formatDate } from '@/shared/libs/lib.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
 
 const { proxy } = getCurrentInstance()
 
@@ -140,7 +144,7 @@ const tableMaxHeight = useTableMaxHeight(tableRef)
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 const { btn, tag, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
@@ -161,7 +165,6 @@ const tenantList = ref([])
 const packageOptions = ref([])
 const open = ref(false)
 const loading = ref(true)
-const showSearch = ref(true)
 const total = ref(0)
 const title = ref('')
 
@@ -188,7 +191,7 @@ const getList = async () => {
   const response = await listTenant(queryParams.value)
   loading.value = false
   if (!response) return
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetConfirm()
   tenantList.value = response.data.rows
   total.value = response.data.total

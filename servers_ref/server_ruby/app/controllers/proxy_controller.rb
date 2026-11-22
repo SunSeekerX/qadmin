@@ -217,6 +217,7 @@ class ProxyController < ApplicationController
   # GET proxy/:id/context-stats —— per-context 运行态统计
   # Ruby 不承载流量、无 L1 内存路由表/滑动窗口，返回空 stats（仅 workerId），运行态统计记 knownGap
   def context_stats
+    ProxyPoolService.find_by_id(params[:id].to_i)
     render_data({ 'workerId' => "ruby-#{ProxyPoolService.shard_id}", 'stats' => [] })
   end
 

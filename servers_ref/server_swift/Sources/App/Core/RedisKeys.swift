@@ -4,6 +4,8 @@ import Foundation
 // 全 qadmin: 前缀、snake_case 段名。任何一处与 NestJS 不一致都会导致共库时登录态互不可见。
 // 禁止在 service 中硬编码 key 字符串，新增 key 必须先在此注册。
 enum RedisKeys {
+    // Shared Go/Nest/Rust/Swift dirty hours, lease, version, retries and alert state.
+    static func frontendPerformance(_ suffix: String) -> String { "qadmin:monitor:frontend:\(suffix)" }
     // ===== 验证码 =====
     static func captchaImg(_ uuid: String) -> String { "qadmin:captcha:\(uuid)" }
 

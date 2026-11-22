@@ -1,6 +1,9 @@
 # Redis Schema Registry —— 跨后端逐字一致契约，禁止在 service 硬编码 key 字符串
 # 全 qadmin: 前缀 + snake_case 段名，逐字对齐 NestJS sys_redis_keys.ts / PHP RedisKeys.php
 module RedisKeys
+  # dirty/revision persistent; lease60s; alert_round1d; cleanup_round2d;
+  # retry/errors bounded to retained hours; alert_states10000 max with31d TTL.
+  FRONTEND_PREFIX = 'qadmin:monitor:frontend:'.freeze
   module_function
 
   # ========== 验证码 ==========

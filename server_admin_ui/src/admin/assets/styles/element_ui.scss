@@ -35,18 +35,71 @@
   }
 }
 
-// 操作列按钮: flex 布局统一水平/垂直间距, 换行整齐居中
+// 操作列每行最多三个, 后续行从左侧开始, 不继承 EP 按钮相邻外边距。
 .small-padding.fixed-width {
   .cell {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    align-items: center;
-    justify-content: center;
+    text-align: left;
+
+    > div {
+      display: grid;
+      grid-template-columns: repeat(3, max-content);
+      align-items: center;
+      justify-items: start;
+      justify-content: start;
+      gap: calc(4px * var(--admin-density-scale));
+    }
 
     .el-button + .el-button {
       margin-left: 0;
     }
+  }
+}
+
+.table-actions {
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  align-items: center;
+  justify-items: start;
+  justify-content: start;
+  gap: calc(4px * var(--admin-density-scale));
+
+  .el-button + .el-button {
+    margin-left: 0;
+  }
+}
+
+// 行内操作使用轻量按钮, 颜色表达动作, 不用成排实心色块抢占内容。
+.small-padding.fixed-width .cell .el-button,
+.table-actions .el-button,
+.table-action-cell .el-button {
+  --el-button-bg-color: transparent;
+  --el-button-border-color: transparent;
+  --el-button-text-color: var(--el-text-color-regular);
+  --el-button-hover-bg-color: var(--el-fill-color-light);
+  --el-button-hover-border-color: transparent;
+  --el-button-active-bg-color: var(--el-fill-color);
+  --el-button-active-border-color: transparent;
+  min-height: var(--el-component-size);
+  height: auto;
+  padding: calc(4px * var(--admin-density-scale));
+
+  &.el-button--small {
+    min-height: var(--el-component-size-small);
+  }
+
+  &.el-button--large {
+    min-height: var(--el-component-size-large);
+  }
+
+  @each $type in (primary, success, warning, danger, info) {
+    &.el-button--#{$type} {
+      --el-button-text-color: var(--el-color-#{$type});
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--el-color-primary);
+    outline-offset: 1px;
   }
 }
 
@@ -109,9 +162,10 @@
 // el-tabs 全局美化 — pill 风格，跟随主题 token
 // 只作用于默认 type 的 tabs，排除 card / border-card 变体
 [data-admin-theme] {
+  .el-tabs { --el-tabs-header-height: var(--admin-tab-height); }
   .el-tabs--top:not(.el-tabs--card):not(.el-tabs--border-card) {
     .el-tabs__header {
-      margin-bottom: 16px;
+      margin-bottom: var(--admin-tab-padding-x);
       border-bottom: none;
     }
 
@@ -126,16 +180,16 @@
     .el-tabs__nav {
       display: flex;
       gap: 4px;
-      padding: 3px;
+      padding: var(--admin-tab-nav-padding);
       background: var(--t-bg-surface-alt);
       border-radius: var(--t-radius-md, 6px);
       border: none;
     }
 
     .el-tabs__item {
-      height: 32px;
-      line-height: 32px;
-      padding: 0 14px;
+      height: var(--admin-tab-height);
+      line-height: var(--admin-tab-height);
+      padding: 0 var(--admin-tab-padding-x);
       border-radius: var(--t-radius, 4px);
       border: none;
       font-size: var(--admin-font-base);

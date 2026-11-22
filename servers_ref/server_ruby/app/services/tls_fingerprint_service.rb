@@ -19,12 +19,12 @@ class TlsFingerprintService
     # ========== CRUD ==========
 
     def find_all
-      BizTlsFingerprintProfile.order(sort: :asc, id: :asc).map { |p| profile_row(p) }
+      readable_profiles.order(sort: :asc, id: :asc).map { |p| profile_row(p) }
     end
 
     def find_by_id(id)
-      row = BizTlsFingerprintProfile.where(id: id).first
-      row ? profile_row(row) : nil
+      row = readable_profiles.where(id: id).first || raise(BizError.call('NOT_FOUND'))
+      profile_row(row)
     end
 
     # 创建（isBuiltin=0/status=1/sort=0 固定）。对齐 NestJS create
@@ -45,6 +45,7 @@ class TlsFingerprintService
 
     # 更新（partial：仅非 nil 字段）。对齐 NestJS update
     def update(id, dto)
+      raise BizError.call('NOT_FOUND') unless BizTlsFingerprintProfile.where(id: id).exists?
       attrs = { update_time: Time.now.utc }
       attrs[:name] = dto['name'] unless dto['name'].nil?
       attrs[:description] = dto['description'] unless dto['description'].nil?
@@ -63,7 +64,8 @@ class TlsFingerprintService
 
     # 删除。对齐 NestJS remove（配置不存在抛错）
     def remove(id)
-      raise ApiException.new('配置不存在') unless BizTlsFingerprintProfile.where(id: id).exists?
+      profile = BizTlsFingerprintProfile.where(id: id).first || raise(BizError.call('NOT_FOUND'))
+      raise ApiException.new('内置配置不可删除') if profile.is_builtin == 1
 
       BizTlsFingerprintProfile.where(id: id).delete_all
       notify_changed
@@ -104,6 +106,13 @@ class TlsFingerprintService
 
     private
 
+    def readable_profiles
+      query = BizTlsFingerprintProfile.unscoped
+      return query unless TenantContext.enabled? && !TenantContext.ignore?
+
+      query.where('tenant_id = ? OR (tenant_id = 0 AND is_builtin = 1)', BizTlsFingerprintProfile.current_tenant_id)
+    end
+
     # 发布配置变更：INCR version + PUBLISH changed（承载流量后端据此重建 TLS 缓存）。对齐 NestJS notifyChanged
     def notify_changed
       version = redis.incr(ProxyRedisKeys::TLS_FP_VERSION)
@@ -116,10 +125,10 @@ class TlsFingerprintService
 
       profile =
         if profile_id.to_i == -1
-          enabled = BizTlsFingerprintProfile.where(status: 1).to_a
+          enabled = readable_profiles.where(status: 1).to_a
           enabled.empty? ? nil : enabled.sample
         else
-          BizTlsFingerprintProfile.where(id: profile_id.to_i).first
+          readable_profiles.where(id: profile_id.to_i).first || raise(BizError.call('NOT_FOUND'))
         end
       return {} if profile.nil?
 
@@ -149,7 +158,7 @@ class TlsFingerprintService
 
     def profile_row(p)
       {
-        'id' => p.id, 'name' => p.name, 'description' => p.description,
+        'id' => p.id, 'tenantId' => p.tenant_id, 'name' => p.name, 'description' => p.description,
         'ciphers' => p.ciphers, 'ecdhCurve' => p.ecdh_curve, 'sigalgs' => p.sigalgs,
         'alpnProtocols' => parse_json(p.alpn_protocols),
         'minVersion' => p.min_version, 'maxVersion' => p.max_version,

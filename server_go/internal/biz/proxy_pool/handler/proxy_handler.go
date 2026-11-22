@@ -15,9 +15,11 @@ import (
 	"gorm.io/gorm"
 
 	"server_go/internal/base/middleware"
+	"server_go/internal/base/tenant"
 	proxymodel "server_go/internal/biz/proxy_pool/model"
 	proxyrediskey "server_go/internal/biz/proxy_pool/rediskey"
 	svc "server_go/internal/biz/proxy_pool/service"
+	"server_go/pkg/i18n"
 	rds "server_go/pkg/redis"
 	"server_go/pkg/response"
 	"server_go/pkg/types"
@@ -41,6 +43,18 @@ func NewProxyHandler(poolSvc *svc.ProxyPoolService, healthSvc *svc.ProxyHealthSe
 		StressSvc:     stressSvc,
 		StressTaskMgr: svc.NewStressTaskManager(stressSvc),
 	}
+}
+
+func (h *ProxyHandler) pool(c *gin.Context) *svc.ProxyPoolService {
+	return h.PoolSvc.ForTenant(tenant.TenantFilter(c))
+}
+
+func proxyFailure(c *gin.Context, err error, message string) {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		response.FailBiz(c, middleware.GetLang(c), i18n.Biz("NOT_FOUND", nil))
+		return
+	}
+	response.Fail(c, message)
 }
 
 // RegisterPublicRoutes 注册无需认证的路由（SSE 流）
@@ -126,7 +140,7 @@ func (h *ProxyHandler) RegisterRoutes(auth *gin.RouterGroup) {
 
 // Init GET /proxy/init
 func (h *ProxyHandler) Init(c *gin.Context) {
-	data, err := h.PoolSvc.GetInitData(h.HealthSvc)
+	data, err := h.pool(c).GetInitData(h.HealthSvc)
 	if err != nil {
 		response.Fail(c, "获取初始化数据失败")
 		return
@@ -143,7 +157,7 @@ func (h *ProxyHandler) List(c *gin.Context) {
 		response.ValidationFailed(c, "参数错误")
 		return
 	}
-	list, total, err := h.PoolSvc.List(req)
+	list, total, err := h.pool(c).List(req)
 	if err != nil {
 		response.Fail(c, "查询失败")
 		return
@@ -158,9 +172,9 @@ func (h *ProxyHandler) GetByID(c *gin.Context) {
 		response.ValidationFailed(c, "参数错误")
 		return
 	}
-	p, err := h.PoolSvc.GetByID(id)
+	p, err := h.pool(c).GetByID(id)
 	if err != nil {
-		response.Ok(c, nil)
+		proxyFailure(c, err, "查询失败")
 		return
 	}
 	response.Ok(c, p)
@@ -190,8 +204,8 @@ func (h *ProxyHandler) Create(c *gin.Context) {
 	if sanitized := svc.SanitizeTransportConfig(req.TransportConfig); sanitized != nil {
 		p.TransportConfig = sanitized
 	}
-	if err := h.PoolSvc.Create(p); err != nil {
-		response.Fail(c, "创建失败")
+	if err := h.pool(c).Create(p); err != nil {
+		proxyFailure(c, err, "创建失败")
 		return
 	}
 	response.Created(c, map[string]interface{}{"id": p.ID, "message": "创建成功"})
@@ -210,7 +224,7 @@ func (h *ProxyHandler) BatchCreate(c *gin.Context) {
 		items = append(items, proxymodel.ProxyPool{Name: item.Name, URL: item.URL})
 	}
 
-	created, failed, createdIDs, errors := h.PoolSvc.BatchCreate(items)
+	created, failed, createdIDs, errors := h.pool(c).BatchCreate(items)
 	msg := svc.FormatMessage("已创建 %d 个代理", created)
 	if failed > 0 {
 		msg = svc.FormatMessage("已创建 %d 个，失败 %d 个", created, failed)
@@ -241,8 +255,8 @@ func (h *ProxyHandler) Update(c *gin.Context) {
 	if raw, ok := updates["transport_config"].(types.JSONMap); ok {
 		updates["transport_config"] = svc.SanitizeTransportConfig(raw)
 	}
-	if err := h.PoolSvc.Update(id, updates); err != nil {
-		response.Fail(c, "更新失败")
+	if err := h.pool(c).Update(id, updates); err != nil {
+		proxyFailure(c, err, "更新失败")
 		return
 	}
 	response.Ok(c, map[string]interface{}{"message": "更新成功"})
@@ -255,8 +269,8 @@ func (h *ProxyHandler) Delete(c *gin.Context) {
 		response.ValidationFailed(c, "参数错误")
 		return
 	}
-	if err := h.PoolSvc.Delete(id); err != nil {
-		response.Fail(c, "删除失败")
+	if err := h.pool(c).Delete(id); err != nil {
+		proxyFailure(c, err, "删除失败")
 		return
 	}
 	response.Ok(c, map[string]interface{}{"message": "删除成功"})
@@ -278,8 +292,8 @@ func (h *ProxyHandler) BatchDelete(c *gin.Context) {
 		response.ValidationFailed(c, "参数错误")
 		return
 	}
-	if err := h.PoolSvc.BatchDelete(ids); err != nil {
-		response.Fail(c, "批量删除失败")
+	if err := h.pool(c).BatchDelete(ids); err != nil {
+		proxyFailure(c, err, "批量删除失败")
 		return
 	}
 	response.Ok(c, map[string]interface{}{"message": svc.FormatMessage("已删除 %d 个代理", len(ids))})
@@ -294,9 +308,9 @@ func (h *ProxyHandler) CheckProxy(c *gin.Context) {
 		response.ValidationFailed(c, "参数错误")
 		return
 	}
-	result, err := h.HealthSvc.CheckProxyByID(id)
+	result, err := h.HealthSvc.ForTenant(tenant.TenantFilter(c)).CheckProxyByID(id)
 	if err != nil {
-		response.Fail(c, err.Error())
+		proxyFailure(c, err, "健康检查失败")
 		return
 	}
 	response.Ok(c, result)
@@ -304,7 +318,7 @@ func (h *ProxyHandler) CheckProxy(c *gin.Context) {
 
 // CheckAllProxies POST /proxy/health-check/all
 func (h *ProxyHandler) CheckAllProxies(c *gin.Context) {
-	started, err := h.HealthSvc.TryManualCheckAll()
+	started, err := h.HealthSvc.ForTenant(tenant.TenantFilter(c)).TryManualCheckAll()
 	if err != nil {
 		response.Fail(c, "健康检查失败")
 		return
@@ -335,7 +349,7 @@ func (h *ProxyHandler) BatchCheckURLs(c *gin.Context) {
 		urls = req.URLs[:100]
 	}
 
-	results := h.HealthSvc.BatchCheckURLs(urls)
+	results := h.HealthSvc.ForTenant(tenant.TenantFilter(c)).BatchCheckURLs(urls)
 	response.Ok(c, map[string]interface{}{
 		"results":   results,
 		"truncated": truncated,
@@ -351,9 +365,9 @@ func (h *ProxyHandler) QualityCheck(c *gin.Context) {
 		response.ValidationFailed(c, "参数错误")
 		return
 	}
-	result, err := h.HealthSvc.QualityCheck(id)
+	result, err := h.HealthSvc.ForTenant(tenant.TenantFilter(c)).QualityCheck(id)
 	if err != nil {
-		response.Fail(c, err.Error())
+		proxyFailure(c, err, "质量检查失败")
 		return
 	}
 	response.Ok(c, result)
@@ -366,9 +380,9 @@ func (h *ProxyHandler) GetHealthHistory(c *gin.Context) {
 		response.ValidationFailed(c, "参数错误")
 		return
 	}
-	entries, err := h.HealthSvc.GetHealthHistory(id)
+	entries, err := h.HealthSvc.ForTenant(tenant.TenantFilter(c)).GetHealthHistory(id)
 	if err != nil {
-		response.Fail(c, "获取历史失败")
+		proxyFailure(c, err, "获取历史失败")
 		return
 	}
 	response.Ok(c, entries)
@@ -381,8 +395,8 @@ func (h *ProxyHandler) ClearHealthHistory(c *gin.Context) {
 		response.ValidationFailed(c, "参数错误")
 		return
 	}
-	if err := h.HealthSvc.ClearHealthHistory(id); err != nil {
-		response.Fail(c, "清除失败")
+	if err := h.HealthSvc.ForTenant(tenant.TenantFilter(c)).ClearHealthHistory(id); err != nil {
+		proxyFailure(c, err, "清除失败")
 		return
 	}
 	response.Ok(c, map[string]interface{}{"message": "已清除"})
@@ -392,7 +406,7 @@ func (h *ProxyHandler) ClearHealthHistory(c *gin.Context) {
 
 // ListGroups GET /proxy/group/list
 func (h *ProxyHandler) ListGroups(c *gin.Context) {
-	list, err := h.PoolSvc.ListGroups()
+	list, err := h.pool(c).ListGroups()
 	if err != nil {
 		response.Fail(c, "查询失败")
 		return
@@ -417,8 +431,8 @@ func (h *ProxyHandler) CreateGroup(c *gin.Context) {
 	if sanitized := svc.SanitizeTransportConfig(req.TransportConfig); sanitized != nil {
 		g.TransportConfig = sanitized
 	}
-	if err := h.PoolSvc.CreateGroup(g); err != nil {
-		response.Fail(c, "创建失败")
+	if err := h.pool(c).CreateGroup(g); err != nil {
+		proxyFailure(c, err, "创建失败")
 		return
 	}
 	response.Created(c, map[string]interface{}{"id": g.ID, "message": "创建成功"})
@@ -440,8 +454,8 @@ func (h *ProxyHandler) UpdateGroup(c *gin.Context) {
 	if raw, ok := updates["transport_config"].(types.JSONMap); ok {
 		updates["transport_config"] = svc.SanitizeTransportConfig(raw)
 	}
-	if err := h.PoolSvc.UpdateGroup(id, updates); err != nil {
-		response.Fail(c, "更新失败")
+	if err := h.pool(c).UpdateGroup(id, updates); err != nil {
+		proxyFailure(c, err, "更新失败")
 		return
 	}
 	response.Ok(c, map[string]interface{}{"message": "更新成功"})
@@ -454,8 +468,8 @@ func (h *ProxyHandler) DeleteGroup(c *gin.Context) {
 		response.ValidationFailed(c, "参数错误")
 		return
 	}
-	if err := h.PoolSvc.DeleteGroup(id); err != nil {
-		response.Fail(c, "删除失败")
+	if err := h.pool(c).DeleteGroup(id); err != nil {
+		proxyFailure(c, err, "删除失败")
 		return
 	}
 	response.Ok(c, map[string]interface{}{"message": "删除成功"})
@@ -470,9 +484,9 @@ func (h *ProxyHandler) GetProxyGroups(c *gin.Context) {
 		response.ValidationFailed(c, "参数错误")
 		return
 	}
-	groupIDs, err := h.PoolSvc.GetProxyGroupIDs(id)
+	groupIDs, err := h.pool(c).GetProxyGroupIDs(id)
 	if err != nil {
-		response.Fail(c, "查询失败")
+		proxyFailure(c, err, "查询失败")
 		return
 	}
 	if groupIDs == nil {
@@ -493,8 +507,8 @@ func (h *ProxyHandler) SetProxyGroups(c *gin.Context) {
 		response.ValidationFailed(c, "参数错误")
 		return
 	}
-	if err := h.PoolSvc.SetProxyGroups(id, req.GroupIDs); err != nil {
-		response.Fail(c, "设置失败")
+	if err := h.pool(c).SetProxyGroups(id, req.GroupIDs); err != nil {
+		proxyFailure(c, err, "设置失败")
 		return
 	}
 	response.Ok(c, map[string]interface{}{"message": "设置成功"})
@@ -507,9 +521,9 @@ func (h *ProxyHandler) BatchGetProxyGroups(c *gin.Context) {
 		response.ValidationFailed(c, "参数错误")
 		return
 	}
-	result, err := h.PoolSvc.BatchGetProxyGroups(req.ProxyIDs)
+	result, err := h.pool(c).BatchGetProxyGroups(req.ProxyIDs)
 	if err != nil {
-		response.Fail(c, "查询失败")
+		proxyFailure(c, err, "查询失败")
 		return
 	}
 	response.Ok(c, result)
@@ -519,7 +533,7 @@ func (h *ProxyHandler) BatchGetProxyGroups(c *gin.Context) {
 
 // GetHealthCheckConfig GET /proxy/config/health-check
 func (h *ProxyHandler) GetHealthCheckConfig(c *gin.Context) {
-	cfg, err := h.PoolSvc.GetHealthCheckConfig()
+	cfg, err := h.pool(c).GetHealthCheckConfig()
 	if err != nil {
 		response.Fail(c, "获取配置失败")
 		return
@@ -534,7 +548,7 @@ func (h *ProxyHandler) UpdateHealthCheckConfig(c *gin.Context) {
 		response.ValidationFailed(c, "参数错误")
 		return
 	}
-	cfg, err := h.PoolSvc.UpdateHealthCheckConfig(req)
+	cfg, err := h.pool(c).UpdateHealthCheckConfig(req)
 	if err != nil {
 		response.Fail(c, "更新配置失败")
 		return
@@ -586,7 +600,7 @@ func (h *ProxyHandler) GetRouteStats(c *gin.Context) {
 		response.Fail(c, "运行态服务未初始化")
 		return
 	}
-	response.Ok(c, h.RuntimeSvc.GetRouteStats())
+	response.Ok(c, h.RuntimeSvc.GetRouteStats(tenant.TenantFilter(c)))
 }
 
 // GetContextStats GET /proxy/:id/context-stats
@@ -602,7 +616,7 @@ func (h *ProxyHandler) GetContextStats(c *gin.Context) {
 	}
 	response.Ok(c, map[string]interface{}{
 		"workerId": h.RuntimeSvc.GetWorkerID(),
-		"stats":    h.RuntimeSvc.GetProxyContextStats(id),
+		"stats":    h.RuntimeSvc.GetProxyContextStats(id, tenant.TenantFilter(c)),
 	})
 }
 
@@ -628,7 +642,7 @@ func (h *ProxyHandler) StatsDashboard(c *gin.Context) {
 			response.FailStatus(c, 503, 503, "ClickHouse 统计服务不可用")
 		}
 	}()
-	data, err := h.StatsCH.QueryDashboard(timeRange)
+	data, err := h.StatsCH.ForTenant(tenant.TenantFilter(c)).QueryDashboard(timeRange)
 	if err != nil {
 		response.FailStatus(c, 503, 503, "ClickHouse 统计服务不可用")
 		return
@@ -669,7 +683,7 @@ func (h *ProxyHandler) StatsSwitchLogs(c *gin.Context) {
 		pageNum = 1
 	}
 	offset := (pageNum - 1) * pageSize
-	data, err := h.StatsCH.QuerySwitchLogs(proxyID, switchSource, contextKey, pageSize, offset)
+	data, err := h.StatsCH.ForTenant(tenant.TenantFilter(c)).QuerySwitchLogs(proxyID, switchSource, contextKey, pageSize, offset)
 	if err != nil {
 		response.FailStatus(c, 503, 503, "ClickHouse 统计服务不可用")
 		return
@@ -689,7 +703,7 @@ func (h *ProxyHandler) LatencyTrend(c *gin.Context) {
 	}
 	timeRange := c.DefaultQuery("timeRange", "1h")
 	contextKey := c.Query("contextKey")
-	data, err := h.StatsCH.QueryLatencyTrend(id, timeRange, contextKey)
+	data, err := h.StatsCH.ForTenant(tenant.TenantFilter(c)).QueryLatencyTrend(id, timeRange, contextKey)
 	if err != nil {
 		response.FailStatus(c, 503, 503, "ClickHouse 统计服务不可用")
 		return
@@ -708,7 +722,7 @@ func (h *ProxyHandler) ContextHistory(c *gin.Context) {
 		return
 	}
 	timeRange := c.DefaultQuery("timeRange", "1h")
-	data, err := h.StatsCH.QueryContextHistory(id, timeRange)
+	data, err := h.StatsCH.ForTenant(tenant.TenantFilter(c)).QueryContextHistory(id, timeRange)
 	if err != nil {
 		response.FailStatus(c, 503, 503, "ClickHouse 统计服务不可用")
 		return
@@ -721,7 +735,7 @@ func (h *ProxyHandler) ContextHistory(c *gin.Context) {
 // ListTlsProfiles GET /proxy/tls-profiles/list
 func (h *ProxyHandler) ListTlsProfiles(c *gin.Context) {
 	var profiles []proxymodel.TlsFingerprintProfile
-	if err := h.PoolSvc.DB.Order("sort ASC, id ASC").Find(&profiles).Error; err != nil {
+	if err := h.pool(c).ProfileQuery().Order("sort ASC, id ASC").Find(&profiles).Error; err != nil {
 		response.Fail(c, "查询失败: "+err.Error())
 		return
 	}
@@ -736,12 +750,8 @@ func (h *ProxyHandler) GetTlsProfile(c *gin.Context) {
 		return
 	}
 	var profile proxymodel.TlsFingerprintProfile
-	if err := h.PoolSvc.DB.Where("id = ?", id).First(&profile).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			response.Ok(c, nil)
-			return
-		}
-		response.Fail(c, "查询失败: "+err.Error())
+	if err := h.pool(c).ProfileQuery().Where("id = ?", id).First(&profile).Error; err != nil {
+		proxyFailure(c, err, "查询失败")
 		return
 	}
 	response.Ok(c, profile)
@@ -760,12 +770,13 @@ func (h *ProxyHandler) CreateTlsProfile(c *gin.Context) {
 	}
 	now := time.Now()
 	profile.ID = 0
+	profile.TenantID = h.pool(c).TenantID()
 	profile.IsBuiltin = 0
 	profile.Status = 1
 	ft := types.FlexTime{now}
 	profile.CreateTime = &ft
 	profile.UpdateTime = &ft
-	if err := h.PoolSvc.DB.Select("name", "description", "ciphers", "ecdh_curve", "sigalgs", "alpn_protocols", "min_version", "max_version", "is_builtin", "status", "sort", "create_time", "update_time").Create(&profile).Error; err != nil {
+	if err := h.pool(c).DB.Select("tenant_id", "name", "description", "ciphers", "ecdh_curve", "sigalgs", "alpn_protocols", "min_version", "max_version", "is_builtin", "status", "sort", "create_time", "update_time").Create(&profile).Error; err != nil {
 		response.Fail(c, "创建失败: "+err.Error())
 		return
 	}
@@ -785,11 +796,18 @@ func (h *ProxyHandler) UpdateTlsProfile(c *gin.Context) {
 		response.Fail(c, "参数校验失败")
 		return
 	}
+	var existing proxymodel.TlsFingerprintProfile
+	if err := h.pool(c).Query().First(&existing, id).Error; err != nil {
+		proxyFailure(c, err, "查询失败")
+		return
+	}
 	updates := camelToSnakeMap(req)
 	updates["update_time"] = time.Now()
 	delete(updates, "id")
 	delete(updates, "is_builtin")
 	delete(updates, "create_time")
+	delete(updates, "tenant_id")
+	delete(updates, "tenantId")
 	// JSON 列必须序列化为字符串（GORM raw map Updates 不会自动序列化）
 	for _, jsonCol := range []string{"alpn_protocols", "cipher_suites", "supported_versions", "extensions", "cert_compression_algos", "key_shares", "signature_algorithms", "supported_groups"} {
 		if v, ok := updates[jsonCol]; ok && v != nil {
@@ -797,7 +815,7 @@ func (h *ProxyHandler) UpdateTlsProfile(c *gin.Context) {
 			updates[jsonCol] = string(b)
 		}
 	}
-	if err := h.PoolSvc.DB.Model(&proxymodel.TlsFingerprintProfile{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+	if err := h.pool(c).Query().Model(&proxymodel.TlsFingerprintProfile{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 		response.Fail(c, "更新失败: "+err.Error())
 		return
 	}
@@ -813,19 +831,15 @@ func (h *ProxyHandler) DeleteTlsProfile(c *gin.Context) {
 		return
 	}
 	var profile proxymodel.TlsFingerprintProfile
-	if err := h.PoolSvc.DB.Where("id = ?", id).First(&profile).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			response.Fail(c, "配置不存在")
-			return
-		}
-		response.Fail(c, "查询失败: "+err.Error())
+	if err := h.pool(c).Query().Where("id = ?", id).First(&profile).Error; err != nil {
+		proxyFailure(c, err, "查询失败")
 		return
 	}
 	if profile.IsBuiltin == 1 {
 		response.Fail(c, "内置配置不可删除")
 		return
 	}
-	if err := h.PoolSvc.DB.Delete(&proxymodel.TlsFingerprintProfile{}, id).Error; err != nil {
+	if err := h.pool(c).Query().Delete(&proxymodel.TlsFingerprintProfile{}, id).Error; err != nil {
 		response.Fail(c, "删除失败: "+err.Error())
 		return
 	}
@@ -869,12 +883,8 @@ func (h *ProxyHandler) TestTlsProfile(c *gin.Context) {
 
 	if req.ProfileID != nil && *req.ProfileID > 0 {
 		var profile proxymodel.TlsFingerprintProfile
-		if err := h.PoolSvc.DB.Where("id = ?", *req.ProfileID).First(&profile).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				response.Fail(c, "TLS 指纹配置不存在")
-				return
-			}
-			response.Fail(c, "查询失败: "+err.Error())
+		if err := h.pool(c).ProfileQuery().Where("id = ?", *req.ProfileID).First(&profile).Error; err != nil {
+			proxyFailure(c, err, "查询失败")
 			return
 		}
 		if profile.MinVersion != nil {
@@ -940,9 +950,9 @@ func (h *ProxyHandler) StressTestStart(c *gin.Context) {
 		response.Fail(c, "proxyId 必填")
 		return
 	}
-	taskID, ticket, err := h.StressTaskMgr.StartTask(req)
+	taskID, ticket, err := h.StressTaskMgr.StartTask(c.Request.Context(), h.pool(c).TenantID(), req)
 	if err != nil {
-		response.Fail(c, err.Error())
+		proxyFailure(c, err, err.Error())
 		return
 	}
 	response.Ok(c, map[string]interface{}{"taskId": taskID, "ticket": ticket})
@@ -957,8 +967,8 @@ func (h *ProxyHandler) StressTestStream(c *gin.Context) {
 // StressTestStop POST /proxy/stress-test/stop/:taskId — 停止压测任务
 func (h *ProxyHandler) StressTestStop(c *gin.Context) {
 	taskID := c.Param("taskId")
-	if err := h.StressTaskMgr.StopTask(taskID); err != nil {
-		response.Fail(c, err.Error())
+	if err := h.StressTaskMgr.StopTask(h.pool(c).TenantID(), taskID); err != nil {
+		proxyFailure(c, err, err.Error())
 		return
 	}
 	response.Ok(c, map[string]interface{}{"message": "已停止"})
@@ -971,7 +981,7 @@ func (h *ProxyHandler) StressTestTargets(c *gin.Context) {
 
 // StressTestTasks GET /proxy/stress-test/tasks — 获取运行中的压测任务列表
 func (h *ProxyHandler) StressTestTasks(c *gin.Context) {
-	response.Ok(c, h.StressTaskMgr.ListRunningTasks())
+	response.Ok(c, h.StressTaskMgr.ListRunningTasks(h.pool(c).TenantID()))
 }
 
 // ========== 传输层配置 ==========
@@ -980,7 +990,7 @@ func (h *ProxyHandler) StressTestTasks(c *gin.Context) {
 // 对齐 NestJS: 从 biz_proxy_config 读取，config_key='transport'
 func (h *ProxyHandler) GetTransportConfig(c *gin.Context) {
 	var config proxymodel.ProxyConfig
-	if err := h.PoolSvc.DB.Where("config_key = ?", "transport").First(&config).Error; err != nil {
+	if err := h.pool(c).ConfigQuery().Where("config_key = ?", "transport").First(&config).Error; err != nil {
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			response.Fail(c, "查询失败: "+err.Error())
 			return
@@ -1003,11 +1013,15 @@ func (h *ProxyHandler) UpdateTransportConfig(c *gin.Context) {
 		response.Fail(c, "参数校验失败")
 		return
 	}
+	if err := h.pool(c).ValidateTransportConfig(req); err != nil {
+		proxyFailure(c, err, "传输配置无效")
+		return
+	}
 	var config proxymodel.ProxyConfig
 	now := time.Now().UTC()
-	if err := h.PoolSvc.DB.Where("config_key = ?", "transport").First(&config).Error; err == nil {
+	if err := h.pool(c).ConfigQuery().Where("config_key = ?", "transport").First(&config).Error; err == nil {
 		sanitized := svc.SanitizeTransportConfig(req)
-		if err := h.PoolSvc.DB.Model(&proxymodel.ProxyConfig{}).Where("id = ?", config.ID).
+		if err := h.pool(c).ConfigQuery().Model(&proxymodel.ProxyConfig{}).Where("id = ?", config.ID).
 			Updates(map[string]interface{}{
 				"config_json": sanitized,
 				"update_time": now,
@@ -1016,6 +1030,10 @@ func (h *ProxyHandler) UpdateTransportConfig(c *gin.Context) {
 			return
 		}
 	} else {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			response.Fail(c, "查询失败")
+			return
+		}
 		sanitized := svc.SanitizeTransportConfig(req)
 		row := &proxymodel.ProxyConfig{
 			ConfigKey:   "transport",
@@ -1025,13 +1043,14 @@ func (h *ProxyHandler) UpdateTransportConfig(c *gin.Context) {
 		}
 		row.CreateTime = types.FlexTime{now}
 		row.UpdateTime = types.FlexTime{now}
-		if err := h.PoolSvc.DB.Create(row).Error; err != nil {
+		row.TenantID = h.pool(c).TenantID()
+		if err := h.pool(c).DB.Create(row).Error; err != nil {
 			response.Fail(c, "更新失败")
 			return
 		}
 	}
 	if h.RuntimeSvc != nil {
-		h.RuntimeSvc.ReloadTransportConfig(svc.SanitizeTransportConfig(req))
+		h.RuntimeSvc.ReloadTransportConfig(h.pool(c).TenantID(), svc.SanitizeTransportConfig(req))
 	}
 	response.Ok(c, map[string]interface{}{"message": "更新成功"})
 }

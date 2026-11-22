@@ -88,6 +88,9 @@ char **redis_smembers(const char *key, int *count);
 // *count 写元素总数（field+value 个数，偶数）；每项与数组本身均需 free；空 Hash 返回 NULL 且 *count=0
 char **redis_hgetall(const char *key, int *count);
 
+// Pipeline HGETALL for a known owner index. Free each row with redis_free_array, then free the outer array.
+char ***redis_hgetall_batch(const char *const *keys, int count, int *field_counts);
+
 // 释放 redis_scan_keys / redis_hgetall 返回的字符串数组
 void redis_free_array(char **arr, int count);
 

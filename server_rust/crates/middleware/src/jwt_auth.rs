@@ -45,7 +45,14 @@ pub async fn jwt_auth_middleware(
 
   // Admin 认证链路
   let token = extract_bearer_token(&req)?;
+  let user = validate_session(&state, token).await?;
+  if let Some(identity)=req.extensions().get::<qadmin_core::auth::RequestIdentity>(){identity.0.store(user.user_id,std::sync::atomic::Ordering::Relaxed);}
+  req.extensions_mut().insert(user);
+  Ok(next.run(req).await)
+}
 
+// HTTP 与 WebSocket 共用相同的状态化会话校验；推送前重验可撤销既有连接。
+pub async fn validate_session(state: &AppState, token: &str) -> Result<CurrentUser, AppError> {
   // 解码 JWT
   let key = jsonwebtoken::DecodingKey::from_secret(state.config.jwt.secret.as_bytes());
   let validation = jsonwebtoken::Validation::default();
@@ -101,12 +108,10 @@ pub async fn jwt_auth_middleware(
     return Err(AppError::Unauthorized("租户信息已变更，请重新登录".into()));
   }
 
-  // 注入 CurrentUser
-  req.extensions_mut().insert(CurrentUser {
+  Ok(CurrentUser {
     user_id: claims.user_id,
     tenant_id: claims.tenant_id,
-  });
-  Ok(next.run(req).await)
+  })
 }
 
 // 提取 Bearer token

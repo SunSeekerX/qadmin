@@ -2,7 +2,6 @@
 
 namespace app\biz\proxy_pool;
 
-use support\Db;
 use support\Redis;
 use app\common\ApiException;
 use app\common\RedisKeys;
@@ -13,7 +12,7 @@ use app\common\RedisKeys;
 class TlsFingerprintService
 {
     private const COLS = [
-        'create_time', 'update_time', 'create_by', 'update_by', 'remark', 'id', 'name', 'description',
+        'tenant_id', 'create_time', 'update_time', 'create_by', 'update_by', 'remark', 'id', 'name', 'description',
         'ciphers', 'ecdh_curve', 'sigalgs', 'alpn_protocols', 'min_version', 'max_version', 'enable_grease',
         'cipher_suites_raw', 'curves_raw', 'point_formats', 'signature_algs_raw', 'supported_versions',
         'key_share_groups', 'psk_modes', 'extensions', 'is_builtin', 'status', 'sort',
@@ -22,21 +21,21 @@ class TlsFingerprintService
     // GET /proxy/tls-profiles/list
     public static function findAll(): array
     {
-        $rows = Db::table('biz_tls_fingerprint_profile')->orderBy('sort', 'asc')->orderBy('id', 'asc')->get(self::COLS)->all();
+        $rows = ProxyTenant::table('biz_tls_fingerprint_profile', true)->orderBy('sort', 'asc')->orderBy('id', 'asc')->get(self::COLS)->all();
         return array_map([self::class, 'mapProfile'], $rows);
     }
 
     // GET /proxy/tls-profiles/{id}
     public static function findById(int $id): ?array
     {
-        $row = Db::table('biz_tls_fingerprint_profile')->where('id', $id)->first(self::COLS);
-        return $row ? self::mapProfile($row) : null;
+        return self::mapProfile(ProxyTenant::requireOwned('biz_tls_fingerprint_profile', $id, true));
     }
 
     public static function create(array $dto): array
     {
         $now = gmdate('Y-m-d H:i:s');
-        $id = (int) Db::table('biz_tls_fingerprint_profile')->insertGetId([
+        $id = (int) ProxyTenant::table('biz_tls_fingerprint_profile')->insertGetId([
+            'tenant_id' => ProxyTenant::id(),
             'name' => $dto['name'],
             'description' => $dto['description'] ?? null,
             'ciphers' => $dto['ciphers'] ?? null,
@@ -60,9 +59,7 @@ class TlsFingerprintService
 
     public static function update(int $id, array $dto): array
     {
-        if (!Db::table('biz_tls_fingerprint_profile')->where('id', $id)->exists()) {
-            throw new ApiException("配置 {$id} 不存在", 404);
-        }
+        ProxyTenant::requireOwned('biz_tls_fingerprint_profile', $id);
         $update = ['update_time' => gmdate('Y-m-d H:i:s')];
         $colMap = [
             'name' => 'name', 'description' => 'description', 'ciphers' => 'ciphers',
@@ -82,18 +79,16 @@ class TlsFingerprintService
         if (array_key_exists('sort', $dto)) {
             $update['sort'] = (int) $dto['sort'];
         }
-        Db::table('biz_tls_fingerprint_profile')->where('id', $id)->update($update);
+        ProxyTenant::table('biz_tls_fingerprint_profile')->where('id', $id)->update($update);
         self::notifyChanged();
         return ['message' => '更新成功'];
     }
 
     public static function remove(int $id): array
     {
-        $row = Db::table('biz_tls_fingerprint_profile')->where('id', $id)->first(['id', 'is_builtin']);
-        if (!$row) {
-            throw new ApiException('配置不存在', 404);
-        }
-        Db::table('biz_tls_fingerprint_profile')->where('id', $id)->delete();
+        $row = ProxyTenant::requireOwned('biz_tls_fingerprint_profile', $id);
+        if ((int) $row->is_builtin === 1) { throw new ApiException('内置配置不可删除'); }
+        ProxyTenant::table('biz_tls_fingerprint_profile')->where('id', $id)->delete();
         self::notifyChanged();
         return ['message' => '删除成功'];
     }
@@ -104,9 +99,8 @@ class TlsFingerprintService
     public static function testProfile(string $host, int $port, ?int $profileId): array
     {
         $profile = null;
-        if ($profileId) {
-            $row = Db::table('biz_tls_fingerprint_profile')->where('id', $profileId)->first(['ciphers', 'min_version', 'max_version']);
-            $profile = $row ?: null;
+        if ($profileId !== null && $profileId > 0) {
+            $profile = ProxyTenant::requireOwned('biz_tls_fingerprint_profile', $profileId, true);
         }
 
         $sslOpts = [
@@ -159,6 +153,7 @@ class TlsFingerprintService
             'updateBy' => $row->update_by,
             'remark' => $row->remark,
             'id' => (int) $row->id,
+            'tenantId' => (int) $row->tenant_id,
             'name' => $row->name,
             'description' => $row->description,
             'ciphers' => $row->ciphers,

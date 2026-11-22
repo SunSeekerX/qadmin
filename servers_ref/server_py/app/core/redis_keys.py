@@ -1,4 +1,14 @@
 # Redis Schema Registry — 逐字对齐 NestJS sys_redis_keys.ts（全 qadmin: 前缀、snake_case 段名）
+class FrontendKeys:
+    dirty='qadmin:monitor:frontend:dirty'
+    revision='qadmin:monitor:frontend:revision'
+    lease='qadmin:monitor:frontend:lease'
+    alert_round='qadmin:monitor:frontend:alert_round'
+    cleanup_round='qadmin:monitor:frontend:cleanup_round'
+    retry='qadmin:monitor:frontend:retry'
+    rollup_errors='qadmin:monitor:frontend:rollup_errors'
+    alert_states='qadmin:monitor:frontend:alert_states'
+
 # 与 Nest/Go/Rust/Kotlin 共用同一 Redis，key 结构必须逐字一致，否则鉴权/在线/缓存互不识别
 # [人工决策-2026-06-28 19:17:54] 原"裸前缀 admin:/sys:/captcha:"口径与 NestJS 代码不符，统一改为 qadmin: 全前缀对齐真值源
 
@@ -179,6 +189,10 @@ class ProxyPoolKeys:
         return f"qadmin:proxy:stats:{proxy_id}:{ctx}"
 
     @staticmethod
+    def stats_keys(proxy_id: int) -> str:
+        return f"qadmin:proxy:stats_keys:{proxy_id}"
+
+    @staticmethod
     def health_history(proxy_id: int) -> str:
         return f"qadmin:proxy:health_history:{proxy_id}"
 
@@ -206,6 +220,10 @@ class ProxyStressKeys:
     @staticmethod
     def task(task_id: str) -> str:
         return f"qadmin:proxy:stress:task:{task_id}"
+
+    @staticmethod
+    def tenant_tasks(tenant_id: int) -> str:
+        return f"qadmin:proxy:stress:tenant:{tenant_id}:tasks"
 
     @staticmethod
     def progress_channel(task_id: str) -> str:

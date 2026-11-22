@@ -4,6 +4,7 @@
 import asyncio
 
 from app.core.config import settings
+from app.core import tenant_context
 from app.core.redis_keys import RELEASE_LOCK_LUA, ProxyPoolKeys
 from app.db.session import SessionFactory
 from app.infra.redis import redis
@@ -20,21 +21,23 @@ _task: asyncio.Task | None = None
 
 
 async def _run_once() -> None:
+    with tenant_context.ignore():
+        await _run_all_tenants_once()
+
+
+async def _run_all_tenants_once() -> None:
     now = utc_now()
     # 偶数分钟触发（近似 NestJS 每 2 分钟）
     if now.minute % 2 != 0:
         return
     async with SessionFactory() as session:
-        config = await proxy_health.get_config(session)
-        if not config.get("cronEnabled"):
-            return
         # leader election：唯一 token，TTL 覆盖检查耗时
         token = f"{WORKER_ID}:{now.timestamp()}"
         acquired = await redis.set(ProxyPoolKeys.health_check_lock, token, px=120_000, nx=True)
         if not acquired:
             return
         try:
-            await proxy_health._check_all(session)
+            await proxy_health._check_all(session, cron=True)
             await session.commit()
         finally:
             await redis.eval(RELEASE_LOCK_LUA, 1, ProxyPoolKeys.health_check_lock, token)

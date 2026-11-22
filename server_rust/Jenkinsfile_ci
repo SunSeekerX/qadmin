@@ -1,0 +1,34 @@
+pipeline {
+    agent any
+    tools { nodejs 'v24' }
+    options {
+        disableConcurrentBuilds()
+        timestamps()
+        timeout(time: 180, unit: 'MINUTES')
+    }
+    stages {
+        stage('确定本次构建') {
+            steps {
+                script {
+                    env.GIT_COMMIT = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
+                    env.MANUAL_DEPLOY = 'false'
+                    currentBuild.description = (env.MANUAL_DEPLOY == 'true' ? '手动发布 | ' : '仅验证 | ') + env.GIT_COMMIT.take(12)
+                }
+            }
+        }
+        stage('验证或复用当前提交') {
+            steps {
+                sh 'node server_data/dev_tools/ci_artifact.mjs ensure server_rust .ci_verified ci_artifacts'
+            }
+        }
+    }
+    post {
+        success {
+            archiveArtifacts artifacts: 'ci_artifacts/ci_manifest.json,ci_artifacts/release.tar.gz,ci_artifacts/SHA256SUMS', fingerprint: true
+            echo '验证制品已保存；只有手动启动的发布任务会部署。'
+        }
+        always {
+            archiveArtifacts artifacts: ".agent_tmp/ci_server_rust_${env.BUILD_NUMBER}/logs/**", allowEmptyArchive: true, defaultExcludes: false
+        }
+    }
+}

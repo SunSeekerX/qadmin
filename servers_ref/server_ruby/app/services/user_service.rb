@@ -69,7 +69,6 @@ class UserService
              begin_time: nil, end_time: nil, role_id: nil, reverse: false,
              data_scope_sql: nil, offset: 0, limit: 0)
       q = SysUser.where('sys_user.del_flag' => '0')
-                 .joins("INNER JOIN sys_user AS u2 ON sys_user.create_by = u2.user_name")
       q = TenantContext.scope(q, column: 'sys_user.tenant_id')
       q = q.where('sys_user.user_name LIKE ?', "%#{user_name}%") if user_name && !user_name.empty?
       q = q.where('sys_user.phonenumber LIKE ?', "%#{phonenumber}%") if phonenumber && !phonenumber.empty?
@@ -99,9 +98,12 @@ class UserService
     end
 
     # 通过 id 查全量信息（dept/posts/roles），程序 join
-    def user_all_info(user_id)
-      user = TenantContext.scope(SysUser.where(user_id: user_id)).first
-      return nil if user.nil?
+    def user_all_info(user_id, data_scope_sql: nil)
+      query = TenantContext.scope(SysUser.where(user_id: user_id, del_flag: '0'))
+      if data_scope_sql
+        query = query.joins('LEFT JOIN sys_dept ON sys_dept.dept_id = sys_user.dept_dept_id').where(data_scope_sql)
+      end
+      user = query.select('sys_user.*').first || raise(BizError.call('NOT_FOUND'))
 
       build_full_user(user)
     end
@@ -222,12 +224,12 @@ class UserService
       return if row.empty?
 
       row[:update_time] = Time.now.utc
-      TenantContext.scope(SysUser.where(user_id: user_id)).update_all(row)
+      SysUser.where(user_id: user_id).update_all(row)
     end
 
-    # 更新本人密码：校验旧密码 -> bcrypt 重置 -> 置版本号 2 强制重登。对齐 NestJS updateSelfPwd
-    def update_self_pwd(user_name, old_password, new_password)
-      user = find_one_by_user_name_state(user_name)
+    # 更新本人密码：按可信 userId 校验旧密码，修改后撤销全部旧会话。
+    def update_self_pwd(user_id, old_password, new_password)
+      user = SysUser.where(user_id: user_id, del_flag: '0').first
       raise ApiException.new('用户不存在') if user.nil?
       raise ApiException.new('旧密码错误') unless AuthService.bcrypt_check(old_password, user.password)
 
@@ -368,10 +370,9 @@ class UserService
       raise ApiException.new('超级管理员角色不允许通过该接口分配') if admin
     end
 
-    # 版本号存在(在线)才置 2，强制重登
+    # 每次改密复用统一失效逻辑，连续修改也撤销所有旧会话。
     def bump_version(user_id)
-      r = RedisConn.conn
-      r.set(RedisKeys.admin_version(user_id), 2) if r.get(RedisKeys.admin_version(user_id))
+      SessionCache.clear(user_id)
     end
 
     # 批量插入用户关联表（固定 user_id + 列字面量；值占位符防注入）

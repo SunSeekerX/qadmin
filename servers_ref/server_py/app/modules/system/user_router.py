@@ -12,6 +12,7 @@ from app.common.deps import get_current_user, repeat_submit, require_perm
 from app.common.excel import build_xlsx, parse_xlsx, xlsx_response
 from app.common.oper_log import oper_log
 from app.core.config import settings
+from app.core import tenant_context
 from app.core.redis_keys import AdminKeys
 from app.core.response import ApiException, ok, ok_data, ok_page
 from app.db.session import get_db
@@ -61,11 +62,11 @@ def _parse_page_sizes(config_value: str) -> list[int] | None:
     return None
 
 
-# 分页查询用户列表（params 日期范围走括号查询参数）；data_scope 依赖按角色数据范围过滤(dept/user2 别名)
+# 分页查询用户列表（params 日期范围走括号查询参数）；data_scope 按目标用户过滤(dept/sys_user 别名)
 @router.get("/system/user/list", dependencies=[Depends(require_perm("system:user:query"))])
 async def list_user(
     db: AsyncSession = Depends(get_db),
-    scope_sql: str = Depends(data_scope("dept", "user2")),
+    scope_sql: str = Depends(data_scope("dept", "sys_user")),
     pageNum: Optional[int] = None,
     pageSize: Optional[int] = None,
     userName: Optional[str] = None,
@@ -97,7 +98,8 @@ async def get_post_and_role(db: AsyncSession = Depends(get_db)):
 # 当前用户资料（含 postGroup/roleGroup 顿号拼接）
 @router.get("/system/user/profile")
 async def profile(user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    data = await user_service.user_all_info(db, user["userId"])
+    with tenant_context.ignore():
+        data = await user_service.user_all_info(db, user["userId"])
     post_group = "、".join(item["postName"] for item in data["posts"]) if data else ""
     role_group = "、".join(item["roleName"] for item in data["roles"]) if data else ""
     return ok({"user": data, "postGroup": post_group, "roleGroup": role_group})
@@ -117,8 +119,7 @@ async def update_self_pwd(
     user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    username = await _oper_name(user)
-    await user_service.update_self_pwd(db, username, body.oldPassword, body.newPassword)
+    await user_service.update_self_pwd(db, user["userId"], body.oldPassword, body.newPassword)
     return ok()
 
 
@@ -168,7 +169,7 @@ async def update_pagination_pref(body: UpdatePaginationPrefDto, user: dict = Dep
 @router.post("/system/user/export", dependencies=[Depends(require_perm("system:user:export")), Depends(oper_log("用户管理", "6")), Depends(repeat_submit())])
 async def export(
     db: AsyncSession = Depends(get_db),
-    scope_sql: str = Depends(data_scope("dept", "user2")),
+    scope_sql: str = Depends(data_scope("dept", "sys_user")),
     userName: Optional[str] = Form(None),
     phonenumber: Optional[str] = Form(None),
     status: Optional[str] = Form(None),
@@ -245,12 +246,12 @@ async def update_auth_role(
 
 # 通过 id 查询用户详情（+ posts/roles + postIds/roleIds + 下拉 posts/roles）
 @router.get("/system/user/{userId}", dependencies=[Depends(require_perm("system:user:query"))])
-async def one(userId: int, db: AsyncSession = Depends(get_db)):
+async def one(userId: int, db: AsyncSession = Depends(get_db), scope_sql: str = Depends(data_scope("dept", "sys_user"))):
     from app.modules.system import post_service
 
     posts, _ = await post_service.list_post(db, {})
     roles = await user_service.list_all_roles(db)
-    user = await user_service.user_all_info(db, userId)
+    user = await user_service.user_all_info(db, userId, scope_sql)
     return ok({
         "user": user,
         "postIds": user["postIds"] if user else [],

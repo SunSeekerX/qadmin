@@ -148,6 +148,11 @@ pub fn admin_throttle(ip: &str) -> String {
 
 // 前缀（无尾冒号）：builder + 缓存监控目录共用
 pub const SYS_CONFIG_PREFIX: &str = concatcp!(SYS_PREFIX, "config");
+
+// Go 内存配置的固定频道和单个保存锁,与 Go/Nest 共用;不存储请求正文.
+pub const GO_MEMORY_CONFIG_CHANNEL: &str = "qadmin:monitor:go_memory:config_updated";
+pub const GO_MEMORY_CONFIG_LOCK: &str = "qadmin:monitor:go_memory:config_lock";
+pub const GO_MEMORY_CONFIG_LOCK_TTL_MS: i64 = 30_000;
 pub const SYS_DICT_PREFIX: &str = concatcp!(SYS_PREFIX, "dict");
 
 // 跨后端契约：与 NestJS SysKeys.config 逐字一致
@@ -256,3 +261,9 @@ pub fn cron_tracker_lock(name: &str) -> String {
 
 // ========== Job locks ==========
 // 固定内置任务锁已统一为 cron_tracker_lock(name)（对齐 NestJS trackWithLock）；旧 qadmin:lock:job:* 命名空间已废弃
+
+pub const API_ACCESS_CONFIG_CHANNEL:&str="qadmin:monitor:api_access:config_updated";
+// Shared Go/Nest/Rust performance dirty-hour, commit and alert coordination.
+pub const FRONTEND_OBSERVABILITY_PREFIX: &str = "qadmin:monitor:frontend:";
+pub fn observability_client_event(hash:&str)->String{format!("qadmin:observability:client_event:{hash}")}
+pub fn observability_client_throttle(ip:&str)->String{format!("qadmin:observability:client_throttle:{ip}")}

@@ -332,11 +332,11 @@ object ProxyErrorClassify {
 
 // 请求日志 ring buffer 条目（短字段名，对齐 NestJS ProxyRequestLogEntry）。t=毫秒时间戳, pid=proxy_id,
 // ctx=context_key, ok=1成功/0失败, ms=latency_ms, et=error_type（ok 时落库写 "ok"）。
-data class ProxyRequestLogEntry(val t: Long, val pid: Int, val ctx: String, val ok: Int, val ms: Int, val et: String)
+data class ProxyRequestLogEntry(val t: Long, val pid: Int, val ctx: String, val ok: Int, val ms: Int, val et: String, val tid: Int)
 
 // 切换日志 buffer 条目（对齐 NestJS ProxySwitchLogEntry，行字段逐字对齐 biz_proxy_switch_log）。
 // eventTime 为 CH DateTime64(3) 墙钟字符串(yyyy-MM-dd HH:mm:ss.SSS, UTC)。
 data class ProxySwitchLogEntry(
     val eventTime: String, val proxyIdFrom: Int, val proxyIdTo: Int, val contextKey: String,
-    val switchSource: String, val channelId: Int, val channelKeyId: Int, val reason: String, val detail: String,
+    val switchSource: String, val channelId: Int, val channelKeyId: Int, val reason: String, val detail: String, val tenantId: Int,
 )

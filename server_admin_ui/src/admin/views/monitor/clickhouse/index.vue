@@ -19,24 +19,24 @@
         共 {{ tables.length }} 张表，磁盘总量 {{ formatSize(tables.reduce((s, t) => s + (t.diskBytes || 0), 0)) }}
       </div>
 
-      <el-table :fit="false" ref="tableRef" :data="filteredTables" v-loading="tableLoading" border @row-click="openDetail"
-        highlight-current-row class="cursor-pointer max-w-[1232px]"
-        :max-height="tableMaxHeight" row-key="tableName"
+      <VirtualTable :fit="false" ref="tableRef" :data="filteredTables" v-loading="tableLoading" border @row-click="openDetail"
+        highlight-current-row class="cursor-pointer"
+        :height="tableMaxHeight" row-key="tableName"
         :default-sort="{ prop: 'tableName', order: 'ascending' }">
-        <el-table-column label="表名" prop="tableName" min-width="280" sortable show-overflow-tooltip />
-        <el-table-column label="引擎" prop="engine" width="180" sortable show-overflow-tooltip />
-        <el-table-column label="行数" width="120" align="right" sortable :sort-method="(a, b) => a.activeRows - b.activeRows">
+        <VirtualTableColumn label="表名" prop="tableName" min-width="280" sortable show-overflow-tooltip />
+        <VirtualTableColumn label="引擎" prop="engine" width="180" sortable show-overflow-tooltip />
+        <VirtualTableColumn label="行数" width="120" align="right" sortable :sort-method="(a, b) => a.activeRows - b.activeRows">
           <template #default="{ row }">{{ formatNum(row.activeRows) }}</template>
-        </el-table-column>
-        <el-table-column label="磁盘大小" width="120" align="right" sortable :sort-method="(a, b) => a.diskBytes - b.diskBytes">
+        </VirtualTableColumn>
+        <VirtualTableColumn label="磁盘大小" width="120" align="right" sortable :sort-method="(a, b) => a.diskBytes - b.diskBytes">
           <template #default="{ row }">{{ formatSize(row.diskBytes) }}</template>
-        </el-table-column>
-        <el-table-column label="分区数" prop="partitionCount" width="90" align="right" sortable  show-overflow-tooltip/>
-        <el-table-column label="排序键" prop="sortingKey" min-width="200" show-overflow-tooltip />
-        <el-table-column label="修改时间" width="210">
+        </VirtualTableColumn>
+        <VirtualTableColumn label="分区数" prop="partitionCount" width="90" align="right" sortable  show-overflow-tooltip/>
+        <VirtualTableColumn label="排序键" prop="sortingKey" min-width="200" show-overflow-tooltip />
+        <VirtualTableColumn label="修改时间" width="210">
           <template #default="{ row }">{{ formatDateTime(row.metadataModificationTime) }}</template>
-        </el-table-column>
-      </el-table>
+        </VirtualTableColumn>
+      </VirtualTable>
 
       <!-- 详情抽屉 -->
       <el-drawer v-model="drawerVisible" :title="currentTable" size="70%" destroy-on-close>
@@ -46,21 +46,21 @@
         <el-tabs v-model="activeTab" @tab-change="onTabChange">
           <el-tab-pane label="列信息" name="columns">
             <el-button class="mb-2" icon="CopyDocument" @click="copyColumns">复制列信息</el-button>
-            <el-table v-loading="columnsLoading" :data="chColumns" class="max-w-[992px]">
-              <el-table-column label="列名" prop="columnName" width="200"  show-overflow-tooltip/>
-              <el-table-column label="类型" prop="columnType" width="220"  show-overflow-tooltip/>
-              <el-table-column label="默认类型" prop="defaultKind" width="100"  show-overflow-tooltip/>
-              <el-table-column label="默认表达式" prop="defaultExpression" min-width="200" show-overflow-tooltip />
-              <el-table-column label="排序键" width="80" align="center">
+            <VirtualTable v-loading="columnsLoading" :data="chColumns" max-height="min(400px, 50dvh)">
+              <VirtualTableColumn label="列名" prop="columnName" width="200"  show-overflow-tooltip/>
+              <VirtualTableColumn label="类型" prop="columnType" width="220"  show-overflow-tooltip/>
+              <VirtualTableColumn label="默认类型" prop="defaultKind" width="100"  show-overflow-tooltip/>
+              <VirtualTableColumn label="默认表达式" prop="defaultExpression" min-width="200" show-overflow-tooltip />
+              <VirtualTableColumn label="排序键" width="80" align="center">
                 <template #default="{ row }">{{ row.isInSortingKey ? 'Y' : '' }}</template>
-              </el-table-column>
-              <el-table-column label="主键" width="80" align="center">
+              </VirtualTableColumn>
+              <VirtualTableColumn label="主键" width="80" align="center">
                 <template #default="{ row }">{{ row.isInPrimaryKey ? 'Y' : '' }}</template>
-              </el-table-column>
-              <el-table-column label="分区键" width="80" align="center">
+              </VirtualTableColumn>
+              <VirtualTableColumn label="分区键" width="80" align="center">
                 <template #default="{ row }">{{ row.isInPartitionKey ? 'Y' : '' }}</template>
-              </el-table-column>
-            </el-table>
+              </VirtualTableColumn>
+            </VirtualTable>
           </el-tab-pane>
 
           <el-tab-pane label="数据" name="data">
@@ -88,25 +88,25 @@
               </el-dropdown>
             </div>
 
-            <el-table ref="dataTableRef" v-loading="dataLoading" :data="tableData.rows" max-height="500"
+            <pagination v-show="tableData.total > 0" :total="tableData.total"
+              v-model:page="dataQuery.pageNum" v-model:limit="dataQuery.pageSize"
+              @pagination="loadData" :auto-scroll="false" storage-key="monitor:clickhouse" />
+            <VirtualTable ref="dataTableRef" v-loading="dataLoading" :data="tableData.rows" max-height="min(500px, 50dvh)"
               style="width: 100%" @sort-change="handleDataSortChange" @row-click="openRowDetail"
               highlight-current-row class="cursor-pointer">
-              <el-table-column type="index" label="#" width="60" align="center"
+              <VirtualTableColumn type="index" label="#" width="60" align="center"
                 :index="(i) => (dataQuery.pageNum - 1) * dataQuery.pageSize + i + 1" />
-              <el-table-column v-for="col in tableData.columns" :key="col" :label="col" :prop="col"
-                min-width="150" sortable="custom" :sort-orders="['descending', 'ascending']">
+              <VirtualTableColumn v-for="col in tableData.columns" :key="col" :label="col" :prop="col"
+                min-width="150" sortable="custom" :sort-orders="['descending', 'ascending', null]">
                 <template #default="{ row }">
                   <span v-if="row[col] === null" class="text-gray-400 italic">NULL</span>
                   <span v-else-if="isJsonOrLong(row[col])" class="text-blue-500 cursor-pointer hover:underline"
                     @click.stop="previewCell(col, row[col])">{{ truncateText(row[col]) }}</span>
                   <span v-else>{{ row[col] }}</span>
                 </template>
-              </el-table-column>
-            </el-table>
+              </VirtualTableColumn>
+            </VirtualTable>
 
-            <pagination v-show="tableData.total > 0" :total="tableData.total"
-              v-model:page="dataQuery.pageNum" v-model:limit="dataQuery.pageSize"
-              @pagination="loadData" :auto-scroll="false" storage-key="monitor:clickhouse" />
           </el-tab-pane>
 
           <el-tab-pane label="建表语句" name="createSql">
@@ -125,17 +125,17 @@
 
         <!-- 行详情 -->
         <el-dialog v-model="rowDetailVisible" title="行详情" :width="isMobile ? '95%' : '650px'" append-to-body>
-          <el-table :data="rowDetailData" max-height="500">
-            <el-table-column label="列名" prop="column" width="200" />
-            <el-table-column label="值" min-width="350">
+          <VirtualTable :data="rowDetailData" max-height="min(500px, 50dvh)">
+            <VirtualTableColumn label="列名" prop="column" width="200" />
+            <VirtualTableColumn label="值" min-width="350">
               <template #default="{ row }">
                 <span v-if="row.value === null" class="text-gray-400 italic">NULL</span>
                 <span v-else-if="isJsonOrLong(row.value)" class="text-blue-500 cursor-pointer hover:underline"
                   @click="previewCell(row.column, row.value)">{{ truncateText(row.value) }}</span>
                 <span v-else>{{ row.value }}</span>
               </template>
-            </el-table-column>
-          </el-table>
+            </VirtualTableColumn>
+          </VirtualTable>
         </el-dialog>
       </el-drawer>
     </template>
@@ -184,8 +184,8 @@
           <span v-if="schemaDiff.unexpectedMvs?.length">&nbsp;| DDL 外的视图: {{ schemaDiff.unexpectedMvs.join(', ') }}</span>
         </div>
 
-        <el-table ref="diffTableRef" :data="schemaDiff.diffs" border row-key="tableName" :max-height="diffTableMaxHeight" class="max-w-[800px]">
-          <el-table-column type="expand">
+        <VirtualTable ref="diffTableRef" :data="schemaDiff.diffs" border row-key="tableName" :max-height="diffTableMaxHeight">
+          <VirtualTableColumn type="expand">
             <template #default="{ row }">
               <div class="p-4" v-if="row.status !== 'ok'">
                 <template v-if="row.missingColumns.length">
@@ -229,44 +229,44 @@
                 结构一致, {{ row.extraColumns.length ? '额外列: ' + row.extraColumns.join(', ') : '无额外列' }}
               </div>
             </template>
-          </el-table-column>
-          <el-table-column label="表名" prop="tableName" min-width="280" show-overflow-tooltip />
+          </VirtualTableColumn>
+          <VirtualTableColumn label="表名" prop="tableName" min-width="280" show-overflow-tooltip />
           <!-- 纯展示标签用 span + tag()：el-tag 渲染出来就是 <span class="el-tag">，class 一致视觉相同、0 组件实例 -->
-          <el-table-column label="状态" width="100" align="center">
+          <VirtualTableColumn label="状态" width="100" align="center">
             <template #default="{ row }">
               <span :class="tag({ type: row.status === 'ok' ? 'success' : row.status === 'missing' ? 'danger' : 'warning' })">
                 {{ row.status === 'ok' ? '一致' : row.status === 'missing' ? '缺失' : '漂移' }}
               </span>
             </template>
-          </el-table-column>
-          <el-table-column label="缺失列" width="80" align="right">
+          </VirtualTableColumn>
+          <VirtualTableColumn label="缺失列" width="80" align="right">
             <template #default="{ row }">{{ row.missingColumns.length || '' }}</template>
-          </el-table-column>
-          <el-table-column label="类型变更" width="80" align="right">
+          </VirtualTableColumn>
+          <VirtualTableColumn label="类型变更" width="80" align="right">
             <template #default="{ row }">{{ row.typeChanges.length || '' }}</template>
-          </el-table-column>
-          <el-table-column label="默认值" width="80" align="right">
+          </VirtualTableColumn>
+          <VirtualTableColumn label="默认值" width="80" align="right">
             <template #default="{ row }">{{ row.defaultChanges?.length || '' }}</template>
-          </el-table-column>
-          <el-table-column label="额外列" width="80" align="right">
+          </VirtualTableColumn>
+          <VirtualTableColumn label="额外列" width="80" align="right">
             <template #default="{ row }">{{ row.extraColumns.length || '' }}</template>
-          </el-table-column>
-        </el-table>
+          </VirtualTableColumn>
+        </VirtualTable>
 
         <!-- 物化视图 diff -->
         <template v-if="schemaDiff.mvDiffs?.length">
           <h4 class="text-sm font-semibold mt-4 mb-2">物化视图</h4>
-          <el-table :data="schemaDiff.mvDiffs" border class="max-w-[816px]">
-            <el-table-column label="视图名" prop="name" min-width="280"  show-overflow-tooltip/>
+          <VirtualTable :data="schemaDiff.mvDiffs" border max-height="min(400px, 50dvh)">
+            <VirtualTableColumn label="视图名" prop="name" min-width="280"  show-overflow-tooltip/>
             <!-- 纯展示标签用 span + tag()，同上 -->
-            <el-table-column label="状态" width="100" align="center">
+            <VirtualTableColumn label="状态" width="100" align="center">
               <template #default="{ row }">
                 <span :class="tag({ type: row.status === 'ok' ? 'success' : row.status === 'missing' ? 'danger' : 'warning' })">
                   {{ row.status === 'ok' ? '一致' : row.status === 'missing' ? '缺失' : '漂移' }}
                 </span>
               </template>
-            </el-table-column>
-            <el-table-column label="差异详情" min-width="400">
+            </VirtualTableColumn>
+            <VirtualTableColumn label="差异详情" min-width="400">
               <template #default="{ row }">
                 <div v-if="row.toTableDiff" class="text-orange-600 text-sm">
                   TO 目标表: 期望 {{ row.toTableDiff.expected }}, 实际 {{ row.toTableDiff.actual }}
@@ -275,8 +275,8 @@
                   SELECT 内容不一致
                 </div>
               </template>
-            </el-table-column>
-          </el-table>
+            </VirtualTableColumn>
+          </VirtualTable>
         </template>
       </template>
 
@@ -287,35 +287,35 @@
           <el-button icon="CopyDocument" @click="copyAllSchema">复制全部 Schema</el-button>
           <el-button @click="ddlSubView = ''">关闭</el-button>
         </div>
-        <el-table :fit="false" ref="snapshotTableRef" :data="schemaSnapshot.tables" border row-key="tableName" :max-height="snapshotTableMaxHeight">
-          <el-table-column type="expand">
+        <VirtualTable :fit="false" ref="snapshotTableRef" :data="schemaSnapshot.tables" border row-key="tableName" :max-height="snapshotTableMaxHeight">
+          <VirtualTableColumn type="expand">
             <template #default="{ row }">
               <div class="p-4">
                 <h4 class="text-sm font-semibold mb-2">列信息 ({{ row.columns.length }} 列)</h4>
-                <el-table :data="row.columns" border class="mb-4 max-w-[752px]">
-                  <el-table-column label="列名" prop="name" width="200"  show-overflow-tooltip/>
-                  <el-table-column label="类型" prop="type" width="220"  show-overflow-tooltip/>
-                  <el-table-column label="默认类型" prop="defaultKind" width="100"  show-overflow-tooltip/>
-                  <el-table-column label="默认表达式" prop="defaultExpression" min-width="200" show-overflow-tooltip />
-                </el-table>
+                <VirtualTable :data="row.columns" border class="mb-4" max-height="min(400px, 50dvh)">
+                  <VirtualTableColumn label="列名" prop="name" width="200"  show-overflow-tooltip/>
+                  <VirtualTableColumn label="类型" prop="type" width="220"  show-overflow-tooltip/>
+                  <VirtualTableColumn label="默认类型" prop="defaultKind" width="100"  show-overflow-tooltip/>
+                  <VirtualTableColumn label="默认表达式" prop="defaultExpression" min-width="200" show-overflow-tooltip />
+                </VirtualTable>
                 <h4 class="text-sm font-semibold mb-2">建表语句</h4>
                 <pre class="bg-gray-50 dark:bg-gray-800 p-3 rounded text-sm overflow-auto max-h-400px whitespace-pre-wrap">{{ row.createTableSql }}</pre>
-                <!-- 纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
+                <!-- 纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js -->
                 <div class="mt-2" @click="onSnapshotActionClick($event, row)">
                   <button type="button" :class="btn()" data-act="copySchemaTable"><el-icon><CopyDocument /></el-icon><span>复制该表信息</span></button>
                 </div>
               </div>
             </template>
-          </el-table-column>
-          <el-table-column label="表名" prop="tableName" min-width="280" show-overflow-tooltip />
-          <el-table-column label="引擎" prop="engineFull" width="240" show-overflow-tooltip />
-          <el-table-column label="分区" prop="partitionKey" width="180" show-overflow-tooltip />
-          <el-table-column label="排序键" prop="sortingKey" min-width="200" show-overflow-tooltip />
-          <el-table-column label="TTL" prop="ttlExpression" width="240" show-overflow-tooltip />
-          <el-table-column label="列数" width="80" align="right">
+          </VirtualTableColumn>
+          <VirtualTableColumn label="表名" prop="tableName" min-width="280" show-overflow-tooltip />
+          <VirtualTableColumn label="引擎" prop="engineFull" width="240" show-overflow-tooltip />
+          <VirtualTableColumn label="分区" prop="partitionKey" width="180" show-overflow-tooltip />
+          <VirtualTableColumn label="排序键" prop="sortingKey" min-width="200" show-overflow-tooltip />
+          <VirtualTableColumn label="TTL" prop="ttlExpression" width="240" show-overflow-tooltip />
+          <VirtualTableColumn label="列数" width="80" align="right">
             <template #default="{ row }">{{ row.columns.length }}</template>
-          </el-table-column>
-        </el-table>
+          </VirtualTableColumn>
+        </VirtualTable>
       </template>
 
       <!-- DDL 文件内容 -->
@@ -334,6 +334,8 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
 
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import * as httpApis from '@/admin/libs/http_api.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
@@ -341,12 +343,12 @@ import { formatDateTime } from '@/shared/libs/lib.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { copyToClipboard as copyToClipboardShared } from '@/admin/libs/modal.js'
 import useAppStore from '@/admin/store/modules/app.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
 
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 // 本页三张表无 tooltip / 行级二次确认（执行 DDL 的 popconfirm 在工具栏，不随行数增长），故不挂 TablePopperHost
 const { btn, tag } = useTablePopper(computed(() => appStore.size))
@@ -479,10 +481,10 @@ const loadData = async () => {
 }
 
 const handleDataSortChange = ({ prop, order }) => {
-  dataQuery.orderByColumn = prop
-  dataQuery.isAsc = order
+  dataQuery.orderByColumn = order ? prop : ''
+  dataQuery.isAsc = order || ''
   dataQuery.pageNum = 1
-  loadData()
+  return loadData()
 }
 
 const handleDataQuery = () => {
@@ -664,8 +666,8 @@ const mvSummary = computed(() => {
 const loadDdlContent = async () => {
   const res = await httpApis.getChDdlContentApi()
   if (!res) return
-  ddlContent.value = res.content
-  ddlDatabase.value = res.database
+  ddlContent.value = res.data.content
+  ddlDatabase.value = res.data.database
 }
 
 // 执行范围的确认在模板 popconfirm 上（气泡里已写明目标库与 DDL 文件名）

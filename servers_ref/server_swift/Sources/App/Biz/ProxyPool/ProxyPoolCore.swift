@@ -26,6 +26,7 @@ struct TransportConfig: Codable {
 // 代理静态配置（不含 per-context 运行态）。Redis configs Hash 的 value JSON 形状。
 struct ProxyStaticConfig: Codable {
     var id: Int
+    var tenantId: Int
     var name: String
     var url: String
     var status: Int          // 1=启用 2=禁用 3=故障
@@ -46,6 +47,7 @@ struct ProxyStaticConfig: Codable {
 // 分组缓存（Redis groups Hash 的 value JSON 形状，对齐 NestJS groupConfigs 缓存）
 struct ProxyGroupCache: Codable {
     var id: Int
+    var tenantId: Int
     var name: String
     var status: Int
     var transportConfig: TransportConfig?

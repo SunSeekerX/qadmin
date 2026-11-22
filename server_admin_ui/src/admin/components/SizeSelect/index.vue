@@ -1,7 +1,7 @@
 <template>
   <div>
     <el-dropdown trigger="click" @command="handleSetSize">
-      <div class="flex items-center text-[18px]">
+      <div class="flex items-center" :style="{ fontSize: 'var(--admin-navbar-icon-size)' }">
         <Icon icon="lucide:a-large-small" />
       </div>
       <template #dropdown>

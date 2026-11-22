@@ -50,7 +50,7 @@ php start.php start -d       # 守护进程
 - **凭据**：`.env.<env>`（含 JWT/DB/REDIS）不进镜像、不经 Jenkins 传输，首次部署手动放到目标机 `/data/docker/qadmin/php/`，`--env-file` 注入；生产 `JWT_SECRET` 必填。
 - **共享目录**：上传挂载 `/data/docker/qadmin/shared/uploads`（多后端共享，nginx 直接 serve）。
 
-> 详见仓库根 `DEPLOY.md`「参考实现后端镜像」。
+> 发布约束见仓库根 `CLAUDE.md` 的“qadmin 开发与部署约定”，操作入口为本目录 Jenkinsfile/deploy.sh。
 
 ## 目录结构
 

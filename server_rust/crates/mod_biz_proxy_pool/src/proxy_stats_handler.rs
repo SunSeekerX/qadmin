@@ -4,10 +4,14 @@ use axum::extract::{Path, Query, State};
 use clickhouse::Client;
 use serde::Deserialize;
 use serde_json::json;
+use tokio::io::AsyncBufReadExt;
 
 use qadmin_core::error::{AppError, AppResult};
 use qadmin_core::response::ApiResponse;
 use qadmin_infra::app_state::AppState;
+use qadmin_mod_base_tenant::tenant_context;
+
+const TENANT_FILTER: &str = "({tenantEnable:UInt8} = 0 OR tenant_id = {tenantId:UInt32})";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,19 +51,26 @@ fn build_client(state: &AppState) -> Option<Client> {
     .with_database(&config.database))
 }
 
-async fn query_json(client: &Client, sql: &str) -> AppResult<Vec<serde_json::Value>> {
-  let query = format!("{sql} FORMAT JSONEachRow");
+async fn query_json(client: &Client, sql: &str, params: &[(&str, serde_json::Value)]) -> AppResult<Vec<serde_json::Value>> {
+  let enabled = tenant_context::is_enabled() && !tenant_context::is_ignore();
+  let tenant_id = if enabled {
+    tenant_context::get_tenant_id().ok_or_else(|| AppError::Forbidden("租户上下文不存在".into()))?
+  } else { 0 };
+  let mut query = client.query(sql).param("tenantEnable", u8::from(enabled)).param("tenantId", tenant_id);
+  for (name, value) in params { query = query.param(name, value); }
   // CH 查询/读取失败统一 503（对齐 NestJS clickhouse.service：任何失败抛 ClickHouseUnavailable，不伪装成空/500）
   // 错误细节仅服务端日志记录，对外返回通用文案，避免向已登录调用方泄露驱动/连通性信息（对齐 NestJS/Go）
   let fetch = async {
-    let mut cursor = client.query(&query).fetch::<String>()
+    let cursor = query.fetch_bytes("JSONEachRow")
       .map_err(|e| { tracing::warn!("ClickHouse 查询失败: {e}"); AppError::ServiceUnavailable("ClickHouse 统计服务不可用".into()) })?;
+    let mut lines = cursor.lines();
     let mut rows = Vec::new();
-    while let Some(line) = cursor.next().await
+    while let Some(line) = lines.next_line().await
       .map_err(|e| { tracing::warn!("ClickHouse 读取失败: {e}"); AppError::ServiceUnavailable("ClickHouse 统计服务不可用".into()) })? {
-      if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
-        rows.push(v);
-      }
+      if line.trim().is_empty() { continue; }
+      let value = serde_json::from_str::<serde_json::Value>(&line)
+        .map_err(|e| { tracing::warn!("ClickHouse 返回格式无效: {e}"); AppError::ServiceUnavailable("ClickHouse 统计服务不可用".into()) })?;
+      rows.push(value);
     }
     Ok::<Vec<serde_json::Value>, AppError>(rows)
   };
@@ -111,27 +122,27 @@ pub async fn dashboard(
   let bucket = resolve_time_bucket(time_range);
 
   let summary_sql = format!(
-    "SELECT count() AS total, countIf(success = 1) AS success, avg(latency_ms) AS avg_latency FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL {interval}"
+    "SELECT count() AS total, countIf(success = 1) AS success, avg(latency_ms) AS avg_latency FROM biz_proxy_request_log WHERE {TENANT_FILTER} AND event_time >= now() - INTERVAL {interval}"
   );
   let latency_sql = format!(
-    "SELECT {bucket} AS minute, avg(latency_ms) AS avg_latency, quantile(0.95)(latency_ms) AS p95, quantile(0.99)(latency_ms) AS p99, count() AS requests, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL {interval} GROUP BY minute ORDER BY minute"
+    "SELECT {bucket} AS minute, avg(latency_ms) AS avg_latency, quantile(0.95)(latency_ms) AS p95, quantile(0.99)(latency_ms) AS p99, count() AS requests, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE {TENANT_FILTER} AND event_time >= now() - INTERVAL {interval} GROUP BY minute ORDER BY minute"
   );
   let traffic_sql = format!(
-    "SELECT proxy_id, count() AS requests FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL {interval} GROUP BY proxy_id ORDER BY requests DESC"
+    "SELECT proxy_id, count() AS requests FROM biz_proxy_request_log WHERE {TENANT_FILTER} AND event_time >= now() - INTERVAL {interval} GROUP BY proxy_id ORDER BY requests DESC"
   );
   let error_by_proxy_sql = format!(
-    "SELECT proxy_id, error_type, count() AS cnt FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL {interval} AND success = 0 GROUP BY proxy_id, error_type ORDER BY proxy_id"
+    "SELECT proxy_id, error_type, count() AS cnt FROM biz_proxy_request_log WHERE {TENANT_FILTER} AND event_time >= now() - INTERVAL {interval} AND success = 0 GROUP BY proxy_id, error_type ORDER BY proxy_id"
   );
   let error_by_ctx_sql = format!(
-    "SELECT context_key, error_type, count() AS cnt FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL {interval} AND success = 0 GROUP BY context_key, error_type ORDER BY context_key"
+    "SELECT context_key, error_type, count() AS cnt FROM biz_proxy_request_log WHERE {TENANT_FILTER} AND event_time >= now() - INTERVAL {interval} AND success = 0 GROUP BY context_key, error_type ORDER BY context_key"
   );
 
   let (summary, latency_trend, traffic_dist, error_by_proxy, error_by_ctx) = tokio::try_join!(
-    query_json(&client, &summary_sql),
-    query_json(&client, &latency_sql),
-    query_json(&client, &traffic_sql),
-    query_json(&client, &error_by_proxy_sql),
-    query_json(&client, &error_by_ctx_sql),
+    query_json(&client, &summary_sql, &[]),
+    query_json(&client, &latency_sql, &[]),
+    query_json(&client, &traffic_sql, &[]),
+    query_json(&client, &error_by_proxy_sql, &[]),
+    query_json(&client, &error_by_ctx_sql, &[]),
   )?;
 
   Ok(ApiResponse::success(json!({
@@ -155,15 +166,18 @@ pub async fn switch_logs(
   let page_size = query.page_size.unwrap_or(20).min(100);
   let offset = (page_num - 1) * page_size;
 
-  let mut conditions = vec!["1 = 1".to_string()];
+  let mut conditions = vec![TENANT_FILTER.to_string()];
+  let mut params = vec![];
   if let Some(proxy_id) = query.proxy_id {
     conditions.push(format!("(proxy_id_from = {proxy_id} OR proxy_id_to = {proxy_id})"));
   }
   if let Some(ref source) = query.switch_source {
-    conditions.push(format!("switch_source = '{}'", source.replace('\'', "''")));
+    conditions.push("switch_source = {switchSource:String}".to_string());
+    params.push(("switchSource", json!(source)));
   }
   if let Some(ref ctx) = query.context_key {
-    conditions.push(format!("context_key = '{}'", ctx.replace('\'', "''")));
+    conditions.push("context_key = {contextKey:String}".to_string());
+    params.push(("contextKey", json!(ctx)));
   }
   let where_clause = conditions.join(" AND ");
 
@@ -173,8 +187,8 @@ pub async fn switch_logs(
   );
 
   let (count_rows, rows) = tokio::try_join!(
-    query_json(&client, &count_sql),
-    query_json(&client, &rows_sql),
+    query_json(&client, &count_sql, &params),
+    query_json(&client, &rows_sql, &params),
   )?;
 
   let total: u64 = count_rows.first()
@@ -204,14 +218,15 @@ pub async fn latency_trend(
   let bucket = resolve_time_bucket(time_range);
 
   let ctx_filter = query.context_key.as_ref()
-    .map(|k| format!("AND context_key = '{}'", k.replace('\'', "''")))
+    .map(|_| "AND context_key = {contextKey:String}".to_string())
     .unwrap_or_default();
 
   let sql = format!(
-    "SELECT {bucket} AS minute, avg(latency_ms) AS avg_latency, quantile(0.95)(latency_ms) AS p95, quantile(0.99)(latency_ms) AS p99, count() AS requests, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE proxy_id = {proxy_id} AND event_time >= now() - INTERVAL {interval} {ctx_filter} GROUP BY minute ORDER BY minute"
+    "SELECT {bucket} AS minute, avg(latency_ms) AS avg_latency, quantile(0.95)(latency_ms) AS p95, quantile(0.99)(latency_ms) AS p99, count() AS requests, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE {TENANT_FILTER} AND proxy_id = {proxy_id} AND event_time >= now() - INTERVAL {interval} {ctx_filter} GROUP BY minute ORDER BY minute"
   );
 
-  let rows = query_json(&client, &sql).await?;
+  let params: Vec<_> = query.context_key.as_ref().map(|value| vec![("contextKey", json!(value))]).unwrap_or_default();
+  let rows = query_json(&client, &sql, &params).await?;
   Ok(ApiResponse::success(json!(rows)))
 }
 
@@ -229,9 +244,9 @@ pub async fn context_history(
   let interval = resolve_time_range(time_range);
 
   let sql = format!(
-    "SELECT context_key, count() AS requests, countIf(success = 1) / count() AS success_rate, avg(latency_ms) AS avg_latency, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE proxy_id = {proxy_id} AND event_time >= now() - INTERVAL {interval} GROUP BY context_key"
+    "SELECT context_key, count() AS requests, countIf(success = 1) / count() AS success_rate, avg(latency_ms) AS avg_latency, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE {TENANT_FILTER} AND proxy_id = {proxy_id} AND event_time >= now() - INTERVAL {interval} GROUP BY context_key"
   );
 
-  let rows = query_json(&client, &sql).await?;
+  let rows = query_json(&client, &sql, &[]).await?;
   Ok(ApiResponse::success(json!(rows)))
 }

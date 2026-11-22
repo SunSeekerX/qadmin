@@ -1,5 +1,8 @@
 app:
+  api_access_log_enable: true
+  app_release: ""
   env: development
+  gin_debug: false # 仅手动改为 true 时开启 [GIN-debug] 路由调试输出
   # [人工决策-2026-08-06 22:30:09] dev 端口 9711 → 9721：同源项目 llysc 的 server_go 也把 dev 配在 9711 且
   # api_prefix 同为 /api-go，两个项目并行开发时谁先起谁占端口，后起的 net.Listen 直接 panic。
   # qadmin 让开（llysc 生产运行中、改动风险更高），沿用「prod = dev + 1」规律 → prod 9722。

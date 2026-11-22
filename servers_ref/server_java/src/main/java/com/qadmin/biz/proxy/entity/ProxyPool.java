@@ -8,12 +8,12 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
-import com.qadmin.common.BaseEntity;
+import com.qadmin.common.TenantBaseEntity;
 
 // 代理池实体（对齐 NestJS proxy.entities.ts ProxyPool，表 biz_proxy，物理删）
 // transport_config 为 json 列，用 JacksonTypeHandler 映射 Map；autoResultMap 让 typeHandler 查询时生效
 @TableName(value = "biz_proxy", autoResultMap = true)
-public class ProxyPool extends BaseEntity {
+public class ProxyPool extends TenantBaseEntity {
 
   @TableId(value = "id", type = IdType.AUTO)
   private Integer id;

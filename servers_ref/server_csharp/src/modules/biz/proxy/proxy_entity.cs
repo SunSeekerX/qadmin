@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using SqlSugar;
+using QAdmin.Infrastructure.Tenant;
 
 namespace QAdmin.Modules.Biz;
 
@@ -37,8 +38,10 @@ public class TransportConfig
 
 // 代理池表
 [SugarTable("biz_proxy")]
-public sealed class BizProxy
+public sealed class BizProxy : ITenantEntity
 {
+    [SugarColumn(ColumnName = "tenant_id")]
+    public int TenantId { get; set; }
     [SugarColumn(ColumnName = "id", IsPrimaryKey = true, IsIdentity = true)]
     public int Id { get; set; }
 
@@ -118,8 +121,10 @@ public sealed class BizProxy
 
 // 代理分组
 [SugarTable("biz_proxy_group")]
-public sealed class BizProxyGroup
+public sealed class BizProxyGroup : ITenantEntity
 {
+    [SugarColumn(ColumnName = "tenant_id")]
+    public int TenantId { get; set; }
     [SugarColumn(ColumnName = "id", IsPrimaryKey = true, IsIdentity = true)]
     public int Id { get; set; }
 
@@ -156,8 +161,10 @@ public sealed class BizProxyGroup
 
 // 代理-分组关联（程序关联，无外键）
 [SugarTable("biz_proxy_group_rel")]
-public sealed class BizProxyGroupRel
+public sealed class BizProxyGroupRel : ITenantEntity
 {
+    [SugarColumn(ColumnName = "tenant_id")]
+    public int TenantId { get; set; }
     [SugarColumn(ColumnName = "id", IsPrimaryKey = true, IsIdentity = true)]
     public int Id { get; set; }
 
@@ -187,6 +194,8 @@ public sealed class BizProxyGroupRel
 [SugarTable("biz_tls_fingerprint_profile")]
 public sealed class BizTlsFingerprintProfile
 {
+    [SugarColumn(ColumnName = "tenant_id")]
+    public int TenantId { get; set; }
     [SugarColumn(ColumnName = "id", IsPrimaryKey = true, IsIdentity = true)]
     public int Id { get; set; }
 
@@ -268,8 +277,10 @@ public sealed class BizTlsFingerprintProfile
 
 // 代理池模块配置（config_key 唯一：health_check / transport）
 [SugarTable("biz_proxy_config")]
-public sealed class BizProxyConfig
+public sealed class BizProxyConfig : ITenantEntity
 {
+    [SugarColumn(ColumnName = "tenant_id")]
+    public int TenantId { get; set; }
     [SugarColumn(ColumnName = "id", IsPrimaryKey = true, IsIdentity = true)]
     public int Id { get; set; }
 
@@ -305,6 +316,7 @@ public sealed class BizProxyConfig
 // 注意 isHealthy 是 bool（DB tinyint 0/1 转），transportConfig/expiresAtMs/backupProxyId 为空时省略（JsonIgnore WhenWritingNull）。
 public sealed class ProxyStaticConfig
 {
+    public int TenantId { get; set; }
     public int Id { get; set; }
     public string Name { get; set; } = "";
     public string Url { get; set; } = "";
@@ -333,6 +345,7 @@ public sealed class ProxyStaticConfig
 // 写入 qadmin:proxy:groups Hash 的 JSON 值
 public sealed class ProxyGroupCache
 {
+    public int TenantId { get; set; }
     public int Id { get; set; }
     public string Name { get; set; } = "";
     public int Status { get; set; }

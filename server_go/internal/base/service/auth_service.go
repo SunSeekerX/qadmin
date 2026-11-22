@@ -15,7 +15,7 @@ import (
 	"server_go/internal/base/dto"
 	basemodel "server_go/internal/base/model"
 	"server_go/internal/base/rediskey"
-	"server_go/internal/biz/tenant"
+	"server_go/internal/base/tenant"
 	"server_go/pkg/jwt"
 	"server_go/pkg/logger"
 	rds "server_go/pkg/redis"

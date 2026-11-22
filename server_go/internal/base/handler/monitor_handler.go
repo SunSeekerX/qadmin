@@ -48,6 +48,17 @@ func (h *MonitorHandler) Dashboard(c *gin.Context) {
 
 // ========== Cache ==========
 
+func (h *MonitorHandler) Server(c *gin.Context) { response.Ok(c, h.MonitorSvc.GetServerInfo()) }
+
+func (h *MonitorHandler) SchemaDiff(c *gin.Context) {
+	v, err := h.DatabaseSvc.GetSchemaDiff(c.Request.Context())
+	if err != nil {
+		response.Fail(c, err.Error())
+		return
+	}
+	response.Ok(c, v)
+}
+
 func (h *MonitorHandler) CacheOverview(c *gin.Context) {
 	response.Ok(c, h.MonitorSvc.GetRedisInfoPayload())
 }

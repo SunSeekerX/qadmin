@@ -1,5 +1,5 @@
 <template>
-  <div :class="{ 'has-logo': showLogo }">
+  <div ref="sidebarRoot" :class="{ 'has-logo': showLogo }">
     <logo v-if="showLogo" :collapse="isCollapse" />
     <el-scrollbar wrap-class="scrollbar-wrapper">
       <el-menu
@@ -43,6 +43,7 @@ import { isExternal } from '@/admin/libs/validate.js'
 import { getNormalPath } from '@/admin/libs/utils.js'
 import { storage, SysKeys } from '@/shared/libs/storage/index.js'
 import { appVersion, buildTime, buildHash, checkForUpdates, useInlineVersion } from '@/shared/libs/version_check.js'
+import { useAdaptiveSidebarWidth } from '@/admin/libs/adaptive_nav_width.js'
 import Logo from './Logo.vue'
 import SidebarItem from './SidebarItem.vue'
 
@@ -52,6 +53,8 @@ const settingsStore = useSettingsStore()
 const permissionStore = usePermissionStore()
 
 const sidebarRouters = computed(() => permissionStore.sidebarRouters)
+const sidebarRoot = ref(null)
+useAdaptiveSidebarWidth(sidebarRouters, sidebarRoot)
 const showLogo = computed(() => settingsStore.sidebarLogo)
 const isCollapse = computed(() => !appStore.sidebar.opened)
 // 手风琴与展开全部语义互斥，展开全部优先：兜底旧配置两者同真的情况

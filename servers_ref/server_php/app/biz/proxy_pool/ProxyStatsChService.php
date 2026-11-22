@@ -8,6 +8,7 @@ use app\common\ClickHouseUnavailableException;
 use app\common\DistributedLock;
 use app\common\Logger;
 use app\common\RedisKeys;
+use app\modules\system\tenant\TenantContext;
 
 // 代理池 ClickHouse 统计服务（逐行对齐 NestJS proxy_stats_ch.service.ts）
 // 走 CH HTTP 客户端实查；CH 不可用时 ClickHouse 抛 ClickHouseUnavailableException，本服务捕获后降级
@@ -19,6 +20,14 @@ use app\common\RedisKeys;
 // 写 CH，成功 LTRIM 删除、失败保留（不丢不重）。CH 不可用时 insert 抛异常，flush 捕获后 buffer 原样保留
 class ProxyStatsChService
 {
+    private static function query(string $sql, array $params = []): array
+    {
+        if (TenantContext::isEnabled() && !TenantContext::isIgnore()) {
+            $sql = str_replace('WHERE ', 'WHERE tenant_id = {tenantId:UInt32} AND ', $sql);
+            $params['tenantId'] = ProxyTenant::id();
+        }
+        return ClickHouse::query($sql, $params);
+    }
     // ========== 写入：buffer 入口（HTTP worker 调用，RPUSH 到 Redis List）==========
 
     // 记录一条请求级明细（健康/质量探测点调用）。ring 风格 entry {t,pid,ctx,ok,ms,et} 对齐 NestJS requestLogRing
@@ -26,6 +35,7 @@ class ProxyStatsChService
     {
         try {
             $entry = json_encode([
+                'tid' => ProxyTenant::id(),
                 't' => (int) (microtime(true) * 1000),
                 'pid' => $proxyId,
                 'ctx' => $ctx,
@@ -50,6 +60,7 @@ class ProxyStatsChService
             $now = microtime(true);
             $eventTime = gmdate('Y-m-d H:i:s', (int) $now) . sprintf('.%03d', (int) (($now - (int) $now) * 1000));
             $entry = json_encode([
+                'tenantId' => ProxyTenant::id(),
                 'eventTime' => $eventTime,
                 'proxyIdFrom' => (int) ($event['proxyIdFrom'] ?? 0),
                 'proxyIdTo' => (int) ($event['proxyIdTo'] ?? 0),
@@ -78,6 +89,7 @@ class ProxyStatsChService
         $rows = [];
         foreach ($entries as $e) {
             $rows[] = [
+                'tenant_id' => (int) ($e['tid'] ?? 0),
                 'event_time' => gmdate('Y-m-d H:i:s', (int) (($e['t'] ?? 0) / 1000)),
                 'proxy_id' => (int) ($e['pid'] ?? 0),
                 'context_key' => (string) ($e['ctx'] ?? ''),
@@ -98,6 +110,7 @@ class ProxyStatsChService
         $rows = [];
         foreach ($entries as $e) {
             $rows[] = [
+                'tenant_id' => (int) ($e['tenantId'] ?? 0),
                 'event_time' => (string) ($e['eventTime'] ?? gmdate('Y-m-d H:i:s')),
                 'proxy_id_from' => (int) ($e['proxyIdFrom'] ?? 0),
                 'proxy_id_to' => (int) ($e['proxyIdTo'] ?? 0),
@@ -202,10 +215,10 @@ class ProxyStatsChService
 
     private static function queryErrorStats(string $interval): array
     {
-        $byProxy = ClickHouse::query(
+        $byProxy = self::query(
             "SELECT proxy_id, error_type, count() AS cnt FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL $interval AND success = 0 GROUP BY proxy_id, error_type ORDER BY proxy_id"
         );
-        $byContext = ClickHouse::query(
+        $byContext = self::query(
             "SELECT context_key, error_type, count() AS cnt FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL $interval AND success = 0 GROUP BY context_key, error_type ORDER BY context_key"
         );
         return ['byProxy' => $byProxy, 'byContext' => $byContext];
@@ -214,21 +227,21 @@ class ProxyStatsChService
     private static function queryLatencyTrendGlobal(string $interval, string $timeRange): array
     {
         $bucket = self::resolveTimeBucket($timeRange);
-        return ClickHouse::query(
+        return self::query(
             "SELECT $bucket AS minute, avg(latency_ms) AS avg_latency, quantile(0.95)(latency_ms) AS p95, quantile(0.99)(latency_ms) AS p99, count() AS requests, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL $interval GROUP BY minute ORDER BY minute"
         );
     }
 
     private static function queryTrafficDist(string $interval): array
     {
-        return ClickHouse::query(
+        return self::query(
             "SELECT proxy_id, count() AS requests FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL $interval GROUP BY proxy_id ORDER BY requests DESC"
         );
     }
 
     private static function querySummary(string $interval): array
     {
-        $rows = ClickHouse::query(
+        $rows = self::query(
             "SELECT count() AS total, countIf(success = 1) AS success, avg(latency_ms) AS avg_latency FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL $interval"
         );
         return $rows[0] ?? ['total' => '0', 'success' => '0', 'avg_latency' => '0'];
@@ -245,7 +258,7 @@ class ProxyStatsChService
             if ($contextKey) {
                 $params['contextKey'] = $contextKey;
             }
-            return ClickHouse::query(
+            return self::query(
                 "SELECT $bucket AS minute, avg(latency_ms) AS avg_latency, quantile(0.95)(latency_ms) AS p95, quantile(0.99)(latency_ms) AS p99, count() AS requests, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE proxy_id = {proxyId:UInt32} AND event_time >= now() - INTERVAL $interval $ctxFilter GROUP BY minute ORDER BY minute",
                 $params
             );
@@ -260,7 +273,7 @@ class ProxyStatsChService
     {
         try {
             $interval = self::resolveTimeRange($timeRange);
-            return ClickHouse::query(
+            return self::query(
                 "SELECT context_key, count() AS requests, countIf(success = 1) / count() AS success_rate, avg(latency_ms) AS avg_latency, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE proxy_id = {proxyId:UInt32} AND event_time >= now() - INTERVAL $interval GROUP BY context_key",
                 ['proxyId' => $proxyId]
             );
@@ -289,11 +302,11 @@ class ProxyStatsChService
                 $queryParams['contextKey'] = $params['contextKey'];
             }
             $where = implode(' AND ', $conditions);
-            $rows = ClickHouse::query(
+            $rows = self::query(
                 "SELECT event_time, proxy_id_from, proxy_id_to, context_key, switch_source, channel_id, channel_key_id, reason, detail FROM biz_proxy_switch_log WHERE $where ORDER BY event_time DESC LIMIT {limit:UInt32} OFFSET {offset:UInt32}",
                 $queryParams
             );
-            $countRows = ClickHouse::query("SELECT count() AS cnt FROM biz_proxy_switch_log WHERE $where", $queryParams);
+            $countRows = self::query("SELECT count() AS cnt FROM biz_proxy_switch_log WHERE $where", $queryParams);
             return ['connected' => true, 'rows' => $rows, 'total' => (int) ($countRows[0]['cnt'] ?? 0)];
         } catch (ClickHouseUnavailableException $e) {
             Logger::warning('proxy_stats_ch', "switch-logs 降级: {$e->getMessage()}");

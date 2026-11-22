@@ -2,7 +2,9 @@
 
 #include <drogon/drogon.h>
 
+#include <algorithm>
 #include <chrono>
+#include <future>
 #include <iostream>
 #include <map>
 #include <mutex>
@@ -15,6 +17,7 @@
 #include "common/RedisUtil.h"
 #include "common/DbUtil.h"
 #include "modules_biz/proxy_pool/ProxyRedisKeys.h"
+#include "modules_biz/proxy_pool/ProxyPoolService.h"
 
 namespace {
 // 预设压测目标（逐字对齐 NestJS PRESET_TARGETS）
@@ -98,38 +101,68 @@ Json::Value ProxyStressService::getPresetTargets() const {
   return arr;
 }
 
-Json::Value ProxyStressService::listTasks() {
+Json::Value ProxyStressService::listTasks(const ProxyTenant& tenant) {
   Json::Value arr(Json::arrayValue);
-  const std::string& prefix = ProxyRedisKeys::kStressTaskPrefix;
-  auto keys = RedisUtil::scanKeys(ProxyRedisKeys::kStressTaskPattern);
-  for (const auto& key : keys) {
-    auto fields = RedisUtil::hgetall(key);
-    std::string status, mode, createdAt, proxyId;
-    for (const auto& kv : fields) {
-      if (kv.first == "status") status = kv.second;
-      else if (kv.first == "mode") mode = kv.second;
-      else if (kv.first == "createdAt") createdAt = kv.second;
-      else if (kv.first == "proxyId") proxyId = kv.second;
+  const int owner = tenant.insertId();
+  const auto index = ProxyRedisKeys::stressTenantTasks(owner);
+  const auto taskIds = RedisUtil::smembers(index);
+  for (size_t base = 0; base < taskIds.size(); base += 500) {
+    const size_t end = std::min(base + 500, taskIds.size());
+    using Fields = std::vector<std::pair<std::string, std::string>>;
+    std::vector<std::future<Fields>> replies;
+    for (size_t i = base; i < end; ++i) {
+      auto promise = std::make_shared<std::promise<Fields>>();
+      replies.push_back(promise->get_future());
+      RedisUtil::client()->execCommandAsync(
+          [promise](const drogon::nosql::RedisResult& reply) {
+            try {
+              Fields fields;
+              const auto values = reply.asArray();
+              for (size_t j = 0; j + 1 < values.size(); j += 2)
+                fields.emplace_back(values[j].asString(), values[j + 1].asString());
+              promise->set_value(std::move(fields));
+            } catch (...) { promise->set_exception(std::current_exception()); }
+          },
+          [promise](const drogon::nosql::RedisException& error) {
+            promise->set_exception(std::make_exception_ptr(error));
+          }, "HGETALL %s", ProxyRedisKeys::stressTask(taskIds[i]).c_str());
     }
-    if (status != "running") continue;
-    Json::Value o(Json::objectValue);
-    o["taskId"] = key.substr(prefix.size());
-    o["status"] = status;
-    o["createdAt"] = createdAt.empty() ? 0 : static_cast<Json::Int64>(std::stoll(createdAt));
-    o["proxyId"] = proxyId.empty() ? 0 : static_cast<Json::Int64>(std::stoll(proxyId));
-    o["mode"] = mode;
-    arr.append(o);
+    for (size_t i = base; i < end; ++i) {
+      const auto& taskId = taskIds[i];
+      auto fields = replies[i - base].get();
+      std::string status, mode, createdAt, proxyId, tenantId = "0";
+      for (const auto& kv : fields) {
+        if (kv.first == "status") status = kv.second;
+        else if (kv.first == "mode") mode = kv.second;
+        else if (kv.first == "createdAt") createdAt = kv.second;
+        else if (kv.first == "proxyId") proxyId = kv.second;
+        else if (kv.first == "tenantId") tenantId = kv.second;
+      }
+      if (status != "running" || tenantId != std::to_string(owner)) {
+        RedisUtil::srem(index, taskId);
+        continue;
+      }
+      Json::Value o(Json::objectValue);
+      o["taskId"] = taskId;
+      o["status"] = status;
+      o["createdAt"] = createdAt.empty() ? 0 : static_cast<Json::Int64>(std::stoll(createdAt));
+      o["proxyId"] = proxyId.empty() ? 0 : static_cast<Json::Int64>(std::stoll(proxyId));
+      o["mode"] = mode;
+      arr.append(o);
+    }
   }
   return arr;
 }
 
-Json::Value ProxyStressService::startTask(const Json::Value& body, const std::string& lang) {
+Json::Value ProxyStressService::startTask(const Json::Value& body, const std::string& lang, const ProxyTenant& tenant) {
   long proxyId = body.isMember("proxyId") && body["proxyId"].isIntegral() ? body["proxyId"].asInt64() : 0;
   std::string mode = body.isMember("mode") && body["mode"].isString() ? body["mode"].asString() : "count";
   bool validMode = false;
   for (const auto& m : kValidModes)
     if (m == mode) validMode = true;
   if (!validMode) throw ApiException("无效的压测模式: " + mode, 400);
+  ProxyPoolService(tenant).findById(proxyId);
+  const int owner = tenant.insertId();
 
   // Redis 原子检查并发限制
   long activeCount = RedisUtil::incr(ProxyRedisKeys::kStressActiveCount);
@@ -152,7 +185,11 @@ Json::Value ProxyStressService::startTask(const Json::Value& body, const std::st
           std::chrono::system_clock::now().time_since_epoch()).count()));
   RedisUtil::hset(key, "proxyId", std::to_string(proxyId));
   RedisUtil::hset(key, "mode", mode);
+  RedisUtil::hset(key, "tenantId", std::to_string(owner));
   RedisUtil::expire(key, ProxyRedisKeys::kStressTaskTtlSec);
+  const auto index = ProxyRedisKeys::stressTenantTasks(owner);
+  RedisUtil::sadd(index, taskId);
+  RedisUtil::expire(index, ProxyRedisKeys::kStressTaskTtlSec);
 
   {
     std::lock_guard<std::mutex> lock(mu_);
@@ -169,7 +206,7 @@ Json::Value ProxyStressService::startTask(const Json::Value& body, const std::st
   }
 
   // 起 worker 线程（不阻塞事件循环；execCommandSync 在本线程同步）
-  std::thread([this, taskId, proxyId, mode] { runTask(taskId, proxyId, mode); }).detach();
+  std::thread([this, taskId, proxyId, mode, owner] { runTask(taskId, proxyId, mode, owner); }).detach();
 
   Json::Value out(Json::objectValue);
   out["taskId"] = taskId;
@@ -179,7 +216,7 @@ Json::Value ProxyStressService::startTask(const Json::Value& body, const std::st
 
 // worker 线程：cpp 无代理转发引擎（Drogon HttpClient 无代理支持），产出诚实 error 终态。
 // 完整走运行态契约：终态 Hash + progress 广播 + active_count DECR + 本地清理。
-void ProxyStressService::runTask(const std::string& taskId, long proxyId, const std::string& mode) {
+void ProxyStressService::runTask(const std::string& taskId, long proxyId, const std::string& mode, int tenantId) {
   std::string key = ProxyRedisKeys::stressTask(taskId);
   std::shared_ptr<std::atomic<bool>> abort;
   {
@@ -192,7 +229,7 @@ void ProxyStressService::runTask(const std::string& taskId, long proxyId, const 
   std::string error;
   try {
     // 校验代理存在（与 NestJS runStressTest 起手一致）
-    auto r = DbUtil::db()->execSqlSync("SELECT name FROM biz_proxy WHERE id = ?", proxyId);
+    auto r = DbUtil::db()->execSqlSync("SELECT name FROM biz_proxy WHERE id = ?" + ProxyTenant(tenantId).andSql(), proxyId);
     if (r.empty()) {
       error = "代理 " + std::to_string(proxyId) + " 不存在";
     } else if (abort && abort->load()) {
@@ -211,6 +248,7 @@ void ProxyStressService::runTask(const std::string& taskId, long proxyId, const 
     RedisUtil::hset(key, "status", status);
     RedisUtil::hset(key, "error", error);
     RedisUtil::expire(key, ProxyRedisKeys::kStressTaskTtlSec);
+    RedisUtil::srem(ProxyRedisKeys::stressTenantTasks(tenantId), taskId);
     Json::Value snap(Json::objectValue);
     snap["type"] = status;
     Json::Value data(Json::objectValue);
@@ -230,7 +268,10 @@ void ProxyStressService::runTask(const std::string& taskId, long proxyId, const 
   });
 }
 
-void ProxyStressService::stopTask(const std::string& taskId) {
+void ProxyStressService::stopTask(const std::string& taskId, const ProxyTenant& tenant) {
+  const auto key = ProxyRedisKeys::stressTask(taskId);
+  if (!RedisUtil::exists(key) || RedisUtil::hget(key, "tenantId").value_or("0") != std::to_string(tenant.insertId()))
+    tenant.notFound();
   {
     std::lock_guard<std::mutex> lock(mu_);
     auto it = localTasks_.find(taskId);

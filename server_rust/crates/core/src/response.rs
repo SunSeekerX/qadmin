@@ -79,9 +79,11 @@ impl ApiResponse<()> {
 
 impl<T: Serialize> IntoResponse for ApiResponse<T> {
   fn into_response(self) -> Response {
+    let diagnostic=if self.code>=400{Some(crate::error::ErrorDiagnostic{message:self.msg.clone(),stack:if self.code>=500{std::backtrace::Backtrace::force_capture().to_string()}else{String::new()}})}else{None};
     let status = self.http_status.unwrap_or(StatusCode::OK);
     let is_success = self.code == 200;
     let mut resp = (status, Json(self)).into_response();
+    if let Some(diagnostic)=diagnostic{resp.extensions_mut().insert(diagnostic);}
     if is_success {
       resp.extensions_mut().insert(SuccessMarker);
     }

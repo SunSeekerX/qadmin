@@ -6,8 +6,10 @@ import { Repository } from 'typeorm'
 import Redis from 'ioredis'
 import * as tls from 'tls'
 
-import { AbstractTlsFingerprintService } from 'src/modules_biz_shared/proxy_pool'
+import { AbstractTlsFingerprintService } from './shared'
 import { attachRedisConnLog } from 'src/common/redis_conn_log'
+import * as tenantContext from 'src/common/tenant_context'
+import { bizError } from 'src/common/i18n/error_code'
 import { TlsFingerprintProfile } from './proxy.entities'
 import { TlsFingerprintKeys } from './proxy_redis_keys'
 import { CreateTlsFingerprintProfileDto, UpdateTlsFingerprintProfileDto } from './proxy.dto'
@@ -105,7 +107,7 @@ export class TlsFingerprintService extends AbstractTlsFingerprintService impleme
   private async reloadCache() {
     // 先读版本号再 find：若 reload 期间发生新变更，localVersion 保持落后，由下次轮询追平，避免漏更新
     const version = Number(await this.redis.get(TlsFingerprintKeys.versionKey)) || 0
-    const profiles = await this.repo.find()
+    const profiles = await tenantContext.runIgnore(() => this.repo.find())
     this.profileCache.clear()
     this.enabledProfiles = []
     for (const p of profiles) {
@@ -141,12 +143,24 @@ export class TlsFingerprintService extends AbstractTlsFingerprintService impleme
 
   // ========== 热路径: TLS 选项解析 ==========
 
+  private canRead(profile: TlsFingerprintProfile): boolean {
+    if (!tenantContext.isEnabled() || tenantContext.isIgnore()) return true
+    return profile.tenantId === tenantContext.getRequiredTenantId() || (profile.tenantId === 0 && profile.isBuiltin === 1)
+  }
+
+  private tenantWhere(): { tenantId?: number } {
+    if (!tenantContext.isEnabled() || tenantContext.isIgnore()) return {}
+    return { tenantId: tenantContext.getRequiredTenantId() }
+  }
+
   toTlsConnectOptions(profileId?: number): Record<string, any> {
     if (!profileId || profileId === 0) return {}
+    const available = profileId === -1 ? this.enabledProfiles.filter(p => this.canRead(p)) : []
     const profile = profileId === -1
-      ? this.enabledProfiles[Math.floor(Math.random() * this.enabledProfiles.length)]
+      ? available[Math.floor(Math.random() * available.length)]
       : this.profileCache.get(profileId)
     if (!profile) return {}
+    if (!this.canRead(profile)) throw bizError('NOT_FOUND')
     const opts: Record<string, any> = {}
     if (profile.ciphers) opts.ciphers = profile.ciphers
     if (profile.ecdhCurve) opts.ecdhCurve = profile.ecdhCurve
@@ -160,31 +174,36 @@ export class TlsFingerprintService extends AbstractTlsFingerprintService impleme
   // ========== CRUD ==========
 
   async findAll(): Promise<TlsFingerprintProfile[]> {
-    return this.repo.find({ order: { sort: 'ASC', id: 'ASC' } })
+    const own = this.tenantWhere()
+    return tenantContext.runIgnore(() => this.repo.find({ where: [own, { tenantId: 0, isBuiltin: 1 }], order: { sort: 'ASC', id: 'ASC' } }))
   }
 
   async findById(id: number): Promise<TlsFingerprintProfile | null> {
-    return this.repo.findOne({ where: { id } })
+    const own = this.tenantWhere()
+    return tenantContext.runIgnore(() => this.repo.findOne({ where: [{ id, ...own }, { id, tenantId: 0, isBuiltin: 1 }] }))
   }
 
   async create(dto: CreateTlsFingerprintProfileDto): Promise<TlsFingerprintProfile> {
     const now = new Date()
-    const profile = this.repo.create({ ...dto, isBuiltin: 0, status: 1, sort: 0, createTime: now, updateTime: now })
+    const profile = this.repo.create({ ...dto, tenantId: tenantContext.getRequiredTenantId(), isBuiltin: 0, status: 1, sort: 0, createTime: now, updateTime: now })
     const saved = await this.repo.save(profile)
     await this.notifyChanged()
     return saved
   }
 
   async update(id: number, dto: UpdateTlsFingerprintProfileDto): Promise<TlsFingerprintProfile> {
-    await this.repo.update(id, { ...dto, updateTime: new Date() })
+    const existing = await this.repo.findOneBy({ id, ...this.tenantWhere() })
+    if (!existing) throw bizError('NOT_FOUND')
+    await this.repo.update({ id, ...this.tenantWhere() }, { ...dto, tenantId: existing.tenantId, id, updateTime: new Date() })
     await this.notifyChanged()
-    return this.repo.findOne({ where: { id } })
+    return this.findById(id)
   }
 
   async remove(id: number): Promise<void> {
-    const profile = await this.repo.findOne({ where: { id } })
-    if (!profile) throw new Error('配置不存在')
-    await this.repo.delete(id)
+    const profile = await this.repo.findOneBy({ id, ...this.tenantWhere() })
+    if (!profile) throw bizError('NOT_FOUND')
+    if (profile.isBuiltin === 1) throw bizError('FORBIDDEN')
+    await this.repo.delete({ id, ...this.tenantWhere() })
     await this.notifyChanged()
   }
 
@@ -222,10 +241,10 @@ export class TlsFingerprintService extends AbstractTlsFingerprintService impleme
   // ========== 种子 ==========
 
   private async seedBuiltinProfiles() {
-    const existing = await this.repo.count({ where: { isBuiltin: 1 } })
+    const existing = await this.repo.count({ where: { isBuiltin: 1, tenantId: 0 } })
     if (existing > 0) return
     const now = new Date()
-    const profiles = BUILTIN_PROFILES.map(seed => this.repo.create({ ...seed, createTime: now, updateTime: now }))
+    const profiles = BUILTIN_PROFILES.map(seed => this.repo.create({ ...seed, tenantId: 0, createTime: now, updateTime: now }))
     await this.repo.manager.createQueryBuilder().insert().into(this.repo.target).values(profiles).execute()
     this.logger.log(`已插入 ${BUILTIN_PROFILES.length} 个内置 TLS 指纹配置`)
   }

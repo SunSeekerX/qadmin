@@ -7,6 +7,14 @@
 from datetime import datetime, timezone
 
 from app.infra import clickhouse
+from app.core import tenant_context
+
+_TENANT_FILTER = "({tenantEnable:UInt8} = 0 OR tenant_id = {tenantId:UInt32})"
+
+
+async def _query(sql: str, params: dict | None = None):
+    enabled = tenant_context.is_enabled() and not tenant_context.is_ignore()
+    return await clickhouse.query(sql, {**(params or {}), "tenantEnable": int(enabled), "tenantId": tenant_context.get_required_tenant_id() if enabled else 0})
 
 
 # ========== 写入（对齐 NestJS ProxyStatsChService.insertRequestLogs/insertSwitchLogs）==========
@@ -20,6 +28,7 @@ async def insert_request_logs(entries: list[dict]) -> None:
     rows = [
         {
             "event_time": datetime.fromtimestamp(e["t"] / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+            "tenant_id": e["tid"],
             "proxy_id": e["pid"],
             "context_key": e["ctx"],
             "success": e["ok"],
@@ -38,6 +47,7 @@ async def insert_switch_logs(entries: list[dict]) -> None:
     rows = [
         {
             "event_time": e["eventTime"],
+            "tenant_id": e["tenantId"],
             "proxy_id_from": e["proxyIdFrom"],
             "proxy_id_to": e["proxyIdTo"],
             "context_key": e["contextKey"],
@@ -76,19 +86,19 @@ async def query_dashboard(time_range: str) -> dict:
 
 
 async def _query_error_stats(interval: str) -> dict:
-    by_proxy = await clickhouse.query(
-        f"SELECT proxy_id, error_type, count() AS cnt FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL {interval} AND success = 0 GROUP BY proxy_id, error_type ORDER BY proxy_id"
+    by_proxy = await _query(
+        f"SELECT proxy_id, error_type, count() AS cnt FROM biz_proxy_request_log WHERE {_TENANT_FILTER} AND event_time >= now() - INTERVAL {interval} AND success = 0 GROUP BY proxy_id, error_type ORDER BY proxy_id"
     )
-    by_context = await clickhouse.query(
-        f"SELECT context_key, error_type, count() AS cnt FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL {interval} AND success = 0 GROUP BY context_key, error_type ORDER BY context_key"
+    by_context = await _query(
+        f"SELECT context_key, error_type, count() AS cnt FROM biz_proxy_request_log WHERE {_TENANT_FILTER} AND event_time >= now() - INTERVAL {interval} AND success = 0 GROUP BY context_key, error_type ORDER BY context_key"
     )
     return {"byProxy": by_proxy, "byContext": by_context}
 
 
 async def _query_latency_trend_global(interval: str, time_range: str) -> list:
     bucket = _resolve_time_bucket(time_range)
-    return await clickhouse.query(
-        f"SELECT {bucket} AS minute, avg(latency_ms) AS avg_latency, quantile(0.95)(latency_ms) AS p95, quantile(0.99)(latency_ms) AS p99, count() AS requests, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL {interval} GROUP BY minute ORDER BY minute"
+    return await _query(
+        f"SELECT {bucket} AS minute, avg(latency_ms) AS avg_latency, quantile(0.95)(latency_ms) AS p95, quantile(0.99)(latency_ms) AS p99, count() AS requests, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE {_TENANT_FILTER} AND event_time >= now() - INTERVAL {interval} GROUP BY minute ORDER BY minute"
     )
 
 
@@ -99,35 +109,35 @@ async def query_latency_trend(proxy_id: int, time_range: str, context_key: str |
     params: dict = {"proxyId": proxy_id}
     if context_key:
         params["contextKey"] = context_key
-    return await clickhouse.query(
-        f"SELECT {bucket} AS minute, avg(latency_ms) AS avg_latency, quantile(0.95)(latency_ms) AS p95, quantile(0.99)(latency_ms) AS p99, count() AS requests, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE proxy_id = {{proxyId:UInt32}} AND event_time >= now() - INTERVAL {interval} {ctx_filter} GROUP BY minute ORDER BY minute",
+    return await _query(
+        f"SELECT {bucket} AS minute, avg(latency_ms) AS avg_latency, quantile(0.95)(latency_ms) AS p95, quantile(0.99)(latency_ms) AS p99, count() AS requests, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE {_TENANT_FILTER} AND proxy_id = {{proxyId:UInt32}} AND event_time >= now() - INTERVAL {interval} {ctx_filter} GROUP BY minute ORDER BY minute",
         params,
     )
 
 
 async def _query_traffic_dist(interval: str) -> list:
-    return await clickhouse.query(
-        f"SELECT proxy_id, count() AS requests FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL {interval} GROUP BY proxy_id ORDER BY requests DESC"
+    return await _query(
+        f"SELECT proxy_id, count() AS requests FROM biz_proxy_request_log WHERE {_TENANT_FILTER} AND event_time >= now() - INTERVAL {interval} GROUP BY proxy_id ORDER BY requests DESC"
     )
 
 
 async def _query_summary(interval: str) -> dict:
-    rows = await clickhouse.query(
-        f"SELECT count() AS total, countIf(success = 1) AS success, avg(latency_ms) AS avg_latency FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL {interval}"
+    rows = await _query(
+        f"SELECT count() AS total, countIf(success = 1) AS success, avg(latency_ms) AS avg_latency FROM biz_proxy_request_log WHERE {_TENANT_FILTER} AND event_time >= now() - INTERVAL {interval}"
     )
     return rows[0] if rows else {"total": "0", "success": "0", "avg_latency": "0"}
 
 
 async def query_context_history(proxy_id: int, time_range: str) -> list:
     interval = _resolve_time_range(time_range)
-    return await clickhouse.query(
-        f"SELECT context_key, count() AS requests, countIf(success = 1) / count() AS success_rate, avg(latency_ms) AS avg_latency, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE proxy_id = {{proxyId:UInt32}} AND event_time >= now() - INTERVAL {interval} GROUP BY context_key",
+    return await _query(
+        f"SELECT context_key, count() AS requests, countIf(success = 1) / count() AS success_rate, avg(latency_ms) AS avg_latency, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE {_TENANT_FILTER} AND proxy_id = {{proxyId:UInt32}} AND event_time >= now() - INTERVAL {interval} GROUP BY context_key",
         {"proxyId": proxy_id},
     )
 
 
 async def query_switch_logs(params: dict) -> dict:
-    conditions = ["1 = 1"]
+    conditions = [_TENANT_FILTER]
     query_params: dict = {"limit": params["limit"], "offset": params["offset"]}
     if params.get("proxyId"):
         conditions.append("(proxy_id_from = {proxyId:UInt32} OR proxy_id_to = {proxyId:UInt32})")
@@ -139,9 +149,9 @@ async def query_switch_logs(params: dict) -> dict:
         conditions.append("context_key = {contextKey:String}")
         query_params["contextKey"] = params["contextKey"]
     where = " AND ".join(conditions)
-    rows = await clickhouse.query(
+    rows = await _query(
         f"SELECT event_time, proxy_id_from, proxy_id_to, context_key, switch_source, channel_id, channel_key_id, reason, detail FROM biz_proxy_switch_log WHERE {where} ORDER BY event_time DESC LIMIT {{limit:UInt32}} OFFSET {{offset:UInt32}}",
         query_params,
     )
-    count_rows = await clickhouse.query(f"SELECT count() AS cnt FROM biz_proxy_switch_log WHERE {where}", query_params)
+    count_rows = await _query(f"SELECT count() AS cnt FROM biz_proxy_switch_log WHERE {where}", query_params)
     return {"rows": rows, "total": int(count_rows[0]["cnt"]) if count_rows else 0}

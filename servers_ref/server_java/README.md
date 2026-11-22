@@ -73,7 +73,7 @@ TENANT_ENABLE=true
 
 ## 生产部署（Docker 镜像）
 
-DEPLOY.md 把 Java 定义为 Docker 发布链。生产镜像由多阶段 `Dockerfile` 构建（Maven 打 jar → temurin JRE 运行，非 root + HEALTHCHECK）。
+Java 沿用本目录 Jenkinsfile/deploy.sh 的 Docker 发布链。生产镜像由多阶段 `Dockerfile` 构建（Maven 打 jar → temurin JRE 运行，非 root + HEALTHCHECK）。
 
 ```bash
 # 首次：把 .env.production.example 复制为 .env.production 填真实值，放到目标机 /data/docker/qadmin/java/

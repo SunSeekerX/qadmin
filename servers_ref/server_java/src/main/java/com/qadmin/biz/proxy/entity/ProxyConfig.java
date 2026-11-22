@@ -7,11 +7,11 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
-import com.qadmin.common.BaseEntity;
+import com.qadmin.common.TenantBaseEntity;
 
 // 代理池模块配置实体（对齐 NestJS ProxyConfig，表 biz_proxy_config，config_key 唯一）
 @TableName(value = "biz_proxy_config", autoResultMap = true)
-public class ProxyConfig extends BaseEntity {
+public class ProxyConfig extends TenantBaseEntity {
 
   @TableId(value = "id", type = IdType.AUTO)
   private Integer id;

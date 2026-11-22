@@ -190,6 +190,8 @@ async fn main() {
     effective_pool_sizes,
   };
 
+  qadmin_mod_monitor::api_observability::initialize(state.clone()).await;
+  qadmin_mod_monitor::frontend_observability::initialize(state.clone()).await;
   // 启动 Worker 注册 + 后台任务
   let trend_sampler = Arc::new(qadmin_mod_monitor::mon_worker_service::TrendSampler::new());
   qadmin_mod_monitor::mon_worker_service::WorkerRegistryService::register(&state.redis).await;
@@ -207,13 +209,13 @@ async fn main() {
   }
   // 启动 API 日志定时清理（每天 18:00 UTC，分布式锁跨后端只执行一次）
   if !state.config.app.disable_cron {
-    qadmin_mod_biz_api_log::cleanup::start_api_log_cleanup(state.clone());
+    qadmin_mod_base_api_log::cleanup::start_api_log_cleanup(state.clone());
   } else {
     info!("DISABLE_CRON=true，跳过 API 日志清理任务");
   }
 
   // 敏感词 L1 DFA 预热（从 DB 重建内存 trie，失败仅告警不阻塞启动）
-  if let Err(e) = qadmin_mod_biz_sensitive_word::SensitiveWordService::reload(&state).await {
+  if let Err(e) = qadmin_mod_base_sensitive_word::SensitiveWordService::reload(&state).await {
     tracing::warn!("敏感词 DFA 预热失败: {e}");
   }
 
@@ -282,6 +284,8 @@ async fn shutdown_cleanup(
   proxy_pool_state: &qadmin_mod_biz_proxy_pool::proxy_pool_sync::ProxyPoolState,
 ) {
   info!("执行 shutdown cleanup...");
+  qadmin_mod_monitor::api_observability::shutdown().await;
+  qadmin_mod_monitor::frontend_observability::shutdown().await;
 
   // Monitor worker 注销 (qadmin:workers hash + heartbeat + snapshots)
   qadmin_mod_monitor::mon_worker_service::WorkerRegistryService::deregister(&state.redis).await;

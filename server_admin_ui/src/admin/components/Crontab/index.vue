@@ -33,15 +33,12 @@
     <div class="popup-main">
       <div class="popup-result">
         <p class="title">时间表达式</p>
-        <table>
-          <thead>
-            <tr>
+        <VirtualNativeTable :data="[crontabValueObj]" :row-key="cronExpressionRowKey" :widths="[70, 70, 70, 70, 70, 70, 70, 360]" :max-height="110" label="时间表达式">
+          <template #header><tr>
               <th v-for="item of tabTitles" :key="item">{{ item }}</th>
               <th>Cron 表达式</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
+            </tr></template>
+          <template #default><tr>
             <td>
               <span v-if="crontabValueObj.second.length < 10">{{ crontabValueObj.second }}</span>
               <el-tooltip v-else :content="crontabValueObj.second" placement="top"
@@ -90,9 +87,8 @@
                 ><span>{{ crontabValueString }}</span></el-tooltip
               >
             </td>
-            </tr>
-          </tbody>
-        </table>
+            </tr></template>
+        </VirtualNativeTable>
       </div>
       <CrontabResult :ex="crontabValueString"></CrontabResult>
 
@@ -106,6 +102,8 @@
 </template>
 
 <script setup>
+import VirtualNativeTable from '@/shared/components/virtual_native_table.vue'
+
 import CrontabSecond from './second.vue'
 import CrontabMin from './min.vue'
 import CrontabHour from './hour.vue'
@@ -126,6 +124,7 @@ const props = defineProps({
     default: '',
   },
 })
+const cronExpressionRowKey = () => 'expression'
 const tabTitles = ref(['秒', '分钟', '小时', '日', '月', '周', '年'])
 const tabActive = ref(0)
 const hideComponent = ref([])
@@ -268,19 +267,19 @@ onMounted(() => {
   text-align: center;
 }
 
-.popup-result table {
+.popup-result :deep(table) {
   width: 100%;
   margin: 0 auto;
   text-align: center;
 }
 
-.popup-result table td:not(.result) {
+.popup-result :deep(table) td:not(.result) {
   width: 3.5rem;
   min-width: 3.5rem;
   max-width: 3.5rem;
 }
 
-.popup-result table span {
+.popup-result :deep(table) span {
   display: block;
   width: 100%;
   height: 30px;

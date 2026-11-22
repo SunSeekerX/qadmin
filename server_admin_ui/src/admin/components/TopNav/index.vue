@@ -158,13 +158,17 @@ onMounted(() => {
 </script>
 
 <style lang="scss">
+.topmenu-container.el-menu--horizontal {
+  --el-menu-horizontal-height: var(--t-navbar-height);
+}
+
 .topmenu-container.el-menu--horizontal > .el-menu-item {
-  height: 50px !important;
-  margin: 0 10px !important;
-  padding: 0 5px !important;
+  height: var(--t-navbar-height) !important;
+  margin: 0 calc(var(--admin-navbar-item-padding) + 2px) !important;
+  padding: 0 calc(var(--admin-navbar-item-padding) / 2 + 1px) !important;
   float: left;
   color: var(--t-text-secondary) !important;
-  line-height: 50px !important;
+  line-height: var(--t-navbar-height) !important;
 }
 
 .topmenu-container.el-menu--horizontal > .el-menu-item.is-active,
@@ -175,12 +179,12 @@ onMounted(() => {
 
 /* sub-menu item */
 .topmenu-container.el-menu--horizontal > .el-sub-menu .el-sub-menu__title {
-  height: 50px !important;
-  margin: 0 10px !important;
-  padding: 0 5px !important;
+  height: var(--t-navbar-height) !important;
+  margin: 0 calc(var(--admin-navbar-item-padding) + 2px) !important;
+  padding: 0 calc(var(--admin-navbar-item-padding) / 2 + 1px) !important;
   float: left;
   color: var(--t-text-secondary) !important;
-  line-height: 50px !important;
+  line-height: var(--t-navbar-height) !important;
 }
 
 /* 背景色隐藏 */

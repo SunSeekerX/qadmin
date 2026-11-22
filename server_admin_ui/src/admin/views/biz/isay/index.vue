@@ -5,6 +5,15 @@
       <el-button v-if="hasPermiOr(['biz:isay:add'])" type="primary" @click="handleAdd">发布新随言</el-button>
     </div>
 
+    <pagination
+      v-show="total > 0"
+      :total="total"
+      v-model:page="queryParams.pageNum"
+      v-model:limit="queryParams.pageSize"
+      storage-key="biz:isay"
+      @pagination="getList"
+    />
+
     <div v-loading="loading" class="isay-timeline">
       <div v-if="!list.length && !loading" class="text-center py-16 text-gray-400 text-sm">
         还没有随言，点击上方按钮发布第一条
@@ -30,14 +39,6 @@
       </div>
     </div>
 
-    <pagination
-      v-show="total > 0"
-      :total="total"
-      v-model:page="queryParams.pageNum"
-      v-model:limit="queryParams.pageSize"
-      storage-key="biz:isay"
-      @pagination="getList"
-    />
 
     <el-dialog :title="dialogTitle" v-model="dialogVisible" :width="isMobile ? '95%' : '700px'" append-to-body>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="60px">

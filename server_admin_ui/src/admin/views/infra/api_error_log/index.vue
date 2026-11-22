@@ -1,6 +1,7 @@
 <template>
-  <div class="app-container max-w-[1376px]">
-    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
+  <div class="app-container">
+    <div class="table-toolbar">
+    <el-form :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="请求地址" prop="requestUrl">
         <el-input v-model="queryParams.requestUrl" placeholder="请输入请求地址" clearable style="width: calc(220px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
       </el-form-item>
@@ -16,33 +17,7 @@
         <el-button icon="Refresh" @click="resetQuery">重置</el-button>
       </el-form-item>
     </el-form>
-
-    <el-table ref="tableRef" v-loading="loading" :data="logList" :max-height="tableMaxHeight" class="max-w-[1312px]">
-      <el-table-column label="编号" align="center" prop="id" width="80"  show-overflow-tooltip/>
-      <el-table-column label="用户" align="center" prop="userId" width="80"  show-overflow-tooltip/>
-      <el-table-column label="方法" align="center" prop="requestMethod" width="80"  show-overflow-tooltip/>
-      <el-table-column label="请求地址" align="center" prop="requestUrl" :show-overflow-tooltip="true" />
-      <el-table-column label="异常类" align="center" prop="exceptionName" :show-overflow-tooltip="true" />
-      <!-- 纯展示标签用 span + tag()：el-tag 渲染出来就是 <span class="el-tag">，class 一致视觉相同、0 组件实例 -->
-      <el-table-column label="处理状态" align="center" width="100">
-        <template #default="scope">
-          <span :class="tag({ type: processTag(scope.row.processStatus) })">{{ processLabel(scope.row.processStatus) }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
-        <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
-      </el-table-column>
-      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'" min-width="160">
-        <template #default="scope">
-          <div @click="onActionClick($event, scope.row)">
-            <button type="button" :class="btn({ type: 'info' })" data-act="view"><el-icon><View /></el-icon><span>详情</span></button>
-            <button v-if="hasPermiOr(['infra:api-error-log:edit'])" type="button" :class="btn({ type: 'info' })" data-act="processed">已处理</button>
-            <button v-if="hasPermiOr(['infra:api-error-log:edit'])" type="button" :class="btn({ type: 'info' })" data-act="ignored">忽略</button>
-          </div>
-        </template>
-      </el-table-column>
-    </el-table>
+    </div>
 
     <pagination
       v-show="total > 0"
@@ -52,6 +27,33 @@
       storage-key="infra:api_error_log"
       @pagination="getList"
     />
+    <VirtualTable ref="tableRef" v-loading="loading" :data="logList" :height="tableMaxHeight">
+      <VirtualTableColumn label="编号" align="center" prop="id" width="80"  show-overflow-tooltip/>
+      <VirtualTableColumn label="用户" align="center" prop="userId" width="80"  show-overflow-tooltip/>
+      <VirtualTableColumn label="方法" align="center" prop="requestMethod" width="80"  show-overflow-tooltip/>
+      <VirtualTableColumn label="请求地址" align="center" prop="requestUrl" :show-overflow-tooltip="true" />
+      <VirtualTableColumn label="异常类" align="center" prop="exceptionName" :show-overflow-tooltip="true" />
+      <!-- 纯展示标签用 span + tag()：el-tag 渲染出来就是 <span class="el-tag">，class 一致视觉相同、0 组件实例 -->
+      <VirtualTableColumn label="处理状态" align="center" width="100">
+        <template #default="scope">
+          <span :class="tag({ type: processTag(scope.row.processStatus) })">{{ processLabel(scope.row.processStatus) }}</span>
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn label="时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
+        <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
+      </VirtualTableColumn>
+      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js -->
+      <VirtualTableColumn label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'" min-width="320">
+        <template #default="scope">
+          <div class="table-action-row" @click="onActionClick($event, scope.row)">
+            <button type="button" :class="btn({ link: true, type: 'info' })" data-act="view"><el-icon><View /></el-icon><span>详情</span></button>
+            <button v-if="hasPermiOr(['infra:api-error-log:edit'])" type="button" :class="btn({ link: true, type: 'info' })" data-act="processed">已处理</button>
+            <button v-if="hasPermiOr(['infra:api-error-log:edit'])" type="button" :class="btn({ link: true, type: 'info' })" data-act="ignored">忽略</button>
+          </div>
+        </template>
+      </VirtualTableColumn>
+    </VirtualTable>
+
 
     <el-dialog title="异常详情" v-model="open" :width="isMobile ? '95%' : '800px'" append-to-body>
       <el-descriptions :column="2" border>
@@ -67,13 +69,15 @@
 </template>
 
 <script setup name="ApiErrorLog">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import { listApiErrorLog, processApiErrorLog } from '@/admin/libs/http_api.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import * as modal from '@/admin/libs/modal.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
 
 const { proxy } = getCurrentInstance()
@@ -83,7 +87,7 @@ const tableMaxHeight = useTableMaxHeight(tableRef)
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 // 本表无 tooltip / 二次确认，故不挂 TablePopperHost、不取 openConfirm
 const { btn, tag } = useTablePopper(computed(() => appStore.size))
@@ -103,7 +107,6 @@ const onActionClick = (event, row) => {
 
 const logList = ref([])
 const loading = ref(true)
-const showSearch = ref(true)
 const total = ref(0)
 const open = ref(false)
 const detail = ref({})

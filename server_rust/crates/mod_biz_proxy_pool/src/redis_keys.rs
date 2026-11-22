@@ -20,6 +20,21 @@ pub const MAX_STRESS_CONCURRENT_TASKS: i64 = 2;
 
 // ========== Lua 脚本 ==========
 
+pub const LUA_WRITE_STATS: &str = r#"
+if ARGV[2] ~= '' then
+  local kind = redis.call('TYPE', KEYS[1]).ok
+  if kind ~= 'none' and kind ~= 'hash' then redis.call('DEL', KEYS[1]) end
+  redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+end
+if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+redis.call('EXPIRE', KEYS[1], ARGV[3])
+local clock = redis.call('TIME')
+local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+redis.call('ZADD', KEYS[2], now, KEYS[1])
+redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now - tonumber(ARGV[3]) * 1000)
+redis.call('EXPIRE', KEYS[2], ARGV[3])
+return 1"#;
+
 // 释放分布式锁（CAS: 只有持有者能释放）
 pub const LUA_RELEASE_LOCK: &str = r#"
 if redis.call("GET", KEYS[1]) == ARGV[1] then
@@ -76,6 +91,10 @@ pub fn stats(proxy_id: i32, context_key: &str) -> String {
   format!("{STATS_PREFIX}{proxy_id}:{context_key}")
 }
 
+pub fn stats_keys(proxy_id: i32) -> String {
+  format!("{PROXY_PREFIX}stats_keys:{proxy_id}")
+}
+
 // ========== 健康检查 ==========
 
 pub fn health_history(proxy_id: i32) -> String {
@@ -110,6 +129,10 @@ pub const TTL_SYNC_LOCK: i64 = 30;
 
 pub fn stress_task(task_id: &str) -> String {
   format!("{PROXY_PREFIX}stress:task:{task_id}")
+}
+
+pub fn stress_tenant_tasks(tenant_id: i32) -> String {
+  format!("{PROXY_PREFIX}stress:tenant:{tenant_id}:tasks")
 }
 
 pub fn stress_progress_channel(task_id: &str) -> String {

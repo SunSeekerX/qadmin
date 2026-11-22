@@ -1,6 +1,8 @@
 package com.qadmin.modules.infra.websocket
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.qadmin.security.AuthValidator
+import com.qadmin.modules.system.i18n.BizErrors
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.web.socket.CloseStatus
@@ -13,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
 // 握手鉴权在 WebsocketHandshakeInterceptor 完成（userId 已放进 session attributes）。
 // 局限：userSockets 为单实例内存态，多实例定向推送需自行接 Redis 广播（与 NestJS 同等局限）。
 @Service
-class WebsocketService(private val objectMapper: ObjectMapper) : TextWebSocketHandler() {
+class WebsocketService(private val objectMapper: ObjectMapper, private val authValidator: AuthValidator) : TextWebSocketHandler() {
 
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -35,7 +37,7 @@ class WebsocketService(private val objectMapper: ObjectMapper) : TextWebSocketHa
         val userId = session.attributes[WebsocketHandshakeInterceptor.ATTR_USER_ID] as? Int ?: return
         val set = userSockets[userId] ?: return
         set.remove(session)
-        if (set.isEmpty()) userSockets.remove(userId)
+        if (set.isEmpty()) userSockets.remove(userId, set)
     }
 
     // 推送给指定用户的所有连接（对齐前端 { event, data } 格式）
@@ -58,9 +60,17 @@ class WebsocketService(private val objectMapper: ObjectMapper) : TextWebSocketHa
     private fun trySend(session: WebSocketSession, message: TextMessage) {
         if (!session.isOpen) return
         try {
-            synchronized(session) { session.sendMessage(message) }
+            synchronized(session) {
+                if (!session.isOpen) return
+                val token = session.attributes[WebsocketHandshakeInterceptor.ATTR_TOKEN] as? String
+                    ?: throw BizErrors.bizError("SESSION_EXPIRED")
+                authValidator.validate(token)
+                if (session.isOpen) session.sendMessage(message)
+            }
         } catch (e: Exception) {
             log.warn("send failed", e)
+            try { session.close(CloseStatus.POLICY_VIOLATION) }
+            catch (closeError: Exception) { log.warn("close failed", closeError) }
         }
     }
 

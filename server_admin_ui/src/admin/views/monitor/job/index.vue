@@ -1,22 +1,23 @@
 <template>
-  <div class="app-container max-w-[1344px]">
-    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
+  <div class="app-container">
+    <div class="table-toolbar">
+    <el-form :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="任务名称" prop="jobName">
         <el-input
           v-model="queryParams.jobName"
           placeholder="请输入任务名称"
           clearable
-          style="width: calc(200px * var(--admin-field-scale))"
+          class="field-w-40"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
       <el-form-item label="任务组名" prop="jobGroup">
-        <el-select v-model="queryParams.jobGroup" placeholder="请选择任务组名" clearable style="width: calc(200px * var(--admin-field-scale))">
+        <el-select v-model="queryParams.jobGroup" placeholder="请选择任务组名" clearable class="field-w-40">
           <el-option v-for="dict in sys_job_group" :key="dict.value" :label="dict.label" :value="dict.value" />
         </el-select>
       </el-form-item>
       <el-form-item label="任务状态" prop="status">
-        <el-select v-model="queryParams.status" placeholder="请选择任务状态" clearable style="width: calc(200px * var(--admin-field-scale))">
+        <el-select v-model="queryParams.status" placeholder="请选择任务状态" clearable class="field-w-40">
           <el-option v-for="dict in sys_job_status" :key="dict.value" :label="dict.label" :value="dict.value" />
         </el-select>
       </el-form-item>
@@ -57,43 +58,9 @@
           >日志</el-button
         >
       </el-col>
-      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+      <right-toolbar @queryTable="getList"></right-toolbar>
     </el-row>
-
-    <el-table ref="tableRef" v-loading="loading" :data="jobList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" class="max-w-[1280px]">
-      <el-table-column type="selection" width="55" align="center" />
-      <el-table-column label="任务编号" width="100" align="center" prop="jobId"  show-overflow-tooltip/>
-      <el-table-column width="160" label="任务名称" align="center" prop="jobName" :show-overflow-tooltip="true" />
-      <el-table-column width="160" label="任务组名" align="center" prop="jobGroup" show-overflow-tooltip>
-        <template #default="scope">
-          <dict-tag :options="sys_job_group" :value="scope.row.jobGroup" />
-        </template>
-      </el-table-column>
-      <el-table-column width="200" label="调用目标字符串" align="center" prop="invokeTarget" :show-overflow-tooltip="true" />
-      <el-table-column width="180" label="cron执行表达式" align="center" prop="cronExpression" :show-overflow-tooltip="true" />
-      <el-table-column width="110" label="状态" align="center">
-        <template #default="scope">
-          <el-switch
-            v-model="scope.row.status"
-            active-value="0"
-            inactive-value="1"
-            @change="handleStatusChange(scope.row)"
-          ></el-switch>
-        </template>
-      </el-table-column>
-      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
-      <el-table-column width="280" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
-        <template #default="scope">
-          <div @click="onActionClick($event, scope.row)">
-            <button v-if="hasPermiOr(['monitor:job:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
-            <button v-if="hasPermiOr(['monitor:job:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
-            <button v-if="hasPermiOr(['monitor:job:edit'])" type="button" :class="btn({ type: 'info' })" data-act="run"><el-icon><CaretRight /></el-icon><span>执行一次</span></button>
-            <button v-if="hasPermiOr(['monitor:job:query'])" type="button" :class="btn({ type: 'info' })" data-act="view"><el-icon><View /></el-icon><span>任务详细</span></button>
-            <button v-if="hasPermiOr(['monitor:job:query'])" type="button" :class="btn({ type: 'info' })" data-act="jobLog"><el-icon><Operation /></el-icon><span>调度日志</span></button>
-          </div>
-        </template>
-      </el-table-column>
-    </el-table>
+    </div>
 
     <pagination
       v-show="total > 0"
@@ -103,6 +70,41 @@
       storage-key="monitor:job"
       @pagination="getList"
     />
+    <VirtualTable ref="tableRef" v-loading="loading" :data="jobList" :height="tableMaxHeight" @selection-change="handleSelectionChange">
+      <VirtualTableColumn type="selection" width="55" align="center" />
+      <VirtualTableColumn label="任务编号" width="100" align="center" prop="jobId"  show-overflow-tooltip/>
+      <VirtualTableColumn width="160" label="任务名称" align="center" prop="jobName" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="160" label="任务组名" align="center" prop="jobGroup" show-overflow-tooltip>
+        <template #default="scope">
+          <dict-tag :options="sys_job_group" :value="scope.row.jobGroup" />
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn width="200" label="调用目标字符串" align="center" prop="invokeTarget" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="180" label="cron执行表达式" align="center" prop="cronExpression" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="110" label="状态" align="center">
+        <template #default="scope">
+          <el-switch
+            v-model="scope.row.status"
+            active-value="0"
+            inactive-value="1"
+            @change="handleStatusChange(scope.row)"
+          ></el-switch>
+        </template>
+      </VirtualTableColumn>
+      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js -->
+      <VirtualTableColumn width="440" label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'">
+        <template #default="scope">
+          <div class="table-action-stack" @click="onActionClick($event, scope.row)"><div class="table-action-row" v-if="(hasPermiOr(['monitor:job:edit'])) || (hasPermiOr(['monitor:job:remove']))">
+            <button v-if="hasPermiOr(['monitor:job:edit'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="hasPermiOr(['monitor:job:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+            <button v-if="hasPermiOr(['monitor:job:edit'])" type="button" :class="btn({ link: true, type: 'info' })" data-act="run"><el-icon><CaretRight /></el-icon><span>执行一次</span></button>
+            </div><div class="table-action-row" v-if="(hasPermiOr(['monitor:job:query']))"><button v-if="hasPermiOr(['monitor:job:query'])" type="button" :class="btn({ link: true, type: 'info' })" data-act="view"><el-icon><View /></el-icon><span>任务详细</span></button>
+            <button v-if="hasPermiOr(['monitor:job:query'])" type="button" :class="btn({ link: true, type: 'info' })" data-act="jobLog"><el-icon><Operation /></el-icon><span>调度日志</span></button>
+          </div></div>
+        </template>
+      </VirtualTableColumn>
+    </VirtualTable>
+
 
     <!-- 添加或修改定时任务对话框 -->
     <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '820px'" append-to-body>
@@ -261,6 +263,8 @@
 </template>
 
 <script setup name="Job">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import * as job from '@/admin/libs/http_api.js'
 import Crontab from '@/admin/components/Crontab/index.vue'
@@ -268,8 +272,8 @@ import * as pagePref from '@/admin/libs/page_pref.js'
 import * as modal from '@/admin/libs/modal.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import useAppStore from '@/admin/store/modules/app.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
 import { env } from '@/shared/libs/env.js'
 const router = useRouter()
@@ -280,7 +284,7 @@ const tableMaxHeight = useTableMaxHeight(tableRef)
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 const { btn, openConfirm, resetTooltip, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
@@ -305,7 +309,6 @@ const tenantEnable = env.tenantEnable
 const jobList = ref([])
 const open = ref(false)
 const loading = ref(true)
-const showSearch = ref(true)
 const ids = ref([])
 const single = ref(true)
 const multiple = ref(true)
@@ -339,7 +342,7 @@ const getList = async () => {
   const response = await job.listJob(queryParams.value)
   loading.value = false
   if (!response) return
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetTooltip()
   resetConfirm()
   jobList.value = response.data.rows

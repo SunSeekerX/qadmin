@@ -1,6 +1,7 @@
 <template>
   <div class="app-container">
-    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch" label-width="68px">
+    <div class="table-toolbar">
+    <el-form :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="登录地址" prop="ipaddr">
         <el-input
           v-model="queryParams.ipaddr"
@@ -61,51 +62,9 @@
           >导出</el-button
         >
       </el-col>
-      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+      <right-toolbar @queryTable="getList"></right-toolbar>
     </el-row>
-
-    <el-table
-      ref="logininforRef"
-      v-loading="loading"
-      :data="logininforList"
-      :max-height="tableMaxHeight"
-      @selection-change="handleSelectionChange"
-      :default-sort="defaultSort"
-      @sort-change="handleSortChange"
-    >
-      <el-table-column type="selection" width="55" align="center" />
-      <el-table-column width="100" label="访问编号" align="center" prop="infoId" />
-      <el-table-column width="160"
-        label="用户名称"
-        align="center"
-        prop="userName"
-        :show-overflow-tooltip="true"
-        sortable="custom"
-        :sort-orders="['descending', 'ascending']"
-      />
-      <el-table-column width="180" label="地址" align="center" prop="ipaddr" :show-overflow-tooltip="true" />
-      <el-table-column width="140" label="登录地点" align="center" prop="loginLocation" :show-overflow-tooltip="true" />
-      <el-table-column width="140" label="操作系统" align="center" prop="os" :show-overflow-tooltip="true" />
-      <el-table-column width="140" label="浏览器" align="center" prop="browser" :show-overflow-tooltip="true" />
-      <el-table-column width="110" label="登录状态" align="center" prop="status">
-        <template #default="scope">
-          <dict-tag :options="sys_common_status" :value="scope.row.status" />
-        </template>
-      </el-table-column>
-      <el-table-column width="200" label="描述" align="center" prop="msg" :show-overflow-tooltip="true" />
-      <el-table-column
-        label="访问时间"
-        align="center"
-        prop="loginTime"
-        sortable="custom"
-        :sort-orders="['descending', 'ascending']"
-        width="210"
-      >
-        <template #default="scope">
-          <span>{{ formatDateTime(scope.row.loginTime) }}</span>
-        </template>
-      </el-table-column>
-    </el-table>
+    </div>
 
     <pagination
       v-show="total > 0"
@@ -115,10 +74,55 @@
       storage-key="monitor:logininfor"
       @pagination="getList"
     />
+    <VirtualTable
+      ref="logininforRef"
+      v-loading="loading"
+      :data="logininforList"
+      :height="tableMaxHeight"
+      @selection-change="handleSelectionChange"
+      :default-sort="defaultSort"
+      @sort-change="handleSortChange"
+    >
+      <VirtualTableColumn type="selection" width="55" align="center" />
+      <VirtualTableColumn width="100" label="访问编号" align="center" prop="infoId" />
+      <VirtualTableColumn width="160"
+        label="用户名称"
+        align="center"
+        prop="userName"
+        :show-overflow-tooltip="true"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending', null]"
+      />
+      <VirtualTableColumn width="180" label="地址" align="center" prop="ipaddr" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="140" label="登录地点" align="center" prop="loginLocation" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="140" label="操作系统" align="center" prop="os" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="140" label="浏览器" align="center" prop="browser" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="110" label="登录状态" align="center" prop="status">
+        <template #default="scope">
+          <dict-tag :options="sys_common_status" :value="scope.row.status" />
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn width="200" label="描述" align="center" prop="msg" :show-overflow-tooltip="true" />
+      <VirtualTableColumn
+        label="访问时间"
+        align="center"
+        prop="loginTime"
+        sortable="custom"
+        :sort-orders="['descending', 'ascending', null]"
+        width="210"
+      >
+        <template #default="scope">
+          <span>{{ formatDateTime(scope.row.loginTime) }}</span>
+        </template>
+      </VirtualTableColumn>
+    </VirtualTable>
+
   </div>
 </template>
 
 <script setup name="Logininfor">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import * as logininfor from '@/admin/libs/http_api.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
@@ -136,7 +140,6 @@ const isMobile = computed(() => useAppStore().device === 'mobile')
 
 const logininforList = ref([])
 const loading = ref(true)
-const showSearch = ref(true)
 const ids = ref([])
 const multiple = ref(true)
 const total = ref(0)
@@ -181,10 +184,11 @@ function handleSelectionChange(selection) {
   multiple.value = !selection.length
 }
 /** 排序触发事件 */
-function handleSortChange(column, prop, order) {
-  queryParams.value.orderByColumn = column.prop
-  queryParams.value.isAsc = column.order
-  getList()
+function handleSortChange({ prop, order }) {
+  queryParams.value.orderByColumn = order ? prop : undefined
+  queryParams.value.isAsc = order || undefined
+  queryParams.value.pageNum = 1
+  return getList()
 }
 /** 删除按钮操作 */
 // 行级传 row、批量不传参(取选中的 ids)；二次确认在模板 popconfirm 上

@@ -1,17 +1,18 @@
 <template>
-  <div class="app-container max-w-[1280px]">
-    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
+  <div class="app-container">
+    <div class="table-toolbar">
+    <el-form :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="菜单名称" prop="menuName">
         <el-input
           v-model="queryParams.menuName"
           placeholder="请输入菜单名称"
           clearable
-          style="width: calc(200px * var(--admin-field-scale))"
+          class="field-w-40"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
       <el-form-item label="状态" prop="status">
-        <el-select v-model="queryParams.status" placeholder="菜单状态" clearable style="width: calc(200px * var(--admin-field-scale))">
+        <el-select v-model="queryParams.status" placeholder="菜单状态" clearable class="field-w-40">
           <el-option v-for="dict in sys_normal_disable" :key="dict.value" :label="dict.label" :value="dict.value" />
         </el-select>
       </el-form-item>
@@ -28,46 +29,49 @@
       <el-col :span="1.5">
         <el-button type="info" plain icon="Sort" @click="toggleExpandAll">展开/折叠</el-button>
       </el-col>
-      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+      <right-toolbar @queryTable="getList"></right-toolbar>
     </el-row>
+    </div>
 
-    <el-table
+    <VirtualTable
+      ref="tableRef"
+      :height="tableMaxHeight"
       v-if="refreshTable"
       v-loading="loading"
       :data="menuList"
       row-key="menuId"
       :default-expand-all="isExpandAll"
       :tree-props="{ children: 'children', hasChildren: 'hasChildren' }"
-     class="max-w-[1216px]">
-      <el-table-column prop="menuName" label="菜单名称" :show-overflow-tooltip="true" width="160"></el-table-column>
-      <el-table-column prop="icon" label="图标" align="center" width="100" show-overflow-tooltip>
+    >
+      <VirtualTableColumn prop="menuName" label="菜单名称" :show-overflow-tooltip="true" width="160"></VirtualTableColumn>
+      <VirtualTableColumn prop="icon" label="图标" align="center" width="100" show-overflow-tooltip>
         <template #default="scope">
           <menu-icon :icon-class="scope.row.icon" />
         </template>
-      </el-table-column>
-      <el-table-column prop="orderNum" label="排序" width="60" show-overflow-tooltip></el-table-column>
-      <el-table-column prop="perms" label="权限标识" :show-overflow-tooltip="true"></el-table-column>
-      <el-table-column prop="component" label="组件路径" :show-overflow-tooltip="true"></el-table-column>
-      <el-table-column prop="status" label="状态" width="80" show-overflow-tooltip>
+      </VirtualTableColumn>
+      <VirtualTableColumn prop="orderNum" label="排序" width="60" show-overflow-tooltip></VirtualTableColumn>
+      <VirtualTableColumn prop="perms" label="权限标识" :show-overflow-tooltip="true"></VirtualTableColumn>
+      <VirtualTableColumn prop="component" label="组件路径" :show-overflow-tooltip="true"></VirtualTableColumn>
+      <VirtualTableColumn prop="status" label="状态" width="80" show-overflow-tooltip>
         <template #default="scope">
           <dict-tag :options="sys_normal_disable" :value="scope.row.status" />
         </template>
-      </el-table-column>
-      <el-table-column label="创建时间" align="center" width="210" prop="createTime" show-overflow-tooltip>
+      </VirtualTableColumn>
+      <VirtualTableColumn label="创建时间" align="center" width="210" prop="createTime" show-overflow-tooltip>
         <template #default="scope">
           <span>{{ formatDateTime(scope.row.createTime) }}</span>
         </template>
-      </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" min-width="160">
+      </VirtualTableColumn>
+      <VirtualTableColumn label="操作" align="left" class-name="small-padding fixed-width table-action-cell" min-width="320">
         <template #default="scope">
-          <div @click="onActionClick($event, scope.row)">
-            <button v-if="hasPermiOr(['system:menu:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
-            <button v-if="hasPermiOr(['system:menu:add'])" type="button" :class="btn({ type: 'primary' })" data-act="add"><el-icon><Plus /></el-icon><span>新增</span></button>
-            <button v-if="hasPermiOr(['system:menu:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+          <div class="table-action-row" @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['system:menu:edit'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="hasPermiOr(['system:menu:add'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="add"><el-icon><Plus /></el-icon><span>新增</span></button>
+            <button v-if="hasPermiOr(['system:menu:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
           </div>
         </template>
-      </el-table-column>
-    </el-table>
+      </VirtualTableColumn>
+    </VirtualTable>
 
     <!-- 添加或修改菜单对话框 -->
     <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '680px'" append-to-body>
@@ -77,6 +81,7 @@
             <el-form-item label="上级菜单">
               <el-tree-select
                 v-model="form.parentId"
+                filterable
                 :data="menuOptions"
                 :props="{ value: 'menuId', label: 'menuName', children: 'children' }"
                 value-key="menuId"
@@ -263,21 +268,26 @@
 </template>
 
 <script setup name="Menu">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import * as systemMenu from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import IconSelect from '@/admin/components/IconSelect/index.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
 
 const { proxy } = getCurrentInstance()
+const tableRef = ref(null)
+const tableMaxHeight = useTableMaxHeight(tableRef, 24)
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 const { sys_show_hide, sys_normal_disable } = proxy.useDict('sys_show_hide', 'sys_normal_disable')
 
-// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 const { btn, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
@@ -298,7 +308,6 @@ const onActionClick = (event, row) => {
 const menuList = ref([])
 const open = ref(false)
 const loading = ref(true)
-const showSearch = ref(true)
 const title = ref('')
 const menuOptions = ref([])
 const isExpandAll = ref(false)
@@ -326,7 +335,7 @@ const getList = async () => {
   const response = await systemMenu.listMenu(queryParams.value)
   loading.value = false
   if (!response) return
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetConfirm()
   menuList.value = proxy.handleTree(response.data, 'menuId')
 }
@@ -391,7 +400,7 @@ function handleAdd(row) {
 }
 /** 展开/折叠操作 */
 function toggleExpandAll() {
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetConfirm()
   refreshTable.value = false
   isExpandAll.value = !isExpandAll.value

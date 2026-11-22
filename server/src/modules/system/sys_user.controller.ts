@@ -26,6 +26,7 @@ import { ExcelService } from 'src/modules/common/excel.service'
 import { UPLOAD_MAX_FILE_SIZE, uploadFileFilter, excelImportFilter } from 'src/modules/common/upload.controller'
 import { saveLocalUpload } from 'src/shared/file_storage'
 import { env } from 'src/common/env'
+import * as tenantContext from 'src/common/tenant_context'
 import { ReqSysPostListDto, ResSysAuthRoleDto, ResSysUserDto, ResSysUserInfoDto } from './system.dto'
 import { PostService } from './sys_post.service'
 import { SysConfigService } from './sys_config.service'
@@ -50,7 +51,7 @@ export class UserController {
   /* 分页查询用户列表 */
   @Get('list')
   @decorators.DataScope({
-    userAlias: 'user2',
+    userAlias: 'user',
   })
   @decorators.RequiresPermissions('system:user:query')
   @decorators.ApiPaginatedResponse(SysUser)
@@ -73,7 +74,7 @@ export class UserController {
   /* 获取用户信息 */
   @Get('profile')
   async profile(@decorators.User(decorators.UserEnum.userId) userId: number) {
-    const user = await this.userService.userAllInfo(userId)
+    const user = await tenantContext.runIgnore(() => this.userService.userAllInfo(userId))
     const postGroup = user.posts.map((item) => item.postName).join('、')
     const roleGroup = user.roles.map((item) => item.roleName).join('、')
     return {
@@ -104,9 +105,9 @@ export class UserController {
   })
   async updateSelfPwd(
     @Body() reqUpdateSelfPwd: dtos.ReqSysUpdateSelfPwd,
-    @decorators.User(decorators.UserEnum.userName, UserInfoPipe) userName: string,
+    @decorators.User(decorators.UserEnum.userId) userId: number,
   ) {
-    await this.userService.updateSelfPwd(reqUpdateSelfPwd, userName)
+    await this.userService.updateSelfPwd(reqUpdateSelfPwd, userId)
   }
 
   /* 上传头像 */
@@ -147,11 +148,12 @@ export class UserController {
 
   /* 通过id查询用户信息 */
   @Get(':userId')
+  @decorators.DataScope({ userAlias: 'user' })
   @decorators.RequiresPermissions('system:user:query')
-  async one(@Param('userId') userId: number): Promise<ResSysUserInfoDto> {
+  async one(@Param('userId') userId: number, @decorators.DataScopeSql() dataScopeSql: string): Promise<ResSysUserInfoDto> {
     const posts = await this.postService.list(new ReqSysPostListDto())
     const roles = await this.userService.listAllRoles()
-    const user = (await this.userService.userAllInfo(userId)) as ResSysUserDto
+    const user = (await this.userService.userAllInfo(userId, dataScopeSql)) as ResSysUserDto
     user.deptId = user.dept ? user.dept.deptId : null
     const postIds = user.posts.map((item) => item.postId)
     const roleIds = user.roles.map((item) => item.roleId)
@@ -246,7 +248,7 @@ export class UserController {
   /* 导出用户 */
   @decorators.RepeatSubmit()
   @decorators.DataScope({
-    userAlias: 'user2',
+    userAlias: 'user',
   })
   @Post('export')
   @decorators.RequiresPermissions('system:user:export')

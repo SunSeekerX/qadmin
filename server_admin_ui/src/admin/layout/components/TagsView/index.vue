@@ -259,9 +259,9 @@ function handleScroll() {
       display: inline-block;
       position: relative;
       height: var(--t-tag-height);
-      margin-top: 5px;
+      margin-top: calc((var(--t-tagsview-height) - var(--t-tag-height)) / 2);
       margin-left: 3px;
-      padding: 0 10px;
+      padding: 0 calc(var(--admin-navbar-item-padding) + 2px);
       border: none;
       border-radius: var(--t-tag-radius);
       background: transparent;
@@ -272,11 +272,11 @@ function handleScroll() {
       transition: all var(--t-transition-fast) ease;
 
       &:first-of-type {
-        margin-left: 12px;
+        margin-left: calc(var(--admin-navbar-item-padding) * 1.5);
       }
 
       &:last-of-type {
-        margin-right: 12px;
+        margin-right: calc(var(--admin-navbar-item-padding) * 1.5);
       }
 
       &:hover {

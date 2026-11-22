@@ -7,7 +7,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
       build-essential cmake pkg-config git ca-certificates \
-      libmicrohttpd-dev libhiredis-dev default-libmysqlclient-dev libcjson-dev \
+      libmicrohttpd-dev libhiredis-dev default-libmysqlclient-dev libcjson-dev libcurl4-openssl-dev \
       libjansson-dev libssl-dev \
     && rm -rf /var/lib/apt/lists/*
 
@@ -39,7 +39,7 @@ FROM debian:bookworm-slim
 RUN apt-get update -qq \
     && apt-get install -y -qq --no-install-recommends \
        tini curl ca-certificates \
-       libmicrohttpd12 libhiredis0.14 libmariadb3 libcjson1 libjansson4 libssl3 \
+       libmicrohttpd12 libhiredis0.14 libmariadb3 libcjson1 libjansson4 libssl3 libcurl4 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -r -u 10001 -m app
 

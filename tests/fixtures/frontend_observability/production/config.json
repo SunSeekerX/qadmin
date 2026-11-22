@@ -1,0 +1,16 @@
+{
+  "project": "qadmin",
+  "apps": [
+    "admin",
+    "client"
+  ],
+  "apiBase": "/api-go",
+  "enabledVariable": "VITE_FRONTEND_PERFORMANCE",
+  "sdkSourceHashes": {
+    "src/index.d.ts": "24b5805de91ea0146dbe6127ab6fe82b6ccff65afa130221676320f4feae1228",
+    "src/index.js": "2bdf924c63a8815dcb88c1dec2cf37ca6af7b03258725836ee465e7249fa93c6",
+    "src/vitals.js": "075652142a8fbc4a5c13352fe3dba8cee8f3db0c1a63ba3c48fed369a676abf3",
+    "src/vue.d.ts": "3dc26a15773bbf850d57ebeb6bc0f7249fa0439b346d89f75e109240b55036c3",
+    "src/vue.js": "94923a6c2dae846e584187801c774023cff03f41b6c78dfe794a8769ec6f6382"
+  }
+}

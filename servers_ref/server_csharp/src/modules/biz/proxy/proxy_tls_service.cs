@@ -4,6 +4,9 @@ using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using SqlSugar;
 using QAdmin.Common;
+using QAdmin.Modules.System;
+using QAdmin.Infrastructure.Redis;
+using StackExchange.Redis;
 
 namespace QAdmin.Modules.Biz;
 
@@ -16,20 +19,29 @@ namespace QAdmin.Modules.Biz;
 public sealed class ProxyTlsService
 {
     private readonly ISqlSugarClient _db;
+    private readonly IConnectionMultiplexer _mux;
 
-    public ProxyTlsService(ISqlSugarClient db) => _db = db;
+    public ProxyTlsService(ISqlSugarClient db, IConnectionMultiplexer mux) { _db = db; _mux = mux; }
+
+    private async Task NotifyChangedAsync()
+    {
+        var db = _mux.GetDatabase();
+        var version = await db.StringIncrementAsync(ProxyKeys.TlsVersion);
+        await db.PublishAsync(RedisChannel.Literal(ProxyKeys.TlsChangedChannel), version.ToString());
+    }
 
     public async Task<List<BizTlsFingerprintProfile>> FindAllAsync() =>
-        await _db.Queryable<BizTlsFingerprintProfile>().OrderBy(t => t.Sort).OrderBy(t => t.Id).ToListAsync();
+        await ProxyTenant.TlsQuery(_db, true).OrderBy(t => t.Sort).OrderBy(t => t.Id).ToListAsync();
 
-    public async Task<BizTlsFingerprintProfile?> FindByIdAsync(int id) =>
-        await _db.Queryable<BizTlsFingerprintProfile>().InSingleAsync(id);
+    public async Task<BizTlsFingerprintProfile> FindByIdAsync(int id) =>
+        await ProxyTenant.TlsQuery(_db, true).Where(t => t.Id == id).FirstAsync() ?? throw BizErrors.BizError("NOT_FOUND");
 
     public async Task<BizTlsFingerprintProfile> CreateAsync(ReqCreateTlsProfile dto, string operatorName)
     {
         var now = TimeUtil.NowUtc;
         var p = new BizTlsFingerprintProfile
         {
+            TenantId = ProxyTenant.Id,
             Name = dto.Name,
             Description = dto.Description,
             Ciphers = dto.Ciphers,
@@ -42,13 +54,14 @@ public sealed class ProxyTlsService
             CreateBy = operatorName, UpdateBy = operatorName, CreateTime = now, UpdateTime = now,
         };
         p.Id = await _db.Insertable(p).ExecuteReturnIdentityAsync();
+        await NotifyChangedAsync();
         return p;
     }
 
     public async Task UpdateAsync(int id, ReqUpdateTlsProfile dto, string operatorName)
     {
-        var p = await _db.Queryable<BizTlsFingerprintProfile>().InSingleAsync(id);
-        if (p == null) throw new ApiException("配置不存在");
+        var p = await ProxyTenant.TlsQuery(_db, false).Where(t => t.Id == id).FirstAsync();
+        if (p == null) throw BizErrors.BizError("NOT_FOUND");
         if (dto.Name != null) p.Name = dto.Name;
         if (dto.Description != null) p.Description = dto.Description;
         if (dto.Ciphers != null) p.Ciphers = dto.Ciphers;
@@ -62,20 +75,23 @@ public sealed class ProxyTlsService
         p.UpdateBy = operatorName;
         p.UpdateTime = TimeUtil.NowUtc;
         await _db.Updateable(p).ExecuteCommandAsync();
+        await NotifyChangedAsync();
     }
 
     public async Task RemoveAsync(int id)
     {
-        var p = await _db.Queryable<BizTlsFingerprintProfile>().InSingleAsync(id);
-        if (p == null) throw new ApiException("配置不存在");
-        await _db.Deleteable<BizTlsFingerprintProfile>().Where(t => t.Id == id).ExecuteCommandAsync();
+        var p = await ProxyTenant.TlsQuery(_db, false).Where(t => t.Id == id).FirstAsync();
+        if (p == null) throw BizErrors.BizError("NOT_FOUND");
+        if (p.IsBuiltin == 1) throw new ApiException("内置配置不可删除");
+        await _db.Deleteable<BizTlsFingerprintProfile>().Where(t => t.Id == id && t.TenantId == p.TenantId).ExecuteCommandAsync();
+        await NotifyChangedAsync();
     }
 
     // 测试握手：连 host:port，按 profile 版本范围发起 TLS，返回协商结果。
     public async Task<object> TestProfileAsync(string host, int port, int? profileId)
     {
         BizTlsFingerprintProfile? profile = null;
-        if (profileId is > 0) profile = await _db.Queryable<BizTlsFingerprintProfile>().InSingleAsync(profileId.Value);
+        if (profileId is > 0) profile = await FindByIdAsync(profileId.Value);
 
         try
         {

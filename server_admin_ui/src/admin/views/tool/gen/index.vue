@@ -1,12 +1,13 @@
 <template>
-  <div class="app-container max-w-[1424px]">
-    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
+  <div class="app-container">
+    <div class="table-toolbar">
+    <el-form :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="表名称" prop="tableName">
         <el-input
           v-model="queryParams.tableName"
           placeholder="请输入表名称"
           clearable
-          style="width: calc(200px * var(--admin-field-scale))"
+          class="field-w-40"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -15,7 +16,7 @@
           v-model="queryParams.tableComment"
           placeholder="请输入表描述"
           clearable
-          style="width: calc(200px * var(--admin-field-scale))"
+          class="field-w-40"
           @keyup.enter="handleQuery"
         />
       </el-form-item>
@@ -63,41 +64,10 @@
           </template>
         </el-popconfirm>
       </el-col>
-      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+      <right-toolbar @queryTable="getList"></right-toolbar>
     </el-row>
+    </div>
 
-    <el-table ref="tableRef" v-loading="loading" :data="tableList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" class="max-w-[1360px]">
-      <el-table-column type="selection" align="center" width="55"></el-table-column>
-      <el-table-column label="序号" type="index" width="50" align="center">
-        <template #default="scope">
-          <span>{{ (queryParams.pageNum - 1) * queryParams.pageSize + scope.$index + 1 }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column width="160" label="表名称" align="center" prop="tableName" :show-overflow-tooltip="true" />
-      <el-table-column width="200" label="表描述" align="center" prop="tableComment" :show-overflow-tooltip="true" />
-      <el-table-column width="150" label="实体" align="center" prop="className" :show-overflow-tooltip="true" />
-      <el-table-column label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
-        <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
-      </el-table-column>
-      <el-table-column label="更新时间" align="center" prop="updateTime" width="210" show-overflow-tooltip>
-        <template #default="scope"><span>{{ formatDateTime(scope.row.updateTime) }}</span></template>
-      </el-table-column>
-      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
-      <el-table-column width="280" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
-        <template #default="scope">
-          <div @click="onActionClick($event, scope.row)">
-            <button v-if="hasPermiOr(['tool:gen:preview'])" type="button" :class="btn({ type: 'info' })" data-act="preview"><el-icon><View /></el-icon><span>预览</span></button>
-            <button v-if="hasPermiOr(['tool:gen:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>编辑</span></button>
-            <button v-if="hasPermiOr(['tool:gen:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
-            <button v-if="hasPermiOr(['tool:gen:edit'])" type="button" :class="btn({ type: 'info' })" data-act="synchDb"><el-icon><Refresh /></el-icon><span>同步</span></button>
-            <button v-if="hasPermiOr(['tool:gen:code'])" type="button" :class="btn({ type: 'info' })" data-act="genTable"><el-icon><Download /></el-icon><span>生成代码</span></button>
-          </div>
-        </template>
-      </el-table-column>
-    </el-table>
-
-    <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
-    <TablePopperHost />
     <pagination
       v-show="total > 0"
       :total="total"
@@ -106,6 +76,38 @@
       storage-key="tool:gen"
       @pagination="getList"
     />
+    <VirtualTable ref="tableRef" v-loading="loading" :data="tableList" :height="tableMaxHeight" @selection-change="handleSelectionChange">
+      <VirtualTableColumn type="selection" align="center" width="55"></VirtualTableColumn>
+      <VirtualTableColumn label="序号" type="index" width="50" align="center">
+        <template #default="scope">
+          <span>{{ (queryParams.pageNum - 1) * queryParams.pageSize + scope.$index + 1 }}</span>
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn width="160" label="表名称" align="center" prop="tableName" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="200" label="表描述" align="center" prop="tableComment" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="150" label="实体" align="center" prop="className" :show-overflow-tooltip="true" />
+      <VirtualTableColumn label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
+        <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
+      </VirtualTableColumn>
+      <VirtualTableColumn label="更新时间" align="center" prop="updateTime" width="210" show-overflow-tooltip>
+        <template #default="scope"><span>{{ formatDateTime(scope.row.updateTime) }}</span></template>
+      </VirtualTableColumn>
+      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js -->
+      <VirtualTableColumn width="340" label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'">
+        <template #default="scope">
+          <div class="table-action-row" @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['tool:gen:preview'])" type="button" :class="btn({ link: true, type: 'info' })" data-act="preview"><el-icon><View /></el-icon><span>预览</span></button>
+            <button v-if="hasPermiOr(['tool:gen:edit'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>编辑</span></button>
+            <button v-if="hasPermiOr(['tool:gen:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+            <button v-if="hasPermiOr(['tool:gen:edit'])" type="button" :class="btn({ link: true, type: 'info' })" data-act="synchDb"><el-icon><Refresh /></el-icon><span>同步</span></button>
+            <button v-if="hasPermiOr(['tool:gen:code'])" type="button" :class="btn({ link: true, type: 'info' })" data-act="genTable"><el-icon><Download /></el-icon><span>生成代码</span></button>
+          </div>
+        </template>
+      </VirtualTableColumn>
+    </VirtualTable>
+
+    <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
+    <TablePopperHost />
     <!-- 预览界面 -->
     <el-dialog :title="preview.title" v-model="preview.open" width="80%" append-to-body class="dialog-tall">
       <el-tabs v-model="preview.activeName" class="dialog-tabs-fixed">
@@ -132,6 +134,8 @@
 </template>
 
 <script setup name="Gen">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import * as gen from '@/admin/libs/http_api.js'
 import router from '@/admin/router/index.js'
@@ -140,8 +144,8 @@ import * as modal from '@/admin/libs/modal.js'
 import { download } from '@/admin/libs/download.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
 import importTable from './importTable.vue'
 
@@ -153,7 +157,7 @@ const tableMaxHeight = useTableMaxHeight(tableRef)
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 const { btn, openConfirm, resetTooltip, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
@@ -175,7 +179,6 @@ const onActionClick = (event, row) => {
 
 const tableList = ref([])
 const loading = ref(true)
-const showSearch = ref(true)
 const ids = ref([])
 const single = ref(true)
 const multiple = ref(true)
@@ -218,7 +221,7 @@ const getList = async () => {
   const response = await gen.listTable(proxy.addDateRange(queryParams.value, dateRange.value))
   loading.value = false
   if (!response) return
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetTooltip()
   resetConfirm()
   tableList.value = response.data.rows

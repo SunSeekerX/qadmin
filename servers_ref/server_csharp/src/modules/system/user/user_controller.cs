@@ -28,7 +28,7 @@ public sealed class UserController : ControllerBase
     }
 
     [HttpGet("list")]
-    [DataScope(userAlias: "user2")]
+    [DataScope(userAlias: "user")]
     [RequiresPermissions("system:user:query")]
     public async Task<object> List([FromQuery] ReqUserList req)
         => await _svc.ListAsync(req, DataScopeContext.Get(HttpContext));
@@ -103,10 +103,12 @@ public sealed class UserController : ControllerBase
     }
 
     [HttpGet("{userId}")]
+    [DataScope(userAlias: "user")]
     [RequiresPermissions("system:user:query")]
     public async Task<object> One(int userId)
     {
-        var user = await _svc.LoadUserWithRelationsAsync(userId);
+        var user = await _svc.LoadUserWithRelationsAsync(userId, DataScopeContext.Get(HttpContext))
+            ?? throw BizErrors.BizError("NOT_FOUND");
         var postIds = (user?.Posts ?? new()).Select(p => p.PostId).ToList();
         var roleIds = (user?.Roles ?? new()).Select(r => r.RoleId).ToList();
         return new
@@ -190,7 +192,7 @@ public sealed class UserController : ControllerBase
     }
 
     [HttpPost("export")]
-    [DataScope(userAlias: "user2")]
+    [DataScope(userAlias: "user")]
     [RequiresPermissions("system:user:export")]
     [RepeatSubmit]
     [Keep]

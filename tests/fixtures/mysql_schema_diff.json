@@ -1,0 +1,25 @@
+{
+  "sourceSQL": "CREATE TABLE demo (id int NOT NULL AUTO_INCREMENT, name varchar(30) NOT NULL DEFAULT '' COMMENT '标题', PRIMARY KEY(id), UNIQUE KEY uk_name(name)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;",
+  "database": "fixture",
+  "tables": [
+    { "tableName": "demo", "engine": "InnoDB", "tableCollation": "utf8mb4_general_ci", "tableComment": "", "rowFormat": "Dynamic" },
+    { "tableName": "extra_table", "engine": "InnoDB", "tableCollation": "utf8mb4_general_ci", "tableComment": "", "rowFormat": "Dynamic" }
+  ],
+  "columns": [
+    { "tableName": "demo", "columnName": "id", "columnType": "int(11)", "isNullable": "NO", "columnDefault": null, "columnComment": "", "extra": "auto_increment", "collationName": "" },
+    { "tableName": "demo", "columnName": "name", "columnType": "varchar(30)", "isNullable": "YES", "columnDefault": "", "columnComment": "标题", "extra": "", "collationName": "utf8mb4_general_ci" },
+    { "tableName": "demo", "columnName": "legacy", "columnType": "int", "isNullable": "YES", "columnDefault": null, "columnComment": "", "extra": "", "collationName": "" }
+  ],
+  "indexes": [
+    { "tableName": "demo", "indexName": "PRIMARY", "columnName": "id", "nonUnique": 0, "seqInIndex": 1, "subPart": null, "indexType": "BTREE", "collation": "A" }
+  ],
+  "expected": {
+    "database": "fixture", "baseline": "init.sql", "total": 4, "dangerousCount": 3,
+    "statements": [
+      { "index": 0, "sql": "ALTER TABLE `demo` MODIFY COLUMN `name` VARCHAR(30) NOT NULL DEFAULT _UTF8MB4'' COMMENT '标题'", "category": "dangerous" },
+      { "index": 1, "sql": "ALTER TABLE `demo` DROP COLUMN `legacy`", "category": "dangerous" },
+      { "index": 2, "sql": "ALTER TABLE `demo` ADD UNIQUE `uk_name`(`name`)", "category": "safe" },
+      { "index": 3, "sql": "DROP TABLE `extra_table`", "category": "dangerous" }
+    ]
+  }
+}

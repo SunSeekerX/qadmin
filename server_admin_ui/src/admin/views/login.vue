@@ -10,7 +10,7 @@
     <el-form ref="loginRef" :model="loginForm" :rules="loginRules" class="login-form">
       <h3 class="mx-auto mb-[30px] text-center text-[var(--admin-text-secondary)]">qadmin</h3>
       <el-form-item prop="tenantId" v-if="tenantEnable">
-        <el-select v-model="loginForm.tenantId" size="large" placeholder="请选择租户" class="w-full" @visible-change="onTenantDropdown">
+        <el-select v-model="loginForm.tenantId" filterable size="large" placeholder="搜索并选择租户" class="w-full" @visible-change="onTenantDropdown">
           <template #prefix><Icon icon="lucide:network" class="el-input__icon input-icon" /></template>
           <el-option v-for="item in tenantOptions" :key="item.tenantId" :label="item.name" :value="item.tenantId" />
         </el-select>

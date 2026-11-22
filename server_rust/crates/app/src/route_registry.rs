@@ -5,7 +5,7 @@
 
 use qadmin_core::auth::{
   BusinessType, DataScopeOpt, Logical, RepeatSubmitOpt, RouteMetadata,
-  log_op, log_op_no_req, log_op_no_resp, perm, perms, roles,
+  log_op, log_op_no_req, log_op_no_resp, perm, perms, roles, public,
 };
 use qadmin_core::perm_registry;
 
@@ -490,6 +490,9 @@ pub fn init() {
   });
 
   // ==================== mod_monitor ====================
+  perm_registry::register_group(&[("POST", "/monitor/frontend/events"), ("OPTIONS", "/monitor/frontend/events")], public());
+  perm_registry::register_group(&[("GET", "/monitor/frontend/config"),("GET", "/monitor/frontend/summary"),("GET", "/monitor/frontend/events"),("GET", "/monitor/frontend/alerts")], RouteMetadata { required_perms: Some(perm("monitor:frontend:list")), ..Default::default() });
+  perm_registry::register_group(&[("PUT", "/monitor/frontend/config")], RouteMetadata { required_perms: Some(perm("monitor:frontend:edit")), ..Default::default() });
   // 操作日志
   perm_registry::register_group(&[
     ("GET", "/monitor/operlog/list"),
@@ -627,6 +630,7 @@ pub fn init() {
   // 数据库浏览（required_roles: admin）
   perm_registry::register_group(&[
     ("GET", "/monitor/database/tables"),
+    ("GET", "/monitor/database/schema-diff"),
     ("GET", "/monitor/database/size"),
     ("GET", "/monitor/database/columns/{tableName}"),
     ("GET", "/monitor/database/indexes/{tableName}"),
@@ -808,7 +812,7 @@ pub fn init() {
     ..Default::default()
   });
 
-  // ==================== mod_biz_tenant ====================
+  // ==================== mod_base_tenant ====================
   perm_registry::register_group(&[
     ("GET", "/system/tenant/list"),
     ("GET", "/system/tenant/{id}"),
@@ -840,7 +844,7 @@ pub fn init() {
     ..Default::default()
   });
 
-  // ==================== mod_biz_gen ====================
+  // ==================== mod_base_gen ====================
   perm_registry::register_group(&[
     ("GET", "/tool/gen/list"),
     ("GET", "/tool/gen/db/list"),
@@ -891,7 +895,7 @@ pub fn init() {
     ..Default::default()
   });
 
-  // ==================== mod_biz_sensitive_word ====================
+  // ==================== mod_base_sensitive_word ====================
   perm_registry::register_group(&[
     ("GET", "/system/sensitive-word/list"),
     ("GET", "/system/sensitive-word/{id}"),
@@ -918,7 +922,7 @@ pub fn init() {
     ..Default::default()
   });
 
-  // ==================== mod_biz_mail ====================
+  // ==================== mod_base_mail ====================
   // 账号
   perm_registry::register_group(&[
     ("GET", "/system/mail/account/list"),
@@ -985,7 +989,7 @@ pub fn init() {
     ..Default::default()
   });
 
-  // ==================== mod_biz_sms ====================
+  // ==================== mod_base_sms ====================
   // 渠道
   perm_registry::register_group(&[
     ("GET", "/system/sms/channel/list"),
@@ -1052,7 +1056,7 @@ pub fn init() {
     ..Default::default()
   });
 
-  // ==================== mod_biz_social ====================
+  // ==================== mod_base_social ====================
   perm_registry::register_group(&[
     ("GET", "/system/social/client/list"),
     ("GET", "/system/social/client/{id}"),
@@ -1079,7 +1083,7 @@ pub fn init() {
     ..Default::default()
   });
 
-  // ==================== mod_biz_notify ====================
+  // ==================== mod_base_notify ====================
   perm_registry::register_group(&[
     ("GET", "/system/notify/template/list"),
     ("GET", "/system/notify/template/{id}"),
@@ -1112,7 +1116,7 @@ pub fn init() {
     ..Default::default()
   });
 
-  // ==================== mod_biz_file ====================
+  // ==================== mod_base_file ====================
   perm_registry::register_group(&[
     ("POST", "/infra/file/upload"),
   ], RouteMetadata {
@@ -1158,7 +1162,7 @@ pub fn init() {
     ..Default::default()
   });
 
-  // ==================== mod_biz_api_log ====================
+  // ==================== mod_base_api_log ====================
   perm_registry::register_group(&[
     ("GET", "/infra/api-log/access/list"),
   ], RouteMetadata {

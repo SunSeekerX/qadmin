@@ -54,7 +54,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 
-import AdminTabPage from '@/admin/views/biz/components/admin_tab_page.vue'
+import AdminTabPage from './components/admin_tab_page.vue'
 import { storage, ProxyPoolKeys } from '@/shared/libs/storage/index.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import useAppStore from '@/admin/store/modules/app.js'

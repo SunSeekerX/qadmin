@@ -4,10 +4,10 @@ require 'securerandom'
 class UserController < ApplicationController
   before_action :authenticate!
 
-  # GET system/user/list —— 分页查询（数据权限 userAlias=u2）
+  # GET system/user/list —— 数据范围针对目标用户。
   def list
     require_permissions!('system:user:query')
-    scope_sql = data_scope_sql(dept_alias: 'sys_dept', user_alias: 'u2')
+    scope_sql = data_scope_sql(dept_alias: 'sys_dept', user_alias: 'sys_user')
     offset, limit = pagination
     rows, total = UserService.list(
       user_name: params[:userName], phonenumber: params[:phonenumber], status: params[:status],
@@ -46,7 +46,7 @@ class UserController < ApplicationController
 
   # GET system/user/profile —— 个人中心信息（user + postGroup + roleGroup），登录即可访问
   def profile
-    user = UserService.user_all_info(current_user_id)
+    user = TenantContext.run_ignore { UserService.user_all_info(current_user_id) }
     post_group = user ? user['posts'].map { |p| p['postName'] }.join('、') : ''
     role_group = user ? user['roles'].map { |r| r['roleName'] }.join('、') : ''
     render_data({ user: user, postGroup: post_group, roleGroup: role_group })
@@ -60,7 +60,7 @@ class UserController < ApplicationController
 
   # PUT system/user/profile/updatePwd —— 更新本人密码（校验旧密码，置版本号强制重登）
   def update_pwd
-    UserService.update_self_pwd(current_user_name, params[:oldPassword].to_s, params[:newPassword].to_s)
+    UserService.update_self_pwd(current_user_id, params[:oldPassword].to_s, params[:newPassword].to_s)
     render_ok
   end
 
@@ -76,7 +76,8 @@ class UserController < ApplicationController
   # GET system/user/:userId —— 用户详情
   def show
     require_permissions!('system:user:query')
-    user = UserService.user_all_info(params[:userId])
+    scope_sql = data_scope_sql(dept_alias: 'sys_dept', user_alias: 'sys_user')
+    user = UserService.user_all_info(params[:userId], data_scope_sql: scope_sql)
     user['deptId'] = user['dept'] ? user['dept']['deptId'] : nil if user
     render_data({
                   user: user,

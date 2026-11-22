@@ -15,6 +15,19 @@
       <el-button :icon="Refresh" @click="handleReset">重置</el-button>
     </div>
 
+    <!-- 分页 -->
+    <div v-if="store.switchLogsTotal > 0" class="mb-2 flex justify-end">
+      <el-pagination
+        v-model:current-page="store.switchLogsPage"
+        v-model:page-size="store.switchLogsPageSize"
+        :total="store.switchLogsTotal"
+        :page-sizes="pagePref.pageSizes"
+        layout="total, sizes, prev, pager, next"
+        @current-change="loadLogs"
+        @size-change="(size) => { pagePref.savePageSize('proxy_pool:switch_log', size); loadLogs() }"
+      />
+    </div>
+
     <!-- 时间线 -->
     <div v-loading="store.switchLogsLoading">
       <el-alert v-if="store.switchLogsUnavailable" type="warning" :closable="false" title="切换日志暂不可用（ClickHouse）" />
@@ -36,19 +49,6 @@
         </el-timeline-item>
       </el-timeline>
       <div v-else class="text-center text-t-muted py-8">暂无切换日志</div>
-    </div>
-
-    <!-- 分页 -->
-    <div v-if="store.switchLogsTotal > 0" class="mt-4 flex justify-end">
-      <el-pagination
-        v-model:current-page="store.switchLogsPage"
-        v-model:page-size="store.switchLogsPageSize"
-        :total="store.switchLogsTotal"
-        :page-sizes="pagePref.pageSizes"
-        layout="total, sizes, prev, pager, next"
-        @current-change="loadLogs"
-        @size-change="(size) => { pagePref.savePageSize('proxy_pool:switch_log', size); loadLogs() }"
-      />
     </div>
   </div>
 </template>

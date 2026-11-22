@@ -2,6 +2,13 @@ Rails.application.routes.draw do
   # 全局前缀对齐 API_GLOBAL_PREFIX（与 NestJS 部署一致）。空前缀时退化为根挂载
   prefix = Env.api_global_prefix.to_s.sub(%r{\A/}, '')
   scope path: prefix do
+    post 'monitor/frontend/events', to: 'frontend_observability#ingest'
+    options 'monitor/frontend/events', to: 'frontend_observability#preflight'
+    get 'monitor/frontend/events', to: 'frontend_observability#events'
+    get 'monitor/frontend/config', to: 'frontend_observability#get_config'
+    put 'monitor/frontend/config', to: 'frontend_observability#save_config'
+    get 'monitor/frontend/summary', to: 'frontend_observability#summary'
+    get 'monitor/frontend/alerts', to: 'frontend_observability#alerts'
     get  'captchaImage',           to: 'login#captcha_image'
     get  'check-captcha-required', to: 'login#check_captcha_required'
     post 'login',                  to: 'login#login'

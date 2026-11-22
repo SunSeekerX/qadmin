@@ -9,6 +9,7 @@ use app\common\DistributedLock;
 use app\common\Env;
 use app\common\Logger;
 use app\common\RedisKeys;
+use app\modules\system\tenant\TenantContext;
 
 // 代理健康检查服务，对齐 NestJS proxy_health.service.ts
 // 探测方式：curl 经 CURLOPT_PROXY 走代理 HEAD 探测目标 URL，测延迟/可达；HTTP 2xx-3xx 即健康
@@ -27,7 +28,7 @@ class ProxyHealthService
 
     public static function getConfig(): array
     {
-        $row = Db::table('biz_proxy_config')->where('config_key', self::HEALTH_CONFIG_KEY)->first(['config_json']);
+        $row = ProxyTenant::table('biz_proxy_config')->where('config_key', self::HEALTH_CONFIG_KEY)->first(['config_json']);
         $json = $row ? (ProxyPoolCore::decodeJson($row->config_json) ?? []) : [];
         return ['cronEnabled' => ($json['cronEnabled'] ?? true) !== false];
     }
@@ -41,11 +42,12 @@ class ProxyHealthService
         }
         $now = gmdate('Y-m-d H:i:s');
         $json = json_encode($merged, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $row = Db::table('biz_proxy_config')->where('config_key', self::HEALTH_CONFIG_KEY)->first(['id']);
+        $row = ProxyTenant::table('biz_proxy_config')->where('config_key', self::HEALTH_CONFIG_KEY)->first(['id']);
         if ($row) {
-            Db::table('biz_proxy_config')->where('id', $row->id)->update(['config_json' => $json, 'update_time' => $now]);
+            ProxyTenant::table('biz_proxy_config')->where('id', $row->id)->update(['config_json' => $json, 'update_time' => $now]);
         } else {
-            Db::table('biz_proxy_config')->insert([
+            ProxyTenant::table('biz_proxy_config')->insert([
+                'tenant_id' => ProxyTenant::id(),
                 'config_key' => self::HEALTH_CONFIG_KEY,
                 'config_value' => '',
                 'description' => '健康检查配置',
@@ -66,10 +68,7 @@ class ProxyHealthService
     // POST /proxy/{id}/health-check
     public static function checkProxyById(int $proxyId): array
     {
-        $proxy = Db::table('biz_proxy')->where('id', $proxyId)->first(['id', 'name', 'url']);
-        if (!$proxy) {
-            throw new ApiException("代理 {$proxyId} 不存在", 404);
-        }
+        $proxy = ProxyTenant::requireOwned('biz_proxy', $proxyId);
         $result = self::checkProxy($proxy);
         self::onHealthChanged($proxyId, $result['healthy']);
         self::recordHealthCheck($proxyId, $result);
@@ -94,35 +93,51 @@ class ProxyHealthService
     // cron 入口（JobScheduler 调度）：开关关闭则跳过；抢 leader 锁后全量探测
     public static function cronCheckAllProxies(): void
     {
-        if (!self::getConfig()['cronEnabled']) {
-            return;
-        }
+        TenantContext::runIgnore(fn () => self::runCronCheck());
+    }
+
+    private static function runCronCheck(): void
+    {
         $token = DistributedLock::tryAcquire(RedisKeys::PROXY_HEALTH_CHECK_LOCK, self::estimateLockTtlMs());
         if ($token === null) {
             return;
         }
         try {
-            self::checkAllProxies();
+            self::checkAllProxies(true);
         } finally {
             DistributedLock::release(RedisKeys::PROXY_HEALTH_CHECK_LOCK, $token);
         }
     }
 
-    private static function checkAllProxies(): void
+    private static function checkAllProxies(bool $cronOnly = false): void
     {
-        $proxies = Db::table('biz_proxy')->where('status', ProxyPoolCore::PROXY_STATUS_ENABLED)->get(['id', 'name', 'url'])->all();
+        $proxies = ProxyTenant::table('biz_proxy')->where('status', ProxyPoolCore::PROXY_STATUS_ENABLED)->get(['id', 'tenant_id', 'name', 'url'])->all();
+        $disabled = [];
+        if ($cronOnly) {
+            $configs = ProxyTenant::table('biz_proxy_config')->where('config_key', self::HEALTH_CONFIG_KEY)->get(['tenant_id', 'config_json'])->all();
+            foreach ($configs as $config) {
+                if ((ProxyPoolCore::decodeJson($config->config_json)['cronEnabled'] ?? true) === false) {
+                    $disabled[(int) $config->tenant_id] = true;
+                }
+            }
+        }
         if (!$proxies) {
             return;
         }
         $healthy = 0;
         foreach ($proxies as $proxy) {
-            $result = self::checkProxy($proxy);
-            self::onHealthChanged((int) $proxy->id, $result['healthy']);
-            try {
-                self::recordHealthCheck((int) $proxy->id, $result);
-            } catch (\Throwable $e) {
-                Logger::error('proxy', "记录健康检查历史失败: {$e->getMessage()}\n" . $e->getTraceAsString());
-            }
+            $tenantId = TenantContext::isEnabled() ? (int) $proxy->tenant_id : 0;
+            if (isset($disabled[$tenantId])) { continue; }
+            $result = TenantContext::runWithTenant($tenantId, function () use ($proxy) {
+                $result = self::checkProxy($proxy);
+                self::onHealthChanged((int) $proxy->id, $result['healthy']);
+                try {
+                    self::recordHealthCheck((int) $proxy->id, $result);
+                } catch (\Throwable $e) {
+                    Logger::error('proxy', "记录健康检查历史失败: {$e->getMessage()}\n" . $e->getTraceAsString());
+                }
+                return $result;
+            });
             if ($result['healthy']) {
                 $healthy++;
             }
@@ -164,14 +179,14 @@ class ProxyHealthService
     // 健康状态变更回写 MySQL + 广播（对齐 onHealthChanged：失败累计 3 次才置不健康，恢复立即广播）
     private static function onHealthChanged(int $proxyId, bool $healthy): void
     {
-        $row = Db::table('biz_proxy')->where('id', $proxyId)->first(['id', 'is_healthy', 'health_check_failures']);
+        $row = ProxyTenant::table('biz_proxy')->where('id', $proxyId)->first(['id', 'is_healthy', 'health_check_failures']);
         if (!$row) {
             return;
         }
         $now = gmdate('Y-m-d H:i:s');
         if ($healthy) {
             $wasUnhealthy = ((int) $row->is_healthy) !== 1;
-            Db::table('biz_proxy')->where('id', $proxyId)->update([
+            ProxyTenant::table('biz_proxy')->where('id', $proxyId)->update([
                 'is_healthy' => 1,
                 'health_check_failures' => 0,
                 'last_health_check' => $now,
@@ -183,14 +198,14 @@ class ProxyHealthService
             return;
         }
         // 不健康：失败计数 +1，达到 3 次且当前健康则置不健康并广播
-        Db::table('biz_proxy')->where('id', $proxyId)->update([
+        ProxyTenant::table('biz_proxy')->where('id', $proxyId)->update([
             'health_check_failures' => Db::raw('health_check_failures + 1'),
             'last_health_check' => $now,
             'update_time' => $now,
         ]);
         $failures = ((int) $row->health_check_failures) + 1;
         if ($failures >= 3 && ((int) $row->is_healthy) === 1) {
-            Db::table('biz_proxy')->where('id', $proxyId)->update(['is_healthy' => 0, 'update_time' => $now]);
+            ProxyTenant::table('biz_proxy')->where('id', $proxyId)->update(['is_healthy' => 0, 'update_time' => $now]);
             ProxyPoolService::publishConfigChanged();
         }
     }
@@ -228,6 +243,7 @@ class ProxyHealthService
     // GET /proxy/{id}/health-history
     public static function getHealthHistory(int $proxyId): array
     {
+        ProxyTenant::requireOwned('biz_proxy', $proxyId);
         $list = Redis::lRange(RedisKeys::proxyHealthHistory($proxyId), 0, -1);
         $out = [];
         foreach ($list as $item) {
@@ -242,6 +258,7 @@ class ProxyHealthService
     // DELETE /proxy/{id}/health-history
     public static function clearHealthHistory(int $proxyId): void
     {
+        ProxyTenant::requireOwned('biz_proxy', $proxyId);
         Redis::del(RedisKeys::proxyHealthHistory($proxyId));
     }
 
@@ -250,10 +267,7 @@ class ProxyHealthService
     // POST /proxy/{id}/quality-check：基础连通性(取出口IP) + 4 个上游可达性，算分评级（对齐 checkProxyQuality）
     public static function checkProxyQuality(int $proxyId): array
     {
-        $proxy = Db::table('biz_proxy')->where('id', $proxyId)->first(['id', 'name', 'url']);
-        if (!$proxy) {
-            throw new ApiException("代理 {$proxyId} 不存在", 404);
-        }
+        $proxy = ProxyTenant::requireOwned('biz_proxy', $proxyId);
 
         $items = [];
         $exitIp = '';
@@ -448,7 +462,7 @@ class ProxyHealthService
     // leader 锁 TTL：按代理数估算，最小 30s
     private static function estimateLockTtlMs(): int
     {
-        $count = (int) Db::table('biz_proxy')->where('status', ProxyPoolCore::PROXY_STATUS_ENABLED)->count();
+        $count = (int) ProxyTenant::table('biz_proxy')->where('status', ProxyPoolCore::PROXY_STATUS_ENABLED)->count();
         $estimated = (int) (ceil($count / self::CONCURRENCY) * self::TIMEOUT_SEC * 1000 + 10000);
         return max($estimated, 30000);
     }

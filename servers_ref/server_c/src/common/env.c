@@ -80,6 +80,11 @@ void env_load(void) {
   g_env.api_error_log_retention_days = get_int("API_ERROR_LOG_RETENTION_DAYS", 30);
 
   g_env.cors_origins = get_str("CORS_ORIGINS", "");
+  g_env.clickhouse_url=get_str("CLICKHOUSE_URL","http://127.0.0.1:8123");
+  g_env.clickhouse_user=get_str("CLICKHOUSE_USER","default");
+  g_env.clickhouse_password=get_str("CLICKHOUSE_PASSWORD","");
+  g_env.clickhouse_database=get_str("CLICKHOUSE_DATABASE",g_env.is_dev?"qadmin_dev":"qadmin");
+  g_env.mysql_plugin_dir=get_str("MYSQL_PLUGIN_DIR","");
 
   // 关键项 fail-fast（对齐 NestJS requiredNonEmpty）
   if (!g_env.db_host) fail_fast("DB_HOST");

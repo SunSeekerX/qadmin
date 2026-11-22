@@ -1,6 +1,7 @@
 <template>
-  <div class="max-w-[1040px]">
-    <div class="mb-4 flex gap-2">
+  <div>
+    <div class="table-toolbar">
+      <div class="table-toolbar__actions">
       <el-button type="primary" @click="openDialog()" v-if="hasPermiOr(['biz:proxy:add'])">新增配置</el-button>
       <el-popconfirm v-if="hasPermiOr(['biz:proxy:remove'])" :title="`确定删除选中的 ${selectedRows.length} 条？`" @confirm="batchDelete">
         <template #reference>
@@ -16,43 +17,42 @@
           </el-dropdown-menu>
         </template>
       </el-dropdown>
+      </div>
     </div>
 
-    <el-table ref="tableRef" :data="profiles" v-loading="loading" border :max-height="tableMaxHeight" @selection-change="onSelectionChange" class="max-w-[976px]">
-      <el-table-column type="selection" width="45" />
-      <el-table-column prop="id" label="ID" width="80" show-overflow-tooltip>
+    <VirtualTable ref="tableRef" :data="profiles" v-loading="loading" border :height="tableMaxHeight" @selection-change="onSelectionChange">
+      <VirtualTableColumn type="selection" width="45" />
+      <VirtualTableColumn prop="id" label="ID" width="80" show-overflow-tooltip>
         <template #default="{ row }"><span class="cursor-pointer" @click="copy(row.id)">{{ row.id }}</span></template>
-      </el-table-column>
-      <el-table-column prop="name" label="名称" min-width="150" show-overflow-tooltip>
+      </VirtualTableColumn>
+      <VirtualTableColumn prop="name" label="名称" min-width="150" show-overflow-tooltip>
         <template #default="{ row }"><span class="cursor-pointer" @click="copy(row.name)">{{ row.name }}</span></template>
-      </el-table-column>
-      <el-table-column prop="description" label="描述" min-width="200" show-overflow-tooltip />
+      </VirtualTableColumn>
+      <VirtualTableColumn prop="description" label="描述" min-width="200" show-overflow-tooltip />
       <!-- 纯展示标签用 span + tag()：el-tag 渲染出来就是 <span class="el-tag">，class 一致视觉相同、0 组件实例 -->
-      <el-table-column label="状态" width="80">
+      <VirtualTableColumn label="状态" width="80">
         <template #default="{ row }">
           <span :class="tag({ type: row.status === 1 ? 'success' : 'info' })">{{ row.status === 1 ? '启用' : '禁用' }}</span>
         </template>
-      </el-table-column>
-      <el-table-column label="内置" width="80">
+      </VirtualTableColumn>
+      <VirtualTableColumn label="内置" width="80">
         <template #default="{ row }">
           <span v-if="row.isBuiltin" :class="tag({ type: 'warning' })">内置</span>
           <span v-else>-</span>
         </template>
-      </el-table-column>
-      <el-table-column prop="sort" label="排序" width="80"  show-overflow-tooltip/>
-      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
-      <el-table-column label="操作" width="220" :fixed="isMobile ? false : 'right'">
+      </VirtualTableColumn>
+      <VirtualTableColumn prop="sort" label="排序" width="80"  show-overflow-tooltip/>
+      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js -->
+      <VirtualTableColumn align="left" class-name="table-action-cell" label="操作" width="220" :fixed="isMobile ? false : 'right'">
         <template #default="{ row }">
-          <div class="action-btns space-y-1" @click="onActionClick($event, row)">
-            <div class="flex flex-wrap gap-1">
-              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit">编辑</button>
-              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ plain: true })" data-act="test">测试</button>
-              <button v-if="hasPermiOr(['biz:proxy:remove'])" type="button" :class="btn({ type: 'danger', plain: true })" data-act="delete">删除</button>
-            </div>
+          <div class="table-actions table-action-row" @click="onActionClick($event, row)">
+              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="edit">编辑</button>
+              <button v-if="hasPermiOr(['biz:proxy:edit'])" type="button" :class="btn({ link: true })" data-act="test">测试</button>
+              <button v-if="hasPermiOr(['biz:proxy:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete">删除</button>
           </div>
         </template>
-      </el-table-column>
-    </el-table>
+      </VirtualTableColumn>
+    </VirtualTable>
 
     <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
     <TablePopperHost />
@@ -164,12 +164,14 @@ import { ref, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ArrowDown } from '@element-plus/icons-vue'
 
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import { copyToClipboard } from '@/admin/libs/modal.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import * as httpApis from '../http_api.js'
 
 const appStore = useAppStore()
@@ -177,7 +179,7 @@ const isMobile = computed(() => appStore.device === 'mobile')
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
 
-// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 const { btn, tag, openConfirm, resetTooltip, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
@@ -312,7 +314,7 @@ const fetchProfiles = async () => {
   const res = await httpApis.listTlsProfilesApi()
   loading.value = false
   if (!res) return
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetTooltip()
   resetConfirm()
   if (res.data) profiles.value = res.data.rows ?? res.data ?? []

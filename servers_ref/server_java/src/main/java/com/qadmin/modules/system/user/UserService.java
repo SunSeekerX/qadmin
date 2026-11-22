@@ -60,7 +60,13 @@ public class UserService {
 
   // 通过 id 查用户全量信息：含 dept + roles，受当前租户过滤（对齐 NestJS userAllInfo）
   public User userAllInfo(Integer userId) {
-    User user = userMapper.selectById(userId);
+    return userAllInfo(userId, null);
+  }
+
+  public User userAllInfo(Integer userId, String dataScopeSql) {
+    QueryWrapper<User> query = new QueryWrapper<User>().eq("user_id", userId).eq("del_flag", "0");
+    if (dataScopeSql != null && !dataScopeSql.isEmpty()) query.apply(dataScopeSql);
+    User user = userMapper.selectOne(query);
     if (user == null) return null;
     attachDeptAndRoles(user);
     return user;
@@ -139,8 +145,7 @@ public class UserService {
   }
 
   // 分页查询用户列表（对齐 list）：支持角色筛选 + 数据权限 SQL 注入
-  // dataScopeSql：DataScopeHelper 基于 user2(创建者自连接) 生成的片段，传 null 不限
-  // 对齐 user.service.ts：innerJoin(User,'user2','user.createBy = user2.userName')——只返 createBy 能匹配现存用户名的行
+  // 数据范围针对被读取用户本身，传 null 不限。
   public PageTable list(UserDto.ReqUserList query, Integer roleId, Boolean reverse, String dataScopeSql) {
     QueryWrapper<User> qw = new QueryWrapper<>();
     qw.eq("del_flag", "0");
@@ -154,11 +159,7 @@ public class UserService {
       qw.inSql("dept_dept_id",
           "SELECT dept_id FROM sys_dept WHERE del_flag = '0' AND CONCAT('.', mpath) LIKE '%." + query.getDeptId() + ".%'");
     }
-    // createBy 自连接：只返 createBy 能匹配现存用户名的行（对齐 user2 innerJoin）
-    // 数据权限片段基于创建者(user2)字段，连同自连接一起嵌入 EXISTS
-    String exists = "SELECT 1 FROM sys_user user2 WHERE user2.user_name = sys_user.create_by";
-    if (dataScopeSql != null && !dataScopeSql.isEmpty()) exists += " AND " + dataScopeSql;
-    qw.exists(exists);
+    if (dataScopeSql != null && !dataScopeSql.isEmpty()) qw.apply(dataScopeSql);
     // 角色筛选：已分配该角色 / 未分配该角色（对齐 allocatedListByRoleId）
     if (roleId != null) {
       String inSet = "SELECT user_id FROM sys_user_role ur INNER JOIN sys_role r ON r.role_id = ur.role_id"
@@ -405,12 +406,12 @@ public class UserService {
     u.setSex(dto.getSex());
     u.setAvatar(dto.getAvatar());
     u.setUpdateTime(LocalDateTime.now(java.time.ZoneOffset.UTC));
-    userMapper.updateById(u);
+    TenantContext.runIgnore(() -> { userMapper.updateById(u); });
   }
 
   // 改个人密码（对齐 updateSelfPwd）
-  public void updateSelfPwd(UserDto.ReqUpdateSelfPwd dto, String userName) {
-    User user = findByUserName(userName);
+  public void updateSelfPwd(UserDto.ReqUpdateSelfPwd dto, Integer userId) {
+    User user = TenantContext.runIgnore(() -> { return userMapper.selectById(userId); });
     if (user == null) throw new ApiException("用户不存在");
     if (!CryptoUtil.verifyPassword(dto.getOldPassword(), user.getPassword())) {
       throw new ApiException("旧密码错误");
@@ -420,8 +421,8 @@ public class UserService {
     upd.setSalt("");
     upd.setPassword(CryptoUtil.hashPassword(dto.getNewPassword()));
     upd.setUpdateTime(LocalDateTime.now(java.time.ZoneOffset.UTC));
-    userMapper.updateById(upd);
-    bumpPasswordVersion(user.getUserId());
+    TenantContext.runIgnore(() -> { userMapper.updateById(upd); });
+    bumpPasswordVersion(userId);
   }
 
   // 分配角色（对齐 updateAuthRole）
@@ -464,7 +465,6 @@ public class UserService {
 
   // 密码版本自增到 2，强制重登（仅 key 存在时；对齐 NestJS set version=2）
   private void bumpPasswordVersion(Integer userId) {
-    String key = SysRedisKeys.adminVersion(userId);
-    if (Boolean.TRUE.equals(redis.hasKey(key))) redis.set(key, "2");
+    SysRedisKeys.clearUserSessionCache(redis, userId);
   }
 }

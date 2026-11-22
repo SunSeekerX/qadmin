@@ -5,7 +5,7 @@ use qadmin_core::error::{AppError, AppResult, IntoDatabaseError};
 use qadmin_core::response::PageData;
 use qadmin_core::time_utils;
 use qadmin_infra::app_state::AppState;
-use qadmin_mod_biz_tenant::tenant_context;
+use qadmin_mod_base_tenant::tenant_context;
 
 use crate::system_dto::{
   AllocatedListQuery, AllocatedUserItem, RoleChangeStatusBody, CreateRoleBody, DataScopeBody,
@@ -105,7 +105,7 @@ impl RoleService {
       _ => return Ok(()),
     };
     let allowed =
-      qadmin_mod_biz_tenant::tenant_service::TenantService::get_tenant_allowed_menu_ids(state, tid)
+      qadmin_mod_base_tenant::tenant_service::TenantService::get_tenant_allowed_menu_ids(state, tid)
         .await?;
     let Some(allowed) = allowed else {
       return Ok(());

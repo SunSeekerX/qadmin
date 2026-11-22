@@ -12,6 +12,17 @@ using QAdmin.Infrastructure.Redis;
 using QAdmin.Infrastructure.Worker;
 using QAdmin.Middleware;
 
+if (args.Contains("--frontend-self-test", StringComparer.Ordinal))
+{
+    QAdmin.Modules.Monitor.FrontendContractChecks.Run();
+    return;
+}
+if (args.Contains("--frontend-fixture", StringComparer.Ordinal))
+{
+    await QAdmin.Modules.Monitor.FrontendFixture.RunAsync(args);
+    return;
+}
+
 var env = Environment.GetEnvironmentVariable("APP_ENV") ?? "Development";
 var envFile = char.ToUpperInvariant(env[0]) + env[1..]; // development → Development
 
@@ -42,6 +53,7 @@ services.AddSingleton(cfg);
 services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(cfg.Redis.ConnectionString));
 services.AddDb();
 services.AddSingleton<JwtService>();
+services.AddScoped<SessionValidator>();
 services.AddSingleton<AuthCache>();
 services.AddSingleton<DistributedLock>();
 services.AddSingleton<WorkerRegistry>();
@@ -58,6 +70,8 @@ services.AddSingleton<QAdmin.Modules.Monitor.JobSchedulerService>();
 services.AddHostedService(sp => sp.GetRequiredService<QAdmin.Modules.Monitor.JobSchedulerService>());
 services.AddHostedService<QAdmin.Modules.Infra.ApiLogCleanupService>(); // API 日志定时清理（分布式锁）
 services.AddHostedService<QAdmin.Modules.Monitor.ResourceCollectorService>(); // 资源采集：表大小(6h)/Redis 内存(1h)，分布式锁
+services.AddSingleton<QAdmin.Modules.Monitor.FrontendObservabilityService>();
+services.AddHostedService(sp => sp.GetRequiredService<QAdmin.Modules.Monitor.FrontendObservabilityService>());
 // CPU 采样跨 worker 指令总线：单例 + 托管服务（订阅须常驻，控制器也直接注入）
 services.AddSingleton<QAdmin.Modules.Monitor.DiagProfileBusService>();
 services.AddHostedService(sp => sp.GetRequiredService<QAdmin.Modules.Monitor.DiagProfileBusService>());
@@ -134,7 +148,8 @@ var app = builder.Build();
 app.UseMiddleware<RequestLogMiddleware>();
 app.UseMiddleware<LocaleMiddleware>();    // 请求级语言协商，写 LocaleContext，须在业务/鉴权之前
 app.UseMiddleware<ThrottleMiddleware>();
-app.UseCors(p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod());
+app.UseMiddleware<QAdmin.Modules.Monitor.FrontendCorsMiddleware>();
+app.UseWhen(ctx => !QAdmin.Modules.Monitor.FrontendCorsMiddleware.Matches(ctx.Request), branch => branch.UseCors(p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
 
 // 未匹配路由 404 / 方法不匹配 405 统一吐 { code:404, msg } JSON 信封（对齐 NestJS "Cannot GET /path"）。
 // 仅在响应体为空（框架默认空 body 的 404/405）时补写；已有信封的业务响应不动。405 归一为 404（对齐 NestJS 无 405 概念）。
@@ -162,21 +177,15 @@ app.Map("/ws", async ctx =>
     if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
     var token = ctx.Request.Query["token"].FirstOrDefault()
                 ?? ctx.Request.Headers["Sec-WebSocket-Protocol"].FirstOrDefault();
-    var claims = string.IsNullOrEmpty(token) ? null : ctx.RequestServices.GetRequiredService<JwtService>().Parse(token);
-    if (claims == null) { ctx.Response.StatusCode = 401; return; }
-    // 与 HTTP 鉴权一致：校验 Redis 登录态 + 密码版本（登出/踢线/改密后旧 token 失效）
-    var wsDb = ctx.RequestServices.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
-    var wsUid = claims.Value.UserId;
-    var wsPresent = await wsDb.SetContainsAsync(RedisKeys.AdminTokens(wsUid), token);
-    if (!wsPresent)
+    if (string.IsNullOrEmpty(token)) { ctx.Response.StatusCode = 401; return; }
+    JwtClaims claims;
+    try
     {
-        var single = await wsDb.StringGetAsync(RedisKeys.AdminToken(wsUid));
-        wsPresent = !single.IsNullOrEmpty && single == token;
+        claims = await ctx.RequestServices.GetRequiredService<SessionValidator>().ValidateAsync(token);
     }
-    var wsVer = await wsDb.StringGetAsync(RedisKeys.AdminVersion(wsUid));
-    if (!wsPresent || wsVer.IsNullOrEmpty || (int)wsVer != claims.Value.Pv) { ctx.Response.StatusCode = 401; return; }
+    catch (ApiException) { ctx.Response.StatusCode = 401; return; }
     using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
-    await ctx.RequestServices.GetRequiredService<QAdmin.Infrastructure.Ws.WebSocketService>().HandleAsync(claims.Value.UserId, ws);
+    await ctx.RequestServices.GetRequiredService<QAdmin.Infrastructure.Ws.WebSocketService>().HandleAsync(claims.UserId, token, ws);
 });
 
 QAdmin.Modules.Infra.StaticFileSetup.UseUploadStaticFiles(app); // 上传目录静态访问 /upload（免鉴权、无 /api-cs 前缀）

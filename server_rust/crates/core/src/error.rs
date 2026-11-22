@@ -45,8 +45,11 @@ pub enum AppError {
   },
 }
 
+#[derive(Clone,Debug)]
+pub struct ErrorDiagnostic {pub message:String,pub stack:String}
 impl IntoResponse for AppError {
   fn into_response(self) -> Response {
+    let diagnostic=ErrorDiagnostic{message:self.to_string(),stack:if matches!(&self,Self::Database(_)|Self::Cache(_)|Self::Internal(_)){std::backtrace::Backtrace::force_capture().to_string()}else{String::new()}};
     // Biz 单独处理：渲染带 errCode 语义码的信封（对齐 NestJS bizError + AllExceptionsFilter）
     if let AppError::Biz { code, args } = &self {
       let args_ref: Option<Vec<(&str, String)>> =
@@ -63,7 +66,7 @@ impl IntoResponse for AppError {
         other => (StatusCode::OK, other),
       };
       let body = Json(json!({ "code": body_code, "msg": msg, "errCode": code }));
-      return (http, body).into_response();
+      let mut response=(http, body).into_response();response.extensions_mut().insert(diagnostic);return response;
     }
 
     let (status, code, message) = match &self {
@@ -100,7 +103,7 @@ impl IntoResponse for AppError {
       }
       _ => Json(json!({ "code": code, "msg": message })),
     };
-    (status, body).into_response()
+    let mut response=(status, body).into_response();response.extensions_mut().insert(diagnostic);response
   }
 }
 

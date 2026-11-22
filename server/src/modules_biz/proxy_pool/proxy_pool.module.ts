@@ -1,7 +1,7 @@
 import { Module, Global } from '@nestjs/common'
 import { TypeOrmModule } from '@nestjs/typeorm'
 
-import { AbstractProxyPoolService, AbstractTlsFingerprintService } from 'src/modules_biz_shared/proxy_pool'
+import { AbstractProxyPoolService, AbstractTlsFingerprintService } from './shared'
 import * as entities from './proxy.entities'
 import { ProxyPoolService } from './proxy_pool.service'
 import { ProxyHealthService } from './proxy_health.service'

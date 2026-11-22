@@ -44,6 +44,8 @@ typedef struct {
   int api_error_log_retention_days;  // API_ERROR_LOG_RETENTION_DAYS（默认 30，0=不清理）
 
   const char *cors_origins;  // CORS_ORIGINS（原始逗号分隔串）
+  const char *clickhouse_url,*clickhouse_user,*clickhouse_password,*clickhouse_database;
+  const char *mysql_plugin_dir;
 } env_t;
 
 extern env_t g_env;

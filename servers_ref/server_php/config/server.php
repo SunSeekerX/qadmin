@@ -4,8 +4,10 @@ $port = getenv('SERVER_PORT') ?: 9911;
 $count = getenv('WORKER_COUNT') ?: 4;
 
 return [
-    'listen' => 'http://0.0.0.0:' . $port,
+    // TCP transport preserves the explicit HTTP subclass (http:// would reset it in Workerman::listen).
+    'listen' => 'tcp://0.0.0.0:' . $port,
     'transport' => 'tcp',
+    'protocol' => app\modules\monitor\frontend\FrontendHttp::class,
     'context' => [],
     'name' => 'qadmin_php',
     'count' => (int) $count,

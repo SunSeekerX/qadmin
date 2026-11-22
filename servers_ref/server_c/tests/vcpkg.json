@@ -1,0 +1,1 @@
+{"name":"qadmin-frontend-native-check","version-string":"1","dependencies":["cjson","curl","hiredis","libmariadb","openssl","pthreads","libmicrohttpd",{"name":"drogon","features":["mysql","redis"]}]}

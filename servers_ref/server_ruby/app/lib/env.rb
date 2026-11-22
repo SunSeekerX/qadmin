@@ -8,6 +8,7 @@ module Env
   def dev? = app_env == 'development'
   def prod? = app_env == 'production'
   def demo? = ENV['IS_DEMO_ENV'] == 'true'
+  def disable_cron? = ENV['DISABLE_CRON'] == 'true'
 
   def server_port = (ENV['SERVER_PORT'] || '10011').to_i
 

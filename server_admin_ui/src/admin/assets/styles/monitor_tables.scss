@@ -1,0 +1,36 @@
+// 监控表格通过显式 class 接入,沿用当前主题与字号偏好.
+html[data-admin-theme] .monitor-table,
+html[data-admin-theme] .monitor-table * {
+  text-shadow: none;
+}
+html[data-admin-theme] .monitor-table .cell { line-height: 1.4; }
+
+.monitor-table {
+  --monitor-warning-text: color-mix(in srgb, var(--t-color-warning) 70%, var(--t-text-primary));
+  --monitor-danger-text: color-mix(in srgb, var(--t-color-danger) 80%, var(--t-text-primary));
+  color: var(--t-text-primary);
+
+  .monitor-stack { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .monitor-main { color: var(--t-text-primary); line-height: 1.4; }
+  .monitor-main,
+  .monitor-main * { font-weight: 600; }
+  .monitor-sub { color: var(--t-text-secondary); font-size: max(14px, calc(var(--admin-font-base) - 2px)); line-height: 1.4; }
+  .monitor-code,
+  .monitor-code * { font-family: var(--t-font-family); }
+  .monitor-number,
+  .monitor-number * { font-variant-numeric: tabular-nums; }
+  .monitor-time > span:first-child { word-break: normal; white-space: normal; }
+  .monitor-warning,
+  .monitor-warning *,
+  .el-tag--warning { color: var(--monitor-warning-text); }
+  .monitor-danger,
+  .monitor-danger *,
+  .el-tag--danger { color: var(--monitor-danger-text); }
+  .monitor-summary > span:first-child {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+  }
+}

@@ -1,8 +1,8 @@
 // 代理池核心 — 纯函数 + 纯数据结构，无 DI 依赖
 
-import { TransportConfig, ProxyStaticConfig, ReadonlyProxy, CircuitState, ProxySwitchLogEntry } from 'src/modules_biz_shared/proxy_pool'
+import { TransportConfig, ProxyStaticConfig, ReadonlyProxy, CircuitState, ProxySwitchLogEntry } from './shared'
 export { TransportConfig, ProxyStaticConfig, ReadonlyProxy, CircuitState, ProxySwitchLogEntry }
-export { validateContextKey, classifyProxyError, classifyProxyErrorFromStatus } from 'src/modules_biz_shared/proxy_pool'
+export { validateContextKey, classifyProxyError, classifyProxyErrorFromStatus } from './shared'
 
 export const DEFAULT_TRANSPORT_CONFIG: Required<TransportConfig> = {
   tcpNoDelay: true,
@@ -590,6 +590,7 @@ export const buildWeightedProxy = (config: ProxyStaticConfig, state?: ProxyRunti
 // 请求日志 ring buffer 条目（短字段名，减少内存占用）
 export interface ProxyRequestLogEntry {
   t: number       // timestamp ms
+  tid: number     // tenant_id
   pid: number     // proxy_id
   ctx: string     // context_key
   ok: number      // 1=success 0=fail

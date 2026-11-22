@@ -16,6 +16,7 @@ import (
 	"github.com/go-redis/redis/v8"
 	"gorm.io/gorm"
 
+	appconfig "server_go/config"
 	proxycore "server_go/internal/biz/proxy_pool/core"
 	proxymodel "server_go/internal/biz/proxy_pool/model"
 	"server_go/internal/biz/proxy_pool/rediskey"
@@ -43,9 +44,13 @@ type ProxyRuntimeService struct {
 	poolSvc *ProxyPoolService
 
 	// L1 内存缓存
-	proxyConfigs  sync.Map // int -> *proxycore.ProxyStaticConfig
-	groupProxyIDs sync.Map // int -> map[int]bool (groupId -> set of proxyId)
-	groupConfigs  sync.Map // int -> *groupConfigEntry
+	proxyConfigs   sync.Map // int -> *proxycore.ProxyStaticConfig
+	groupProxyIDs  sync.Map // int -> map[int]bool (groupId -> set of proxyId)
+	groupConfigs   sync.Map // int -> *groupConfigEntry
+	tenantProxyIDs sync.Map // tenantId -> *sync.Map (proxyId set)
+	tenantGroupIDs sync.Map // tenantId -> *sync.Map (groupId set)
+	proxyStateKeys sync.Map // proxyId -> *sync.Map (stateKey set)
+	groupRouteKeys sync.Map // groupId -> *sync.Map (routeKey set)
 
 	// 路由表
 	routeTable    sync.Map // string -> *proxycore.RouteEntry  key="groupId:contextKey"
@@ -56,7 +61,7 @@ type ProxyRuntimeService struct {
 	statsDirty  sync.Map // string -> bool (set of "proxyId:contextKey")
 
 	// 全局传输层配置
-	globalTransportConfig *proxycore.TransportConfig
+	tenantTransportConfigs sync.Map // int tenantId -> *TransportConfig
 
 	// ClickHouse 统计写入
 	statsCH          *ProxyStatsChService
@@ -84,9 +89,97 @@ type ProxyRuntimeService struct {
 
 type groupConfigEntry struct {
 	ID              int                        `json:"id"`
+	TenantID        int                        `json:"tenantId"`
 	Name            string                     `json:"name"`
 	Status          int                        `json:"status"`
 	TransportConfig *proxycore.TransportConfig `json:"transportConfig,omitempty"`
+}
+
+func addRuntimeIndex(index *sync.Map, ownerID int, key interface{}) {
+	keys, _ := index.LoadOrStore(ownerID, &sync.Map{})
+	keys.(*sync.Map).Store(key, true)
+}
+
+func removeRuntimeIndex(index *sync.Map, ownerID int, key interface{}) {
+	if keys, ok := index.Load(ownerID); ok {
+		keys.(*sync.Map).Delete(key)
+	}
+}
+
+func (s *ProxyRuntimeService) storeProxyConfig(id int, config *proxycore.ProxyStaticConfig) {
+	if old, ok := s.proxyConfigs.Load(id); ok {
+		removeRuntimeIndex(&s.tenantProxyIDs, old.(*proxycore.ProxyStaticConfig).TenantID, id)
+	}
+	s.proxyConfigs.Store(id, config)
+	addRuntimeIndex(&s.tenantProxyIDs, config.TenantID, id)
+}
+
+func (s *ProxyRuntimeService) deleteProxyConfig(id int) {
+	if old, ok := s.proxyConfigs.LoadAndDelete(id); ok {
+		removeRuntimeIndex(&s.tenantProxyIDs, old.(*proxycore.ProxyStaticConfig).TenantID, id)
+	}
+}
+
+func (s *ProxyRuntimeService) storeGroupConfig(id int, group *groupConfigEntry) {
+	if old, ok := s.groupConfigs.Load(id); ok {
+		removeRuntimeIndex(&s.tenantGroupIDs, old.(*groupConfigEntry).TenantID, id)
+	}
+	s.groupConfigs.Store(id, group)
+	addRuntimeIndex(&s.tenantGroupIDs, group.TenantID, id)
+}
+
+func (s *ProxyRuntimeService) deleteGroupConfig(id int) {
+	if old, ok := s.groupConfigs.LoadAndDelete(id); ok {
+		removeRuntimeIndex(&s.tenantGroupIDs, old.(*groupConfigEntry).TenantID, id)
+	}
+}
+
+func (s *ProxyRuntimeService) storeProxyState(key string, state *proxycore.ProxyRuntimeState) {
+	s.proxyStates.Store(key, state)
+	addRuntimeIndex(&s.proxyStateKeys, state.ProxyID, key)
+}
+
+func (s *ProxyRuntimeService) deleteProxyState(key string) {
+	if old, ok := s.proxyStates.LoadAndDelete(key); ok {
+		removeRuntimeIndex(&s.proxyStateKeys, old.(*proxycore.ProxyRuntimeState).ProxyID, key)
+	}
+}
+
+func (s *ProxyRuntimeService) storeRoute(groupID int, key string, entry *proxycore.RouteEntry) {
+	s.routeTable.Store(key, entry)
+	addRuntimeIndex(&s.groupRouteKeys, groupID, key)
+}
+
+func (s *ProxyRuntimeService) deleteRoute(groupID int, key string) {
+	s.routeTable.Delete(key)
+	removeRuntimeIndex(&s.groupRouteKeys, groupID, key)
+}
+
+func rangeRuntimeIndex(index *sync.Map, ownerID int, data *sync.Map, fn func(key, value interface{}) bool) {
+	if keys, ok := index.Load(ownerID); ok {
+		keys.(*sync.Map).Range(func(key, _ interface{}) bool {
+			if value, ok := data.Load(key); ok {
+				return fn(key, value)
+			}
+			return true
+		})
+	}
+}
+
+func (s *ProxyRuntimeService) rangeTenantProxies(tenantID *int, fn func(key, value interface{}) bool) {
+	if tenantID == nil || !appconfig.C.App.TenantEnable {
+		s.proxyConfigs.Range(fn)
+		return
+	}
+	rangeRuntimeIndex(&s.tenantProxyIDs, *tenantID, &s.proxyConfigs, fn)
+}
+
+func (s *ProxyRuntimeService) rangeTenantGroups(tenantID *int, fn func(key, value interface{}) bool) {
+	if tenantID == nil || !appconfig.C.App.TenantEnable {
+		s.groupConfigs.Range(fn)
+		return
+	}
+	rangeRuntimeIndex(&s.tenantGroupIDs, *tenantID, &s.groupConfigs, fn)
 }
 
 // parseTransportConfigFromJSONMap 从 types.JSONMap / map[string]interface{} 等解析 TransportConfig
@@ -161,8 +254,8 @@ func (s *ProxyRuntimeService) BackupBindingsToDB() {}
 func (s *ProxyRuntimeService) loadFromDatabase() error {
 	// 清空旧映射，防止已删除的分组/代理残留
 	// 用 Range+Delete 而非整体重赋值：sync.Map 字段重赋值与热路径无锁并发读（GetProxy/RecordResult）构成数据竞争
-	s.proxyConfigs.Range(func(key, _ interface{}) bool { s.proxyConfigs.Delete(key); return true })
-	s.groupConfigs.Range(func(key, _ interface{}) bool { s.groupConfigs.Delete(key); return true })
+	s.proxyConfigs.Range(func(key, _ interface{}) bool { s.deleteProxyConfig(key.(int)); return true })
+	s.groupConfigs.Range(func(key, _ interface{}) bool { s.deleteGroupConfig(key.(int)); return true })
 	s.groupProxyIDs.Range(func(key, _ interface{}) bool { s.groupProxyIDs.Delete(key); return true })
 
 	var proxies []proxymodel.ProxyPool
@@ -198,6 +291,7 @@ func (s *ProxyRuntimeService) loadFromDatabase() error {
 	for _, p := range proxies {
 		config := &proxycore.ProxyStaticConfig{
 			ID:                   p.ID,
+			TenantID:             p.TenantID,
 			Name:                 p.Name,
 			URL:                  p.URL,
 			Status:               p.Status,
@@ -209,21 +303,19 @@ func (s *ProxyRuntimeService) loadFromDatabase() error {
 			HardConcurrencyLimit: p.HardConcurrencyLimit,
 			TransportConfig:      parseTransportConfigFromJSONMap(p.TransportConfig),
 		}
-		s.proxyConfigs.Store(p.ID, config)
+		s.storeProxyConfig(p.ID, config)
 	}
 
 	for _, g := range groups {
-		s.groupConfigs.Store(g.ID, &groupConfigEntry{
+		s.storeGroupConfig(g.ID, &groupConfigEntry{
 			ID: g.ID, Name: g.Name, Status: g.Status,
+			TenantID:        g.TenantID,
 			TransportConfig: parseTransportConfigFromJSONMap(g.TransportConfig),
 		})
 	}
 
 	// 加载全局 transport config (biz_proxy_config.config_key = 'transport')
-	var globalTransportRow proxymodel.ProxyConfig
-	if err := s.db.Where("config_key = ?", "transport").First(&globalTransportRow).Error; err == nil {
-		s.globalTransportConfig = parseTransportConfigFromJSONMap(globalTransportRow.ConfigJSON)
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+	if err := s.loadGlobalTransportConfig(); err != nil {
 		return err
 	}
 	for gid, pids := range groupProxyMap {
@@ -355,9 +447,9 @@ func (s *ProxyRuntimeService) syncConfigsToRedisInner() error {
 	}
 
 	type memberDiff struct {
-		key    string
-		toAdd  []interface{}
-		toRem  []interface{}
+		key   string
+		toAdd []interface{}
+		toRem []interface{}
 	}
 	var memberDiffs []memberDiff
 	var memberReadErr error
@@ -664,11 +756,11 @@ func (s *ProxyRuntimeService) restoreRuntimeStates() error {
 					}
 				}
 			}
-			if err := s.redis.Expire(s.ctx, key, 120*time.Second).Err(); err != nil {
+			if err := s.redis.Eval(s.ctx, rediskey.WriteStatsLua, []string{key, rediskey.ProxyStatsKeys(proxyID)}, "", "", int64(rediskey.TTLProxyStats/time.Second)).Err(); err != nil {
 				return err
 			}
 			stateKey := fmt.Sprintf("%d:%s", proxyID, contextKey)
-			s.proxyStates.Store(stateKey, newest)
+			s.storeProxyState(stateKey, newest)
 			restored++
 		}
 		cursor = nextCursor
@@ -695,8 +787,9 @@ func (s *ProxyRuntimeService) rebuildAllRouteTables() {
 // rebuildAllRouteTablesLocked 内部版，调用方已持有 s.mu
 func (s *ProxyRuntimeService) rebuildAllRouteTablesLocked() {
 	// 清空旧路由表，防止已删除的分组/代理残留
-	s.routeTable = sync.Map{}
-	s.fallbackTable = sync.Map{}
+	s.routeTable.Clear()
+	s.groupRouteKeys.Clear()
+	s.fallbackTable.Clear()
 
 	s.rebuildFallbackTable()
 	s.rebuildAllContextRouteTables()
@@ -705,32 +798,7 @@ func (s *ProxyRuntimeService) rebuildAllRouteTablesLocked() {
 func (s *ProxyRuntimeService) rebuildFallbackTable() {
 	s.groupProxyIDs.Range(func(key, value interface{}) bool {
 		groupID := key.(int)
-		// 检查分组是否启用
-		if gcVal, ok := s.groupConfigs.Load(groupID); ok {
-			gc := gcVal.(*groupConfigEntry)
-			if gc.Status != 1 {
-				s.fallbackTable.Delete(groupID)
-				return true
-			}
-		}
-		pids := value.(map[int]bool)
-		var proxies []proxycore.WeightedProxy
-		for pid := range pids {
-			configVal, ok := s.proxyConfigs.Load(pid)
-			if !ok {
-				continue
-			}
-			config := configVal.(*proxycore.ProxyStaticConfig)
-			if config.Status != proxymodel.ProxyStatusEnabled || !config.IsHealthy {
-				continue
-			}
-			proxies = append(proxies, proxycore.BuildWeightedProxy(config, nil))
-		}
-		if len(proxies) > 0 {
-			s.fallbackTable.Store(groupID, proxycore.BuildRouteEntry(proxies))
-		} else {
-			s.fallbackTable.Delete(groupID)
-		}
+		s.rebuildFallbackEntryForGroup(groupID)
 		return true
 	})
 }
@@ -769,18 +837,17 @@ func (s *ProxyRuntimeService) rebuildAllContextRouteTables() {
 
 func (s *ProxyRuntimeService) rebuildContextRouteEntry(groupID int, contextKey string) {
 	// 检查分组是否启用
-	if gcVal, ok := s.groupConfigs.Load(groupID); ok {
-		gc := gcVal.(*groupConfigEntry)
-		if gc.Status != 1 {
-			routeKey := fmt.Sprintf("%d:%s", groupID, contextKey)
-			s.routeTable.Delete(routeKey)
-			return
-		}
+	gcVal, exists := s.groupConfigs.Load(groupID)
+	if !exists || gcVal.(*groupConfigEntry).Status != 1 {
+		routeKey := fmt.Sprintf("%d:%s", groupID, contextKey)
+		s.deleteRoute(groupID, routeKey)
+		return
 	}
+	group := gcVal.(*groupConfigEntry)
 	pidsVal, ok := s.groupProxyIDs.Load(groupID)
 	if !ok {
 		routeKey := fmt.Sprintf("%d:%s", groupID, contextKey)
-		s.routeTable.Delete(routeKey)
+		s.deleteRoute(groupID, routeKey)
 		return
 	}
 	pids := pidsVal.(map[int]bool)
@@ -791,7 +858,7 @@ func (s *ProxyRuntimeService) rebuildContextRouteEntry(groupID int, contextKey s
 			continue
 		}
 		config := configVal.(*proxycore.ProxyStaticConfig)
-		if config.Status != proxymodel.ProxyStatusEnabled || !config.IsHealthy {
+		if (appconfig.C.App.TenantEnable && config.TenantID != group.TenantID) || config.Status != proxymodel.ProxyStatusEnabled || !config.IsHealthy {
 			continue
 		}
 		stateKey := fmt.Sprintf("%d:%s", pid, contextKey)
@@ -806,9 +873,9 @@ func (s *ProxyRuntimeService) rebuildContextRouteEntry(groupID int, contextKey s
 	}
 	routeKey := fmt.Sprintf("%d:%s", groupID, contextKey)
 	if len(proxies) > 0 {
-		s.routeTable.Store(routeKey, proxycore.BuildRouteEntry(proxies))
+		s.storeRoute(groupID, routeKey, proxycore.BuildRouteEntry(proxies))
 	} else {
-		s.routeTable.Delete(routeKey)
+		s.deleteRoute(groupID, routeKey)
 	}
 }
 
@@ -829,13 +896,12 @@ func (s *ProxyRuntimeService) rebuildProxyRouteEntries(proxyID int) {
 
 func (s *ProxyRuntimeService) rebuildFallbackEntryForGroup(groupID int) {
 	// 检查分组是否启用
-	if gcVal, ok := s.groupConfigs.Load(groupID); ok {
-		gc := gcVal.(*groupConfigEntry)
-		if gc.Status != 1 {
-			s.fallbackTable.Delete(groupID)
-			return
-		}
+	gcVal, exists := s.groupConfigs.Load(groupID)
+	if !exists || gcVal.(*groupConfigEntry).Status != 1 {
+		s.fallbackTable.Delete(groupID)
+		return
 	}
+	group := gcVal.(*groupConfigEntry)
 	pidsVal, ok := s.groupProxyIDs.Load(groupID)
 	if !ok {
 		s.fallbackTable.Delete(groupID)
@@ -849,7 +915,7 @@ func (s *ProxyRuntimeService) rebuildFallbackEntryForGroup(groupID int) {
 			continue
 		}
 		config := configVal.(*proxycore.ProxyStaticConfig)
-		if config.Status != proxymodel.ProxyStatusEnabled || !config.IsHealthy {
+		if (appconfig.C.App.TenantEnable && config.TenantID != group.TenantID) || config.Status != proxymodel.ProxyStatusEnabled || !config.IsHealthy {
 			continue
 		}
 		proxies = append(proxies, proxycore.BuildWeightedProxy(config, nil))
@@ -924,7 +990,7 @@ func (s *ProxyRuntimeService) reloadFromRedis() error {
 		return err
 	}
 	// 清空旧数据（Range+Delete 而非整体重赋值，避免与热路径无锁并发读构成数据竞争）
-	s.proxyConfigs.Range(func(key, _ interface{}) bool { s.proxyConfigs.Delete(key); return true })
+	s.proxyConfigs.Range(func(key, _ interface{}) bool { s.deleteProxyConfig(key.(int)); return true })
 	for idStr, jsonStr := range configMap {
 		id, err := strconv.Atoi(idStr)
 		if err != nil {
@@ -934,7 +1000,7 @@ func (s *ProxyRuntimeService) reloadFromRedis() error {
 		if err := json.Unmarshal([]byte(jsonStr), &config); err != nil {
 			return err
 		}
-		s.proxyConfigs.Store(id, &config)
+		s.storeProxyConfig(id, &config)
 	}
 
 	// 重载 groups
@@ -942,7 +1008,7 @@ func (s *ProxyRuntimeService) reloadFromRedis() error {
 	if err != nil {
 		return err
 	}
-	s.groupConfigs.Range(func(key, _ interface{}) bool { s.groupConfigs.Delete(key); return true })
+	s.groupConfigs.Range(func(key, _ interface{}) bool { s.deleteGroupConfig(key.(int)); return true })
 	for idStr, jsonStr := range groupMap {
 		id, err := strconv.Atoi(idStr)
 		if err != nil {
@@ -952,7 +1018,7 @@ func (s *ProxyRuntimeService) reloadFromRedis() error {
 		if err := json.Unmarshal([]byte(jsonStr), &g); err != nil {
 			return err
 		}
-		s.groupConfigs.Store(id, &g)
+		s.storeGroupConfig(id, &g)
 	}
 
 	// 重载 group members
@@ -1032,19 +1098,51 @@ func (s *ProxyRuntimeService) CheckVersionDrift() {
 
 // ========== 热路径 API ==========
 
+func (s *ProxyRuntimeService) routeForTenant(tenantID, groupID int, contextKey string) *proxycore.RouteEntry {
+	if groupID == 0 {
+		var proxies []proxycore.WeightedProxy
+		s.rangeTenantProxies(&tenantID, func(key, value interface{}) bool {
+			config := value.(*proxycore.ProxyStaticConfig)
+			if config.Status != proxymodel.ProxyStatusEnabled || !config.IsHealthy {
+				return true
+			}
+			var state *proxycore.ProxyRuntimeState
+			if value, ok := s.proxyStates.Load(fmt.Sprintf("%d:%s", config.ID, contextKey)); ok {
+				state = value.(*proxycore.ProxyRuntimeState)
+			}
+			candidate := proxycore.BuildWeightedProxy(config, state)
+			if candidate.Weight > 0 {
+				proxies = append(proxies, candidate)
+			}
+			return true
+		})
+		if len(proxies) == 0 {
+			return nil
+		}
+		return proxycore.BuildRouteEntry(proxies)
+	}
+	groupVal, ok := s.groupConfigs.Load(groupID)
+	if !ok {
+		return nil
+	}
+	group := groupVal.(*groupConfigEntry)
+	if group.Status != 1 || (appconfig.C.App.TenantEnable && group.TenantID != tenantID) {
+		return nil
+	}
+	if entry, ok := s.routeTable.Load(fmt.Sprintf("%d:%s", groupID, contextKey)); ok {
+		return entry.(*proxycore.RouteEntry)
+	}
+	if entry, ok := s.fallbackTable.Load(groupID); ok {
+		return entry.(*proxycore.RouteEntry)
+	}
+	return nil
+}
+
 // GetAvailableProxies 获取可用代理列表（按权重降序）
-func (s *ProxyRuntimeService) GetAvailableProxies(groupID int, contextKey string) []proxycore.ReadonlyProxy {
+func (s *ProxyRuntimeService) GetAvailableProxies(tenantID, groupID int, contextKey string) []proxycore.ReadonlyProxy {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	routeKey := fmt.Sprintf("%d:%s", groupID, contextKey)
-	var entry *proxycore.RouteEntry
-
-	if entryVal, ok := s.routeTable.Load(routeKey); ok {
-		entry = entryVal.(*proxycore.RouteEntry)
-	} else if entryVal, ok := s.fallbackTable.Load(groupID); ok {
-		entry = entryVal.(*proxycore.RouteEntry)
-	}
+	entry := s.routeForTenant(tenantID, groupID, contextKey)
 	if entry == nil {
 		return nil
 	}
@@ -1062,6 +1160,9 @@ func (s *ProxyRuntimeService) GetAvailableProxies(groupID int, contextKey string
 			continue
 		}
 		config := configVal.(*proxycore.ProxyStaticConfig)
+		if appconfig.C.App.TenantEnable && config.TenantID != tenantID {
+			continue
+		}
 		rp := proxycore.BuildReadonlyProxy(config, state)
 		if rp.CircuitState != proxycore.CircuitHalfOpen {
 			hasNonHalfOpen = true
@@ -1083,18 +1184,10 @@ func (s *ProxyRuntimeService) GetAvailableProxies(groupID int, contextKey string
 }
 
 // SampleProxy O(1) 加权随机选择代理
-func (s *ProxyRuntimeService) SampleProxy(groupID int, contextKey string) *proxycore.ReadonlyProxy {
+func (s *ProxyRuntimeService) SampleProxy(tenantID, groupID int, contextKey string) *proxycore.ReadonlyProxy {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	routeKey := fmt.Sprintf("%d:%s", groupID, contextKey)
-	var entry *proxycore.RouteEntry
-
-	if entryVal, ok := s.routeTable.Load(routeKey); ok {
-		entry = entryVal.(*proxycore.RouteEntry)
-	} else if entryVal, ok := s.fallbackTable.Load(groupID); ok {
-		entry = entryVal.(*proxycore.RouteEntry)
-	}
+	entry := s.routeForTenant(tenantID, groupID, contextKey)
 	if entry == nil || entry.AliasTable == nil {
 		return nil
 	}
@@ -1105,15 +1198,18 @@ func (s *ProxyRuntimeService) SampleProxy(groupID int, contextKey string) *proxy
 		if sampled == nil {
 			return nil
 		}
+		configVal, ok := s.proxyConfigs.Load(sampled.ID)
+		if !ok {
+			continue
+		}
+		proxyConfig := configVal.(*proxycore.ProxyStaticConfig)
+		if appconfig.C.App.TenantEnable && proxyConfig.TenantID != tenantID {
+			continue
+		}
 		stateKey := fmt.Sprintf("%d:%s", sampled.ID, contextKey)
 		stateVal, hasState := s.proxyStates.Load(stateKey)
 		if !hasState {
-			configVal, ok := s.proxyConfigs.Load(sampled.ID)
-			if !ok {
-				continue
-			}
-			config := configVal.(*proxycore.ProxyStaticConfig)
-			rp := proxycore.BuildReadonlyProxy(config, nil)
+			rp := proxycore.BuildReadonlyProxy(proxyConfig, nil)
 			s.statsDirty.Store(stateKey, true)
 			return &rp
 		}
@@ -1136,12 +1232,7 @@ func (s *ProxyRuntimeService) SampleProxy(groupID int, contextKey string) *proxy
 				continue
 			}
 		}
-		configVal, ok := s.proxyConfigs.Load(sampled.ID)
-		if !ok {
-			continue
-		}
-		config := configVal.(*proxycore.ProxyStaticConfig)
-		rp := proxycore.BuildReadonlyProxy(config, state)
+		rp := proxycore.BuildReadonlyProxy(proxyConfig, state)
 		s.statsDirty.Store(stateKey, true)
 		return &rp
 	}
@@ -1160,6 +1251,9 @@ func (s *ProxyRuntimeService) SampleProxy(groupID int, contextKey string) *proxy
 			continue
 		}
 		config := configVal.(*proxycore.ProxyStaticConfig)
+		if appconfig.C.App.TenantEnable && config.TenantID != tenantID {
+			continue
+		}
 		rp := proxycore.BuildReadonlyProxy(config, nil)
 		return &rp
 	}
@@ -1167,12 +1261,15 @@ func (s *ProxyRuntimeService) SampleProxy(groupID int, contextKey string) *proxy
 }
 
 // GetProxy 直接按 proxyId 获取代理
-func (s *ProxyRuntimeService) GetProxy(proxyID int, contextKey string) *proxycore.ReadonlyProxy {
+func (s *ProxyRuntimeService) GetProxy(tenantID, proxyID int, contextKey string) *proxycore.ReadonlyProxy {
 	configVal, ok := s.proxyConfigs.Load(proxyID)
 	if !ok {
 		return nil
 	}
 	config := configVal.(*proxycore.ProxyStaticConfig)
+	if appconfig.C.App.TenantEnable && config.TenantID != tenantID {
+		return nil
+	}
 	stateKey := fmt.Sprintf("%d:%s", proxyID, contextKey)
 	var state *proxycore.ProxyRuntimeState
 	if stateVal, ok := s.proxyStates.Load(stateKey); ok {
@@ -1217,7 +1314,7 @@ func (s *ProxyRuntimeService) RecordResult(proxyID int, contextKey string, succe
 	if !loaded {
 		state = proxycore.NewProxyRuntimeState(proxyID, contextKey)
 		state.Weight = config.BaseWeight
-		s.proxyStates.Store(stateKey, state)
+		s.storeProxyState(stateKey, state)
 		isNew = true
 	} else {
 		state = stateVal.(*proxycore.ProxyRuntimeState)
@@ -1239,13 +1336,13 @@ func (s *ProxyRuntimeService) RecordResult(proxyID int, contextKey string, succe
 	state.Record(transportOk, latencyMs, resolvedErrorType)
 
 	// GOAWAY 不计入监控统计
-		if resolvedErrorType == "goaway" {
-			if oldCircuitState == proxycore.CircuitHalfOpen {
-				probeKey := rediskey.ProxyStatsProbe(proxyID, contextKey)
-				s.redis.Eval(s.ctx, rediskey.ReleaseLockLua, []string{probeKey}, shardID)
-			}
-			return
+	if resolvedErrorType == "goaway" {
+		if oldCircuitState == proxycore.CircuitHalfOpen {
+			probeKey := rediskey.ProxyStatsProbe(proxyID, contextKey)
+			s.redis.Eval(s.ctx, rediskey.ReleaseLockLua, []string{probeKey}, shardID)
 		}
+		return
+	}
 
 	// 写入 ClickHouse 缓冲区（ok/et 按传输层口径，业务 4xx/5xx 记为已送达 ok，与熔断/权重一致）
 	successUint := uint8(0)
@@ -1259,6 +1356,7 @@ func (s *ProxyRuntimeService) RecordResult(proxyID int, contextKey string, succe
 	s.requestLogMu.Lock()
 	if len(s.requestLogBuffer) < maxRequestLogBuffer {
 		s.requestLogBuffer = append(s.requestLogBuffer, requestLogEntry{
+			TenantID:  config.TenantID,
 			EventTime: time.Now().UTC(), ProxyID: proxyID, ContextKey: contextKey,
 			Success: successUint, LatencyMs: latencyMs, ErrorType: et,
 		})
@@ -1323,6 +1421,7 @@ const maxSwitchLogBuffer = 5000
 
 type requestLogEntry struct {
 	EventTime  time.Time
+	TenantID   int
 	ProxyID    int
 	ContextKey string
 	Success    uint8
@@ -1332,6 +1431,7 @@ type requestLogEntry struct {
 
 type switchLogEntry struct {
 	EventTime    time.Time
+	TenantID     int
 	ProxyIDFrom  int
 	ProxyIDTo    int
 	ContextKey   string
@@ -1348,10 +1448,14 @@ func (s *ProxyRuntimeService) SetStatsChService(ch *ProxyStatsChService) {
 }
 
 // RecordProxySwitch 记录代理切换事件到 ClickHouse 缓冲区
-func (s *ProxyRuntimeService) RecordProxySwitch(proxyIDFrom, proxyIDTo int, contextKey, switchSource string, channelID, channelKeyID int, reason, detail string) {
+func (s *ProxyRuntimeService) RecordProxySwitch(tenantID, proxyIDFrom, proxyIDTo int, contextKey, switchSource string, channelID, channelKeyID int, reason, detail string) {
+	if (proxyIDFrom > 0 && !s.ProxyInTenant(proxyIDFrom, &tenantID)) || (proxyIDTo > 0 && !s.ProxyInTenant(proxyIDTo, &tenantID)) {
+		return
+	}
 	s.switchLogMu.Lock()
 	if len(s.switchLogBuffer) < maxSwitchLogBuffer {
 		s.switchLogBuffer = append(s.switchLogBuffer, switchLogEntry{
+			TenantID:  tenantID,
 			EventTime: time.Now().UTC(), ProxyIDFrom: proxyIDFrom, ProxyIDTo: proxyIDTo,
 			ContextKey: contextKey, SwitchSource: switchSource,
 			ChannelID: channelID, ChannelKeyID: channelKeyID,
@@ -1417,15 +1521,29 @@ func (s *ProxyRuntimeService) FlushStatsToClickHouse() {
 }
 
 // ResolveTransportConfig 解析指定代理+分组的有效传输层配置
-func (s *ProxyRuntimeService) ResolveTransportConfig(proxyID, groupID int) proxycore.TransportConfig {
+func (s *ProxyRuntimeService) ResolveTransportConfig(tenantID, proxyID, groupID int) (proxycore.TransportConfig, error) {
 	var proxyTC, groupTC *proxycore.TransportConfig
+	if proxyID > 0 && !s.ProxyInTenant(proxyID, &tenantID) {
+		return proxycore.TransportConfig{}, gorm.ErrRecordNotFound
+	}
 	if configVal, ok := s.proxyConfigs.Load(proxyID); ok {
 		proxyTC = configVal.(*proxycore.ProxyStaticConfig).TransportConfig
 	}
 	if groupVal, ok := s.groupConfigs.Load(groupID); ok {
-		groupTC = groupVal.(*groupConfigEntry).TransportConfig
+		group := groupVal.(*groupConfigEntry)
+		if appconfig.C.App.TenantEnable && group.TenantID != tenantID {
+			return proxycore.TransportConfig{}, gorm.ErrRecordNotFound
+		}
+		groupTC = group.TransportConfig
+	} else if groupID > 0 {
+		return proxycore.TransportConfig{}, gorm.ErrRecordNotFound
 	}
-	return proxycore.ResolveTransportConfig(s.globalTransportConfig, groupTC, proxyTC)
+	var global *proxycore.TransportConfig
+	if !appconfig.C.App.TenantEnable { tenantID = 0 }
+	if value, ok := s.tenantTransportConfigs.Load(tenantID); ok {
+		global = value.(*proxycore.TransportConfig)
+	}
+	return proxycore.ResolveTransportConfig(global, groupTC, proxyTC), nil
 }
 
 // ========== CRUD 后钩子 ==========
@@ -1506,13 +1624,13 @@ func (s *ProxyRuntimeService) OnProxyDeleted(proxyID int) error {
 			}
 		}
 	}
-	s.proxyConfigs.Delete(proxyID)
+	s.deleteProxyConfig(proxyID)
 
 	// 清理运行态 proxyStates 和 statsDirty
 	prefix := fmt.Sprintf("%d:", proxyID)
 	s.proxyStates.Range(func(key, value interface{}) bool {
 		if strings.HasPrefix(key.(string), prefix) {
-			s.proxyStates.Delete(key)
+			s.deleteProxyState(key.(string))
 			s.statsDirty.Delete(key)
 			// 清理 Redis stats key
 			parts := strings.SplitN(key.(string), ":", 2)
@@ -1598,6 +1716,7 @@ func (s *ProxyRuntimeService) reloadProxyConfig(proxyID int) {
 
 	config := &proxycore.ProxyStaticConfig{
 		ID:                   p.ID,
+		TenantID:             p.TenantID,
 		Name:                 p.Name,
 		URL:                  p.URL,
 		Status:               p.Status,
@@ -1609,7 +1728,7 @@ func (s *ProxyRuntimeService) reloadProxyConfig(proxyID int) {
 		HardConcurrencyLimit: p.HardConcurrencyLimit,
 		TransportConfig:      parseTransportConfigFromJSONMap(p.TransportConfig),
 	}
-	s.proxyConfigs.Store(proxyID, config)
+	s.storeProxyConfig(proxyID, config)
 
 	// 更新 groupProxyIDs（添加新分组）
 	for _, gid := range newGroupIDs {
@@ -1753,8 +1872,7 @@ func (s *ProxyRuntimeService) OnHealthChanged(proxyID int, healthy bool) bool {
 func (s *ProxyRuntimeService) writeThroughState(state *proxycore.ProxyRuntimeState) {
 	statsKey := rediskey.ProxyStats(state.ProxyID, state.ContextKey)
 	pipe := s.redis.Pipeline()
-	pipe.HSet(s.ctx, statsKey, shardID, state.Serialize())
-	pipe.Expire(s.ctx, statsKey, 120*time.Second)
+	pipe.Eval(s.ctx, rediskey.WriteStatsLua, []string{statsKey, rediskey.ProxyStatsKeys(state.ProxyID)}, shardID, state.Serialize(), int64(rediskey.TTLProxyStats/time.Second))
 	if _, err := pipe.Exec(s.ctx); err != nil {
 		runtimeLog.Errorf("[ProxyRuntime] writeThroughState 写入失败 proxy=%d:%s err=%v", state.ProxyID, state.ContextKey, err)
 	}
@@ -1777,7 +1895,7 @@ func (s *ProxyRuntimeService) RefreshRuntimeStates() {
 
 		// 本地 GC：120s 无活跃的僵尸状态
 		if now-state.LastActive > 120_000 {
-			s.proxyStates.Delete(stateKey)
+			s.deleteProxyState(stateKey)
 			s.statsDirty.Delete(stateKey)
 			s.mu.Lock()
 			for _, groupID := range config.GroupIDs {
@@ -1888,8 +2006,7 @@ func (s *ProxyRuntimeService) SyncStatsToRedis() {
 				continue
 			}
 			statsKey := rediskey.ProxyStats(proxyID, parts[1])
-			pipe.HSet(s.ctx, statsKey, shardID, state.Serialize())
-			pipe.Expire(s.ctx, statsKey, 120*time.Second)
+			pipe.Eval(s.ctx, rediskey.WriteStatsLua, []string{statsKey, rediskey.ProxyStatsKeys(proxyID)}, shardID, state.Serialize(), int64(rediskey.TTLProxyStats/time.Second))
 		}
 		if _, err := pipe.Exec(s.ctx); err != nil {
 			for _, k := range dirtyKeys {
@@ -2023,7 +2140,7 @@ func (s *ProxyRuntimeService) SyncStatsToRedis() {
 				if len(activeStates) > 1 {
 					s.mergeShardStates(newest, activeStates, config)
 				}
-				s.proxyStates.Store(stateKey, newest)
+				s.storeProxyState(stateKey, newest)
 				for _, groupID := range config.GroupIDs {
 					s.rebuildContextRouteEntry(groupID, contextKey)
 				}
@@ -2086,28 +2203,26 @@ func (s *ProxyRuntimeService) mergeShardStates(newest *proxycore.ProxyRuntimeSta
 // ========== 统计查询 API ==========
 
 // GetRouteStats 路由表统计
-func (s *ProxyRuntimeService) GetRouteStats() map[string]interface{} {
+func (s *ProxyRuntimeService) GetRouteStats(tenantID *int) map[string]interface{} {
 	contextKeys := make(map[string]bool)
 	statesSize := 0
-	s.proxyStates.Range(func(key, value interface{}) bool {
-		statesSize++
-		stateKey := key.(string)
-		idx := strings.Index(stateKey, ":")
-		if idx >= 0 {
-			contextKeys[stateKey[idx+1:]] = true
-		}
+	s.rangeTenantProxies(tenantID, func(key, value interface{}) bool {
+		rangeRuntimeIndex(&s.proxyStateKeys, key.(int), &s.proxyStates, func(_, value interface{}) bool {
+			state := value.(*proxycore.ProxyRuntimeState)
+			statesSize++
+			contextKeys[state.ContextKey] = true
+			return true
+		})
 		return true
 	})
 
 	routeSize := 0
-	s.routeTable.Range(func(key, value interface{}) bool {
-		routeSize++
-		return true
-	})
-
 	fallbackSize := 0
-	s.fallbackTable.Range(func(key, value interface{}) bool {
-		fallbackSize++
+	s.rangeTenantGroups(tenantID, func(key, value interface{}) bool {
+		rangeRuntimeIndex(&s.groupRouteKeys, key.(int), &s.routeTable, func(_, _ interface{}) bool { routeSize++; return true })
+		if _, ok := s.fallbackTable.Load(key); ok {
+			fallbackSize++
+		}
 		return true
 	})
 
@@ -2127,15 +2242,13 @@ func (s *ProxyRuntimeService) GetRouteStats() map[string]interface{} {
 }
 
 // GetProxyContextStats 获取代理的 per-context 统计
-func (s *ProxyRuntimeService) GetProxyContextStats(proxyID int) []map[string]interface{} {
-	prefix := fmt.Sprintf("%d:", proxyID)
+func (s *ProxyRuntimeService) GetProxyContextStats(proxyID int, tenantID *int) []map[string]interface{} {
+	if !s.ProxyInTenant(proxyID, tenantID) {
+		return nil
+	}
 	result := make([]map[string]interface{}, 0)
 
-	s.proxyStates.Range(func(key, value interface{}) bool {
-		stateKey := key.(string)
-		if !strings.HasPrefix(stateKey, prefix) {
-			return true
-		}
+	rangeRuntimeIndex(&s.proxyStateKeys, proxyID, &s.proxyStates, func(key, value interface{}) bool {
 		state := value.(*proxycore.ProxyRuntimeState)
 		stats5m := state.Window5m.GetStats()
 		result = append(result, map[string]interface{}{
@@ -2153,19 +2266,35 @@ func (s *ProxyRuntimeService) GetProxyContextStats(proxyID int) []map[string]int
 
 func (s *ProxyRuntimeService) GetWorkerID() string { return shardID }
 
+func (s *ProxyRuntimeService) ProxyInTenant(proxyID int, tenantID *int) bool {
+	value, ok := s.proxyConfigs.Load(proxyID)
+	return ok && (tenantID == nil || !appconfig.C.App.TenantEnable || value.(*proxycore.ProxyStaticConfig).TenantID == *tenantID)
+}
+
+func (s *ProxyRuntimeService) groupInTenant(groupID int, tenantID *int) bool {
+	value, ok := s.groupConfigs.Load(groupID)
+	return ok && (tenantID == nil || !appconfig.C.App.TenantEnable || value.(*groupConfigEntry).TenantID == *tenantID)
+}
+
 // loadGlobalTransportConfig 从 DB 重新加载全局传输层配置（Pub/Sub 触发的 reloadFromRedis 调用）
 func (s *ProxyRuntimeService) loadGlobalTransportConfig() error {
-	var row proxymodel.ProxyConfig
-	if err := s.db.Where("config_key = ?", "transport").First(&row).Error; err == nil {
-		s.globalTransportConfig = parseTransportConfigFromJSONMap(row.ConfigJSON)
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+	var rows []proxymodel.ProxyConfig
+	if err := s.db.Where("config_key = ?", "transport").Find(&rows).Error; err != nil {
 		return err
+	}
+	s.tenantTransportConfigs.Range(func(key, value interface{}) bool { s.tenantTransportConfigs.Delete(key); return true })
+	for _, row := range rows {
+		if parsed := parseTransportConfigFromJSONMap(row.ConfigJSON); parsed != nil {
+			s.tenantTransportConfigs.Store(row.TenantID, parsed)
+		}
 	}
 	return nil
 }
 
-func (s *ProxyRuntimeService) ReloadTransportConfig(config map[string]interface{}) {
-	s.globalTransportConfig = parseTransportConfigFromJSONMap(config)
+func (s *ProxyRuntimeService) ReloadTransportConfig(tenantID int, config map[string]interface{}) {
+	if parsed := parseTransportConfigFromJSONMap(config); parsed != nil {
+		s.tenantTransportConfigs.Store(tenantID, parsed)
+	}
 	if err := s.syncConfigsToRedis(); err != nil {
 		runtimeLog.Errorf("[ProxyRuntime] 重载 transport 配置同步 Redis 失败: %v", err)
 		return
@@ -2180,11 +2309,11 @@ func (s *ProxyRuntimeService) ReloadTransportConfig(config map[string]interface{
 }
 
 // GetEnabledProxyConfigs 获取所有启用的代理配置（健康检查用）
-func (s *ProxyRuntimeService) GetEnabledProxyConfigs() []*proxycore.ProxyStaticConfig {
+func (s *ProxyRuntimeService) GetEnabledProxyConfigs(tenantID *int) []*proxycore.ProxyStaticConfig {
 	var configs []*proxycore.ProxyStaticConfig
-	s.proxyConfigs.Range(func(key, value interface{}) bool {
+	s.rangeTenantProxies(tenantID, func(key, value interface{}) bool {
 		config := value.(*proxycore.ProxyStaticConfig)
-		if config.Status == proxymodel.ProxyStatusEnabled {
+		if (tenantID == nil || !appconfig.C.App.TenantEnable || config.TenantID == *tenantID) && config.Status == proxymodel.ProxyStatusEnabled {
 			configs = append(configs, config)
 		}
 		return true
@@ -2195,7 +2324,7 @@ func (s *ProxyRuntimeService) GetEnabledProxyConfigs() []*proxycore.ProxyStaticC
 // TLSProfileProvider 由 relay 层 HttpPoolService 实现并注入（下层 proxy_pool 定义接口、上层 relay 实现，依赖方向不反转）。
 // 让代理 client 与直连池共用同一份 TLS 指纹缓存和版本号，避免重复维护 reload/Pub-Sub/version。
 type TLSProfileProvider interface {
-	ResolveTLSProfile(profileID int) *tlsfingerprint.Profile
+	ResolveTLSProfile(tenantID, profileID int) *tlsfingerprint.Profile
 	TLSVersion() int64
 }
 
@@ -2219,10 +2348,15 @@ func (s *ProxyRuntimeService) BuildHTTPClientForProxy(proxyUrl string) *http.Cli
 // BuildHTTPClientForProxyWithConfig 构建/复用带三级 transport config 的代理 HTTP client。
 // channelTlsFpOverride: 渠道级 TLS 指纹覆写，优先于 proxy/group 级（对齐 NestJS getUndiciDispatcher）；0 表示不覆写。
 // relayTimeout: client 级整体超时。转发热路径传 0（不设绝对超时，交给 per-request context，避免经代理长流被 120s 截断；对齐直连池 NewClient(0)）；
-//   无 context 的冷路径（gpt token 刷新/账号管理/claude_auth OAuth）传 120s 保留超时兜底。
+//
+//	无 context 的冷路径（gpt token 刷新/账号管理/claude_auth OAuth）传 120s 保留超时兜底。
+//
 // 关键：按 proxyURL+proxyID+groupID+指纹(ID+内容版本)+timeout 缓存复用，避免每请求新建 transport 导致代理连接零复用。
-func (s *ProxyRuntimeService) BuildHTTPClientForProxyWithConfig(proxyUrl string, proxyID, groupID, channelTlsFpOverride int, relayTimeout time.Duration) *http.Client {
-	tc := s.ResolveTransportConfig(proxyID, groupID)
+func (s *ProxyRuntimeService) BuildHTTPClientForProxyWithConfig(tenantID int, proxyUrl string, proxyID, groupID, channelTlsFpOverride int, relayTimeout time.Duration) (*http.Client, error) {
+	tc, err := s.ResolveTransportConfig(tenantID, proxyID, groupID)
+	if err != nil {
+		return nil, err
+	}
 	// 渠道级覆写优先于 proxy/group 级（对齐 NestJS: channelTlsFpOverride 覆盖 config.tlsFingerprintProfileId）
 	effectiveProfileID := channelTlsFpOverride
 	if effectiveProfileID == 0 && tc.TlsFingerprintProfileId != nil {
@@ -2231,19 +2365,19 @@ func (s *ProxyRuntimeService) BuildHTTPClientForProxyWithConfig(proxyUrl string,
 	var profile *tlsfingerprint.Profile
 	var tlsVer int64
 	if effectiveProfileID != 0 && s.tlsProvider != nil {
-		profile = s.tlsProvider.ResolveTLSProfile(effectiveProfileID)
+		profile = s.tlsProvider.ResolveTLSProfile(tenantID, effectiveProfileID)
 		tlsVer = s.tlsProvider.TLSVersion()
 	}
 	// cacheKey 纳入 effectiveProfileID + tlsVer：同 ID 指纹内容被改 → 版本 +1 → key 变 → 强制重建
 	// （对齐直连池 http_pool_service.go AcquireRelayClient 的 ":fp:v" 维度，覆盖"同 ID profile 内容变更"边界）
 	// 再纳入 relayTimeout：同代理被热路径(0)与冷路径(120s)共用时各缓存一份，避免 client.Timeout 串味
-	cacheKey := fmt.Sprintf("%s|%d|%d|fp%d|v%d|t%d", proxyUrl, proxyID, groupID, effectiveProfileID, tlsVer, int64(relayTimeout))
+	cacheKey := fmt.Sprintf("tenant%d|%s|%d|%d|fp%d|v%d|t%d", tenantID, proxyUrl, proxyID, groupID, effectiveProfileID, tlsVer, int64(relayTimeout))
 	configHash := hashTransportConfig(&tc)
 	if v, ok := s.proxyClientCache.Load(cacheKey); ok {
 		entry := v.(*cachedProxyClient)
 		if entry.configHash == configHash {
 			entry.lastUsed.Store(time.Now().UnixNano())
-			return entry.client
+			return entry.client, nil
 		}
 		entry.client.CloseIdleConnections() // 非指纹类配置变更：关旧空闲连接后重建（in-flight 不受影响）
 	}
@@ -2251,13 +2385,16 @@ func (s *ProxyRuntimeService) BuildHTTPClientForProxyWithConfig(proxyUrl string,
 	entry := &cachedProxyClient{client: client, configHash: configHash}
 	entry.lastUsed.Store(time.Now().UnixNano())
 	s.proxyClientCache.Store(cacheKey, entry)
-	return client
+	return client, nil
 }
 
 // BuildHTTPClientForProxyWithTLS 构建带 utls 指纹的代理 HTTP client（无缓存，当前无转发热路径调用方）
-func (s *ProxyRuntimeService) BuildHTTPClientForProxyWithTLS(proxyUrl string, proxyID, groupID int, tlsProfile *tlsfingerprint.Profile) *http.Client {
-	tc := s.ResolveTransportConfig(proxyID, groupID)
-	return buildProxyHTTPClientFull(proxyUrl, 120*time.Second, &tc, tlsProfile)
+func (s *ProxyRuntimeService) BuildHTTPClientForProxyWithTLS(tenantID int, proxyUrl string, proxyID, groupID int, tlsProfile *tlsfingerprint.Profile) (*http.Client, error) {
+	tc, err := s.ResolveTransportConfig(tenantID, proxyID, groupID)
+	if err != nil {
+		return nil, err
+	}
+	return buildProxyHTTPClientFull(proxyUrl, 120*time.Second, &tc, tlsProfile), nil
 }
 
 // hashTransportConfig 对传输层配置做稳定 hash（字段均为基本类型指针，JSON 串足够稳定）

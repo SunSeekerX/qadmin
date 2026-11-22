@@ -5,7 +5,7 @@ use qadmin_core::error::{AppError, AppResult, IntoDatabaseError};
 use qadmin_core::response::PageData;
 use qadmin_core::time_utils;
 use qadmin_infra::app_state::AppState;
-use qadmin_mod_biz_tenant::tenant_context;
+use qadmin_mod_base_tenant::tenant_context;
 
 use crate::system_dto::{CreatePostBody, PostListQuery, UpdatePostBody};
 

@@ -20,6 +20,18 @@ var statsLog = logger.Named("ProxyStats")
 type ProxyStatsChService struct {
 	db      *sql.DB
 	enabled atomic.Bool
+	tenantID *int
+}
+
+func (s *ProxyStatsChService) ForTenant(tenantID *int) *ProxyStatsChService {
+	scoped := &ProxyStatsChService{db: s.db, tenantID: tenantID}
+	scoped.enabled.Store(s.enabled.Load())
+	return scoped
+}
+
+func (s *ProxyStatsChService) tenantFilter() string {
+	if s.tenantID == nil { return "1=1" }
+	return fmt.Sprintf("tenant_id = %d", *s.tenantID)
 }
 
 func NewProxyStatsChService(dsn string) *ProxyStatsChService {
@@ -84,14 +96,14 @@ func (s *ProxyStatsChService) InsertRequestLogs(entries []requestLogEntry) error
 	defer cancel()
 
 	var builder strings.Builder
-	builder.WriteString("INSERT INTO biz_proxy_request_log (event_time, proxy_id, context_key, success, latency_ms, error_type) VALUES ")
-	args := make([]interface{}, 0, len(entries)*6)
+	builder.WriteString("INSERT INTO biz_proxy_request_log (event_time, tenant_id, proxy_id, context_key, success, latency_ms, error_type) VALUES ")
+	args := make([]interface{}, 0, len(entries)*7)
 	for i, e := range entries {
 		if i > 0 {
 			builder.WriteByte(',')
 		}
-		builder.WriteString("(?,?,?,?,?,?)")
-		args = append(args, e.EventTime.Truncate(time.Minute), e.ProxyID, e.ContextKey, e.Success, e.LatencyMs, e.ErrorType)
+		builder.WriteString("(?,?,?,?,?,?,?)")
+		args = append(args, e.EventTime.Truncate(time.Minute), e.TenantID, e.ProxyID, e.ContextKey, e.Success, e.LatencyMs, e.ErrorType)
 	}
 	_, err := s.db.ExecContext(ctx, builder.String(), args...)
 	return err
@@ -106,14 +118,14 @@ func (s *ProxyStatsChService) InsertSwitchLogs(entries []switchLogEntry) error {
 	defer cancel()
 
 	var builder strings.Builder
-	builder.WriteString("INSERT INTO biz_proxy_switch_log (event_time, proxy_id_from, proxy_id_to, context_key, switch_source, channel_id, channel_key_id, reason, detail) VALUES ")
-	args := make([]interface{}, 0, len(entries)*9)
+	builder.WriteString("INSERT INTO biz_proxy_switch_log (event_time, tenant_id, proxy_id_from, proxy_id_to, context_key, switch_source, channel_id, channel_key_id, reason, detail) VALUES ")
+	args := make([]interface{}, 0, len(entries)*10)
 	for i, e := range entries {
 		if i > 0 {
 			builder.WriteByte(',')
 		}
-		builder.WriteString("(?,?,?,?,?,?,?,?,?)")
-		args = append(args, e.EventTime, e.ProxyIDFrom, e.ProxyIDTo, e.ContextKey, e.SwitchSource, e.ChannelID, e.ChannelKeyID, e.Reason, e.Detail)
+		builder.WriteString("(?,?,?,?,?,?,?,?,?,?)")
+		args = append(args, e.EventTime, e.TenantID, e.ProxyIDFrom, e.ProxyIDTo, e.ContextKey, e.SwitchSource, e.ChannelID, e.ChannelKeyID, e.Reason, e.Detail)
 	}
 	_, err := s.db.ExecContext(ctx, builder.String(), args...)
 	return err
@@ -194,9 +206,9 @@ func (s *ProxyStatsChService) QueryDashboard(timeRange string) (map[string]inter
 func (s *ProxyStatsChService) queryErrorStats(ctx context.Context, interval string) (map[string]interface{}, error) {
 	byProxyQuery := fmt.Sprintf(`SELECT proxy_id, error_type, count() AS cnt
 		FROM biz_proxy_request_log
-		WHERE event_time >= now() - INTERVAL %s AND success = 0
+		WHERE %s AND event_time >= now() - INTERVAL %s AND success = 0
 		GROUP BY proxy_id, error_type
-		ORDER BY proxy_id`, interval)
+		ORDER BY proxy_id`, s.tenantFilter(), interval)
 
 	byProxy := []map[string]interface{}{}
 	rows, err := s.db.QueryContext(ctx, byProxyQuery)
@@ -219,9 +231,9 @@ func (s *ProxyStatsChService) queryErrorStats(ctx context.Context, interval stri
 
 	byContextQuery := fmt.Sprintf(`SELECT context_key, error_type, count() AS cnt
 		FROM biz_proxy_request_log
-		WHERE event_time >= now() - INTERVAL %s AND success = 0
+		WHERE %s AND event_time >= now() - INTERVAL %s AND success = 0
 		GROUP BY context_key, error_type
-		ORDER BY context_key`, interval)
+		ORDER BY context_key`, s.tenantFilter(), interval)
 
 	byContext := []map[string]interface{}{}
 	rows2, err := s.db.QueryContext(ctx, byContextQuery)
@@ -253,8 +265,8 @@ func (s *ProxyStatsChService) queryLatencyTrendAll(ctx context.Context, interval
 		count() AS requests,
 		countIf(success = 0) AS errors
 		FROM biz_proxy_request_log
-		WHERE event_time >= now() - INTERVAL %s
-		GROUP BY minute ORDER BY minute`, bucket, interval)
+		WHERE %s AND event_time >= now() - INTERVAL %s
+		GROUP BY minute ORDER BY minute`, bucket, s.tenantFilter(), interval)
 
 	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
@@ -285,8 +297,8 @@ func (s *ProxyStatsChService) queryLatencyTrendAll(ctx context.Context, interval
 func (s *ProxyStatsChService) queryTrafficDist(ctx context.Context, interval string) ([]map[string]interface{}, error) {
 	query := fmt.Sprintf(`SELECT proxy_id, count() AS requests
 		FROM biz_proxy_request_log
-		WHERE event_time >= now() - INTERVAL %s
-		GROUP BY proxy_id ORDER BY requests DESC`, interval)
+		WHERE %s AND event_time >= now() - INTERVAL %s
+		GROUP BY proxy_id ORDER BY requests DESC`, s.tenantFilter(), interval)
 
 	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
@@ -316,7 +328,7 @@ func (s *ProxyStatsChService) querySummary(ctx context.Context, interval string)
 	query := fmt.Sprintf(`SELECT count() AS total, countIf(success = 1) AS success,
 		avg(latency_ms) AS avg_latency
 		FROM biz_proxy_request_log
-		WHERE event_time >= now() - INTERVAL %s`, interval)
+		WHERE %s AND event_time >= now() - INTERVAL %s`, s.tenantFilter(), interval)
 
 	var total, success uint64
 	var avgLatency float64
@@ -343,8 +355,10 @@ func (s *ProxyStatsChService) QueryLatencyTrend(proxyID int, timeRange string, c
 	defer cancel()
 
 	contextFilter := ""
+	var queryArgs []interface{}
 	if contextKey != "" {
-		contextFilter = fmt.Sprintf("AND context_key = '%s'", strings.ReplaceAll(contextKey, "'", "''"))
+		contextFilter = "AND context_key = ?"
+		queryArgs = append(queryArgs, contextKey)
 	}
 
 	query := fmt.Sprintf(`SELECT %s AS minute,
@@ -354,10 +368,10 @@ func (s *ProxyStatsChService) QueryLatencyTrend(proxyID int, timeRange string, c
 		count() AS requests,
 		countIf(success = 0) AS errors
 		FROM biz_proxy_request_log
-		WHERE proxy_id = %d AND event_time >= now() - INTERVAL %s %s
-		GROUP BY minute ORDER BY minute`, bucket, proxyID, interval, contextFilter)
+		WHERE %s AND proxy_id = %d AND event_time >= now() - INTERVAL %s %s
+		GROUP BY minute ORDER BY minute`, bucket, s.tenantFilter(), proxyID, interval, contextFilter)
 
-	rows, err := s.db.QueryContext(ctx, query)
+	rows, err := s.db.QueryContext(ctx, query, queryArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -392,15 +406,18 @@ func (s *ProxyStatsChService) QuerySwitchLogs(proxyID int, switchSource, context
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	var conditions []string
+	conditions := []string{s.tenantFilter()}
+	var queryArgs []interface{}
 	if proxyID > 0 {
 		conditions = append(conditions, fmt.Sprintf("(proxy_id_from = %d OR proxy_id_to = %d)", proxyID, proxyID))
 	}
 	if switchSource != "" {
-		conditions = append(conditions, fmt.Sprintf("switch_source = '%s'", strings.ReplaceAll(switchSource, "'", "''")))
+		conditions = append(conditions, "switch_source = ?")
+		queryArgs = append(queryArgs, switchSource)
 	}
 	if contextKey != "" {
-		conditions = append(conditions, fmt.Sprintf("context_key = '%s'", strings.ReplaceAll(contextKey, "'", "''")))
+		conditions = append(conditions, "context_key = ?")
+		queryArgs = append(queryArgs, contextKey)
 	}
 
 	where := "1=1"
@@ -411,7 +428,7 @@ func (s *ProxyStatsChService) QuerySwitchLogs(proxyID int, switchSource, context
 	// 总数
 	countQuery := fmt.Sprintf("SELECT count() FROM biz_proxy_switch_log WHERE %s", where)
 	var total uint64
-	if err := s.db.QueryRowContext(ctx, countQuery).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, countQuery, queryArgs...).Scan(&total); err != nil {
 		return nil, err
 	}
 
@@ -421,7 +438,7 @@ func (s *ProxyStatsChService) QuerySwitchLogs(proxyID int, switchSource, context
 		FROM biz_proxy_switch_log WHERE %s
 		ORDER BY event_time DESC LIMIT %d OFFSET %d`, where, limit, offset)
 
-	rows, err := s.db.QueryContext(ctx, query)
+	rows, err := s.db.QueryContext(ctx, query, queryArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -465,8 +482,8 @@ func (s *ProxyStatsChService) QueryContextHistory(proxyID int, timeRange string)
 		avg(latency_ms) AS avg_latency,
 		countIf(success = 0) AS errors
 		FROM biz_proxy_request_log
-		WHERE proxy_id = %d AND event_time >= now() - INTERVAL %s
-		GROUP BY context_key ORDER BY requests DESC`, proxyID, interval)
+		WHERE %s AND proxy_id = %d AND event_time >= now() - INTERVAL %s
+		GROUP BY context_key ORDER BY requests DESC`, s.tenantFilter(), proxyID, interval)
 
 	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {

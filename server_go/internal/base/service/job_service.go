@@ -22,9 +22,9 @@ var jobLog = logger.Named("Job")
 
 // 锁/补偿窗口 TTL（对齐 NestJS JobService）
 const (
-	jobWindowLockTTL   = 90 * time.Second   // 分钟桶锁 PX90s
-	jobRunLockTTL      = time.Hour          // 禁止并发的运行锁
-	jobMaxBackfillMins = 7 * 24 * 60        // misfire 补偿最多回溯 7 天，防 lastTick 损坏导致海量空转
+	jobWindowLockTTL   = 90 * time.Second // 分钟桶锁 PX90s
+	jobRunLockTTL      = time.Hour        // 禁止并发的运行锁
+	jobMaxBackfillMins = 7 * 24 * 60      // misfire 补偿最多回溯 7 天，防 lastTick 损坏导致海量空转
 )
 
 // JobService DB 驱动的通用定时任务调度（对齐 NestJS mon_job.service.ts）
@@ -40,7 +40,7 @@ type JobService struct {
 
 	stop chan struct{}
 
-	// 租户遍历（tenantScope='1' 用），由上层注入，保持 base→biz/tenant 依赖方向单向
+	// 租户遍历（tenantScope='1' 用），由上层注入基础租户模块能力。
 	TenantIDList  func() ([]int, error)
 	TenantEnabled func() bool
 }

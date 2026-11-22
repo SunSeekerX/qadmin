@@ -8,6 +8,7 @@ import Vapor
 
 struct ProxyVO: Content {
     var id: Int
+    var tenantId: Int
     var name: String
     var url: String
     var status: Int
@@ -85,6 +86,7 @@ struct BatchCreateProxyItem: Content {
 
 struct ProxyGroupVO: Content {
     var id: Int
+    var tenantId: Int
     var name: String
     var description: String?
     var status: Int

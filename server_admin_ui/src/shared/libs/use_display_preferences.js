@@ -5,8 +5,8 @@ import { storage } from '@/shared/libs/storage/index.js'
 import * as displayCatalog from '@/shared/libs/display_preferences.js'
 import '@/shared/styles/display_preferences.css'
 
-export const createDisplayPreferences = (storageKey) => {
-  const preferences = reactive(displayCatalog.normalizeDisplayPreferences(storage.get(storageKey, displayCatalog.DISPLAY_DEFAULTS)))
+export const createDisplayPreferences = (storageKey, defaults = displayCatalog.DISPLAY_DEFAULTS) => {
+  const preferences = reactive(displayCatalog.normalizeDisplayPreferences(storage.get(storageKey, defaults), defaults))
   const systemDark = useMediaQuery('(prefers-color-scheme: dark)')
   const systemContrast = useMediaQuery('(prefers-contrast: more)')
   const systemMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
@@ -30,7 +30,7 @@ export const createDisplayPreferences = (storageKey) => {
     storage.set(storageKey, { ...preferences })
   }
   const resetPreferences = () => {
-    Object.assign(preferences, displayCatalog.DISPLAY_DEFAULTS)
+    Object.assign(preferences, defaults)
     storage.remove(storageKey)
   }
   return {
@@ -80,7 +80,7 @@ export const useDisplayRoot = (scope, display, dark) => {
     )
     variables['--display-panel-bg'] =
       display.transparency.value === 'reduced' ? `${palette.surface}f5` : palette.surface
-    if (prefs.fontFamily !== 'theme') variables['--t-font-family'] = displayCatalog.DISPLAY_FONT_FAMILIES[prefs.fontFamily]
+    if (scope === 'client' && prefs.fontFamily !== 'theme') variables['--t-font-family'] = displayCatalog.DISPLAY_FONT_FAMILIES[prefs.fontFamily]
     variables['--t-font-mono'] = displayCatalog.DISPLAY_CODE_FONTS[prefs.codeFont === 'theme' ? displayCatalog.DISPLAY_DEFAULTS.codeFont : prefs.codeFont]
     if (prefs.fontWeight !== 'theme') variables['--display-font-weight'] = prefs.fontWeight
     if (prefs.lineHeight !== 'theme') variables['--display-line-height'] = prefs.lineHeight

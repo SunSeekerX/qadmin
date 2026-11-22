@@ -55,14 +55,15 @@ import useSettingsStore from '@/admin/store/modules/settings.js'
 import * as nativeFonts from '@/admin/libs/font_settings.js'
 import { colorMode } from '@/admin/libs/dark_mode.js'
 import { useAdminDisplay } from '@/admin/libs/display.js'
+import { ADMIN_DISPLAY_DEFAULTS, ADMIN_LAYOUT_DEFAULTS } from '@/admin/libs/display_defaults.js'
 import { copyToClipboard } from '@/admin/libs/modal.js'
 import * as catalog from '@/shared/libs/display_preferences.js'
 
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 const { preferences, setPreference, resetPreferences } = useAdminDisplay()
-const DEFAULT_SIZE = 'small'
-const DEFAULT_COLOR_MODE = 'auto'
+const DEFAULT_SIZE = ADMIN_LAYOUT_DEFAULTS.size
+const DEFAULT_COLOR_MODE = ADMIN_LAYOUT_DEFAULTS.colorMode
 const groupIcons = {
   layout: 'lucide:layout-panel-left',
   appearance: 'lucide:palette',
@@ -107,7 +108,7 @@ const fieldRow = (field) =>
         key: field.key,
         label: field.label,
         value: preferences[field.key],
-        defaultValue: field.default,
+        defaultValue: ADMIN_DISPLAY_DEFAULTS[field.key],
         options: field.options,
         set: (value) => setPreference(field.key, value),
       })

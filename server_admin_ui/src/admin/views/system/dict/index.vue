@@ -1,6 +1,7 @@
 <template>
-  <div class="app-container max-w-[1472px]">
-    <el-form :model="queryParams" ref="queryRef" :inline="!isMobile" :label-position="isMobile ? 'top' : 'left'" v-show="showSearch" label-width="68px">
+  <div class="app-container">
+    <div class="table-toolbar">
+    <el-form :model="queryParams" ref="queryRef" :inline="!isMobile" :label-position="isMobile ? 'top' : 'left'">
       <el-form-item label="字典名称" prop="dictName">
         <el-input
           v-model="queryParams.dictName"
@@ -72,14 +73,23 @@
           >刷新缓存</el-button
         >
       </el-col>
-      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+      <right-toolbar @queryTable="getList"></right-toolbar>
     </el-row>
+    </div>
 
-    <el-table ref="tableRef" v-loading="loading" :data="typeList" :max-height="tableMaxHeight" @selection-change="handleSelectionChange" class="max-w-[1408px]">
-      <el-table-column type="selection" width="55" align="center" />
-      <el-table-column label="字典编号" align="center" prop="dictId"  show-overflow-tooltip/>
-      <el-table-column label="字典名称" align="center" prop="dictName" :show-overflow-tooltip="true" />
-      <el-table-column label="字典类型" align="center" :show-overflow-tooltip="true">
+    <pagination
+      v-show="total > 0"
+      :total="total"
+      v-model:page="queryParams.pageNum"
+      v-model:limit="queryParams.pageSize"
+      storage-key="system:dict"
+      @pagination="getList"
+    />
+    <VirtualTable ref="tableRef" v-loading="loading" :data="typeList" :height="tableMaxHeight" @selection-change="handleSelectionChange">
+      <VirtualTableColumn type="selection" width="55" align="center" />
+      <VirtualTableColumn label="字典编号" align="center" prop="dictId"  show-overflow-tooltip/>
+      <VirtualTableColumn label="字典名称" align="center" prop="dictName" :show-overflow-tooltip="true" />
+      <VirtualTableColumn label="字典类型" align="center" :show-overflow-tooltip="true">
         <template #default="scope">
           <button
             v-if="hasPermiOr(['system:dict:query'])"
@@ -92,37 +102,29 @@
           </button>
           <span v-else>{{ scope.row.dictType }}</span>
         </template>
-      </el-table-column>
-      <el-table-column label="状态" align="center" prop="status" show-overflow-tooltip>
+      </VirtualTableColumn>
+      <VirtualTableColumn label="状态" align="center" prop="status" show-overflow-tooltip>
         <template #default="scope">
           <dict-tag :options="sys_normal_disable" :value="scope.row.status" />
         </template>
-      </el-table-column>
-      <el-table-column label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
-      <el-table-column label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
+      </VirtualTableColumn>
+      <VirtualTableColumn label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
+      <VirtualTableColumn label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
         <template #default="scope">
           <span>{{ formatDateTime(scope.row.createTime) }}</span>
         </template>
-      </el-table-column>
-      <el-table-column label="操作" align="center" width="210" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+      </VirtualTableColumn>
+      <VirtualTableColumn label="操作" align="left" width="320" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <div class="flex flex-wrap gap-1 justify-center" @click="onActionClick($event, scope.row)">
-            <button v-if="hasPermiOr(['system:dict:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
-            <button v-if="hasPermiOr(['system:dict:query'])" type="button" :class="btn({ type: 'primary', plain: true })" data-act="data"><span>数据</span></button>
-            <button v-if="hasPermiOr(['system:dict:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+          <div class="table-action-row" @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['system:dict:edit'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="hasPermiOr(['system:dict:query'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="data"><span>数据</span></button>
+            <button v-if="hasPermiOr(['system:dict:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
           </div>
         </template>
-      </el-table-column>
-    </el-table>
+      </VirtualTableColumn>
+    </VirtualTable>
 
-    <pagination
-      v-show="total > 0"
-      :total="total"
-      v-model:page="queryParams.pageNum"
-      v-model:limit="queryParams.pageSize"
-      storage-key="system:dict"
-      @pagination="getList"
-    />
 
     <el-dialog
       v-model="dataOpen"
@@ -169,6 +171,8 @@
 </template>
 
 <script setup name="Dict">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import useDictStore from '@/admin/store/modules/dict.js'
@@ -177,8 +181,8 @@ import * as type from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import DictData from '@/admin/views/system/dict/data.vue'
 
 const { proxy } = getCurrentInstance()
@@ -189,7 +193,7 @@ const tableMaxHeight = useTableMaxHeight(tableRef)
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 const { btn, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
@@ -212,7 +216,6 @@ const open = ref(false)
 const dataOpen = ref(false)
 const selectedDict = ref(null)
 const loading = ref(true)
-const showSearch = ref(true)
 const ids = ref([])
 const single = ref(true)
 const multiple = ref(true)
@@ -248,7 +251,7 @@ const getList = async () => {
   const response = await type.listType(proxy.addDateRange(queryParams.value, dateRange.value))
   loading.value = false
   if (!response) return
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetConfirm()
   typeList.value = response.data.rows
   total.value = response.data.total

@@ -26,15 +26,24 @@ public class ProxyStatsChService {
 
   private final ClickHouseService clickhouse;
   private final ObjectMapper mapper;
+  private final ProxyTenant tenant;
 
-  public ProxyStatsChService(ClickHouseService clickhouse, ObjectMapper mapper) {
+  public ProxyStatsChService(ClickHouseService clickhouse, ObjectMapper mapper, ProxyTenant tenant) {
     this.clickhouse = clickhouse;
     this.mapper = mapper;
+    this.tenant = tenant;
+  }
+
+  private List<Map<String, Object>> query(String sql) { return query(sql, Map.of()); }
+
+  private List<Map<String, Object>> query(String sql, Map<String, Object> params) {
+    return clickhouse.query(sql.replace("WHERE ", "WHERE " + tenant.statsPredicate() + " AND "), params);
   }
 
   // ========== 写入侧条目（短字段名，对齐 NestJS ProxyRequestLogEntry / ProxySwitchLogEntry）==========
 
   public static final class RequestLogEntry {
+    public final int tenantId;
     public final long t;       // timestamp ms
     public final int pid;      // proxy_id
     public final String ctx;   // context_key
@@ -42,12 +51,14 @@ public class ProxyStatsChService {
     public final long ms;      // latency_ms
     public final String et;    // error_type（ok=1 时写 'ok'）
 
-    public RequestLogEntry(long t, int pid, String ctx, int ok, long ms, String et) {
+    public RequestLogEntry(long t, int tenantId, int pid, String ctx, int ok, long ms, String et) {
+      this.tenantId = tenantId;
       this.t = t; this.pid = pid; this.ctx = ctx; this.ok = ok; this.ms = ms; this.et = et;
     }
   }
 
   public static final class SwitchLogEntry {
+    public int tenantId;
     public String eventTime;   // ISO-8601（DateTime64(3) best_effort 解析）
     public int proxyIdFrom;
     public int proxyIdTo;
@@ -65,9 +76,10 @@ public class ProxyStatsChService {
   public void insertRequestLogs(List<RequestLogEntry> entries) {
     if (entries == null || entries.isEmpty()) return;
     StringBuilder sb = new StringBuilder();
-    sb.append("INSERT INTO biz_proxy_request_log (event_time, proxy_id, context_key, success, latency_ms, error_type) FORMAT JSONEachRow\n");
+    sb.append("INSERT INTO biz_proxy_request_log (tenant_id, event_time, proxy_id, context_key, success, latency_ms, error_type) FORMAT JSONEachRow\n");
     for (RequestLogEntry e : entries) {
       Map<String, Object> row = new LinkedHashMap<>();
+      row.put("tenant_id", e.tenantId);
       row.put("event_time", CH_DATETIME.format(Instant.ofEpochMilli(e.t)));
       row.put("proxy_id", e.pid);
       row.put("context_key", e.ctx);
@@ -83,10 +95,11 @@ public class ProxyStatsChService {
   public void insertSwitchLogs(List<SwitchLogEntry> entries) {
     if (entries == null || entries.isEmpty()) return;
     StringBuilder sb = new StringBuilder();
-    sb.append("INSERT INTO biz_proxy_switch_log (event_time, proxy_id_from, proxy_id_to, context_key, switch_source, channel_id, channel_key_id, reason, detail) FORMAT JSONEachRow\n");
+    sb.append("INSERT INTO biz_proxy_switch_log (tenant_id, event_time, proxy_id_from, proxy_id_to, context_key, switch_source, channel_id, channel_key_id, reason, detail) FORMAT JSONEachRow\n");
     for (SwitchLogEntry e : entries) {
       Map<String, Object> row = new LinkedHashMap<>();
       row.put("event_time", e.eventTime);
+      row.put("tenant_id", e.tenantId);
       row.put("proxy_id_from", e.proxyIdFrom);
       row.put("proxy_id_to", e.proxyIdTo);
       row.put("context_key", e.contextKey);
@@ -145,11 +158,11 @@ public class ProxyStatsChService {
   }
 
   private Map<String, Object> queryErrorStats(String interval) {
-    List<Map<String, Object>> byProxy = clickhouse.query(
+    List<Map<String, Object>> byProxy = query(
         "SELECT proxy_id, error_type, count() AS cnt FROM biz_proxy_request_log "
             + "WHERE event_time >= now() - INTERVAL " + interval + " AND success = 0 "
             + "GROUP BY proxy_id, error_type ORDER BY proxy_id");
-    List<Map<String, Object>> byContext = clickhouse.query(
+    List<Map<String, Object>> byContext = query(
         "SELECT context_key, error_type, count() AS cnt FROM biz_proxy_request_log "
             + "WHERE event_time >= now() - INTERVAL " + interval + " AND success = 0 "
             + "GROUP BY context_key, error_type ORDER BY context_key");
@@ -161,7 +174,7 @@ public class ProxyStatsChService {
 
   private List<Map<String, Object>> queryLatencyTrendGlobal(String interval, String timeRange) {
     String bucket = resolveTimeBucket(timeRange);
-    return clickhouse.query(
+    return query(
         "SELECT " + bucket + " AS minute, avg(latency_ms) AS avg_latency, "
             + "quantile(0.95)(latency_ms) AS p95, quantile(0.99)(latency_ms) AS p99, "
             + "count() AS requests, countIf(success = 0) AS errors FROM biz_proxy_request_log "
@@ -178,7 +191,7 @@ public class ProxyStatsChService {
       ctxFilter = "AND context_key = {contextKey:String}";
       params.put("contextKey", contextKey);
     }
-    return clickhouse.query(
+    return query(
         "SELECT " + bucket + " AS minute, avg(latency_ms) AS avg_latency, "
             + "quantile(0.95)(latency_ms) AS p95, quantile(0.99)(latency_ms) AS p99, "
             + "count() AS requests, countIf(success = 0) AS errors FROM biz_proxy_request_log "
@@ -188,13 +201,13 @@ public class ProxyStatsChService {
   }
 
   private List<Map<String, Object>> queryTrafficDist(String interval) {
-    return clickhouse.query(
+    return query(
         "SELECT proxy_id, count() AS requests FROM biz_proxy_request_log "
             + "WHERE event_time >= now() - INTERVAL " + interval + " GROUP BY proxy_id ORDER BY requests DESC");
   }
 
   private Map<String, Object> querySummary(String interval) {
-    List<Map<String, Object>> rows = clickhouse.query(
+    List<Map<String, Object>> rows = query(
         "SELECT count() AS total, countIf(success = 1) AS success, avg(latency_ms) AS avg_latency "
             + "FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL " + interval);
     if (rows.isEmpty()) {
@@ -211,7 +224,7 @@ public class ProxyStatsChService {
     String interval = resolveTimeRange(timeRange);
     Map<String, Object> params = new LinkedHashMap<>();
     params.put("proxyId", proxyId == null ? 0 : proxyId);
-    return clickhouse.query(
+    return query(
         "SELECT context_key, count() AS requests, countIf(success = 1) / count() AS success_rate, "
             + "avg(latency_ms) AS avg_latency, countIf(success = 0) AS errors FROM biz_proxy_request_log "
             + "WHERE proxy_id = {proxyId:UInt32} AND event_time >= now() - INTERVAL " + interval + " GROUP BY context_key",
@@ -241,12 +254,12 @@ public class ProxyStatsChService {
     }
     String where = String.join(" AND ", conditions);
 
-    List<Map<String, Object>> rows = clickhouse.query(
+    List<Map<String, Object>> rows = query(
         "SELECT event_time, proxy_id_from, proxy_id_to, context_key, switch_source, channel_id, "
             + "channel_key_id, reason, detail FROM biz_proxy_switch_log WHERE " + where
             + " ORDER BY event_time DESC LIMIT {limit:UInt32} OFFSET {offset:UInt32}",
         params);
-    List<Map<String, Object>> countRows = clickhouse.query(
+    List<Map<String, Object>> countRows = query(
         "SELECT count() AS cnt FROM biz_proxy_switch_log WHERE " + where, params);
 
     long total = 0;

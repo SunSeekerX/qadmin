@@ -24,10 +24,12 @@ module QadminRuby
     # 需让 Zeitwerk 忽略避免重复定义。Rails.autoloaders 只在 Application 实例存在后可用（类体执行期
     # Rails.application 仍为 nil），故用 initializer 延迟到实例化后、Zeitwerk setup 前执行。
     require_relative '../app/lib/upload_size_guard'
+    require_relative '../app/lib/frontend_observability_middleware'
     initializer 'qadmin.ignore_manual_loaded_files', before: :setup_main_autoloader do
       Rails.autoloaders.main.ignore(
         File.expand_path('../app/lib/env.rb', __dir__),
-        File.expand_path('../app/lib/upload_size_guard.rb', __dir__)
+        File.expand_path('../app/lib/upload_size_guard.rb', __dir__),
+        File.expand_path('../app/lib/frontend_observability_middleware.rb', __dir__)
       )
     end
 
@@ -53,6 +55,7 @@ module QadminRuby
                       expose: %w[Authorization]
       end
     end
+    config.middleware.insert_before 0, FrontendObservabilityMiddleware
 
     # 上传体积边界守卫：在 Rails 解析 multipart 前按「实际读取字节」硬卡上限（防分块上传绕过 Content-Length）
     # UploadSizeGuard 已在上方手动 require + Zeitwerk ignore（同 env.rb），此处直接挂载中间件

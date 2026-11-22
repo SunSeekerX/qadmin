@@ -144,3 +144,6 @@ pub fn log_op_no_req(title: &str, biz_type: BusinessType) -> LogOption {
     is_save_response_data: true,
   }
 }
+
+#[derive(Clone)]
+pub struct RequestIdentity(pub std::sync::Arc<std::sync::atomic::AtomicI64>);

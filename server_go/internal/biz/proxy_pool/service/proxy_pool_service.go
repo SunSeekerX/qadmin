@@ -4,11 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
+	"server_go/config"
 	proxycore "server_go/internal/biz/proxy_pool/core"
 	proxymodel "server_go/internal/biz/proxy_pool/model"
 	"server_go/pkg/logger"
@@ -21,10 +24,54 @@ var poolLog = logger.Named("ProxyPool")
 type ProxyPoolService struct {
 	DB         *gorm.DB
 	runtimeSvc *ProxyRuntimeService // 可选注入，避免循环依赖
+	tenantID   *int
 }
 
 func NewProxyPoolService(db *gorm.DB) *ProxyPoolService {
 	return &ProxyPoolService{DB: db}
+}
+
+// ForTenant 只派生无状态查询服务，运行态始终复用原实例，避免复制锁和缓存。
+func (s *ProxyPoolService) ForTenant(tenantID *int) *ProxyPoolService {
+	return &ProxyPoolService{DB: s.DB, runtimeSvc: s.runtimeSvc, tenantID: tenantID}
+}
+
+func (s *ProxyPoolService) scope(db *gorm.DB) *gorm.DB {
+	if s.tenantID == nil {
+		return db
+	}
+	return db.Where(clause.Eq{Column: clause.Column{Table: clause.CurrentTable, Name: "tenant_id"}, Value: *s.tenantID})
+}
+
+func (s *ProxyPoolService) Query() *gorm.DB { return s.scope(s.DB) }
+
+// 单配置始终按有效租户唯一定位；关闭多租户时只使用系统配置。
+func (s *ProxyPoolService) ConfigQuery() *gorm.DB {
+	return s.DB.Where("tenant_id = ?", s.TenantID())
+}
+
+func (s *ProxyPoolService) TenantID() int {
+	if config.C.App.TenantEnable && s.tenantID != nil {
+		return *s.tenantID
+	}
+	return 0
+}
+
+func (s *ProxyPoolService) ProfileQuery() *gorm.DB {
+	if s.tenantID == nil {
+		return s.DB
+	}
+	return s.DB.Where("(tenant_id = ? OR (tenant_id = 0 AND is_builtin = 1))", *s.tenantID)
+}
+
+func (s *ProxyPoolService) ValidateTransportConfig(value interface{}) error {
+	parsed := parseTransportConfigFromJSONMap(value)
+	if value != nil && parsed == nil { return fmt.Errorf("传输配置无效") }
+	if parsed != nil && parsed.TlsFingerprintProfileId != nil && *parsed.TlsFingerprintProfileId > 0 {
+		var profile proxymodel.TlsFingerprintProfile
+		return s.ProfileQuery().First(&profile, *parsed.TlsFingerprintProfileId).Error
+	}
+	return nil
 }
 
 // SetRuntimeService 注入运行态服务（Init 后调用）
@@ -68,13 +115,13 @@ func (s *ProxyPoolService) GetInitData(healthSvc *ProxyHealthService) (map[strin
 	var groups []proxymodel.ProxyGroup
 	var rels []proxymodel.ProxyGroupRel
 
-	if err := s.DB.Order("id DESC").Find(&proxies).Error; err != nil {
+	if err := s.Query().Order("id DESC").Find(&proxies).Error; err != nil {
 		return nil, err
 	}
-	if err := s.DB.Order("sort ASC, id ASC").Find(&groups).Error; err != nil {
+	if err := s.Query().Order("sort ASC, id ASC").Find(&groups).Error; err != nil {
 		return nil, err
 	}
-	if err := s.DB.Find(&rels).Error; err != nil {
+	if err := s.Query().Find(&rels).Error; err != nil {
 		return nil, err
 	}
 
@@ -87,7 +134,7 @@ func (s *ProxyPoolService) GetInitData(healthSvc *ProxyHealthService) (map[strin
 	// 全局传输配置（对齐 NestJS: 从 biz_proxy_config config_key='transport' 读取）
 	var transportConfig interface{}
 	var proxyConfig proxymodel.ProxyConfig
-	if err := s.DB.Where("config_key = ?", "transport").First(&proxyConfig).Error; err == nil && proxyConfig.ConfigJSON != nil {
+	if err := s.ConfigQuery().Where("config_key = ?", "transport").First(&proxyConfig).Error; err == nil && proxyConfig.ConfigJSON != nil {
 		transportConfig = proxyConfig.ConfigJSON
 	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
@@ -95,11 +142,15 @@ func (s *ProxyPoolService) GetInitData(healthSvc *ProxyHealthService) (map[strin
 		transportConfig = map[string]interface{}{}
 	}
 
+	healthConfig, err := s.GetHealthCheckConfig()
+	if err != nil {
+		return nil, err
+	}
 	return map[string]interface{}{
 		"proxies":           map[string]interface{}{"rows": proxies, "total": len(proxies)},
 		"groups":            map[string]interface{}{"rows": groups},
 		"proxyGroups":       proxyGroups,
-		"healthCheckConfig": healthSvc.GetConfig(),
+		"healthCheckConfig": healthConfig,
 		"transportConfig":   transportConfig,
 	}, nil
 }
@@ -108,10 +159,10 @@ func (s *ProxyPoolService) GetInitData(healthSvc *ProxyHealthService) (map[strin
 
 // List 列表查询（支持分页和筛选）
 func (s *ProxyPoolService) List(req QueryProxyReq) ([]proxymodel.ProxyPool, int64, error) {
-	q := s.DB.Model(&proxymodel.ProxyPool{})
+	q := s.Query().Model(&proxymodel.ProxyPool{})
 	if req.GroupID != nil {
-		q = q.Joins("INNER JOIN biz_proxy_group_rel ON biz_proxy_group_rel.proxy_id = biz_proxy_pool.id").
-			Where("biz_proxy_group_rel.group_id = ?", *req.GroupID)
+		members := s.Query().Model(&proxymodel.ProxyGroupRel{}).Select("proxy_id").Where("group_id = ?", *req.GroupID)
+		q = q.Where("id IN (?)", members)
 	}
 
 	if req.Name != "" {
@@ -146,7 +197,7 @@ func (s *ProxyPoolService) List(req QueryProxyReq) ([]proxymodel.ProxyPool, int6
 // GetByID 获取单个代理
 func (s *ProxyPoolService) GetByID(id int) (*proxymodel.ProxyPool, error) {
 	var p proxymodel.ProxyPool
-	if err := s.DB.First(&p, id).Error; err != nil {
+	if err := s.Query().First(&p, id).Error; err != nil {
 		return nil, err
 	}
 	return &p, nil
@@ -154,6 +205,11 @@ func (s *ProxyPoolService) GetByID(id int) (*proxymodel.ProxyPool, error) {
 
 // Create 创建代理
 func (s *ProxyPoolService) Create(p *proxymodel.ProxyPool) error {
+	p.TenantID = s.TenantID()
+	if p.BackupProxyID != nil && *p.BackupProxyID > 0 {
+		if _, err := s.GetByID(*p.BackupProxyID); err != nil { return err }
+	}
+	if err := s.ValidateTransportConfig(p.TransportConfig); err != nil { return err }
 	now := time.Now().UTC()
 	p.CreateTime = types.FlexTime{now}
 	p.UpdateTime = types.FlexTime{now}
@@ -193,6 +249,7 @@ func (s *ProxyPoolService) BatchCreate(items []proxymodel.ProxyPool) (created in
 
 	now := time.Now().UTC()
 	for i := range validItems {
+		validItems[i].TenantID = s.TenantID()
 		validItems[i].CreateTime = types.FlexTime{now}
 		validItems[i].UpdateTime = types.FlexTime{now}
 	}
@@ -218,8 +275,18 @@ func (s *ProxyPoolService) BatchCreate(items []proxymodel.ProxyPool) (created in
 
 // Update 更新代理
 func (s *ProxyPoolService) Update(id int, updates map[string]interface{}) error {
+	if _, err := s.GetByID(id); err != nil { return err }
+	if value, ok := updates["backup_proxy_id"]; ok && value != nil {
+		backupID, err := strconv.Atoi(fmt.Sprint(value))
+		if err != nil || backupID < 0 { return fmt.Errorf("备用代理编号无效") }
+		if backupID > 0 { if _, err := s.GetByID(backupID); err != nil { return err } }
+	}
+	if value, ok := updates["transport_config"]; ok { if err := s.ValidateTransportConfig(value); err != nil { return err } }
+	delete(updates, "tenant_id")
+	delete(updates, "tenantId")
+	delete(updates, "id")
 	updates["update_time"] = time.Now().UTC()
-	if err := s.DB.Model(&proxymodel.ProxyPool{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+	if err := s.Query().Model(&proxymodel.ProxyPool{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 		return err
 	}
 	if s.runtimeSvc != nil {
@@ -230,11 +297,12 @@ func (s *ProxyPoolService) Update(id int, updates map[string]interface{}) error 
 
 // Delete 删除代理（同时删除关联，事务保护）
 func (s *ProxyPoolService) Delete(id int) error {
+	if _, err := s.GetByID(id); err != nil { return err }
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("proxy_id = ?", id).Delete(&proxymodel.ProxyGroupRel{}).Error; err != nil {
+		if err := s.scope(tx).Where("proxy_id = ?", id).Delete(&proxymodel.ProxyGroupRel{}).Error; err != nil {
 			return err
 		}
-		return tx.Delete(&proxymodel.ProxyPool{}, id).Error
+		return s.scope(tx).Delete(&proxymodel.ProxyPool{}, id).Error
 	})
 	if err != nil {
 		return err
@@ -247,11 +315,16 @@ func (s *ProxyPoolService) Delete(id int) error {
 
 // BatchDelete 批量删除代理（同时删除关联，事务保护）
 func (s *ProxyPoolService) BatchDelete(ids []int) error {
+	unique := make(map[int]bool)
+	for _, id := range ids { unique[id] = true }
+	var owned int64
+	if err := s.Query().Model(&proxymodel.ProxyPool{}).Where("id IN ?", ids).Count(&owned).Error; err != nil { return err }
+	if owned != int64(len(unique)) { return gorm.ErrRecordNotFound }
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("proxy_id IN ?", ids).Delete(&proxymodel.ProxyGroupRel{}).Error; err != nil {
+		if err := s.scope(tx).Where("proxy_id IN ?", ids).Delete(&proxymodel.ProxyGroupRel{}).Error; err != nil {
 			return err
 		}
-		return tx.Delete(&proxymodel.ProxyPool{}, ids).Error
+		return s.scope(tx).Delete(&proxymodel.ProxyPool{}, ids).Error
 	})
 	if err != nil {
 		return err
@@ -271,7 +344,7 @@ func (s *ProxyPoolService) BatchDelete(ids []int) error {
 // ListGroups 获取所有分组
 func (s *ProxyPoolService) ListGroups() ([]proxymodel.ProxyGroup, error) {
 	var list []proxymodel.ProxyGroup
-	if err := s.DB.Order("sort ASC, id ASC").Find(&list).Error; err != nil {
+	if err := s.Query().Order("sort ASC, id ASC").Find(&list).Error; err != nil {
 		return nil, err
 	}
 	return list, nil
@@ -279,6 +352,8 @@ func (s *ProxyPoolService) ListGroups() ([]proxymodel.ProxyGroup, error) {
 
 // CreateGroup 创建分组
 func (s *ProxyPoolService) CreateGroup(g *proxymodel.ProxyGroup) error {
+	g.TenantID = s.TenantID()
+	if err := s.ValidateTransportConfig(g.TransportConfig); err != nil { return err }
 	now := time.Now().UTC()
 	g.CreateTime = types.FlexTime{now}
 	g.UpdateTime = types.FlexTime{now}
@@ -293,8 +368,14 @@ func (s *ProxyPoolService) CreateGroup(g *proxymodel.ProxyGroup) error {
 
 // UpdateGroup 更新分组
 func (s *ProxyPoolService) UpdateGroup(id int, updates map[string]interface{}) error {
+	var existing proxymodel.ProxyGroup
+	if err := s.Query().First(&existing, id).Error; err != nil { return err }
+	if value, ok := updates["transport_config"]; ok { if err := s.ValidateTransportConfig(value); err != nil { return err } }
+	delete(updates, "tenant_id")
+	delete(updates, "tenantId")
+	delete(updates, "id")
 	updates["update_time"] = time.Now().UTC()
-	if err := s.DB.Model(&proxymodel.ProxyGroup{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+	if err := s.Query().Model(&proxymodel.ProxyGroup{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 		return err
 	}
 	if s.runtimeSvc != nil {
@@ -305,14 +386,16 @@ func (s *ProxyPoolService) UpdateGroup(id int, updates map[string]interface{}) e
 
 // DeleteGroup 删除分组（同时删除关联）
 func (s *ProxyPoolService) DeleteGroup(id int) error {
+	var existing proxymodel.ProxyGroup
+	if err := s.Query().First(&existing, id).Error; err != nil { return err }
 	var rels []proxymodel.ProxyGroupRel
-	if err := s.DB.Where("group_id = ?", id).Find(&rels).Error; err != nil {
+	if err := s.Query().Where("group_id = ?", id).Find(&rels).Error; err != nil {
 		return err
 	}
-	if err := s.DB.Where("group_id = ?", id).Delete(&proxymodel.ProxyGroupRel{}).Error; err != nil {
+	if err := s.Query().Where("group_id = ?", id).Delete(&proxymodel.ProxyGroupRel{}).Error; err != nil {
 		return err
 	}
-	if err := s.DB.Delete(&proxymodel.ProxyGroup{}, id).Error; err != nil {
+	if err := s.Query().Delete(&proxymodel.ProxyGroup{}, id).Error; err != nil {
 		return err
 	}
 	if s.runtimeSvc != nil {
@@ -338,7 +421,7 @@ func (s *ProxyPoolService) DeleteGroup(id int) error {
 // GetProxyGroupIDs 获取代理的分组 ID 列表
 func (s *ProxyPoolService) GetProxyGroupIDs(proxyID int) ([]int, error) {
 	var rels []proxymodel.ProxyGroupRel
-	if err := s.DB.Where("proxy_id = ?", proxyID).Find(&rels).Error; err != nil {
+	if err := s.Query().Where("proxy_id = ?", proxyID).Find(&rels).Error; err != nil {
 		return nil, err
 	}
 	ids := make([]int, len(rels))
@@ -350,8 +433,16 @@ func (s *ProxyPoolService) GetProxyGroupIDs(proxyID int) ([]int, error) {
 
 // SetProxyGroups 设置代理的分组（先删再加）
 func (s *ProxyPoolService) SetProxyGroups(proxyID int, groupIDs []int) error {
+	if _, err := s.GetByID(proxyID); err != nil { return err }
+	unique := make(map[int]bool)
+	for _, id := range groupIDs { unique[id] = true }
+	var owned int64
+	if len(unique) > 0 {
+		if err := s.Query().Model(&proxymodel.ProxyGroup{}).Where("id IN ?", groupIDs).Count(&owned).Error; err != nil { return err }
+		if owned != int64(len(unique)) { return gorm.ErrRecordNotFound }
+	}
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("proxy_id = ?", proxyID).Delete(&proxymodel.ProxyGroupRel{}).Error; err != nil {
+		if err := s.scope(tx).Where("proxy_id = ?", proxyID).Delete(&proxymodel.ProxyGroupRel{}).Error; err != nil {
 			return err
 		}
 		seen := make(map[int]bool)
@@ -363,6 +454,7 @@ func (s *ProxyPoolService) SetProxyGroups(proxyID int, groupIDs []int) error {
 			}
 			seen[gid] = true
 			rels = append(rels, proxymodel.ProxyGroupRel{
+				TenantID: s.TenantID(),
 				ProxyID: proxyID,
 				GroupID: gid,
 				BaseEntity: types.BaseEntity{
@@ -393,7 +485,7 @@ func (s *ProxyPoolService) BatchGetProxyGroups(proxyIDs []int) (map[int][]int, e
 		return map[int][]int{}, nil
 	}
 	var rels []proxymodel.ProxyGroupRel
-	if err := s.DB.Where("proxy_id IN ?", proxyIDs).Find(&rels).Error; err != nil {
+	if err := s.Query().Where("proxy_id IN ?", proxyIDs).Find(&rels).Error; err != nil {
 		return nil, err
 	}
 	result := make(map[int][]int)
@@ -420,8 +512,9 @@ type HealthCheckConfigUpdate struct {
 // GetHealthCheckConfig 获取健康检查配置
 func (s *ProxyPoolService) GetHealthCheckConfig() (*HealthCheckConfig, error) {
 	var cfg proxymodel.ProxyConfig
-	err := s.DB.Where("config_key = ?", healthConfigKey).First(&cfg).Error
+	err := s.ConfigQuery().Where("config_key = ?", healthConfigKey).First(&cfg).Error
 	if err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) { return nil, err }
 		// 不存在则返回默认
 		return &HealthCheckConfig{CronEnabled: true}, nil
 	}
@@ -448,11 +541,13 @@ func (s *ProxyPoolService) UpdateHealthCheckConfig(data HealthCheckConfigUpdate)
 	jsonVal := types.JSONMap{"cronEnabled": current.CronEnabled}
 
 	var cfg proxymodel.ProxyConfig
-	findErr := s.DB.Where("config_key = ?", healthConfigKey).First(&cfg).Error
+	findErr := s.ConfigQuery().Where("config_key = ?", healthConfigKey).First(&cfg).Error
 	if findErr != nil {
+		if !errors.Is(findErr, gorm.ErrRecordNotFound) { return nil, findErr }
 		// 不存在则创建
 		now := time.Now().UTC()
 		cfg = proxymodel.ProxyConfig{
+			TenantID: s.TenantID(),
 			ConfigKey:   healthConfigKey,
 			Description: strPtr("健康检查配置"),
 			ConfigJSON:  jsonVal,
@@ -464,7 +559,7 @@ func (s *ProxyPoolService) UpdateHealthCheckConfig(data HealthCheckConfigUpdate)
 			return nil, err
 		}
 	} else {
-		if err := s.DB.Model(&proxymodel.ProxyConfig{}).Where("id = ?", cfg.ID).Updates(map[string]interface{}{
+		if err := s.ConfigQuery().Model(&proxymodel.ProxyConfig{}).Where("id = ?", cfg.ID).Updates(map[string]interface{}{
 			"config_json": jsonVal,
 			"update_time": time.Now().UTC(),
 		}).Error; err != nil {

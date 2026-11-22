@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using QAdmin.Infrastructure.ClickHouse;
+using QAdmin.Infrastructure.Tenant;
 
 namespace QAdmin.Modules.Biz;
 
@@ -12,6 +13,14 @@ public sealed class ProxyStatsChService
     private readonly ClickHouseClient _ch;
     public ProxyStatsChService(ClickHouseClient ch) => _ch = ch;
 
+    private Task<List<JsonObject>> QueryAsync(string sql, IReadOnlyDictionary<string, object?>? parameters = null)
+    {
+        if (!TenantContext.Enabled || TenantContext.IsIgnore) return _ch.QueryAsync(sql, parameters);
+        var scoped = parameters == null ? new Dictionary<string, object?>() : new Dictionary<string, object?>(parameters);
+        scoped["tenantId"] = ProxyTenant.Id;
+        return _ch.QueryAsync(sql.Replace("WHERE ", "WHERE tenant_id = {tenantId:UInt32} AND ", StringComparison.Ordinal), scoped);
+    }
+
     // ========== 写入 ==========
 
     // 请求级明细 → biz_proxy_request_log。行字段逐字对齐 NestJS proxy_stats_ch.service.ts insertRequestLogs。
@@ -20,6 +29,7 @@ public sealed class ProxyStatsChService
     {
         var rows = entries.Select(e => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
         {
+            ["tenant_id"] = e.TenantId,
             ["event_time"] = DateTimeOffset.FromUnixTimeMilliseconds(e.T).UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss"),
             ["proxy_id"] = e.Pid,
             ["context_key"] = e.Ctx,
@@ -36,6 +46,7 @@ public sealed class ProxyStatsChService
     {
         var rows = entries.Select(e => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
         {
+            ["tenant_id"] = e.TenantId,
             ["event_time"] = e.EventTime,
             ["proxy_id_from"] = e.ProxyIdFrom,
             ["proxy_id_to"] = e.ProxyIdTo,
@@ -87,9 +98,9 @@ public sealed class ProxyStatsChService
 
     private async Task<object> QueryErrorStatsAsync(string interval)
     {
-        var byProxy = await _ch.QueryAsync(
+        var byProxy = await QueryAsync(
             $"SELECT proxy_id, error_type, count() AS cnt FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL {interval} AND success = 0 GROUP BY proxy_id, error_type ORDER BY proxy_id");
-        var byContext = await _ch.QueryAsync(
+        var byContext = await QueryAsync(
             $"SELECT context_key, error_type, count() AS cnt FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL {interval} AND success = 0 GROUP BY context_key, error_type ORDER BY context_key");
         return new { byProxy, byContext };
     }
@@ -97,7 +108,7 @@ public sealed class ProxyStatsChService
     private Task<List<JsonObject>> QueryLatencyTrendGlobalAsync(string interval, string timeRange)
     {
         var bucket = ResolveTimeBucket(timeRange);
-        return _ch.QueryAsync(
+        return QueryAsync(
             $"SELECT {bucket} AS minute, avg(latency_ms) AS avg_latency, quantile(0.95)(latency_ms) AS p95, quantile(0.99)(latency_ms) AS p99, count() AS requests, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL {interval} GROUP BY minute ORDER BY minute");
     }
 
@@ -108,18 +119,18 @@ public sealed class ProxyStatsChService
         var ctxFilter = contextKey != null ? "AND context_key = {contextKey:String}" : "";
         var parameters = new Dictionary<string, object?> { ["proxyId"] = proxyId };
         if (contextKey != null) parameters["contextKey"] = contextKey;
-        return _ch.QueryAsync(
+        return QueryAsync(
             $"SELECT {bucket} AS minute, avg(latency_ms) AS avg_latency, quantile(0.95)(latency_ms) AS p95, quantile(0.99)(latency_ms) AS p99, count() AS requests, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE proxy_id = {{proxyId:UInt32}} AND event_time >= now() - INTERVAL {interval} {ctxFilter} GROUP BY minute ORDER BY minute",
             parameters);
     }
 
     private Task<List<JsonObject>> QueryTrafficDistAsync(string interval)
-        => _ch.QueryAsync(
+        => QueryAsync(
             $"SELECT proxy_id, count() AS requests FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL {interval} GROUP BY proxy_id ORDER BY requests DESC");
 
     private async Task<object> QuerySummaryAsync(string interval)
     {
-        var rows = await _ch.QueryAsync(
+        var rows = await QueryAsync(
             $"SELECT count() AS total, countIf(success = 1) AS success, avg(latency_ms) AS avg_latency FROM biz_proxy_request_log WHERE event_time >= now() - INTERVAL {interval}");
         if (rows.Count == 0) return new { total = "0", success = "0", avg_latency = "0" };
         var r = rows[0];
@@ -129,7 +140,7 @@ public sealed class ProxyStatsChService
     public Task<List<JsonObject>> QueryContextHistoryAsync(int proxyId, string timeRange)
     {
         var interval = ResolveTimeRange(timeRange);
-        return _ch.QueryAsync(
+        return QueryAsync(
             $"SELECT context_key, count() AS requests, countIf(success = 1) / count() AS success_rate, avg(latency_ms) AS avg_latency, countIf(success = 0) AS errors FROM biz_proxy_request_log WHERE proxy_id = {{proxyId:UInt32}} AND event_time >= now() - INTERVAL {interval} GROUP BY context_key",
             new Dictionary<string, object?> { ["proxyId"] = proxyId });
     }
@@ -145,10 +156,10 @@ public sealed class ProxyStatsChService
         if (!string.IsNullOrEmpty(dto.ContextKey)) { conditions.Add("context_key = {contextKey:String}"); parameters["contextKey"] = dto.ContextKey; }
         var where = string.Join(" AND ", conditions);
 
-        var rowsTask = _ch.QueryAsync(
+        var rowsTask = QueryAsync(
             $"SELECT event_time, proxy_id_from, proxy_id_to, context_key, switch_source, channel_id, channel_key_id, reason, detail FROM biz_proxy_switch_log WHERE {where} ORDER BY event_time DESC LIMIT {{limit:UInt32}} OFFSET {{offset:UInt32}}",
             parameters);
-        var countTask = _ch.QueryAsync($"SELECT count() AS cnt FROM biz_proxy_switch_log WHERE {where}", parameters);
+        var countTask = QueryAsync($"SELECT count() AS cnt FROM biz_proxy_switch_log WHERE {where}", parameters);
         await Task.WhenAll(rowsTask, countTask);
         return new { rows = rowsTask.Result, total = countTask.Result.Count > 0 ? Num(countTask.Result[0], "cnt") : 0 };
     }

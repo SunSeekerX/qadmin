@@ -1,6 +1,6 @@
 // 代理池 CRUD 实现（db_proxy.h 声明的落地）
 // 与 db.c 共用同一 MySQL 连接 + 同一把锁（db_internal.h）；用户输入一律 db_escape 转义防注入
-// 列名/逻辑逐字对齐 NestJS proxy_pool.service.ts；biz_proxy* 为全局表，硬删除，无租户隔离
+// 列名/逻辑逐字对齐 NestJS proxy_pool.service.ts；biz_proxy* 按 tenant_id 隔离，硬删除
 // transport_config 为 JSON 列：写入时整段 escape JSON 串，读出时 cJSON_Parse 嵌为对象
 //
 // Redis 路由态契约（跨后端逐字一致）：写路径落库后 db_proxy_sync_redis() 全量重建
@@ -91,14 +91,38 @@ static void embed_transport(cJSON *o, const char *raw) {
   else if (tc) cJSON_Delete(tc);
 }
 
+// Call with db_lock held. Foreign references must remain within the owner boundary.
+static bool proxy_refs_valid(long tenant_id, const long *backup_id, const char *transport) {
+  char sql[384];
+  if (backup_id && *backup_id > 0) {
+    snprintf(sql, sizeof(sql), "SELECT id FROM biz_proxy WHERE id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id) LIMIT 1", *backup_id, tenant_id);
+    MYSQL_RES *res = q(sql);
+    bool found = res && mysql_num_rows(res) > 0;
+    if (res) mysql_free_result(res);
+    if (!found) return false;
+  }
+  if (!transport || !transport[0]) return true;
+  cJSON *tc = cJSON_Parse(transport);
+  cJSON *fp = cJSON_GetObjectItem(tc, "tlsFingerprintProfileId");
+  long id = cJSON_IsNumber(fp) ? (long)fp->valuedouble :
+            (cJSON_IsString(fp) ? atol(fp->valuestring) : 0);
+  cJSON_Delete(tc);
+  if (id <= 0) return true;
+  snprintf(sql, sizeof(sql), "SELECT id FROM biz_tls_fingerprint_profile WHERE id=%ld AND (tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id) OR (tenant_id=0 AND is_builtin=1)) LIMIT 1", id, tenant_id);
+  MYSQL_RES *res = q(sql);
+  bool found = res && mysql_num_rows(res) > 0;
+  if (res) mysql_free_result(res);
+  return found;
+}
+
 // ========== 代理 CRUD ==========
 
-char *db_proxy_list_json(const char *name, const char *status, const char *is_healthy,
+char *db_proxy_list_json(long tenant_id, const char *name, const char *status, const char *is_healthy,
                          int page_num, int page_size) {
   char where[512];
   int woff = 0;
   db_lock();
-  woff += snprintf(where + woff, sizeof(where) - woff, "1=1");
+  woff += snprintf(where + woff, sizeof(where) - woff, "tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id)", tenant_id);
   if (name && name[0]) {
     char *esc = db_escape_dup(name);
     if (esc) {
@@ -193,7 +217,7 @@ char *db_proxy_list_json(const char *name, const char *status, const char *is_he
   return out;
 }
 
-char *db_proxy_one_json(long id) {
+char *db_proxy_one_json(long tenant_id, long id) {
   char sql[1024];
   db_lock();
   snprintf(sql, sizeof(sql),
@@ -201,7 +225,7 @@ char *db_proxy_one_json(long id) {
     "total_requests, success_requests, avg_latency_ms, base_weight, tier, "
     "soft_concurrency_limit, hard_concurrency_limit, last_capacity_probe, transport_config, "
     "expires_at, fallback_mode, backup_proxy_id, expiry_warn_days, "
-    "create_time, update_time, remark FROM biz_proxy WHERE id=%ld LIMIT 1", id);
+    "create_time, update_time, remark FROM biz_proxy WHERE id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id) LIMIT 1", id, tenant_id);
   cJSON *o = NULL;
   MYSQL_RES *res = q(sql);
   if (res) {
@@ -247,11 +271,12 @@ char *db_proxy_one_json(long id) {
   return out;
 }
 
-db_result_t db_proxy_create(const char *name, const char *url, const long *base_weight,
+db_result_t db_proxy_create(long tenant_id, const char *name, const char *url, const long *base_weight,
                             const long *tier, const char *transport_config_json,
                             const char *expires_at_biz, const char *fallback_mode,
                             const long *backup_proxy_id, const long *expiry_warn_days,
                             const char *cu_by) {
+  long owner_id = tenant_id < 0 ? 0 : tenant_id;
   db_result_t out = { 0 };
   if (!name || !name[0] || !url || !url[0]) {
     snprintf(out.err, sizeof(out.err), "名称和地址不能为空");
@@ -265,6 +290,9 @@ db_result_t db_proxy_create(const char *name, const char *url, const long *base_
 
   // 转义用户输入（堆缓冲 db_escape_dup，杜绝定长栈溢出）。db_escape_dup 须持锁
   db_lock();
+  if (!proxy_refs_valid(tenant_id, backup_proxy_id, transport_config_json)) {
+    db_unlock(); snprintf(out.err, sizeof(out.err), "备用代理或 TLS 配置不存在"); return out;
+  }
   char *name_esc = db_escape_dup(name);
   char *url_esc = db_escape_dup(url);
   char *fb_esc = db_escape_dup((fallback_mode && fallback_mode[0]) ? fallback_mode : "none");
@@ -302,10 +330,10 @@ db_result_t db_proxy_create(const char *name, const char *url, const long *base_
     return out;
   }
   snprintf(sql, sqlsize,
-    "INSERT INTO biz_proxy (name, url, base_weight, tier, transport_config, expires_at, "
+    "INSERT INTO biz_proxy (tenant_id, name, url, base_weight, tier, transport_config, expires_at, "
     "fallback_mode, backup_proxy_id, expiry_warn_days, create_by, update_by, create_time, update_time) "
-    "VALUES ('%s', '%s', %ld, %ld, %s%s%s, %s, '%s', %s, %ld, '%s', '%s', '%s', '%s')",
-    name_esc, url_esc, bw, ti,
+    "VALUES (%ld, '%s', '%s', %ld, %ld, %s%s%s, %s, '%s', %s, %ld, '%s', '%s', '%s', '%s')",
+    owner_id, name_esc, url_esc, bw, ti,
     tc_esc ? "'" : "", tc_esc ? tc_esc : "NULL", tc_esc ? "'" : "",
     exp_clause, fb_esc, backup_clause, ewd, by_esc, by_esc, now, now);
 
@@ -319,7 +347,7 @@ db_result_t db_proxy_create(const char *name, const char *url, const long *base_
   return out;
 }
 
-db_result_t db_proxy_update(long id, const char *name, const char *url, const long *status,
+db_result_t db_proxy_update(long tenant_id, long id, const char *name, const char *url, const long *status,
                             const long *base_weight, const long *tier,
                             bool has_transport, const char *transport_config_json,
                             bool has_expires, const char *expires_at_biz,
@@ -327,12 +355,16 @@ db_result_t db_proxy_update(long id, const char *name, const char *url, const lo
                             const long *expiry_warn_days, const char *update_by) {
   db_result_t out = { 0 };
   db_lock();
-  char chk[128];
-  snprintf(chk, sizeof(chk), "SELECT id FROM biz_proxy WHERE id=%ld LIMIT 1", id);
+  char chk[256];
+  snprintf(chk, sizeof(chk), "SELECT id FROM biz_proxy WHERE id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id) LIMIT 1", id, tenant_id);
   MYSQL_RES *cres = q(chk);
   bool found = false;
   if (cres) { if (mysql_fetch_row(cres)) found = true; mysql_free_result(cres); }
   if (!found) { db_unlock(); snprintf(out.err, sizeof(out.err), "代理不存在"); return out; }
+  if ((backup_proxy_id && *backup_proxy_id == id) ||
+      !proxy_refs_valid(tenant_id, has_backup ? backup_proxy_id : NULL, has_transport ? transport_config_json : NULL)) {
+    db_unlock(); snprintf(out.err, sizeof(out.err), "备用代理或 TLS 配置无效"); return out;
+  }
 
   char now[32]; utc_now(now, sizeof(now));
   // SET 子句动态拼（transport_config 可能很大）
@@ -397,7 +429,7 @@ db_result_t db_proxy_update(long id, const char *name, const char *url, const lo
   size_t sqlsize = setsize + 128;
   char *sql = malloc(sqlsize);
   if (!sql) { free(set); db_unlock(); snprintf(out.err, sizeof(out.err), "内存不足"); return out; }
-  snprintf(sql, sqlsize, "UPDATE biz_proxy SET %s WHERE id=%ld", set, id);
+  snprintf(sql, sqlsize, "UPDATE biz_proxy SET %s WHERE id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id)", set, id, tenant_id);
   int aff = exec_sql(sql);
   db_unlock();
   free(set); free(sql);
@@ -407,13 +439,13 @@ db_result_t db_proxy_update(long id, const char *name, const char *url, const lo
   return out;
 }
 
-db_result_t db_proxy_delete(long id) {
+db_result_t db_proxy_delete(long tenant_id, long id) {
   db_result_t out = { 0 };
-  char sql[128];
+  char sql[256];
   db_lock();
-  snprintf(sql, sizeof(sql), "DELETE FROM biz_proxy_group_rel WHERE proxy_id=%ld", id);
+  snprintf(sql, sizeof(sql), "DELETE FROM biz_proxy_group_rel WHERE proxy_id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id)", id, tenant_id);
   exec_sql(sql);
-  snprintf(sql, sizeof(sql), "DELETE FROM biz_proxy WHERE id=%ld", id);
+  snprintf(sql, sizeof(sql), "DELETE FROM biz_proxy WHERE id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id)", id, tenant_id);
   int aff = exec_sql(sql);
   db_unlock();
   if (aff < 0) { snprintf(out.err, sizeof(out.err), "删除失败"); return out; }
@@ -422,16 +454,16 @@ db_result_t db_proxy_delete(long id) {
   return out;
 }
 
-db_result_t db_proxy_delete_many(const long *ids, int count) {
+db_result_t db_proxy_delete_many(long tenant_id, const long *ids, int count) {
   db_result_t out = { 0 };
   if (count <= 0) { out.ok = true; return out; }
   char in[4096];
   build_in(in, sizeof(in), ids, count);
   char sql[4400];
   db_lock();
-  snprintf(sql, sizeof(sql), "DELETE FROM biz_proxy_group_rel WHERE proxy_id IN %s", in);
+  snprintf(sql, sizeof(sql), "DELETE FROM biz_proxy_group_rel WHERE proxy_id IN %s AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id)", in, tenant_id);
   exec_sql(sql);
-  snprintf(sql, sizeof(sql), "DELETE FROM biz_proxy WHERE id IN %s", in);
+  snprintf(sql, sizeof(sql), "DELETE FROM biz_proxy WHERE id IN %s AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id)", in, tenant_id);
   int aff = exec_sql(sql);
   db_unlock();
   if (aff < 0) { snprintf(out.err, sizeof(out.err), "批量删除失败"); return out; }
@@ -440,8 +472,9 @@ db_result_t db_proxy_delete_many(const long *ids, int count) {
   return out;
 }
 
-db_result_t db_proxy_create_many(const char *const *names, const char *const *urls,
+db_result_t db_proxy_create_many(long tenant_id, const char *const *names, const char *const *urls,
                                  int count, long *out_ids) {
+  long owner_id = tenant_id < 0 ? 0 : tenant_id;
   db_result_t out = { 0 };
   if (count <= 0) { out.ok = true; return out; }
   char now[32]; utc_now(now, sizeof(now));
@@ -461,7 +494,7 @@ db_result_t db_proxy_create_many(const char *const *names, const char *const *ur
     urls_esc[i] = db_escape_dup(urls[i] ? urls[i] : "");
     if (!names_esc[i] || !urls_esc[i]) { esc_ok = false; break; }
     // 每项: ("name","url","now","now"), + 标点/引号约 32 字节余量
-    cap += strlen(names_esc[i]) + strlen(urls_esc[i]) + strlen(now) * 2 + 32;
+    cap += strlen(names_esc[i]) + strlen(urls_esc[i]) + strlen(now) * 2 + 64;
   }
   char *vals = esc_ok ? malloc(cap) : NULL;
   if (!vals) {
@@ -471,8 +504,8 @@ db_result_t db_proxy_create_many(const char *const *names, const char *const *ur
   }
   int voff = 0;
   for (int i = 0; i < count; i++) {
-    int n = snprintf(vals + voff, cap - voff, "%s('%s', '%s', '%s', '%s')",
-                     i ? "," : "", names_esc[i], urls_esc[i], now, now);
+    int n = snprintf(vals + voff, cap - voff, "%s(%ld, '%s', '%s', '%s', '%s')",
+                     i ? "," : "", owner_id, names_esc[i], urls_esc[i], now, now);
     if (n > 0) voff += n;
     free(names_esc[i]); free(urls_esc[i]);
   }
@@ -482,7 +515,7 @@ db_result_t db_proxy_create_many(const char *const *names, const char *const *ur
   char *sql = malloc(sqlsize);
   if (!sql) { db_unlock(); free(vals); snprintf(out.err, sizeof(out.err), "内存不足"); return out; }
   snprintf(sql, sqlsize,
-    "INSERT INTO biz_proxy (name, url, create_time, update_time) VALUES %s", vals);
+    "INSERT INTO biz_proxy (tenant_id, name, url, create_time, update_time) VALUES %s", vals);
   int aff = exec_sql(sql);
   long first_id = (aff > 0) ? (long)mysql_insert_id(db_conn()) : 0;
   db_unlock();
@@ -495,12 +528,14 @@ db_result_t db_proxy_create_many(const char *const *names, const char *const *ur
   return out;
 }
 
-char *db_proxy_group_list_json(void) {
+char *db_proxy_group_list_json(long tenant_id) {
   db_lock();
   cJSON *rows = cJSON_CreateArray();
-  MYSQL_RES *res = q(
+  char sql[512];
+  snprintf(sql, sizeof(sql),
     "SELECT id, name, description, status, sort, transport_config, create_time, update_time, remark "
-    "FROM biz_proxy_group ORDER BY sort ASC, id ASC");
+    "FROM biz_proxy_group WHERE tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id) ORDER BY sort ASC, id ASC", tenant_id);
+  MYSQL_RES *res = q(sql);
   if (res) {
     MYSQL_ROW row;
     while ((row = mysql_fetch_row(res)) != NULL) {
@@ -531,9 +566,10 @@ char *db_proxy_group_list_json(void) {
   return out;
 }
 
-db_result_t db_proxy_group_create(const char *name, const char *description, const long *status,
+db_result_t db_proxy_group_create(long tenant_id, const char *name, const char *description, const long *status,
                                   const long *sort, const char *transport_config_json,
                                   const char *cu_by) {
+  long owner_id = tenant_id < 0 ? 0 : tenant_id;
   db_result_t out = { 0 };
   if (!name || !name[0]) { snprintf(out.err, sizeof(out.err), "分组名称不能为空"); return out; }
   char now[32]; utc_now(now, sizeof(now));
@@ -543,6 +579,9 @@ db_result_t db_proxy_group_create(const char *name, const char *description, con
   bool want_tc = transport_config_json && transport_config_json[0];
 
   db_lock();
+  if (!proxy_refs_valid(tenant_id, NULL, transport_config_json)) {
+    db_unlock(); snprintf(out.err, sizeof(out.err), "TLS 配置不存在"); return out;
+  }
   char *name_esc = db_escape_dup(name);
   char *by_esc = db_escape_dup(cu_by ? cu_by : "");
   char *desc_esc = want_desc ? db_escape_dup(description) : NULL;
@@ -559,10 +598,10 @@ db_result_t db_proxy_group_create(const char *name, const char *description, con
     db_unlock(); snprintf(out.err, sizeof(out.err), "内存不足"); return out;
   }
   snprintf(sql, sqlsize,
-    "INSERT INTO biz_proxy_group (name, description, status, sort, transport_config, "
+    "INSERT INTO biz_proxy_group (tenant_id, name, description, status, sort, transport_config, "
     "create_by, update_by, create_time, update_time) "
-    "VALUES ('%s', %s%s%s, %ld, %ld, %s%s%s, '%s', '%s', '%s', '%s')",
-    name_esc,
+    "VALUES (%ld, '%s', %s%s%s, %ld, %ld, %s%s%s, '%s', '%s', '%s', '%s')",
+    owner_id, name_esc,
     desc_esc ? "'" : "", desc_esc ? desc_esc : "NULL", desc_esc ? "'" : "",
     st, so,
     tc_esc ? "'" : "", tc_esc ? tc_esc : "NULL", tc_esc ? "'" : "",
@@ -576,18 +615,21 @@ db_result_t db_proxy_group_create(const char *name, const char *description, con
   return out;
 }
 
-db_result_t db_proxy_group_update(long id, const char *name, const char *description,
+db_result_t db_proxy_group_update(long tenant_id, long id, const char *name, const char *description,
                                   const long *status, const long *sort,
                                   bool has_transport, const char *transport_config_json,
                                   const char *update_by) {
   db_result_t out = { 0 };
   db_lock();
-  char chk[128];
-  snprintf(chk, sizeof(chk), "SELECT id FROM biz_proxy_group WHERE id=%ld LIMIT 1", id);
+  char chk[256];
+  snprintf(chk, sizeof(chk), "SELECT id FROM biz_proxy_group WHERE id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id) LIMIT 1", id, tenant_id);
   MYSQL_RES *cres = q(chk);
   bool found = false;
   if (cres) { if (mysql_fetch_row(cres)) found = true; mysql_free_result(cres); }
   if (!found) { db_unlock(); snprintf(out.err, sizeof(out.err), "分组不存在"); return out; }
+  if (has_transport && !proxy_refs_valid(tenant_id, NULL, transport_config_json)) {
+    db_unlock(); snprintf(out.err, sizeof(out.err), "TLS 配置不存在"); return out;
+  }
 
   char now[32]; utc_now(now, sizeof(now));
   size_t setsize = 16384;
@@ -626,7 +668,7 @@ db_result_t db_proxy_group_update(long id, const char *name, const char *descrip
   size_t sqlsize = setsize + 128;
   char *sql = malloc(sqlsize);
   if (!sql) { free(set); db_unlock(); snprintf(out.err, sizeof(out.err), "内存不足"); return out; }
-  snprintf(sql, sqlsize, "UPDATE biz_proxy_group SET %s WHERE id=%ld", set, id);
+  snprintf(sql, sqlsize, "UPDATE biz_proxy_group SET %s WHERE id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id)", set, id, tenant_id);
   int aff = exec_sql(sql);
   db_unlock();
   free(set); free(sql);
@@ -636,13 +678,13 @@ db_result_t db_proxy_group_update(long id, const char *name, const char *descrip
   return out;
 }
 
-db_result_t db_proxy_group_delete(long id) {
+db_result_t db_proxy_group_delete(long tenant_id, long id) {
   db_result_t out = { 0 };
-  char sql[128];
+  char sql[256];
   db_lock();
-  snprintf(sql, sizeof(sql), "DELETE FROM biz_proxy_group_rel WHERE group_id=%ld", id);
+  snprintf(sql, sizeof(sql), "DELETE FROM biz_proxy_group_rel WHERE group_id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id)", id, tenant_id);
   exec_sql(sql);
-  snprintf(sql, sizeof(sql), "DELETE FROM biz_proxy_group WHERE id=%ld", id);
+  snprintf(sql, sizeof(sql), "DELETE FROM biz_proxy_group WHERE id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id)", id, tenant_id);
   int aff = exec_sql(sql);
   db_unlock();
   if (aff < 0) { snprintf(out.err, sizeof(out.err), "删除失败"); return out; }
@@ -653,10 +695,10 @@ db_result_t db_proxy_group_delete(long id) {
 
 // ========== 代理-分组关联 ==========
 
-char *db_proxy_group_ids_json(long proxy_id) {
-  char sql[128];
+char *db_proxy_group_ids_json(long tenant_id, long proxy_id) {
+  char sql[256];
   db_lock();
-  snprintf(sql, sizeof(sql), "SELECT group_id FROM biz_proxy_group_rel WHERE proxy_id=%ld", proxy_id);
+  snprintf(sql, sizeof(sql), "SELECT group_id FROM biz_proxy_group_rel WHERE proxy_id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id)", proxy_id, tenant_id);
   cJSON *arr = cJSON_CreateArray();
   MYSQL_RES *res = q(sql);
   if (res) {
@@ -671,7 +713,7 @@ char *db_proxy_group_ids_json(long proxy_id) {
   return out;
 }
 
-char *db_proxy_groups_batch_json(const long *proxy_ids, int count) {
+char *db_proxy_groups_batch_json(long tenant_id, const long *proxy_ids, int count) {
   cJSON *map = cJSON_CreateObject();
   if (count <= 0) { char *o = cJSON_PrintUnformatted(map); cJSON_Delete(map); return o; }
   char in[4096];
@@ -679,7 +721,7 @@ char *db_proxy_groups_batch_json(const long *proxy_ids, int count) {
   char sql[4400];
   db_lock();
   snprintf(sql, sizeof(sql),
-    "SELECT proxy_id, group_id FROM biz_proxy_group_rel WHERE proxy_id IN %s", in);
+    "SELECT proxy_id, group_id FROM biz_proxy_group_rel WHERE proxy_id IN %s AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id)", in, tenant_id);
   MYSQL_RES *res = q(sql);
   if (res) {
     MYSQL_ROW row;
@@ -697,15 +739,20 @@ char *db_proxy_groups_batch_json(const long *proxy_ids, int count) {
   return out;
 }
 
-db_result_t db_proxy_set_groups(long proxy_id, const long *group_ids, int count) {
+db_result_t db_proxy_set_groups(long tenant_id, long proxy_id, const long *group_ids, int count) {
   db_result_t out = { 0 };
   db_lock();
   // 锁内校验代理存在
-  char chk[128];
-  snprintf(chk, sizeof(chk), "SELECT id FROM biz_proxy WHERE id=%ld LIMIT 1", proxy_id);
+  char chk[256];
+  snprintf(chk, sizeof(chk), "SELECT id,tenant_id FROM biz_proxy WHERE id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id) LIMIT 1", proxy_id, tenant_id);
   MYSQL_RES *pres = q(chk);
   bool pexists = false;
-  if (pres) { if (mysql_fetch_row(pres)) pexists = true; mysql_free_result(pres); }
+  long owner_id = 0;
+  if (pres) {
+    MYSQL_ROW r = mysql_fetch_row(pres);
+    if (r) { pexists = true; owner_id = r[1] ? atol(r[1]) : 0; }
+    mysql_free_result(pres);
+  }
   if (!pexists) { db_unlock(); snprintf(out.err, sizeof(out.err), "代理 %ld 不存在", proxy_id); return out; }
 
   // 校验目标分组存在
@@ -713,7 +760,7 @@ db_result_t db_proxy_set_groups(long proxy_id, const long *group_ids, int count)
     char in[4096];
     build_in(in, sizeof(in), group_ids, count);
     char gsql[4200];
-    snprintf(gsql, sizeof(gsql), "SELECT COUNT(DISTINCT id) FROM biz_proxy_group WHERE id IN %s", in);
+    snprintf(gsql, sizeof(gsql), "SELECT COUNT(DISTINCT id) FROM biz_proxy_group WHERE id IN %s AND tenant_id=%ld", in, owner_id);
     long found_groups = 0;
     MYSQL_RES *gres = q(gsql);
     if (gres) { MYSQL_ROW r = mysql_fetch_row(gres); if (r && r[0]) found_groups = atol(r[0]); mysql_free_result(gres); }
@@ -729,28 +776,28 @@ db_result_t db_proxy_set_groups(long proxy_id, const long *group_ids, int count)
   }
 
   // delete + insert
-  char dsql[128];
-  snprintf(dsql, sizeof(dsql), "DELETE FROM biz_proxy_group_rel WHERE proxy_id=%ld", proxy_id);
+  char dsql[256];
+  snprintf(dsql, sizeof(dsql), "DELETE FROM biz_proxy_group_rel WHERE proxy_id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id)", proxy_id, tenant_id);
   if (exec_sql(dsql) < 0) { db_unlock(); snprintf(out.err, sizeof(out.err), "设置失败"); return out; }
 
   if (count > 0) {
     char now[32]; utc_now(now, sizeof(now));
     // 批量 INSERT（去重）
-    char vals[8192];
+    char vals[32768];
     int voff = 0;
     int written = 0;
     for (int i = 0; i < count; i++) {
       bool dup = false;
       for (int j = 0; j < i; j++) if (group_ids[j] == group_ids[i]) { dup = true; break; }
       if (dup) continue;
-      voff += snprintf(vals + voff, sizeof(vals) - voff, "%s(%ld, %ld, '%s', '%s')",
-                       written ? "," : "", proxy_id, group_ids[i], now, now);
+      voff += snprintf(vals + voff, sizeof(vals) - voff, "%s(%ld, %ld, %ld, '%s', '%s')",
+                       written ? "," : "", owner_id, proxy_id, group_ids[i], now, now);
       written++;
     }
     if (written > 0) {
-      char isql[8400];
+      char isql[33000];
       snprintf(isql, sizeof(isql),
-        "INSERT INTO biz_proxy_group_rel (proxy_id, group_id, create_time, update_time) VALUES %s", vals);
+        "INSERT INTO biz_proxy_group_rel (tenant_id, proxy_id, group_id, create_time, update_time) VALUES %s", vals);
       if (exec_sql(isql) < 0) { db_unlock(); snprintf(out.err, sizeof(out.err), "设置失败"); return out; }
     }
   }
@@ -762,11 +809,12 @@ db_result_t db_proxy_set_groups(long proxy_id, const long *group_ids, int count)
 // ========== 传输层配置 ==========
 
 // 取 biz_proxy_config config_json，配置缺失返回 def（已 strdup）
-static char *config_json_get(const char *config_key, const char *def) {
+static char *config_json_get(long tenant_id, const char *config_key, const char *def) {
+  if (tenant_id < 0) tenant_id = 0;
   char key_esc[128]; char sql[256];
   db_lock();
   db_escape(key_esc, config_key);
-  snprintf(sql, sizeof(sql), "SELECT config_json FROM biz_proxy_config WHERE config_key='%s' LIMIT 1", key_esc);
+  snprintf(sql, sizeof(sql), "SELECT config_json FROM biz_proxy_config WHERE tenant_id=%ld AND config_key='%s' LIMIT 1", tenant_id, key_esc);
   char *out = NULL;
   MYSQL_RES *res = q(sql);
   if (res) {
@@ -779,8 +827,9 @@ static char *config_json_get(const char *config_key, const char *def) {
 }
 
 // upsert biz_proxy_config config_json（config_key 唯一）
-static db_result_t config_json_upsert(const char *config_key, const char *description,
+static db_result_t config_json_upsert(long tenant_id, const char *config_key, const char *description,
                                       const char *config_json) {
+  if (tenant_id < 0) tenant_id = 0;
   db_result_t out = { 0 };
   char now[32]; utc_now(now, sizeof(now));
   size_t jlen = config_json ? strlen(config_json) : 0;
@@ -793,7 +842,7 @@ static db_result_t config_json_upsert(const char *config_key, const char *descri
   db_escape(desc_esc, description ? description : "");
 
   char chk[256];
-  snprintf(chk, sizeof(chk), "SELECT id FROM biz_proxy_config WHERE config_key='%s' LIMIT 1", key_esc);
+  snprintf(chk, sizeof(chk), "SELECT id FROM biz_proxy_config WHERE tenant_id=%ld AND config_key='%s' LIMIT 1", tenant_id, key_esc);
   long row_id = 0;
   MYSQL_RES *cres = q(chk);
   if (cres) { MYSQL_ROW r = mysql_fetch_row(cres); if (r && r[0]) row_id = atol(r[0]); mysql_free_result(cres); }
@@ -803,11 +852,11 @@ static db_result_t config_json_upsert(const char *config_key, const char *descri
   if (!sql) { free(j_esc); db_unlock(); snprintf(out.err, sizeof(out.err), "内存不足"); return out; }
   if (row_id > 0) {
     snprintf(sql, sqlsize,
-      "UPDATE biz_proxy_config SET config_json='%s', update_time='%s' WHERE id=%ld", j_esc, now, row_id);
+      "UPDATE biz_proxy_config SET config_json='%s', update_time='%s' WHERE id=%ld AND tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id)", j_esc, now, row_id, tenant_id);
   } else {
     snprintf(sql, sqlsize,
-      "INSERT INTO biz_proxy_config (config_key, config_value, description, config_json, create_time, update_time) "
-      "VALUES ('%s', '', '%s', '%s', '%s', '%s')", key_esc, desc_esc, j_esc, now, now);
+      "INSERT INTO biz_proxy_config (tenant_id, config_key, config_value, description, config_json, create_time, update_time) "
+      "VALUES (%ld, '%s', '', '%s', '%s', '%s', '%s')", tenant_id, key_esc, desc_esc, j_esc, now, now);
   }
   int aff = exec_sql(sql);
   db_unlock();
@@ -817,27 +866,37 @@ static db_result_t config_json_upsert(const char *config_key, const char *descri
   return out;
 }
 
-char *db_proxy_transport_config_json(void) {
-  return config_json_get("transport", "{}");
+char *db_proxy_transport_config_json(long tenant_id) {
+  return config_json_get(tenant_id, "transport", "{}");
 }
 
-db_result_t db_proxy_transport_config_update(const char *config_json) {
-  return config_json_upsert("transport", "传输层配置", config_json && config_json[0] ? config_json : "{}");
+db_result_t db_proxy_transport_config_update(long tenant_id, const char *config_json) {
+  db_lock();
+  bool valid = proxy_refs_valid(tenant_id, NULL, config_json);
+  db_unlock();
+  if (!valid) {
+    db_result_t out = {0};
+    snprintf(out.err, sizeof(out.err), "TLS 配置不存在");
+    return out;
+  }
+  return config_json_upsert(tenant_id, "transport", "传输层配置", config_json && config_json[0] ? config_json : "{}");
 }
 
 // ========== init ==========
 
-char *db_proxy_init_json(void) {
-  char *proxies = db_proxy_list_json(NULL, NULL, NULL, 0, 0);   // 全部
-  char *groups = db_proxy_group_list_json();
-  char *transport = db_proxy_transport_config_json();
+char *db_proxy_init_json(long tenant_id) {
+  char *proxies = db_proxy_list_json(tenant_id, NULL, NULL, NULL, 0, 0);   // 全部
+  char *groups = db_proxy_group_list_json(tenant_id);
+  char *transport = db_proxy_transport_config_json(tenant_id);
   // healthCheckConfig 与 db_proxy_health 模块默认语义一致（行缺失 cronEnabled=true）
-  bool cron_enabled = db_proxy_health_get_cron_enabled();
+  bool cron_enabled = db_proxy_health_get_cron_enabled(tenant_id);
 
   // proxyGroups: 全部关联聚合
   cJSON *proxy_groups = cJSON_CreateObject();
   db_lock();
-  MYSQL_RES *res = q("SELECT proxy_id, group_id FROM biz_proxy_group_rel");
+  char sql[256];
+  snprintf(sql, sizeof(sql), "SELECT proxy_id, group_id FROM biz_proxy_group_rel WHERE tenant_id=COALESCE(NULLIF(%ld,-1),tenant_id)", tenant_id);
+  MYSQL_RES *res = q(sql);
   if (res) {
     MYSQL_ROW row;
     while ((row = mysql_fetch_row(res)) != NULL) {
@@ -871,6 +930,7 @@ static char *build_static_config_json(MYSQL_ROW row, const int *group_ids, int g
   // row 列顺序见 db_proxy_sync_redis 的 SELECT
   cJSON *o = cJSON_CreateObject();
   cJSON_AddNumberToObject(o, "id", row[0] ? (double)atol(row[0]) : 0);
+  cJSON_AddNumberToObject(o, "tenantId", row[14] ? (double)atol(row[14]) : 0);
   cJSON_AddStringToObject(o, "name", row[1] ? row[1] : "");
   cJSON_AddStringToObject(o, "url", row[2] ? row[2] : "");
   cJSON_AddNumberToObject(o, "status", row[3] ? (double)atol(row[3]) : 0);
@@ -904,7 +964,7 @@ void db_proxy_sync_redis(void) {
   // 用 cJSON 临时对象做映射（key=proxyId 字符串 → 数组）
   cJSON *rel_map = cJSON_CreateObject();
   db_lock();
-  MYSQL_RES *rrel = q("SELECT proxy_id, group_id FROM biz_proxy_group_rel");
+  MYSQL_RES *rrel = q("SELECT r.proxy_id, r.group_id FROM biz_proxy_group_rel r JOIN biz_proxy p ON p.id=r.proxy_id AND p.tenant_id=r.tenant_id JOIN biz_proxy_group g ON g.id=r.group_id AND g.tenant_id=r.tenant_id");
   if (rrel) {
     MYSQL_ROW row;
     while ((row = mysql_fetch_row(rrel)) != NULL) {
@@ -921,7 +981,7 @@ void db_proxy_sync_redis(void) {
   MYSQL_RES *res = q(
     "SELECT id, name, url, status, is_healthy, base_weight, tier, "
     "soft_concurrency_limit, hard_concurrency_limit, transport_config, "
-    "expires_at, fallback_mode, backup_proxy_id, expiry_warn_days FROM biz_proxy");
+    "expires_at, fallback_mode, backup_proxy_id, expiry_warn_days, tenant_id FROM biz_proxy");
   // 收集到内存再写 Redis（Redis 调用不持 db_lock，避免与 db 锁交叉）
   typedef struct { char *id; char *json; } cfg_entry_t;
   cfg_entry_t *cfgs = NULL; int ccount = 0, ccap = 0;
@@ -949,7 +1009,7 @@ void db_proxy_sync_redis(void) {
   typedef struct { char *id; char *json; } grp_entry_t;
   grp_entry_t *grps = NULL; int gcount = 0, gcap = 0;
   cJSON *live_group_ids = cJSON_CreateArray();
-  MYSQL_RES *gres = q("SELECT id, name, status, transport_config FROM biz_proxy_group");
+  MYSQL_RES *gres = q("SELECT id, name, status, transport_config, tenant_id FROM biz_proxy_group");
   if (gres) {
     MYSQL_ROW row;
     while ((row = mysql_fetch_row(gres)) != NULL) {
@@ -958,6 +1018,7 @@ void db_proxy_sync_redis(void) {
       cJSON_AddNumberToObject(o, "id", (double)atol(row[0]));
       cJSON_AddStringToObject(o, "name", row[1] ? row[1] : "");
       cJSON_AddNumberToObject(o, "status", row[2] ? (double)atol(row[2]) : 0);
+      cJSON_AddNumberToObject(o, "tenantId", row[4] ? (double)atol(row[4]) : 0);
       embed_transport(o, row[3]);
       char *json = cJSON_PrintUnformatted(o);
       cJSON_Delete(o);
@@ -973,7 +1034,7 @@ void db_proxy_sync_redis(void) {
   // 4) group members：gid → [proxyId...]（从 rel_map 反向）
   // 直接重读关联表按 group 聚合
   cJSON *member_map = cJSON_CreateObject();  // gid 字符串 → [proxyId 字符串...]
-  MYSQL_RES *mres = q("SELECT group_id, proxy_id FROM biz_proxy_group_rel");
+  MYSQL_RES *mres = q("SELECT r.group_id, r.proxy_id FROM biz_proxy_group_rel r JOIN biz_proxy p ON p.id=r.proxy_id AND p.tenant_id=r.tenant_id JOIN biz_proxy_group g ON g.id=r.group_id AND g.tenant_id=r.tenant_id");
   if (mres) {
     MYSQL_ROW row;
     while ((row = mysql_fetch_row(mres)) != NULL) {

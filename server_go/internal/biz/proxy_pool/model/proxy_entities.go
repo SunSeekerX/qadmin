@@ -19,6 +19,7 @@ const (
 
 // ProxyPool 对应 biz_proxy
 type ProxyPool struct {
+	TenantID             int           `gorm:"column:tenant_id;default:0" json:"tenantId"`
 	ID                   int           `gorm:"column:id;primaryKey;autoIncrement" json:"id"`
 	Name                 string        `gorm:"column:name;size:100" json:"name"`
 	URL                  string        `gorm:"column:url;size:500" json:"url"`
@@ -46,6 +47,7 @@ func (ProxyPool) TableName() string { return "biz_proxy" }
 
 // ProxyGroup 对应 biz_proxy_group
 type ProxyGroup struct {
+	TenantID        int           `gorm:"column:tenant_id;default:0" json:"tenantId"`
 	ID              int           `gorm:"column:id;primaryKey;autoIncrement" json:"id"`
 	Name            string        `gorm:"column:name;size:100" json:"name"`
 	Description     *string       `gorm:"column:description;size:500" json:"description"`
@@ -59,6 +61,7 @@ func (ProxyGroup) TableName() string { return "biz_proxy_group" }
 
 // ProxyGroupRel 对应 biz_proxy_group_rel
 type ProxyGroupRel struct {
+	TenantID int `gorm:"column:tenant_id;default:0" json:"tenantId"`
 	ID      int `gorm:"column:id;primaryKey;autoIncrement" json:"id"`
 	ProxyID int `gorm:"column:proxy_id" json:"proxyId"`
 	GroupID int `gorm:"column:group_id" json:"groupId"`
@@ -69,8 +72,9 @@ func (ProxyGroupRel) TableName() string { return "biz_proxy_group_rel" }
 
 // ProxyConfig 对应 biz_proxy_config
 type ProxyConfig struct {
+	TenantID    int     `gorm:"column:tenant_id;default:0;uniqueIndex:uk_config_key,priority:1" json:"tenantId"`
 	ID          int     `gorm:"column:id;primaryKey;autoIncrement" json:"id"`
-	ConfigKey   string  `gorm:"column:config_key;size:50;uniqueIndex" json:"configKey"`
+	ConfigKey   string  `gorm:"column:config_key;size:50;uniqueIndex:uk_config_key,priority:2" json:"configKey"`
 	ConfigValue *string `gorm:"column:config_value;size:255" json:"configValue"`
 	Description *string `gorm:"column:description;size:255" json:"description"`
 	ConfigJSON  types.JSONMap `gorm:"column:config_json;type:json" json:"configJson"`
@@ -81,6 +85,7 @@ func (ProxyConfig) TableName() string { return "biz_proxy_config" }
 
 // TlsFingerprintProfile 对应 biz_tls_fingerprint_profile
 type TlsFingerprintProfile struct {
+	TenantID     int            `gorm:"column:tenant_id;default:0" json:"tenantId"`
 	ID           int            `gorm:"column:id;primaryKey;autoIncrement" json:"id"`
 	Name         string         `gorm:"column:name;size:100" json:"name"`
 	Description  *string        `gorm:"column:description;size:500" json:"description"`

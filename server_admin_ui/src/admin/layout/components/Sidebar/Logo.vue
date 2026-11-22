@@ -51,9 +51,9 @@ const title = env.siteName
     height: 100%;
 
     & .sidebar-logo {
-      width: 32px;
-      height: 32px;
-      margin-right: 12px;
+      width: var(--admin-navbar-logo-size);
+      height: var(--admin-navbar-logo-size);
+      margin-right: calc(var(--admin-navbar-item-padding) * 1.5);
       vertical-align: middle;
     }
 
@@ -61,7 +61,7 @@ const title = env.siteName
       display: inline-block;
       margin: 0;
       color: var(--t-sidebar-logo-text);
-      font-size: 14px;
+      font-size: var(--admin-font-reference);
       font-weight: var(--t-font-weight-medium);
       line-height: var(--t-navbar-height);
       vertical-align: middle;

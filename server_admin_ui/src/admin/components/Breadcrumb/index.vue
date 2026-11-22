@@ -78,9 +78,9 @@ getBreadcrumb()
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  margin-left: 8px;
-  font-size: 14px;
-  line-height: 50px;
+  margin-left: var(--admin-navbar-item-padding);
+  font-size: var(--admin-font-reference);
+  line-height: var(--t-navbar-height);
 
   // el-breadcrumb__item 默认 float:left，窄屏会换行下沉；改 flex 横排不换行
   :deep(.el-breadcrumb__item) {

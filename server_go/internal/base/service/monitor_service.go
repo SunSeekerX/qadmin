@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,8 +30,10 @@ var monLog = logger.Named("MonitorService")
 
 // MonitorService 系统监控服务
 type MonitorService struct {
-	DB    *gorm.DB
-	Redis *redis.Client
+	GoMemory      *GoMemoryService
+	profileCancel context.CancelFunc
+	DB            *gorm.DB
+	Redis         *redis.Client
 	// ClickHouse 弱依赖连接(惰性建连, 仅用于 dashboard 概览); DSN 为空或查询失败时概览降级 connected:false
 	chDB *sql.DB
 	// 进程启动时间，用于计算 uptime
@@ -68,6 +71,8 @@ func NewMonitorService(db *gorm.DB, rds *redis.Client, chDSN string) *MonitorSer
 		lastCPUTime:        time.Now(),
 	}
 	service.initClickHouse(chDSN)
+	service.startProfileBus()
+	service.GoMemory = NewGoMemoryService(db, rds)
 	service.registerWorker()
 	service.recordWorkerSample()
 	go service.scheduleLatencyProbe()
@@ -90,6 +95,8 @@ func (s *MonitorService) initClickHouse(dsn string) {
 	chDB.SetConnMaxLifetime(time.Hour)
 	s.chDB = chDB
 }
+
+func (s *MonitorService) ClickHouseDB() *sql.DB { return s.chDB }
 
 // ========== Dashboard 聚合 ==========
 
@@ -834,6 +841,15 @@ func (s *MonitorService) refreshHeartbeat() {
 
 // DeregisterWorker 注销当前 worker（shutdown 时调用）
 func (s *MonitorService) DeregisterWorker() {
+	s.GoMemory.Shutdown()
+	if s.profileCancel != nil {
+		s.profileCancel()
+	}
+	if s.chDB != nil {
+		if err := s.chDB.Close(); err != nil {
+			monLog.Warnw("关闭 ClickHouse 连接失败", "error", err)
+		}
+	}
 	ctx := context.Background()
 	if err := s.Redis.HDel(ctx, rediskey.Workers, s.workerID).Err(); err != nil {
 		monLog.Warnw("Worker 注销删 workers 失败", "workerID", s.workerID, "error", err)
@@ -1170,14 +1186,17 @@ func (s *MonitorService) getWorkerMetricSnapshot() dto.WorkerMetricSnapshot {
 	dbStats := sqlDB.Stats()
 	eventLoopMean, eventLoopP50, eventLoopP99, eventLoopMax := s.getSchedLatencyPercentiles()
 
-	return dto.WorkerMetricSnapshot{
+	snapshot := dto.WorkerMetricSnapshot{
 		Memory: map[string]uint64{
-			"rss":           readProcessRSSBytes(),
-			"heapUsed":      mem.HeapAlloc,
-			"heapTotal":     mem.HeapSys,
-			"heapSizeLimit": mem.Sys,
-			"external":      mem.MSpanSys + mem.MCacheSys,
-			"arrayBuffers":  uint64(0),
+			"rss":                readProcessRSSBytes(),
+			"goSoftLimit":        goMemoryLimitBytes(debug.SetMemoryLimit(-1)),
+			"goStartupSoftLimit": goMemoryLimitBytes(s.GoMemory.startupLimit),
+			"goManaged":          mem.Sys - mem.HeapReleased,
+			"heapUsed":           mem.HeapAlloc,
+			"heapTotal":          mem.HeapSys,
+			"heapSizeLimit":      mem.Sys,
+			"external":           mem.MSpanSys + mem.MCacheSys,
+			"arrayBuffers":       uint64(0),
 		},
 		CPU: map[string]float64{
 			"percent": mathRound(cpuPercent, 2),
@@ -1212,6 +1231,8 @@ func (s *MonitorService) getWorkerMetricSnapshot() dto.WorkerMetricSnapshot {
 			"totalPauseMs": float64(mem.PauseTotalNs) / 1e6,
 		},
 	}
+	appendGoMemoryCapacity(snapshot.Memory)
+	return snapshot
 }
 
 func (s *MonitorService) GetWorkerList() []dto.WorkerInfoEntry {

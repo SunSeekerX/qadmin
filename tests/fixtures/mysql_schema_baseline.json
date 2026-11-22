@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "sha256": "7d135804bf16f5ec5f51e5423ca16738b5f4a78e9398b9784ab14cedbe08200b",
+  "tables": [
+    {
+      "name": "demo",
+      "createSql": "CREATE TABLE `demo` (`id` INT NOT NULL AUTO_INCREMENT,`name` VARCHAR(30) NOT NULL DEFAULT _UTF8MB4'' COMMENT '标题',PRIMARY KEY(`id`),UNIQUE `uk_name`(`name`)) ENGINE = InnoDB DEFAULT CHARACTER SET = UTF8MB4 DEFAULT COLLATE = UTF8MB4_GENERAL_CI",
+      "engine": "InnoDB",
+      "collation": "utf8mb4_general_ci",
+      "comment": "",
+      "rowFormat": "",
+      "columns": [
+        {
+          "name": "id",
+          "type": "int",
+          "nullable": false,
+          "default": null,
+          "comment": "",
+          "extra": "auto_increment",
+          "collation": "utf8mb4_general_ci",
+          "definition": "`id` INT NOT NULL AUTO_INCREMENT"
+        },
+        {
+          "name": "name",
+          "type": "varchar(30)",
+          "nullable": false,
+          "default": "",
+          "comment": "标题",
+          "extra": "",
+          "collation": "utf8mb4_general_ci",
+          "definition": "`name` VARCHAR(30) NOT NULL DEFAULT _UTF8MB4'' COMMENT '标题'"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "signature": "PRIMARY(`id`)",
+          "definition": "PRIMARY KEY(`id`)",
+          "type": "BTREE",
+          "comment": "",
+          "visible": true
+        },
+        {
+          "name": "uk_name",
+          "signature": "UNIQUE(`name`)",
+          "definition": "UNIQUE `uk_name`(`name`)",
+          "type": "BTREE",
+          "comment": "",
+          "visible": true
+        }
+      ]
+    }
+  ]
+}

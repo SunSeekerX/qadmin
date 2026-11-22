@@ -14,6 +14,7 @@ pub mod biz_proxy {
   pub struct Model {
     #[sea_orm(primary_key)]
     pub id: i32,
+    pub tenant_id: i32,
     #[sea_orm(column_type = "String(StringLen::N(100))")]
     pub name: String,
     #[sea_orm(column_type = "String(StringLen::N(500))")]
@@ -65,6 +66,7 @@ pub mod biz_proxy_group {
   pub struct Model {
     #[sea_orm(primary_key)]
     pub id: i32,
+    pub tenant_id: i32,
     #[sea_orm(column_type = "String(StringLen::N(100))")]
     pub name: String,
     #[sea_orm(column_type = "String(StringLen::N(500))", nullable)]
@@ -99,6 +101,7 @@ pub mod biz_proxy_group_rel {
   pub struct Model {
     #[sea_orm(primary_key)]
     pub id: i32,
+    pub tenant_id: i32,
     pub proxy_id: i32,
     pub group_id: i32,
     // BaseFields
@@ -154,6 +157,7 @@ pub mod biz_proxy_config {
   pub struct Model {
     #[sea_orm(primary_key)]
     pub id: i32,
+    pub tenant_id: i32,
     #[sea_orm(column_type = "String(StringLen::N(50))", unique)]
     pub config_key: String,
     #[sea_orm(column_type = "String(StringLen::N(255))", nullable)]
@@ -188,6 +192,7 @@ pub mod biz_tls_fingerprint_profile {
   pub struct Model {
     #[sea_orm(primary_key)]
     pub id: i32,
+    pub tenant_id: i32,
     #[sea_orm(column_type = "String(StringLen::N(100))")]
     pub name: String,
     #[sea_orm(column_type = "String(StringLen::N(500))", nullable)]

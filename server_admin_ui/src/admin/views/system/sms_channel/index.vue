@@ -1,8 +1,9 @@
 <template>
-  <div class="app-container max-w-[1008px]">
-    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch">
+  <div class="app-container">
+    <div class="table-toolbar">
+    <el-form :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="签名" prop="signature">
-        <el-input v-model="queryParams.signature" placeholder="请输入签名" clearable style="width: calc(200px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
+        <el-input v-model="queryParams.signature" placeholder="请输入签名" clearable class="field-w-40" @keyup.enter="handleQuery" />
       </el-form-item>
       <el-form-item label="状态" prop="status">
         <el-select v-model="queryParams.status" placeholder="状态" clearable style="width: calc(140px * var(--admin-field-scale))">
@@ -20,28 +21,9 @@
       <el-col :span="1.5">
         <el-button type="primary" plain icon="Plus" @click="handleAdd" v-if="hasPermiOr(['system:sms-channel:add'])">新增</el-button>
       </el-col>
-      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+      <right-toolbar @queryTable="getList"></right-toolbar>
     </el-row>
-
-    <el-table ref="tableRef" v-loading="loading" :data="channelList" :max-height="tableMaxHeight" class="max-w-[944px]">
-      <el-table-column label="编号" align="center" prop="id" width="80"  show-overflow-tooltip/>
-      <el-table-column label="签名" align="center" prop="signature" :show-overflow-tooltip="true" />
-      <el-table-column label="渠道编码" align="center" prop="code" width="120"  show-overflow-tooltip/>
-      <el-table-column label="网关地址" align="center" prop="apiUrl" :show-overflow-tooltip="true" />
-      <el-table-column label="状态" align="center" width="90">
-        <template #default="scope">
-          <span :class="tag({ type: scope.row.status === '0' ? 'success' : 'danger' })">{{ scope.row.status === '0' ? '正常' : '停用' }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'" min-width="160">
-        <template #default="scope">
-          <div @click="onActionClick($event, scope.row)">
-            <button v-if="hasPermiOr(['system:sms-channel:edit'])" type="button" :class="btn({ type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
-            <button v-if="hasPermiOr(['system:sms-channel:remove'])" type="button" :class="btn({ type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
-          </div>
-        </template>
-      </el-table-column>
-    </el-table>
+    </div>
 
     <pagination
       v-show="total > 0"
@@ -51,6 +33,26 @@
       storage-key="system:sms_channel"
       @pagination="getList"
     />
+    <VirtualTable ref="tableRef" v-loading="loading" :data="channelList" :height="tableMaxHeight">
+      <VirtualTableColumn label="编号" align="center" prop="id" width="80"  show-overflow-tooltip/>
+      <VirtualTableColumn label="签名" align="center" prop="signature" :show-overflow-tooltip="true" />
+      <VirtualTableColumn label="渠道编码" align="center" prop="code" width="120"  show-overflow-tooltip/>
+      <VirtualTableColumn label="网关地址" align="center" prop="apiUrl" :show-overflow-tooltip="true" />
+      <VirtualTableColumn label="状态" align="center" width="90">
+        <template #default="scope">
+          <span :class="tag({ type: scope.row.status === '0' ? 'success' : 'danger' })">{{ scope.row.status === '0' ? '正常' : '停用' }}</span>
+        </template>
+      </VirtualTableColumn>
+      <VirtualTableColumn label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'" min-width="200">
+        <template #default="scope">
+          <div class="table-action-row" @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['system:sms-channel:edit'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+            <button v-if="hasPermiOr(['system:sms-channel:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+          </div>
+        </template>
+      </VirtualTableColumn>
+    </VirtualTable>
+
 
     <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '560px'" append-to-body>
       <el-form ref="channelRef" :model="form" :rules="rules" label-width="auto" :label-position="isMobile ? 'top' : 'right'">
@@ -93,14 +95,16 @@
 </template>
 
 <script setup name="SmsChannel">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import { listSmsChannel, getSmsChannel, addSmsChannel, updateSmsChannel, delSmsChannel } from '@/admin/libs/http_api.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import useAppStore from '@/admin/store/modules/app.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
 
 const { proxy } = getCurrentInstance()
 const tableRef = ref(null)
@@ -108,7 +112,7 @@ const tableMaxHeight = useTableMaxHeight(tableRef)
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 const { btn, tag, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
@@ -128,7 +132,6 @@ const onActionClick = (event, row) => {
 const channelList = ref([])
 const open = ref(false)
 const loading = ref(true)
-const showSearch = ref(true)
 const total = ref(0)
 const title = ref('')
 
@@ -151,7 +154,7 @@ async function getList() {
   const response = await listSmsChannel(queryParams.value)
   loading.value = false
   if (!response) return
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetConfirm()
   channelList.value = response.data.rows
   total.value = response.data.total

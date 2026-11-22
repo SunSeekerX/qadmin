@@ -2,6 +2,8 @@ package com.qadmin.modules.biz.proxy
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.qadmin.common.ApiException
+import com.qadmin.common.TenantContext
+import com.qadmin.modules.system.i18n.BizErrors
 import com.qadmin.shared.ProxyPoolKeys
 import jakarta.annotation.PostConstruct
 import jakarta.annotation.PreDestroy
@@ -9,6 +11,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.data.redis.connection.Message
 import org.springframework.data.redis.connection.MessageListener
 import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.data.redis.core.RedisCallback
 import org.springframework.data.redis.listener.PatternTopic
 import org.springframework.data.redis.listener.RedisMessageListenerContainer
 import org.springframework.stereotype.Service
@@ -33,7 +36,7 @@ class ProxyStressService(
     private val log = LoggerFactory.getLogger(javaClass)
     private val random = SecureRandom()
 
-    private data class LocalTask(val abort: AtomicBoolean, var shutdownStopped: Boolean = false)
+    private data class LocalTask(val abort: AtomicBoolean, val tenantId: Int, var shutdownStopped: Boolean = false)
     private val localTasks = ConcurrentHashMap<String, LocalTask>()
     private var stopContainer: RedisMessageListenerContainer? = null
 
@@ -66,6 +69,7 @@ class ProxyStressService(
                 redis.expire(ProxyPoolKeys.stressTask(taskId), ProxyPoolKeys.STRESS_TASK_TTL)
                 redis.convertAndSend(ProxyPoolKeys.stressProgressChannel(taskId), mapper.writeValueAsString(mapOf("type" to "stopped", "data" to mapOf("error" to "服务器正在重启，任务被终止"))))
                 redis.opsForValue().decrement(ProxyPoolKeys.STRESS_ACTIVE_COUNT)
+                redis.opsForSet().remove(ProxyPoolKeys.stressTenantTasks(task.tenantId), taskId)
             }.onFailure { log.warn("压测任务终止清理失败", it) }
         }
         localTasks.clear()
@@ -80,23 +84,33 @@ class ProxyStressService(
 
     fun getPresetTargets(): List<Map<String, Any?>> = presetTargets
 
-    // 活跃任务列表（SCAN 全局任务 key，只列 running）
+    // 活跃任务列表仅查询本租户索引。
     fun listTasks(): List<Map<String, Any?>> {
-        val prefix = ProxyPoolKeys.STRESS_TASK_PREFIX
+        val tenantId = TenantContext.requireTenantId()
+        val indexKey = ProxyPoolKeys.stressTenantTasks(tenantId)
+        val taskIds = redis.opsForSet().members(indexKey)?.toList() ?: emptyList()
         val tasks = ArrayList<Map<String, Any?>>()
-        val options = org.springframework.data.redis.core.ScanOptions.scanOptions().match("$prefix*").count(100).build()
-        redis.scan(options).use { cursor ->
-            while (cursor.hasNext()) {
-                val key = cursor.next()
-                val data = redis.opsForHash<String, String>().entries(key)
-                if (data["status"] != "running") continue
+        val stale = ArrayList<String>()
+        for (ids in taskIds.chunked(500)) {
+            val rows = redis.executePipelined(RedisCallback<Any> { connection ->
+                for (id in ids) connection.hashCommands().hGetAll(ProxyPoolKeys.stressTask(id).toByteArray())
+                null
+            })
+            for ((index, taskId) in ids.withIndex()) {
+                @Suppress("UNCHECKED_CAST")
+                val data = rows[index] as Map<String, String>
+                if (data["status"] != "running" || (data["tenantId"]?.toIntOrNull() ?: 0) != tenantId) {
+                    stale.add(taskId)
+                    continue
+                }
                 tasks.add(mapOf(
-                    "taskId" to key.substring(prefix.length),
+                    "taskId" to taskId,
                     "status" to data["status"], "createdAt" to (data["createdAt"]?.toLongOrNull() ?: 0),
                     "proxyId" to (data["proxyId"]?.toIntOrNull() ?: 0), "mode" to (data["mode"] ?: ""),
                 ))
             }
         }
+        if (stale.isNotEmpty()) redis.opsForSet().remove(indexKey, *stale.toTypedArray())
         return tasks.sortedByDescending { it["createdAt"] as Long }
     }
 
@@ -105,6 +119,9 @@ class ProxyStressService(
     fun startTask(req: StressTestRequestDto): Map<String, Any?> {
         if ((req.proxyId ?: 0) <= 0) throw ApiException("proxyId 必填", 400)
         validateAndClamp(req)
+        val proxy = proxyMapper.selectById(req.proxyId) ?: throw BizErrors.bizError("NOT_FOUND")
+        val tenantId = TenantContext.requireTenantId()
+        val indexKey = ProxyPoolKeys.stressTenantTasks(tenantId)
         val active = redis.opsForValue().increment(ProxyPoolKeys.STRESS_ACTIVE_COUNT) ?: 1
         if (active > ProxyPoolKeys.STRESS_MAX_CONCURRENT_TASKS) {
             redis.opsForValue().decrement(ProxyPoolKeys.STRESS_ACTIVE_COUNT)
@@ -115,17 +132,23 @@ class ProxyStressService(
         val taskId = randomHex(16)
         val ticket = randomHex(16)
         val abort = AtomicBoolean(false)
-        localTasks[taskId] = LocalTask(abort)
+        localTasks[taskId] = LocalTask(abort, tenantId)
 
         redis.opsForHash<String, String>().putAll(ProxyPoolKeys.stressTask(taskId), mapOf(
             "status" to "running", "ticket" to ticket, "createdAt" to System.currentTimeMillis().toString(),
+            "tenantId" to tenantId.toString(),
             "proxyId" to req.proxyId.toString(), "mode" to (req.mode ?: "count"),
         ))
         redis.expire(ProxyPoolKeys.stressTask(taskId), ProxyPoolKeys.STRESS_TASK_TTL)
+        redis.opsForSet().add(indexKey, taskId)
+        redis.expire(indexKey, ProxyPoolKeys.STRESS_TASK_TTL)
 
         Thread {
             try {
-                val result = runStressTest(req, abort) { snap ->
+                val result = runStressTest(req, proxy, abort) { snap ->
+                    redis.expire(ProxyPoolKeys.stressTask(taskId), ProxyPoolKeys.STRESS_TASK_TTL)
+                    redis.expire(indexKey, ProxyPoolKeys.STRESS_TASK_TTL)
+                    redis.expire(ProxyPoolKeys.STRESS_ACTIVE_COUNT, java.time.Duration.ofMinutes(30))
                     redis.convertAndSend(ProxyPoolKeys.stressProgressChannel(taskId), mapper.writeValueAsString(snap))
                 }
                 if (localTasks[taskId]?.shutdownStopped == true) return@Thread
@@ -141,6 +164,7 @@ class ProxyStressService(
                 redis.convertAndSend(ProxyPoolKeys.stressProgressChannel(taskId), mapper.writeValueAsString(mapOf("type" to "error", "data" to mapOf("error" to (e.message ?: "压测失败")))))
             } finally {
                 localTasks.remove(taskId)
+                redis.opsForSet().remove(indexKey, taskId)
                 redis.opsForValue().decrement(ProxyPoolKeys.STRESS_ACTIVE_COUNT)
             }
         }.apply { isDaemon = true; name = "proxy-stress-$taskId" }.start()
@@ -150,9 +174,11 @@ class ProxyStressService(
 
     // 停止：本 worker 直接 abort，否则 pub/sub 通知运行端（幂等）
     fun stopTask(taskId: String): String? {
+        val task = redis.opsForHash<String, String>().entries(ProxyPoolKeys.stressTask(taskId))
+        if (task["status"] == null || (task["tenantId"]?.toIntOrNull() ?: 0) != TenantContext.requireTenantId()) throw BizErrors.bizError("NOT_FOUND")
         val local = localTasks[taskId]
         if (local != null) { local.abort.set(true); return null }
-        val status = redis.opsForHash<String, String>().get(ProxyPoolKeys.stressTask(taskId), "status")
+        val status = task["status"]
         if (status == null || status != "running") return null
         redis.convertAndSend(ProxyPoolKeys.stressStopChannel(taskId), "stop")
         return null
@@ -260,8 +286,7 @@ class ProxyStressService(
 
     // ========== 核心压测 ==========
 
-    private fun runStressTest(req: StressTestRequestDto, abort: AtomicBoolean, onProgress: (Map<String, Any?>) -> Unit): Map<String, Any?> {
-        val proxy = proxyMapper.selectById(req.proxyId) ?: throw ApiException("代理 ${req.proxyId} 不存在")
+    private fun runStressTest(req: StressTestRequestDto, proxy: ProxyPoolEntity, abort: AtomicBoolean, onProgress: (Map<String, Any?>) -> Unit): Map<String, Any?> {
         log.info("开始压测: 代理={} mode={} concurrency={} target={}", proxy.name, req.mode, req.concurrency, req.targetUrl)
         val result = when (req.mode) {
             "step" -> runStepMode(proxy, req, abort, onProgress)

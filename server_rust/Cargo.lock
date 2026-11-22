@@ -2846,19 +2846,19 @@ dependencies = [
  "qadmin_core",
  "qadmin_infra",
  "qadmin_middleware",
- "qadmin_mod_biz_api_log",
- "qadmin_mod_biz_file",
- "qadmin_mod_biz_gen",
+ "qadmin_mod_base_api_log",
+ "qadmin_mod_base_file",
+ "qadmin_mod_base_gen",
+ "qadmin_mod_base_mail",
+ "qadmin_mod_base_notify",
+ "qadmin_mod_base_sensitive_word",
+ "qadmin_mod_base_sms",
+ "qadmin_mod_base_social",
+ "qadmin_mod_base_tenant",
+ "qadmin_mod_base_websocket",
  "qadmin_mod_biz_isay",
- "qadmin_mod_biz_mail",
  "qadmin_mod_biz_nav",
- "qadmin_mod_biz_notify",
  "qadmin_mod_biz_proxy_pool",
- "qadmin_mod_biz_sensitive_word",
- "qadmin_mod_biz_sms",
- "qadmin_mod_biz_social",
- "qadmin_mod_biz_tenant",
- "qadmin_mod_biz_websocket",
  "qadmin_mod_monitor",
  "qadmin_mod_system",
  "sea-orm",
@@ -2935,7 +2935,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "qadmin_mod_biz_api_log"
+name = "qadmin_mod_base_api_log"
 version = "0.1.0"
 dependencies = [
  "axum",
@@ -2954,7 +2954,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "qadmin_mod_biz_file"
+name = "qadmin_mod_base_file"
 version = "0.1.0"
 dependencies = [
  "axum",
@@ -2976,7 +2976,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "qadmin_mod_biz_gen"
+name = "qadmin_mod_base_gen"
 version = "0.1.0"
 dependencies = [
  "axum",
@@ -2994,22 +2994,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "qadmin_mod_biz_isay"
-version = "0.1.0"
-dependencies = [
- "axum",
- "chrono",
- "fred",
- "qadmin_core",
- "qadmin_infra",
- "qadmin_middleware",
- "sea-orm",
- "serde",
- "validator",
-]
-
-[[package]]
-name = "qadmin_mod_biz_mail"
+name = "qadmin_mod_base_mail"
 version = "0.1.0"
 dependencies = [
  "axum",
@@ -3025,6 +3010,135 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
+ "validator",
+]
+
+[[package]]
+name = "qadmin_mod_base_notify"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "fred",
+ "qadmin_core",
+ "qadmin_infra",
+ "qadmin_middleware",
+ "regex",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "qadmin_mod_base_sensitive_word"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "fred",
+ "qadmin_core",
+ "qadmin_infra",
+ "qadmin_middleware",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "validator",
+]
+
+[[package]]
+name = "qadmin_mod_base_sms"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "hex",
+ "hmac 0.12.1",
+ "qadmin_core",
+ "qadmin_infra",
+ "qadmin_middleware",
+ "regex",
+ "reqwest 0.12.28",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tracing",
+ "urlencoding",
+ "uuid",
+]
+
+[[package]]
+name = "qadmin_mod_base_social"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "fred",
+ "qadmin_core",
+ "qadmin_infra",
+ "qadmin_middleware",
+ "qadmin_mod_system",
+ "reqwest 0.12.28",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "qadmin_mod_base_tenant"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "fred",
+ "qadmin_core",
+ "qadmin_infra",
+ "qadmin_middleware",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "uuid",
+ "validator",
+]
+
+[[package]]
+name = "qadmin_mod_base_websocket"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "jsonwebtoken",
+ "qadmin_core",
+ "qadmin_infra",
+ "qadmin_middleware",
+ "qadmin_mod_base_tenant",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "qadmin_mod_biz_isay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "fred",
+ "qadmin_core",
+ "qadmin_infra",
+ "qadmin_middleware",
+ "sea-orm",
+ "serde",
  "validator",
 ]
 
@@ -3048,24 +3162,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "qadmin_mod_biz_notify"
-version = "0.1.0"
-dependencies = [
- "axum",
- "chrono",
- "fred",
- "qadmin_core",
- "qadmin_infra",
- "qadmin_middleware",
- "regex",
- "sea-orm",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "qadmin_mod_biz_proxy_pool"
 version = "0.1.0"
 dependencies = [
@@ -3077,6 +3173,7 @@ dependencies = [
  "qadmin_core",
  "qadmin_infra",
  "qadmin_middleware",
+ "qadmin_mod_base_tenant",
  "rand 0.9.4",
  "reqwest 0.12.28",
  "sea-orm",
@@ -3091,122 +3188,36 @@ dependencies = [
 ]
 
 [[package]]
-name = "qadmin_mod_biz_sensitive_word"
+name = "qadmin_mod_monitor"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64",
  "chrono",
+ "chrono-tz",
+ "cron",
  "fred",
+ "futures-util",
+ "http-body",
+ "http-body-util",
  "qadmin_core",
  "qadmin_infra",
  "qadmin_middleware",
- "sea-orm",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "validator",
-]
-
-[[package]]
-name = "qadmin_mod_biz_sms"
-version = "0.1.0"
-dependencies = [
- "axum",
- "chrono",
- "hex",
- "hmac 0.12.1",
- "qadmin_core",
- "qadmin_infra",
- "qadmin_middleware",
+ "qadmin_mod_base_tenant",
+ "qadmin_mod_system",
+ "rand 0.9.4",
  "regex",
  "reqwest 0.12.28",
  "sea-orm",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "tokio",
- "tracing",
- "urlencoding",
- "uuid",
-]
-
-[[package]]
-name = "qadmin_mod_biz_social"
-version = "0.1.0"
-dependencies = [
- "axum",
- "chrono",
- "fred",
- "qadmin_core",
- "qadmin_infra",
- "qadmin_middleware",
- "qadmin_mod_system",
- "reqwest 0.12.28",
- "sea-orm",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "qadmin_mod_biz_tenant"
-version = "0.1.0"
-dependencies = [
- "axum",
- "chrono",
- "fred",
- "qadmin_core",
- "qadmin_infra",
- "qadmin_middleware",
- "sea-orm",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "uuid",
- "validator",
-]
-
-[[package]]
-name = "qadmin_mod_biz_websocket"
-version = "0.1.0"
-dependencies = [
- "axum",
- "futures-util",
- "jsonwebtoken",
- "qadmin_core",
- "qadmin_infra",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "qadmin_mod_monitor"
-version = "0.1.0"
-dependencies = [
- "axum",
- "chrono",
- "chrono-tz",
- "cron",
- "fred",
- "qadmin_core",
- "qadmin_infra",
- "qadmin_middleware",
- "qadmin_mod_biz_tenant",
- "qadmin_mod_system",
- "rand 0.9.4",
- "reqwest 0.12.28",
- "sea-orm",
- "serde",
- "serde_json",
  "sysinfo",
  "tokio",
  "tokio-stream",
+ "tower",
  "tracing",
+ "uuid",
  "validator",
 ]
 
@@ -3221,7 +3232,7 @@ dependencies = [
  "qadmin_core",
  "qadmin_infra",
  "qadmin_middleware",
- "qadmin_mod_biz_tenant",
+ "qadmin_mod_base_tenant",
  "rand 0.9.4",
  "sea-orm",
  "serde",

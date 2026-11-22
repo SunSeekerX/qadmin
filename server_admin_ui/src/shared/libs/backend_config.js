@@ -6,13 +6,13 @@ import { ref } from 'vue'
 import { storage, SysKeys } from '@/shared/libs/storage/index.js'
 import { env } from '@/shared/libs/env.js'
 
-// nest(默认后端)路径走 env(VITE_APP_BASE_API)：dev=/dev-api、test=/test-api、prod=/api
+// Go 为默认后端；Nest 路径保留 env(VITE_APP_BASE_API) 配置。
 // 其余 11 端为多后端对照：dev 走 vite 代理(见 vite.config.js)，prod 走 nginx 反代同名前缀(见 nginx.conf.example)
 // wsPath: dev 环境 vite 代理用的 WS 路径，prod 需 nginx 对应配置；未列 wsPath 的后端不支持 WebSocket
 // swaggerUrl: 统一走同源相对路径代理(Kotlin/C# swagger 在 vite 有去前缀代理条目)
 export const BACKEND_OPTIONS = [
-  { id: 'nest', label: 'NestJS', path: env.baseApi, color: '#e0234e', wsPath: '/ws', swaggerUrl: '/swagger-ui/index.html' },
   { id: 'go', label: 'Go', path: '/api-go', color: '#00ADD8', wsPath: '/ws-go' },
+  { id: 'nest', label: 'NestJS', path: env.baseApi, color: '#e0234e', wsPath: '/ws', swaggerUrl: '/swagger-ui/index.html' },
   { id: 'rust', label: 'Rust', path: '/api-rust', color: '#DEA584', wsPath: '/ws-rust' },
   { id: 'php', label: 'PHP', path: '/api-php', color: '#777BB4', swaggerUrl: '/api-php/swagger-ui' },
   { id: 'py', label: 'Python', path: '/api-py', color: '#3776AB', swaggerUrl: '/api-py/swagger-ui' },
@@ -27,7 +27,7 @@ export const BACKEND_OPTIONS = [
 
 // ========== admin 端 ==========
 
-export const backendId = ref(storage.get(SysKeys.backendChoice, 'nest'))
+export const backendId = ref(storage.get(SysKeys.backendChoice, 'go'))
 export const customUrl = ref(storage.get(SysKeys.backendCustomUrl, ''))
 
 export const setBackendId = (id) => {
@@ -59,7 +59,7 @@ const migrateClientKey = (clientDef, sharedDef, fallback) => {
   return inherited
 }
 
-export const clientBackendId = ref(migrateClientKey(SysKeys.clientBackendChoice, SysKeys.backendChoice, 'nest'))
+export const clientBackendId = ref(migrateClientKey(SysKeys.clientBackendChoice, SysKeys.backendChoice, 'go'))
 export const clientCustomUrl = ref(migrateClientKey(SysKeys.clientBackendCustomUrl, SysKeys.backendCustomUrl, ''))
 
 export const setClientBackendId = (id) => {

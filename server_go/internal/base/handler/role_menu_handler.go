@@ -11,7 +11,7 @@ import (
 	"server_go/internal/base/middleware"
 	basemodel "server_go/internal/base/model"
 	svc "server_go/internal/base/service"
-	"server_go/internal/biz/tenant"
+	"server_go/internal/base/tenant"
 	"server_go/pkg/response"
 	"server_go/pkg/types"
 )

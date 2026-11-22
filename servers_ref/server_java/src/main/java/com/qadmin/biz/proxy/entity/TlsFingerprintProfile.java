@@ -7,12 +7,12 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
-import com.qadmin.common.BaseEntity;
+import com.qadmin.common.TenantBaseEntity;
 
 // TLS 指纹配置实体（对齐 NestJS TlsFingerprintProfile，表 biz_tls_fingerprint_profile，物理删）
 // utls 深度指纹字段（*_raw uint16 数组）为 Go 专用，Java 不构造 utls ClientHello：只做数据透传管理，不参与握手
 @TableName(value = "biz_tls_fingerprint_profile", autoResultMap = true)
-public class TlsFingerprintProfile extends BaseEntity {
+public class TlsFingerprintProfile extends TenantBaseEntity {
 
   @TableId(value = "id", type = IdType.AUTO)
   private Integer id;

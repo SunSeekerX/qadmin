@@ -1,6 +1,10 @@
 package com.qadmin.common;
 
 import java.net.URI;
+import java.net.URLEncoder;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -24,7 +28,14 @@ public final class IpUtil {
   // JDK HttpClient 自包含实现，避免依赖未就绪的 HttpClientUtil（任务约定）
   private static final HttpClient HTTP = HttpClient.newBuilder()
       .connectTimeout(Duration.ofSeconds(3))
+      .followRedirects(HttpClient.Redirect.NEVER)
       .build();
+  // 与主端 ssrf_guard 的 IPv4 保留段保持一致。
+  private static final long[][] PRIVATE_IPV4 = {
+      {0x00000000L, 8}, {0x0a000000L, 8}, {0x64400000L, 10}, {0x7f000000L, 8}, {0xa9fe0000L, 16},
+      {0xac100000L, 12}, {0xc0000000L, 24}, {0xc0000200L, 24}, {0xc0a80000L, 16}, {0xc6120000L, 15},
+      {0xc6336400L, 24}, {0xcb007100L, 24}, {0xe0000000L, 4}, {0xf0000000L, 4},
+  };
   // 从 UA 字符串抽版本号：紧跟名称后的 数字串（如 "Chrome/120.0.0.0" → 120.0.0.0）
   private static final Pattern VER = Pattern.compile("[/ ]([0-9][0-9._]*)");
 
@@ -40,34 +51,63 @@ public final class IpUtil {
 
   // 内网 IP 判定（对齐 NestJS IsLAN，用于跳过外部地理位置查询）
   public static boolean isLan(String ip) {
-    if (ip == null || ip.isEmpty()) return false;
-    String low = ip.toLowerCase();
-    if (low.equals("localhost") || low.equals("::1")) return true;
-    String[] parts = ip.split("\\.");
-    if (parts.length != 4) return false;
+    if ("localhost".equalsIgnoreCase(ip)) return true;
+    InetAddress address = parseLiteral(ip);
+    return address != null && isLan(address);
+  }
+
+  // 先限制为 IP 字面量，再使用 JDK 解析，避免对无效 X-Forwarded-For 发起 DNS 查询。
+  private static InetAddress parseLiteral(String ip) {
+    if (ip == null || ip.isEmpty()) return null;
+    if (ip.indexOf(':') >= 0) {
+      if (!ip.matches("[0-9a-fA-F:.]+")) return null;
+    } else {
+      String[] parts = ip.split("\\.", -1);
+      if (parts.length != 4) return null;
+      for (String part : parts) {
+        if (!part.matches("0|[1-9][0-9]{0,2}") || Integer.parseInt(part) > 255) return null;
+      }
+    }
     try {
-      long a = 0;
-      a += (long) Integer.parseInt(parts[0]) << 24;
-      a += (long) Integer.parseInt(parts[1]) << 16;
-      a += (long) Integer.parseInt(parts[2]) << 8;
-      a += Integer.parseInt(parts[3]);
-      long high = (a >> 16) & 0xffff;
-      return (high >> 8) == 0x7f || (high >> 8) == 0xa || high == 0xc0a8 || (high >= 0xac10 && high <= 0xac1f);
-    } catch (NumberFormatException e) {
-      return false;
+      return InetAddress.getByName(ip);
+    } catch (UnknownHostException e) {
+      return null;
     }
   }
 
+  private static boolean isLan(InetAddress ip) {
+    byte[] bytes = ip.getAddress();
+    if (bytes.length == 4) {
+      long value = 0;
+      for (byte item : bytes) value = (value << 8) | Byte.toUnsignedInt(item);
+      for (long[] range : PRIVATE_IPV4) {
+        long mask = (0xffffffffL << (32 - (int) range[1])) & 0xffffffffL;
+        if ((value & mask) == range[0]) return true;
+      }
+      return false;
+    }
+    int first = Byte.toUnsignedInt(bytes[0]), second = Byte.toUnsignedInt(bytes[1]);
+    return ip.isAnyLocalAddress() || ip.isLoopbackAddress()
+        || (first & 0xfe) == 0xfc
+        || (first == 0xfe && ((second & 0xc0) == 0x80 || (second & 0xc0) == 0xc0))
+        || first == 0xff
+        || (first == 0x20 && second == 0x01 && Byte.toUnsignedInt(bytes[2]) == 0x0d && Byte.toUnsignedInt(bytes[3]) == 0xb8);
+  }
+
   // 通过 IP 获取地理位置（对齐 NestJS getLocation）：内网→"内网IP"，公网调 pconline GBK 解码取 省+市，异常→"未知"
-  public static String getLocation(String ip) {
-    if (isLan(ip)) return "内网IP";
+  public static String getLocation(String ip, boolean enabled) {
+    InetAddress address = parseLiteral(ip);
+    if (address == null) return "未知";
+    if (isLan(address)) return "内网IP";
+    if (!enabled) return "未知";
     try {
       HttpRequest request = HttpRequest.newBuilder()
-          .uri(URI.create("http://whois.pconline.com.cn/ipJson.jsp?ip=" + ip + "&json=true"))
+          .uri(URI.create("https://whois.pconline.com.cn/ipJson.jsp?ip=" + URLEncoder.encode(ip, StandardCharsets.UTF_8) + "&json=true"))
           .timeout(Duration.ofSeconds(3))
           .GET()
           .build();
       HttpResponse<byte[]> resp = HTTP.send(request, HttpResponse.BodyHandlers.ofByteArray());
+      if (resp.statusCode() < 200 || resp.statusCode() >= 300) return "未知";
       String body = new String(resp.body(), GBK);
       JsonNode node = MAPPER.readTree(body);
       String pro = node.path("pro").asText("");

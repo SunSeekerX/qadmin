@@ -43,8 +43,9 @@ public func configure(_ app: Application) throws {
     // ===== 中间件管线 =====
     app.middleware = .init()  // 清掉默认 ErrorMiddleware，用自定义信封
     app.middleware.use(EnvelopeErrorMiddleware())
+    app.middleware.use(FrontendPerformanceCors())
     // API 访问日志：挂在信封中间件之后，能捕获 handler 抛出的 BizError 推导 code/msg（fire-and-forget 落库）
-    app.middleware.use(ApiAccessLogMiddleware())
+    if !env.frontendFixtureEnabled { app.middleware.use(ApiAccessLogMiddleware()) }
     // CORS：dev 反射任意 Origin，非 dev 用 CORS_ORIGINS 白名单
     let corsConfig = CORSMiddleware.Configuration(
         allowedOrigin: env.isDev ? .all : .any(env.corsOrigins),
@@ -63,6 +64,13 @@ public func configure(_ app: Application) throws {
     ContentConfiguration.global.use(encoder: encoder, for: .json)
     ContentConfiguration.global.use(decoder: decoder, for: .json)
 
+    if env.frontendFixtureEnabled {
+        if env.frontendFixtureBackground { app.lifecycle.use(FrontendPerformanceLifecycle()) }
+        app.lifecycle.use(MySQLPoolShutdown())
+        try routes(app)
+        return
+    }
+
     // ===== Worker 注册（跨语言协同契约） =====
     let registry = WorkerRegistry(app: app)
     app.workerRegistry = registry
@@ -70,6 +78,7 @@ public func configure(_ app: Application) throws {
 
     // ===== Cron 调度（后台 Task 每 60s tick，分钟桶锁跨后端恰好执行一次） =====
     app.lifecycle.use(JobSchedulerLifecycle())
+    app.lifecycle.use(FrontendPerformanceLifecycle())
 
     // ===== 资源趋势采集 cron（表大小 6h / Redis 内存 1h，分钟桶抢锁去重） =====
     app.lifecycle.use(ResourceCronLifecycle())
@@ -120,7 +129,7 @@ private func getLocalIp() -> String {
         let sa = addr.pointee
         guard sa.sa_family == UInt8(AF_INET) else { continue }
         var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-        getnameinfo(addr, socklen_t(sa.sa_len), &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST)
+        getnameinfo(addr, socklen_t(MemoryLayout<sockaddr_in>.size), &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST)
         let ip = String(cString: hostname)
         if ip != "127.0.0.1" && !ip.hasPrefix("169.254") { return ip }
     }

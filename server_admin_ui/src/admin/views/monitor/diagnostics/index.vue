@@ -38,7 +38,7 @@
     <el-card shadow="never" class="mb-4">
       <template #header>
         <div class="flex items-center gap-2 flex-wrap">
-          <span>CPU 采样（V8 profiler，函数级热点）</span>
+          <span>CPU 采样（函数级热点）</span>
           <el-select v-model="profileWorker" class="!field-w-40" placeholder="目标 Worker" clearable @focus="loadWorkers">
             <el-option label="当前进程" value="" />
             <el-option label="全部 Worker" value="all" />
@@ -48,7 +48,7 @@
             <el-option v-for="s in [5, 10, 30, 60]" :key="s" :label="`${s} 秒`" :value="s" />
           </el-select>
           <el-button type="primary" @click="runProfile(false)" :loading="profileLoading" :disabled="!supportsCpuProfile">开始采样</el-button>
-          <el-button @click="runProfile(true)" :loading="profileLoading" :disabled="!supportsCpuProfile">采样并下载 .cpuprofile</el-button>
+          <el-button @click="runProfile(true)" :loading="profileLoading" :disabled="!supportsCpuProfile">采样并下载原始文件</el-button>
         </div>
       </template>
       <div v-if="profileLoading" class="text-sm text-gray-500 mb-2">采样中，将阻塞 {{ profileSeconds }} 秒后返回...</div>
@@ -56,24 +56,24 @@
         <div v-for="(pr, idx) in profileResults" :key="idx" :class="idx > 0 ? 'mt-4 pt-4 border-t' : ''">
           <div class="text-sm text-gray-500 mb-2">
             <template v-if="pr.error"><span class="text-red-500">{{ pr.workerId || 'unknown' }}: {{ pr.error }}</span></template>
-            <template v-else>worker: {{ pr.workerId }} · 样本 {{ pr.totalSamples }} · GC {{ pr.special?.gcPct }}% · 空闲 {{ pr.special?.idlePct }}%</template>
+            <template v-else>worker: {{ pr.workerId }} · 样本 {{ pr.totalSamples }} · GC {{ pr.special?.gcPct ?? '—' }}%<span v-if="pr.special?.idlePct != null"> · 空闲 {{ pr.special.idlePct }}%</span><span v-if="pr.cpuMs != null"> · 累计 CPU {{ pr.cpuMs.toFixed(1) }}ms</span></template>
           </div>
-          <el-table v-if="pr.hot" :data="pr.hot" border max-height="500" class="max-w-[832px]">
-            <el-table-column label="自身占比" width="160" align="left">
+          <VirtualTable v-if="pr.hot" :data="pr.hot" border max-height="min(500px, 50dvh)">
+            <VirtualTableColumn label="自身占比" width="160" align="left">
               <template #default="{ row }">
                 <el-progress :percentage="Math.min(100, row.pct)" :stroke-width="14" :format="() => row.pct + '%'" :status="row.pct > 30 ? 'exception' : row.pct > 10 ? 'warning' : ''" />
               </template>
-            </el-table-column>
-            <el-table-column label="耗时(ms)" width="100" align="right" prop="ms"  show-overflow-tooltip/>
-            <el-table-column label="函数" min-width="220" prop="fn" show-overflow-tooltip>
+            </VirtualTableColumn>
+            <VirtualTableColumn label="耗时(ms)" width="100" align="right" prop="ms"  show-overflow-tooltip/>
+            <VirtualTableColumn label="函数" min-width="220" prop="fn" show-overflow-tooltip>
               <template #default="{ row }"><span class="font-mono text-sm">{{ row.fn }}</span></template>
-            </el-table-column>
-            <el-table-column label="位置" min-width="320" show-overflow-tooltip>
+            </VirtualTableColumn>
+            <VirtualTableColumn label="位置" min-width="320" show-overflow-tooltip>
               <template #default="{ row }">
                 <span class="font-mono text-sm cursor-pointer" @click="copyText(row.loc)">{{ row.loc }}</span>
               </template>
-            </el-table-column>
-          </el-table>
+            </VirtualTableColumn>
+          </VirtualTable>
         </div>
       </template>
       <el-empty v-else-if="!profileLoading" description="选择目标 Worker 后开始采样" :image-size="60" />
@@ -118,10 +118,13 @@
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import * as httpApis from '@/admin/libs/http_api.js'
 import { backendId, customUrl, getBaseApi } from '@/shared/libs/backend_config.js'
 import { hasRole } from '@/admin/libs/permission.js'
 import { copyToClipboard as copyToClipboardShared } from '@/admin/libs/modal.js'
+import { createProfileDownload } from './profile_download.js'
 
 // 复制到剪贴板（qadmin libs 无封装，内联实现）
 // [人工决策-2026-08-05 10:52:31] 复制收口到 admin/libs/modal.js 的 copyToClipboard(底层 shared/libs/clipboard.js):
@@ -129,24 +132,23 @@ import { copyToClipboard as copyToClipboardShared } from '@/admin/libs/modal.js'
 const copyText = (text) => copyToClipboardShared(text, { silent: true })
 
 // 支持矩阵：8 个内置后端均已实现 diag 路由（index/realtime/report/workers/diag-key）
-// cpu-profile：原生 profiler 完整支持 = NestJS(v8)/Python(cProfile)/Java·Kotlin(JFR)/C#(EventPipe)；
-//   go/rust/php 该端点存在但为占位/结构化降级（不报错，返回空 hot），归入 limited 提示
+// Go 返回函数热点及原生 pprof；其他后端保留各自的原始格式。
 // 自定义后端(customUrl)backendId 未知 → 按钮放开供手动尝试；自动请求另由 onMounted 的 isCustomBackend 守卫拦住
 const ALL_BUILTIN = ['nest', 'go', 'rust', 'php', 'py', 'java', 'kotlin', 'cs']
-const FULL_CPU_PROFILE = ['nest', 'py', 'java', 'kotlin', 'cs']
+const FULL_CPU_PROFILE = ['go', 'nest', 'py', 'java', 'kotlin', 'cs']
 const supportsRealtime = computed(() => !!customUrl.value || ALL_BUILTIN.includes(backendId.value))
 const supportsCpuProfile = computed(() => !!customUrl.value || ALL_BUILTIN.includes(backendId.value))
 const supportsDiagKey = computed(() => !!customUrl.value || ALL_BUILTIN.includes(backendId.value))
 const supportsDiagPrompt = computed(() => !!customUrl.value || ALL_BUILTIN.includes(backendId.value))
 const knownUnsupported = computed(() => !customUrl.value && !ALL_BUILTIN.includes(backendId.value))
-// limited：diag 全可用，但 cpu-profile 为占位/降级（go/rust/php），提示用户改用 report/realtime
+// limited：Rust/PHP 的 CPU 采样仍为降级形态。
 const limitedSupport = computed(() => !customUrl.value && ALL_BUILTIN.includes(backendId.value) && !FULL_CPU_PROFILE.includes(backendId.value))
 // 未知后端：customUrl 覆盖 baseURL 但不改 backendId，可能是 nest 也可能不是 → 不自动请求(避免挂载 404)，但按钮可点供手动尝试
 const isCustomBackend = computed(() => !!customUrl.value)
 const backendHintText = computed(() => knownUnsupported.value
   ? '此功能仅内置后端提供，当前后端无此接口，操作已禁用。'
   : limitedSupport.value
-    ? '当前后端已支持公开诊断 index/realtime/report 与诊断 Key；CPU 采样为占位/降级（不报错但无函数级热点），完整函数级采样见 NestJS/Python/Java/Kotlin/C#。'
+    ? '当前后端支持诊断与 Key 管理；CPU 采样为降级形态，完整热点采样可切换 Go/NestJS/Python/Java/Kotlin/C#。'
     : '当前为自定义后端地址，若非受支持后端则诊断接口不可用。已停止自动请求；如确为受支持后端，可手动点各按钮。')
 // diag key 管理后端锁超管(留意点2)，前端同步：非超管不拉取、不展示 Key 管理卡片
 const isAdmin = computed(() => hasRole('admin'))
@@ -215,10 +217,10 @@ const runProfile = async (withRaw) => {
   if (withRaw) {
     for (const r of profileResults.value) {
       if (!r.raw) continue
-      const blob = new Blob([JSON.stringify(r.raw)], { type: 'application/json' })
+      const { blob, extension } = createProfileDownload(r)
       const a = document.createElement('a')
       a.href = URL.createObjectURL(blob)
-      a.download = `${r.workerId}_${Date.now()}.cpuprofile`
+      a.download = `${r.workerId}_${Date.now()}.${extension}`
       a.click()
       URL.revokeObjectURL(a.href)
     }

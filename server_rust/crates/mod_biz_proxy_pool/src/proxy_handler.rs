@@ -19,6 +19,7 @@ use qadmin_core::error::{AppError, AppResult};
 use qadmin_core::redis_keys;
 use qadmin_core::response::{ApiResponse, PageData};
 use qadmin_infra::app_state::AppState;
+use qadmin_mod_base_tenant::tenant_context;
 
 use crate::entities::biz_proxy;
 use crate::proxy_dto::*;
@@ -140,7 +141,7 @@ pub async fn delete_many(
 pub async fn health_check_all(
   Extension(proxy_pool): Extension<Arc<ProxyPoolState>>,
 ) -> AppResult<ApiResponse<serde_json::Value>> {
-  let started = proxy_pool.try_check_all_proxies().await;
+  let started = proxy_pool.try_check_all_proxies(false).await;
   Ok(ApiResponse::success(serde_json::json!({
     "started": started,
     "message": if started { "健康检查完成" } else { "已有健康检查在进行中" },
@@ -332,7 +333,7 @@ pub async fn route_stats(
   Extension(proxy_pool): Extension<Arc<ProxyPoolState>>,
 ) -> AppResult<ApiResponse<serde_json::Value>> {
   let runtime = proxy_pool.runtime.read().await;
-  let mut stats = runtime.get_route_stats();
+  let mut stats = runtime.get_route_stats(tenant_context::tenant_filter_id());
   let version = proxy_pool.local_version.load(Ordering::Relaxed);
   if let Some(obj) = stats.as_object_mut() {
     obj.insert("workerId".into(), serde_json::json!(*SHARD_ID));
@@ -347,7 +348,7 @@ pub async fn context_stats(
   Extension(proxy_pool): Extension<Arc<ProxyPoolState>>,
 ) -> AppResult<ApiResponse<serde_json::Value>> {
   let mut runtime = proxy_pool.runtime.write().await;
-  let contexts = runtime.get_context_stats(id);
+  let contexts = runtime.get_context_stats(id, tenant_context::tenant_filter_id());
   Ok(ApiResponse::success(serde_json::json!({
     "workerId": *SHARD_ID,
     "stats": contexts,

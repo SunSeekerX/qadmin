@@ -42,8 +42,8 @@ async def init(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/proxy/route-stats", dependencies=[Depends(get_current_user)])
-async def route_stats():
-    return ok_data(await proxy_service.get_route_stats())
+async def route_stats(db: AsyncSession = Depends(get_db)):
+    return ok_data(await proxy_service.get_route_stats(db))
 
 
 @router.get("/proxy/list", dependencies=[Depends(get_current_user)])
@@ -246,8 +246,8 @@ async def get_by_id(id: int, db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/proxy/{id}/context-stats", dependencies=[Depends(get_current_user)])
-async def get_context_stats(id: int):
-    return ok_data(await proxy_service.get_proxy_context_stats(id))
+async def get_context_stats(id: int, db: AsyncSession = Depends(get_db)):
+    return ok_data(await proxy_service.get_proxy_context_stats(db, id))
 
 
 @router.post("/proxy", dependencies=[Depends(require_perm("biz:proxy:add"))])
@@ -292,13 +292,13 @@ async def quality_check(id: int, db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/proxy/{id}/health-history", dependencies=[Depends(get_current_user)])
-async def get_health_history(id: int):
-    return ok_data(await proxy_health.get_health_history(id))
+async def get_health_history(id: int, db: AsyncSession = Depends(get_db)):
+    return ok_data(await proxy_health.get_health_history(db, id))
 
 
 @router.delete("/proxy/{id}/health-history", dependencies=[Depends(require_perm("biz:proxy:remove"))])
-async def clear_health_history(id: int):
-    await proxy_health.clear_health_history(id)
+async def clear_health_history(id: int, db: AsyncSession = Depends(get_db)):
+    await proxy_health.clear_health_history(db, id)
     return ok_data({"message": "已清除"})
 
 

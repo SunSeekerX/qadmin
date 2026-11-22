@@ -5,6 +5,11 @@ import { AjaxResult } from './types'
 import { ApiException } from './types'
 import { ClickHouseUnavailableException } from './types'
 
+type ApiErrorFilterSink = (input: { request: any; response: any; statusCode: number; businessCode: number; error: unknown }) => void
+let apiErrorFilterSink: ApiErrorFilterSink | null = null
+export const setApiErrorFilterSink = (sink: ApiErrorFilterSink | null): void => { apiErrorFilterSink = sink }
+
+
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private static readonly logger = new Logger('ExceptionFilter')
@@ -13,6 +18,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const ctx = host.switchToHttp()
     const response = ctx.getResponse()
     const { status, result } = this.errorResult(exception)
+    try { apiErrorFilterSink?.({request:ctx.getRequest(),response,statusCode:status,businessCode:result.code,error:exception}) } catch(error) { console.error(error) }
+    if (response.headersSent) return
     if (status >= 500) {
       AllExceptionsFilter.logger.error(exception instanceof Error ? `${status} ${result.msg}\n${exception.stack || exception.message}` : `${status} ${result.msg}`)
     }
@@ -25,7 +32,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return { status: 503, result: AjaxResult.error(exception.message, 503) }
     }
 
-    const status = exception instanceof HttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR
+    const parserStatus = Number((exception as any)?.status)
+    const status = exception instanceof HttpException ? exception.getStatus() : parserStatus >= 400 && parserStatus < 500 ? parserStatus : HttpStatus.INTERNAL_SERVER_ERROR
 
     const code = exception instanceof ApiException ? (exception as ApiException).getErrCode() : status
     const errCode = exception instanceof ApiException ? (exception as ApiException).getBizCode() : undefined

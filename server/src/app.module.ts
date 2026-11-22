@@ -15,6 +15,7 @@ import { NavModule } from './modules_biz/nav/nav.module'
 import { IsayModule } from './modules_biz/isay/isay.module'
 import { ProxyPoolModule } from './modules_biz/proxy_pool/proxy_pool.module'
 import { JobService } from './modules/monitor/mon_job.service'
+import { WebsocketModule } from './modules/infra/websocket.module'
 
 /* 将 provider的类名作为别名，方便定时器调用 */
 const providers = [JobService]
@@ -42,6 +43,7 @@ const aliasProviders = createAliasProviders()
     NavModule,
     IsayModule,
     ProxyPoolModule,
+    WebsocketModule,
   ],
   controllers: [AppController],
   providers: [...aliasProviders],

@@ -13,8 +13,10 @@ import { SocksClient, SocksClientOptions } from 'socks'
 import { HttpsProxyAgent } from 'https-proxy-agent'
 import { SocksProxyAgent } from 'socks-proxy-agent'
 
-import { createSocksTlsAgent, connectSocksThroughTls } from 'src/modules_biz_shared/proxy_pool'
+import { createSocksTlsAgent, connectSocksThroughTls } from './shared'
 import { attachRedisConnLog } from 'src/common/redis_conn_log'
+import * as tenantContext from 'src/common/tenant_context'
+import { bizError } from 'src/common/i18n/error_code'
 import { ProxyPool } from './proxy.entities'
 import { ProxyStressKeys, ProxyStressKeyTTL, ProxyStressKeyLimits } from './proxy_redis_keys'
 
@@ -504,24 +506,29 @@ export class ProxyStressService implements OnModuleDestroy {
   }
 
   async listTasks(): Promise<{ taskId: string; status: string; createdAt: number; proxyId: number; mode: string }[]> {
-    const prefix = STRESS_TASK_KEY('')
+    const tenantId = tenantContext.getRequiredTenantId()
+    const indexKey = ProxyStressKeys.tenantTasks(tenantId)
+    const taskIds = await this.redis.smembers(indexKey)
     const tasks: { taskId: string; status: string; createdAt: number; proxyId: number; mode: string }[] = []
-    let cursor = '0'
-    do {
-      const [next, keys] = await this.redis.scan(cursor, 'MATCH', `${prefix}*`, 'COUNT', 100)
-      cursor = next
-      for (const key of keys) {
-        const data = await this.redis.hgetall(key)
-        if (data.status !== 'running') continue
+    if (!taskIds.length) return tasks
+    const pipeline = this.redis.pipeline()
+    for (const taskId of taskIds) pipeline.hgetall(STRESS_TASK_KEY(taskId))
+    const rows = await pipeline.exec()
+    for (let i = 0; i < taskIds.length; i++) {
+        if (rows[i][0]) throw rows[i][0]
+        const data = rows[i][1] as Record<string, string>
+        if (data.status !== 'running' || Number(data.tenantId ?? 0) !== tenantId) {
+          await this.redis.srem(indexKey, taskIds[i])
+          continue
+        }
         tasks.push({
-          taskId: key.slice(prefix.length),
+          taskId: taskIds[i],
           status: data.status,
           createdAt: Number(data.createdAt) || 0,
           proxyId: Number(data.proxyId) || 0,
           mode: data.mode || '',
         })
-      }
-    } while (cursor !== '0')
+    }
     tasks.sort((a, b) => b.createdAt - a.createdAt)
     return tasks
   }
@@ -530,6 +537,10 @@ export class ProxyStressService implements OnModuleDestroy {
 
   async startTask(req: StressTestRequest): Promise<{ taskId: string; ticket: string }> {
     this.validateAndClamp(req)
+    const tenantId = tenantContext.getRequiredTenantId()
+    const where = tenantContext.isEnabled() ? { id: req.proxyId, tenantId } : { id: req.proxyId }
+    if (!(await this.proxyRepo.countBy(where))) throw bizError('NOT_FOUND')
+    const indexKey = ProxyStressKeys.tenantTasks(tenantId)
 
     // Redis 原子检查并发限制
     const activeCount = await this.redis.incr(STRESS_ACTIVE_COUNT)
@@ -546,13 +557,16 @@ export class ProxyStressService implements OnModuleDestroy {
     // 运行期间定时续租 Redis key TTL
     const renewTimer = setInterval(() => {
       this.redis.expire(STRESS_TASK_KEY(taskId), STRESS_TASK_TTL).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
+      this.redis.expire(indexKey, STRESS_TASK_TTL).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
       this.redis.expire(STRESS_ACTIVE_COUNT, ACTIVE_COUNT_TTL).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }, RENEW_INTERVAL_MS)
 
     this.localTasks.set(taskId, { abort, renewTimer, shutdownStopped: false })
 
-    await this.redis.hset(STRESS_TASK_KEY(taskId), { status: 'running', ticket, createdAt: String(Date.now()), proxyId: String(req.proxyId), mode: req.mode })
+    await this.redis.hset(STRESS_TASK_KEY(taskId), { status: 'running', ticket, tenantId: String(tenantId), createdAt: String(Date.now()), proxyId: String(req.proxyId), mode: req.mode })
     await this.redis.expire(STRESS_TASK_KEY(taskId), STRESS_TASK_TTL)
+    await this.redis.sadd(indexKey, taskId)
+    await this.redis.expire(indexKey, STRESS_TASK_TTL)
 
     const onProgress: ProgressCallback = (snap) => {
       this.redis.publish(STRESS_PROGRESS_CH(taskId), JSON.stringify(snap)).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
@@ -563,12 +577,13 @@ export class ProxyStressService implements OnModuleDestroy {
       this.localTasks.delete(taskId)
     }
 
-    this.runStressTest(req, abort.signal, onProgress).then(async (result) => {
+    this.runStressTest(req, abort.signal, onProgress, tenantId).then(async (result) => {
       if (this.localTasks.get(taskId)?.shutdownStopped) { cleanup(); return }
       const status = abort.signal.aborted ? 'stopped' : 'done'
       await this.redis.hset(STRESS_TASK_KEY(taskId), { status, result: JSON.stringify(result) })
       await this.redis.expire(STRESS_TASK_KEY(taskId), STRESS_TASK_TTL)
       await this.redis.publish(STRESS_PROGRESS_CH(taskId), JSON.stringify({ type: status, data: result }))
+      await this.redis.srem(indexKey, taskId)
       cleanup()
       await this.redis.decr(STRESS_ACTIVE_COUNT).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }).catch(async (err) => {
@@ -577,6 +592,7 @@ export class ProxyStressService implements OnModuleDestroy {
       await this.redis.hset(STRESS_TASK_KEY(taskId), { status: 'error', error: err.message })
       await this.redis.expire(STRESS_TASK_KEY(taskId), STRESS_TASK_TTL)
       await this.redis.publish(STRESS_PROGRESS_CH(taskId), JSON.stringify({ type: 'error', data: { error: err.message } }))
+      await this.redis.srem(indexKey, taskId)
       cleanup()
       await this.redis.decr(STRESS_ACTIVE_COUNT).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     })
@@ -585,6 +601,8 @@ export class ProxyStressService implements OnModuleDestroy {
   }
 
   async stopTask(taskId: string): Promise<string | null> {
+    const task = await this.redis.hgetall(STRESS_TASK_KEY(taskId))
+    if (!task.status || Number(task.tenantId ?? 0) !== tenantContext.getRequiredTenantId()) throw bizError('NOT_FOUND')
     // 本 worker 直接 abort
     const local = this.localTasks.get(taskId)
     if (local) {
@@ -592,8 +610,7 @@ export class ProxyStressService implements OnModuleDestroy {
       return null
     }
     // 查 Redis，幂等语义：已经不在跑就视为成功
-    const status = await this.redis.hget(STRESS_TASK_KEY(taskId), 'status')
-    if (!status || status !== 'running') return null
+    if (task.status !== 'running') return null
     // 通过 pub/sub 通知运行该任务的 worker 停止
     await this.redis.publish(STRESS_STOP_CH(taskId), 'stop')
     return null
@@ -717,8 +734,8 @@ export class ProxyStressService implements OnModuleDestroy {
 
   // ========== 核心压测逻辑 ==========
 
-  private async runStressTest(req: StressTestRequest, signal: AbortSignal, onProgress: ProgressCallback): Promise<StressTestResult> {
-    const proxy = await this.proxyRepo.findOneBy({ id: req.proxyId })
+  private async runStressTest(req: StressTestRequest, signal: AbortSignal, onProgress: ProgressCallback, tenantId: number): Promise<StressTestResult> {
+    const proxy = await this.proxyRepo.findOneBy(tenantContext.isEnabled() ? { id: req.proxyId, tenantId } : { id: req.proxyId })
     if (!proxy) throw new Error(`代理 ${req.proxyId} 不存在`)
 
     this.logger.log(`开始压测: 代理=${proxy.name} mode=${req.mode} concurrency=${req.concurrency} target=${req.targetUrl}`)

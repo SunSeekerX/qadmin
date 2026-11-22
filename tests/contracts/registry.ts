@@ -12,28 +12,30 @@ import post from './base/post.contract'
 import notice from './base/notice.contract'
 import monitor from './base/monitor.contract'
 
-import i18n from './biz/i18n.contract'
-import apiLog from './biz/api_log.contract'
-import sensitiveWord from './biz/sensitive_word.contract'
-import notify from './biz/notify.contract'
+import i18n from './base/i18n.contract'
+import apiLog from './base/api_log.contract'
+import apiObservability from './base/api_observability.contract'
+import sensitiveWord from './base/sensitive_word.contract'
+import notify from './base/notify.contract'
+import external from './base/external.contract'
+import monitorExtended from './base/monitor_extended.contract'
+import tenant from './base/tenant.contract'
+import systemExtended from './base/system_extended.contract'
+import loginBoundary from './base/login_boundary.contract'
+
 import nav from './biz/nav.contract'
-import external from './biz/external.contract'
-import monitorExtended from './biz/monitor_extended.contract'
 import isay from './biz/isay.contract'
-import tenant from './biz/tenant.contract'
-import systemExtended from './biz/system_extended.contract'
 import proxyPool from './biz/proxy_pool.contract'
-import loginBoundary from './biz/login_boundary.contract'
 import navBoundary from './biz/nav_boundary.contract'
 import robustness from './biz/robustness.contract'
 import protocolBoundary from './biz/protocol_boundary.contract'
 import authBoundary from './biz/auth_boundary.contract'
 
-// 基座模块契约（system/login/monitor 同构基座）
-export const BASE_CONTRACTS = [app, auth, user, role, dept, menu, dict, config, post, notice, monitor]
+// 基座模块契约（system/login/monitor/infra 同构基座）
+export const BASE_CONTRACTS = [app, auth, user, role, dept, menu, dict, config, post, notice, monitor, i18n, apiLog, apiObservability, sensitiveWord, notify, external, monitorExtended, tenant, systemExtended, loginBoundary]
 
-// 业务模块契约（本地无外部依赖：需外部端点的用本地替身或只测配置层）
-export const BIZ_CONTRACTS = [i18n, apiLog, sensitiveWord, notify, nav, external, monitorExtended, isay, tenant, systemExtended, proxyPool, loginBoundary, navBoundary, robustness, protocolBoundary, authBoundary]
+// 业务示例及跨基础/业务边界契约；需外部端点的用本地替身或只测配置层。
+export const BIZ_CONTRACTS = [nav, isay, proxyPool, navBoundary, robustness, protocolBoundary, authBoundary]
 
 // 全量契约：跨后端对比对所有只读端点逐个比，故吃全集（compare 内部自筛只读 success 端点）
 export const ALL_CONTRACTS = [...BASE_CONTRACTS, ...BIZ_CONTRACTS]

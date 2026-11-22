@@ -16,7 +16,11 @@ dotenv.config({ path: envFile })
 import { env, formatBizTime } from 'src/common/env'
 import { CustomLogger } from 'src/common/custom_logger'
 import { getLocalIpAddresses } from 'src/common/utils'
+import * as express from 'express'
+import { ApiAccessService } from 'src/modules/monitor/api_observability/api_access.service'
 import { requestTraceMiddleware } from 'src/common/request_trace'
+import { FrontendObservabilityService } from 'src/modules/monitor/frontend_observability.service'
+import { frontendTelemetryBodyParser, frontendTelemetryCors } from 'src/modules/monitor/frontend_observability.controller'
 import { AppModule } from './app.module'
 
 const resolveLogLevels = (level: string): LogLevel[] => {
@@ -42,7 +46,7 @@ async function bootstrap() {
 
   // CORS：dev 反射任意 Origin 便于本地联调；非 dev 仅放行 CORS_ORIGINS 显式配置的 Origin
   // （未配置则不放行任何跨域 Origin，避免反射任意 Origin + 凭据的不安全默认）
-  const corsOptions = env.isDev ? true : { origin: env.corsOrigins, credentials: true }
+  const corsOptions = { ...(env.isDev ? {} : { origin: env.corsOrigins, credentials: true }), exposedHeaders: ['X-Request-Id', 'Server-Timing'] }
 
   // 日志级别阈值：debug => debug/log/warn/error/fatal；warn => warn/error/fatal
   const logLevels: LogLevel[] = resolveLogLevels(env.logLevel)
@@ -50,16 +54,27 @@ async function bootstrap() {
 
   // 应用程序实例
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    cors: corsOptions,
+    bodyParser: false,
     logger: new CustomLogger('App', { logLevels }),
   })
 
   // 启用优雅关闭钩子（NestJS 会自动监听 SIGINT/SIGTERM 并触发生命周期钩子）
   app.enableShutdownHooks()
-
-  // 请求 trace 必须挂在所有中间件最前：它要覆盖 404、守卫拒绝、下面那个 415 Content-Encoding 快拒——
-  // 那几类恰是报障高发区，挂到拦截器里（只在匹配到 handler 后才跑）就正好漏掉它们
+  app.set('trust proxy', env.trustedProxyRanges)
+  // Include collector CORS rejections in the existing request trace/access log.
   app.use(requestTraceMiddleware)
+  app.use(app.get(ApiAccessService).middleware())
+  app.use(frontendTelemetryCors(app.get(FrontendObservabilityService), globalPrefix))
+  app.enableCors((request, callback) => {
+    const pathname = String(request.url).split('?')[0]
+    const telemetry = ['POST', 'OPTIONS'].includes(request.method) && [globalPrefix, '/api', '/api-go', '/api-nest'].some(prefix => pathname === '/' + String(prefix).replace(/^\/+|\/+$/g, '') + '/monitor/frontend/events')
+    callback(null, telemetry ? { origin: false } : corsOptions)
+  })
+
+  app.use('/' + String(globalPrefix).replace(/^\/+|\/+$/g, '') + '/monitor/frontend/events', frontendTelemetryBodyParser)
+  app.use('/' + String(globalPrefix).replace(/^\/+|\/+$/g, '') + '/monitor/errors/client-events', express.json({ limit: '512kb' }))
+  app.use(express.json({ limit: '50mb' }))
+  app.use(express.urlencoded({ limit: '50mb', extended: true }))
 
   // 全局请求追踪（诊断用，REQUEST_TRACE=true 启用）
   if (env.requestTrace) {
@@ -195,16 +210,16 @@ async function bootstrap() {
   server.keepAliveTimeout = 75_000
   server.headersTimeout = 80_000
 
-  // 原生 WebSocket（可选）：装 ws + 取消 app.module 中 WebsocketModule 注释 + 设 WEBSOCKET_ENABLE=true
+  // 原生 WebSocket（可选）：装 ws + 设 WEBSOCKET_ENABLE=true
   // 动态 import：未启用时不加载 ws，避免成为硬依赖
   if (env.websocketEnable) {
     try {
       const { WebsocketService } = await import('./modules/infra/websocket.service')
-      app.get(WebsocketService).init(app.getHttpServer())
+      await app.get(WebsocketService).init(app.getHttpServer())
       bootstrapLogger.log('[WebSocket] 原生 ws 已挂载于 /ws')
     } catch (e) {
       const detail = e instanceof Error ? (e.stack || e.message) : String(e)
-      bootstrapLogger.error(`[WebSocket] 启用失败（确认已装 ws 且已取消 WebsocketModule 注释）\n${detail}`)
+      bootstrapLogger.error(`[WebSocket] 启用失败（确认已装 ws）\n${detail}`)
     }
   }
 }

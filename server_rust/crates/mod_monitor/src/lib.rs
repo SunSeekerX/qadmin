@@ -1,6 +1,7 @@
 pub mod entities;
 
 pub mod monitor_dto;
+pub mod go_memory;
 
 pub mod mon_log_handler;
 pub mod mon_log_service;
@@ -21,6 +22,7 @@ pub mod mon_cache_service;
 
 pub mod mon_database_handler;
 pub mod mon_database_service;
+pub mod mysql_schema_diff;
 
 pub mod mon_worker_handler;
 pub mod mon_worker_service;
@@ -38,6 +40,16 @@ use qadmin_core::auth::{BusinessType, Logical, RouteMetadata, log_op, log_op_no_
 use qadmin_infra::app_state::AppState;
 
 pub fn routes(state: AppState) -> Router {
+  let go_memory_read = Router::new()
+    .route("/monitor/go_memory/config", get(go_memory::get_config))
+    .route_layer(Extension(RouteMetadata { required_roles: Some(roles(&["admin"], Logical::Or)), ..Default::default() }));
+  let go_memory_write = Router::new()
+    .route("/monitor/go_memory/config", put(go_memory::save_config))
+    .route_layer(Extension(RouteMetadata {
+      required_roles: Some(roles(&["admin"], Logical::Or)),
+      log_option: Some(log_op("Go 内存软上限", BusinessType::Update)),
+      ..Default::default()
+    }));
   // 操作日志
   let oper_log_query = Router::new()
     .route("/monitor/operlog/list", get(mon_log_handler::oper_list))
@@ -222,6 +234,7 @@ pub fn routes(state: AppState) -> Router {
 
   // 数据库浏览
   let database_query = Router::new()
+    .route("/monitor/database/schema-diff", get(mon_database_handler::schema_diff))
     .route(
       "/monitor/database/tables",
       get(mon_database_handler::tables),
@@ -377,6 +390,8 @@ pub fn routes(state: AppState) -> Router {
     .merge(diagnostics_routes)
     .merge(worker_routes)
     .merge(resource_routes)
+    .merge(go_memory_read)
+    .merge(go_memory_write)
     .with_state(state)
 }
 
@@ -388,3 +403,6 @@ pub fn public_routes(state: AppState) -> Router {
     .route_layer(Extension(public()))
     .with_state(state)
 }
+
+pub mod api_observability;
+pub mod frontend_observability;

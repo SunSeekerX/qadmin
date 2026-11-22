@@ -16,7 +16,7 @@ struct ProxyPoolController: RouteCollection {
         pub.get("stress-test", "stream", ":taskId", use: stressTestStream)
 
         // ===== 受保护端点（登录） =====
-        let p = pub.grouped(JWTGuard(jwt: jwt))
+        let p = pub.grouped(JWTGuard(jwt: jwt)).grouped(ProxyTenantMiddleware())
         let add = { p.grouped(RequiresPermissions(["biz:proxy:add"])) }
         let edit = { p.grouped(RequiresPermissions(["biz:proxy:edit"])) }
         let remove = { p.grouped(RequiresPermissions(["biz:proxy:remove"])) }
@@ -227,11 +227,13 @@ struct ProxyPoolController: RouteCollection {
 
     func getHealthHistory(_ req: Request) async throws -> DataResponse<[AnyCodable]> {
         guard let id = req.parameters.get("id", as: Int.self) else { throw apiError("参数错误") }
+        _ = try await ProxyPoolService.findById(req.sql, id: id)
         return DataResponse(try await ProxyHealthService.getHealthHistory(req.redis, proxyId: id))
     }
 
     func clearHealthHistory(_ req: Request) async throws -> DataResponse<AnyCodable> {
         guard let id = req.parameters.get("id", as: Int.self) else { throw apiError("参数错误") }
+        _ = try await ProxyPoolService.findById(req.sql, id: id)
         try await ProxyHealthService.clearHealthHistory(req.redis, proxyId: id)
         return DataResponse(AnyCodable(["message": "已清除"]))
     }
@@ -325,6 +327,7 @@ struct ProxyPoolController: RouteCollection {
 
     func latencyTrend(_ req: Request) async throws -> DataResponse<AnyCodable> {
         guard let id = req.parameters.get("id", as: Int.self) else { throw apiError("参数错误") }
+        _ = try await ProxyPoolService.findById(req.sql, id: id)
         let timeRange = (try? req.query.get(String.self, at: "timeRange")) ?? "1h"
         let contextKey = try? req.query.get(String.self, at: "contextKey")
         return DataResponse(try await ProxyStatsChService.shared.queryLatencyTrend(req.client, proxyId: id, timeRange: timeRange, contextKey: contextKey))
@@ -332,6 +335,7 @@ struct ProxyPoolController: RouteCollection {
 
     func contextHistory(_ req: Request) async throws -> DataResponse<AnyCodable> {
         guard let id = req.parameters.get("id", as: Int.self) else { throw apiError("参数错误") }
+        _ = try await ProxyPoolService.findById(req.sql, id: id)
         let timeRange = (try? req.query.get(String.self, at: "timeRange")) ?? "1h"
         return DataResponse(try await ProxyStatsChService.shared.queryContextHistory(req.client, proxyId: id, timeRange: timeRange))
     }
@@ -349,6 +353,8 @@ struct ProxyPoolController: RouteCollection {
     }
 
     func contextStatsUnavailable(_ req: Request) async throws -> DataResponse<AnyCodable> {
+        guard let id = req.parameters.get("id", as: Int.self) else { throw apiError("参数错误") }
+        _ = try await ProxyPoolService.findById(req.sql, id: id)
         let workerId = req.application.workerRegistry?.workerId ?? "swift"
         return DataResponse(AnyCodable(["workerId": workerId, "stats": [Any]()]))
     }

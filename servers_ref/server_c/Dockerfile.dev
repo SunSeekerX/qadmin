@@ -8,7 +8,7 @@ ENV TZ=UTC DEBIAN_FRONTEND=noninteractive
 # 基础工具链 + apt 可得的依赖开发包
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
       build-essential cmake pkg-config git ca-certificates curl \
-      libmicrohttpd-dev libhiredis-dev default-libmysqlclient-dev libcjson-dev \
+      libmicrohttpd-dev libhiredis-dev default-libmysqlclient-dev libcjson-dev libcurl4-openssl-dev \
       libjansson-dev libssl-dev \
     && rm -rf /var/lib/apt/lists/*
 

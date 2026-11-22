@@ -53,6 +53,9 @@ inline const std::string kTlsVersionKey = "qadmin:tls_fp:version";
 inline const std::string kStressTaskPrefix = "qadmin:proxy:stress:task:";
 // Hash: {status,ticket,createdAt,proxyId,mode,result?,error?} — 任务元数据，任何 worker 可读，TTL 10min
 inline std::string stressTask(const std::string& taskId) { return kStressTaskPrefix + taskId; }
+inline std::string stressTenantTasks(int tenantId) {
+  return "qadmin:proxy:stress:tenant:" + std::to_string(tenantId) + ":tasks";
+}
 // SCAN 通配符：所有任务
 inline const std::string kStressTaskPattern = "qadmin:proxy:stress:task:*";
 // Pub/Sub channel: 进度快照广播，SSE 订阅用

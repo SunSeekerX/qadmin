@@ -1,104 +1,59 @@
 pipeline {
     agent any
-
-    // .env.${ENV} 含密钥（jwt/db/redis），不进仓库（.gitignore 忽略）、不经 Jenkins 传输：
-    // 首次部署手动放到目标机 /data/docker/qadmin/rust/，常驻不动。deploy.sh 启动前校验其存在，缺失即报错退出。
-
-    // 整条流水线共享同一 workspace 的固定文件名(*.tar.zst)，并发构建会互相覆盖，必须串行
+    tools { nodejs 'v24' }
     options {
         disableConcurrentBuilds()
+        timestamps()
+        timeout(time: 180, unit: 'MINUTES')
     }
-
-    // [人工决策-2026-08-07 17:33:26] 只保留 image 模式，删掉 source(目标机 docker build)：
-    // 实测两次都失败——① 卡在拉/解压 rust:1-bookworm(211MB 层解压 214s ≈1MB/s)，未进编译即 30min 超时；
-    // ② 基础镜像已缓存后真正进了 cargo build，28.6min 编到 opendal-core 仍未完(后面还有 russh/各 mod_*/
-    // qadmin_app 本体)，被 execTimeout 掐断。目标机磁盘约 1MB/s、load 3.0，不适合 Rust 全量编译；
-    // 且 rust:1-bookworm 是滚动 tag，上游发 1.x 就要重拉 ~500MB 层，"装好一次就够"不成立。
-    // 留着 source 选项只会让人选错、白等 30min 超时，故直接移除(demo 流水线里 Rust 同样被强制 image，
-    // 见 server_data/demo_deploy/Jenkinsfile.demo 的 effectiveMode())。
-    parameters {
-        choice(name: 'ENV', choices: ['production'], description: '部署环境')
-        choice(name: 'MODE', choices: ['image'], description: '部署模式: image=Jenkins 构建镜像后传 tar.zst，目标机只 docker load 不编译(Rust 不支持目标机构建，原因见 Jenkinsfile 顶部注释)')
-    }
-
-    environment {
-        IMAGE_NAME = 'qadmin_rust'
-        DEPLOY_DIR = '/data/docker/qadmin/rust'
-    }
-
     stages {
-        // ==================== image mode：Jenkins docker build + zstd 压缩 ====================
-        // Rust 全量编译慢，BuildKit cache mount 缓存 cargo registry + target
-        stage('[image] 构建镜像') {
+        stage('确定本次构建') {
             steps {
-                dir('server_rust') {
-                    sh """
-                        DOCKER_BUILDKIT=1 docker build -t ${IMAGE_NAME}:${BUILD_NUMBER} .
-                        echo "=== image size: \$(docker images ${IMAGE_NAME}:${BUILD_NUMBER} --format '{{.Size}}') ==="
-                    """
+                script {
+                    env.GIT_COMMIT = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
+                    env.MANUAL_DEPLOY = (!currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause').isEmpty()).toString()
+                    currentBuild.description = (env.MANUAL_DEPLOY == 'true' ? '手动发布 | ' : '仅验证 | ') + env.GIT_COMMIT.take(12)
                 }
             }
         }
-
-        stage('[image] 导出镜像') {
+        stage('验证或复用当前提交') {
             steps {
-                dir('server_rust') {
-                    sh """
-                        command -v zstd || (apt-get update -qq && apt-get install -y -qq zstd) || apk add --no-cache zstd
-                        docker save ${IMAGE_NAME}:${BUILD_NUMBER} | zstd -3 -T0 > ${IMAGE_NAME}.tar.zst
-                        echo "=== compressed image: \$(du -h ${IMAGE_NAME}.tar.zst | cut -f1) ==="
-                    """
-                }
+                sh 'node server_data/dev_tools/ci_artifact.mjs ensure server_rust .ci_verified ci_artifacts'
             }
         }
-
-        // ==================== 传输 + 部署 ====================
-        stage('传输 + 部署') {
+        stage('发布已验证的同一产物') {
+            when { expression { env.MANUAL_DEPLOY == 'true' } }
             steps {
-                // sshPublisher 的 execTimeout 只管远端命令执行，不覆盖 SFTP 建连：会话僵死会让 stage
-                // 永久挂起而非失败（llysc 2026-07-14 两次: 僵尸会话挂 12 小时 + 卡在 cd）。
-                // 整体包 timeout 快速失败 + 自动重试一次；deploy.sh 自带蓝绿切换与回滚，重试安全。
-                // 25min 外层 / 15min execTimeout：目标机只 docker load 不编译(镜像已在 Jenkins 构建好)，
-                // 主要耗时是传 ~百 MB tar.zst + 解压导入；给足余量但不留 30min 那么宽，卡住时更快暴露
-                retry(2) {
-                    timeout(time: 25, unit: 'MINUTES') {
-                        script {
-                            def artifact = "server_rust/${IMAGE_NAME}.tar.zst"
-                            def start = System.currentTimeMillis()
-                            sshPublisher(
-                                failOnError: true,
-                                continueOnError: false,
-                                publishers: [
-                                    sshPublisherDesc(
-                                        configName: 'us_1',
-                                        verbose: true,
-                                        transfers: [
-                                            sshTransfer(
-                                                sourceFiles: "${artifact}, server_rust/deploy.sh",
-                                                removePrefix: 'server_rust/',
-                                                remoteDirectory: "${DEPLOY_DIR}",
-                                                execCommand: "cd ${DEPLOY_DIR} && chmod +x deploy.sh && bash deploy.sh ${IMAGE_NAME} ${BUILD_NUMBER} ${params.ENV} ${params.MODE}",
-                                                execTimeout: 900000
-                                            )
-                                        ]
+                sh 'node server_data/dev_tools/ci_artifact.mjs prepare-current server_rust ci_artifacts'
+                script {
+                    def details = sh(returnStdout: true, script: 'node server_data/dev_tools/ci_artifact.mjs describe server_rust ci_artifacts').trim().split('\\r?\\n')
+                    currentBuild.description = "发布 ${details[0].take(12)} | 验证构建 #${details[1]}"
+                    retry(2) {
+                        timeout(time: 25, unit: 'MINUTES') {
+                            sshPublisher failOnError: true, continueOnError: false, publishers: [
+                                sshPublisherDesc(configName: 'us_1', verbose: true, transfers: [
+                                    sshTransfer(
+                                        sourceFiles: 'ci_artifacts/prepared/*',
+                                        removePrefix: 'ci_artifacts/prepared/',
+                                        remoteDirectory: '/data/docker/qadmin/rust',
+                                        execCommand: "cd /data/docker/qadmin/rust && sha256sum -c SHA256SUMS && bash deploy.sh qadmin_rust ${details[2]} production image",
+                                        execTimeout: 900000
                                     )
-                                ]
-                            )
-                            def elapsed = (System.currentTimeMillis() - start) / 1000
-                            echo "=== transfer + deploy: ${elapsed}s ==="
+                                ])
+                            ]
                         }
                     }
                 }
             }
         }
     }
-
     post {
-        always {
-            sh "rm -rf server_rust/src_bundle.tar.gz server_rust/${IMAGE_NAME}.tar.zst"
-            sh "docker rmi ${IMAGE_NAME}:${BUILD_NUMBER} 2>/dev/null || true"
+        success {
+            archiveArtifacts artifacts: 'ci_artifacts/ci_manifest.json,ci_artifacts/release.tar.gz,ci_artifacts/SHA256SUMS', fingerprint: true
+            echo '验证制品已保存；只有手动启动的发布任务会部署。'
         }
-        success { echo '部署成功' }
-        failure { echo '部署失败' }
+        always {
+            archiveArtifacts artifacts: ".agent_tmp/ci_server_rust_${env.BUILD_NUMBER}/logs/**", allowEmptyArchive: true, defaultExcludes: false
+        }
     }
 }

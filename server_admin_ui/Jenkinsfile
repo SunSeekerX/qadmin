@@ -1,68 +1,59 @@
 pipeline {
     agent any
-
+    tools { nodejs 'v24' }
     options {
         disableConcurrentBuilds()
+        timestamps()
+        timeout(time: 90, unit: 'MINUTES')
     }
-
-    tools {
-        nodejs 'v24'
-    }
-
-    environment {
-        DEPLOY_DIR = '/www/wwwroot/qadmin'
-    }
-
     stages {
-        stage('构建') {
+        stage('确定本次构建') {
             steps {
-                dir('server_admin_ui') {
-                    sh 'command -v pnpm >/dev/null 2>&1 || npm install -g pnpm'
-                    sh 'pnpm install --frozen-lockfile'
-                    sh 'pnpm run build:prod'
-                    sh 'tar -czf dist.tar.gz -C dist .'
+                script {
+                    env.GIT_COMMIT = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
+                    env.MANUAL_DEPLOY = (!currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause').isEmpty()).toString()
+                    currentBuild.description = (env.MANUAL_DEPLOY == 'true' ? '手动发布 | ' : '仅验证 | ') + env.GIT_COMMIT.take(12)
                 }
             }
         }
-
-        stage('部署') {
+        stage('验证或复用当前提交') {
             steps {
-                sshPublisher(
-                    failOnError: true,
-                    continueOnError: false,
-                    publishers: [
-                        sshPublisherDesc(
-                            configName: 'us_1',
-                            verbose: true,
-                            transfers: [
-                                sshTransfer(
-                                    sourceFiles: 'server_admin_ui/dist.tar.gz',
-                                    removePrefix: 'server_admin_ui/',
-                                    remoteDirectory: "${DEPLOY_DIR}",
-                                    execCommand: """
-                                        set -e
-                                        cd ${DEPLOY_DIR}
-                                        rm -rf _new_release
-                                        mkdir _new_release
-                                        tar -zxf dist.tar.gz -C _new_release
-                                        find . -mindepth 1 \\( -name _new_release -o -name .htaccess -o -name .user.ini -o -name favicon.ico -o -name dist.tar.gz -o -name .well-known \\) -prune -o -print0 | xargs -0 rm -rf
-                                        cp -a _new_release/. ./
-                                        rm -rf _new_release dist.tar.gz
-                                    """.stripIndent().trim()
-                                )
+                sh 'node server_data/dev_tools/ci_artifact.mjs ensure server_admin_ui .ci_verified ci_artifacts'
+            }
+        }
+        stage('发布已验证的同一产物') {
+            when { expression { env.MANUAL_DEPLOY == 'true' } }
+            steps {
+                sh 'node server_data/dev_tools/ci_artifact.mjs prepare-current server_admin_ui ci_artifacts'
+                script {
+                    def details = sh(returnStdout: true, script: 'node server_data/dev_tools/ci_artifact.mjs describe server_admin_ui ci_artifacts').trim().split('\\r?\\n')
+                    currentBuild.description = "发布 ${details[0].take(12)} | 验证构建 #${details[1]}"
+                    retry(2) {
+                        timeout(time: 25, unit: 'MINUTES') {
+                            sshPublisher failOnError: true, continueOnError: false, publishers: [
+                                sshPublisherDesc(configName: 'us_1', verbose: true, transfers: [
+                                    sshTransfer(
+                                        sourceFiles: 'ci_artifacts/prepared/*',
+                                        removePrefix: 'ci_artifacts/prepared/',
+                                        remoteDirectory: '/www/wwwroot/qadmin',
+                                        execCommand: 'cd /www/wwwroot/qadmin && sha256sum -c SHA256SUMS && bash deploy.sh',
+                                        execTimeout: 600000
+                                    )
+                                ])
                             ]
-                        )
-                    ]
-                )
+                        }
+                    }
+                }
             }
         }
     }
-
     post {
-        always {
-            sh 'rm -f server_admin_ui/dist.tar.gz'
+        success {
+            archiveArtifacts artifacts: 'ci_artifacts/ci_manifest.json,ci_artifacts/release.tar.gz,ci_artifacts/SHA256SUMS', fingerprint: true
+            echo '验证制品已保存；只有手动启动的发布任务会部署。'
         }
-        success { echo '部署成功' }
-        failure { echo '部署失败' }
+        always {
+            archiveArtifacts artifacts: ".agent_tmp/ci_server_admin_ui_${env.BUILD_NUMBER}/logs/**,server_admin_ui/.sourcemaps/*/${env.BUILD_NUMBER}/**", allowEmptyArchive: true, defaultExcludes: false
+        }
     }
 }

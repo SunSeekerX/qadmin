@@ -1,0 +1,25 @@
+.virtual-table-watermarked > table > thead,
+.virtual-table-watermarked > .el-table__body-wrapper > .virtual-table-scroll > table > thead {
+  position: sticky;
+  top: 0;
+}
+.virtual-table-watermarked > table > thead::after,
+.virtual-table-watermarked > .el-table__body-wrapper > .virtual-table-scroll > table > thead::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-image: url('../assets/virtual_table_watermark.svg');
+  background-repeat: repeat;
+}
+.virtual-table.virtual-table-watermarked {
+  --admin-table-header-bg: color-mix(in srgb, var(--el-color-primary) 7%, var(--el-bg-color));
+}
+.virtual-table.virtual-table-watermarked > .el-table__body-wrapper > .virtual-table-scroll {
+  background: var(--el-fill-color-lighter);
+}
+.client-virtual-table.virtual-table-watermarked,
+.virtual-native-scroll.virtual-table-watermarked {
+  background: color-mix(in srgb, currentColor 3%, transparent);
+}

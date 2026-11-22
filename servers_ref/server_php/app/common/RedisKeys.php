@@ -11,6 +11,9 @@ namespace app\common;
 // - cron 分布式锁：qadmin:lock:cron:{name}，refactor 后的 NestJS 与本端共用，跨端恰好执行一次
 class RedisKeys
 {
+    // dirty/revision persist; lease 60s; alert_round 1d; cleanup_round 2d;
+    // retry and rollup_errors bounded to retained hours; alert_states max 10000, TTL31d.
+    public const FRONTEND_PREFIX = 'qadmin:monitor:frontend:';
     // ========== 验证码 ==========
     public static function captchaImg(string $uuid): string { return "qadmin:captcha:$uuid"; }
 
@@ -77,6 +80,7 @@ class RedisKeys
     const PROXY_STATS_PREFIX = 'qadmin:proxy:stats:';            // Hash: 运行态 per shard（{id}:{ctx} -> field=shardId）
     const PROXY_STATS_PATTERN = 'qadmin:proxy:stats:*';
     const PROXY_STATS_PROBE_SUFFIX = ':probe';
+    public static function proxyStatsKeys(int $proxyId): string { return "qadmin:proxy:stats_keys:$proxyId"; } // ZSet: 运行态 key 索引
     public static function proxyHealthHistory(int $id): string { return "qadmin:proxy:health_history:$id"; } // List: 健康历史（<=50, 7d TTL）
     const PROXY_HEALTH_CHECK_LOCK = 'qadmin:proxy:health_check_lock'; // String: 健康检查 leader 锁
     const TTL_PROXY_HEALTH_HISTORY = 604800;  // 7 天
@@ -104,6 +108,7 @@ class RedisKeys
 
     // 压测任务（本端实现：list+flag，与 NestJS pub/sub 等价；channel/active_count key 名保持契约）
     public static function proxyStressTask(string $taskId): string { return "qadmin:proxy:stress:task:$taskId"; }     // Hash: 任务元数据
+    public static function proxyStressTenantTasks(int $tenantId): string { return "qadmin:proxy:stress:tenant:$tenantId:tasks"; }
     const PROXY_STRESS_TASK_PREFIX = 'qadmin:proxy:stress:task:';
     public static function proxyStressProgress(string $taskId): string { return "qadmin:proxy:stress:progress:$taskId"; } // List: 进度快照（SSE 轮询读）
     public static function proxyStressStop(string $taskId): string { return "qadmin:proxy:stress:stop:$taskId"; }         // String: 停止标志位

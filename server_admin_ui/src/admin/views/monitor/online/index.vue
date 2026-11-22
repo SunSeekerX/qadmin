@@ -24,51 +24,51 @@
         <el-button icon="Refresh" @click="resetQuery">重置</el-button>
       </el-form-item>
     </el-form>
-    <el-table
+    <pagination v-show="total > 0" :total="total" v-model:page="pageNum" v-model:limit="pageSize" storage-key="monitor:online" />
+    <VirtualTable
       ref="tableRef"
       v-loading="loading"
       :data="onlineList.slice((pageNum - 1) * pageSize, pageNum * pageSize)"
       style="width: 100%"
-      :max-height="tableMaxHeight"
+      :height="tableMaxHeight"
     >
-      <el-table-column label="序号" width="50" type="index" align="center">
+      <VirtualTableColumn label="序号" width="50" type="index" align="center">
         <template #default="scope">
           <span>{{ (pageNum - 1) * pageSize + scope.$index + 1 }}</span>
         </template>
-      </el-table-column>
-      <el-table-column width="180" label="会话编号" align="center" prop="tokenId" :show-overflow-tooltip="true" />
-      <el-table-column width="160" label="登录名称" align="center" prop="userName" :show-overflow-tooltip="true" />
-      <el-table-column width="140" label="所属部门" align="center" prop="deptName" :show-overflow-tooltip="true" />
-      <el-table-column width="180" label="主机" align="center" prop="ipaddr" :show-overflow-tooltip="true" />
-      <el-table-column width="140" label="登录地点" align="center" prop="loginLocation" :show-overflow-tooltip="true" />
-      <el-table-column width="140" label="操作系统" align="center" prop="os" :show-overflow-tooltip="true" />
-      <el-table-column width="140" label="浏览器" align="center" prop="browser" :show-overflow-tooltip="true" />
-      <el-table-column label="登录时间" align="center" prop="loginTime" width="210">
+      </VirtualTableColumn>
+      <VirtualTableColumn width="180" label="会话编号" align="center" prop="tokenId" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="160" label="登录名称" align="center" prop="userName" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="140" label="所属部门" align="center" prop="deptName" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="180" label="主机" align="center" prop="ipaddr" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="140" label="登录地点" align="center" prop="loginLocation" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="140" label="操作系统" align="center" prop="os" :show-overflow-tooltip="true" />
+      <VirtualTableColumn width="140" label="浏览器" align="center" prop="browser" :show-overflow-tooltip="true" />
+      <VirtualTableColumn label="登录时间" align="center" prop="loginTime" width="210">
         <template #default="scope">
           <span>{{ formatDateTime(scope.row.loginTime) }}</span>
         </template>
-      </el-table-column>
-      <el-table-column label="剩余有效期" align="center" prop="expireSec" width="120">
+      </VirtualTableColumn>
+      <VirtualTableColumn label="剩余有效期" align="center" prop="expireSec" width="120">
         <template #default="scope">
           <span>{{ formatRemain(scope.row.expireSec) }}</span>
         </template>
-      </el-table-column>
-      <el-table-column label="过期时间" align="center" prop="expireTime" width="210">
+      </VirtualTableColumn>
+      <VirtualTableColumn label="过期时间" align="center" prop="expireTime" width="210">
         <template #default="scope">
           <span>{{ scope.row.expireTime ? formatDateTime(scope.row.expireTime) : '-' }}</span>
         </template>
-      </el-table-column>
-      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js -->
-      <el-table-column width="150" label="操作" align="center" class-name="small-padding fixed-width" :fixed="isMobile ? false : 'right'">
+      </VirtualTableColumn>
+      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js -->
+      <VirtualTableColumn width="150" label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'">
         <template #default="scope">
-          <div @click="onActionClick($event, scope.row)">
-            <button v-if="hasPermiOr(['monitor:online:forceLogout'])" type="button" :class="btn({ type: 'danger' })" data-act="forceLogout"><el-icon><Delete /></el-icon><span>强退</span></button>
+          <div class="table-action-row" @click="onActionClick($event, scope.row)">
+            <button v-if="hasPermiOr(['monitor:online:forceLogout'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="forceLogout"><el-icon><Delete /></el-icon><span>强退</span></button>
           </div>
         </template>
-      </el-table-column>
-    </el-table>
+      </VirtualTableColumn>
+    </VirtualTable>
 
-    <pagination v-show="total > 0" :total="total" v-model:page="pageNum" v-model:limit="pageSize" storage-key="monitor:online" />
 
     <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
     <TablePopperHost />
@@ -76,14 +76,16 @@
 </template>
 
 <script setup name="Online">
+import VirtualTable from '@/admin/components/virtual_table.vue'
+import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import { forceLogout, listOnline as initData } from '@/admin/libs/http_api.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import * as modal from '@/admin/libs/modal.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import useAppStore from '@/admin/store/modules/app.js'
-import { useTablePopper } from '@/admin/views/biz/libs/table_popper.js'
-import TablePopperHost from '@/admin/views/biz/components/table_popper_host.vue'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
 
 const { proxy } = getCurrentInstance()
@@ -93,7 +95,7 @@ const tableMaxHeight = useTableMaxHeight(tableRef)
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 views/biz/libs/table_popper.js
+// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
 // btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
 const { btn, openConfirm, resetTooltip, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
@@ -138,7 +140,7 @@ const getList = async () => {
   const response = await initData(queryParams.value)
   loading.value = false
   if (!response) return
-  // 整表替换前清共用弹层的行内锚点（见 views/biz/libs/table_popper.js）
+  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetTooltip()
   resetConfirm()
   onlineList.value = response.data.rows

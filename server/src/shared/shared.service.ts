@@ -3,8 +3,11 @@ import * as CryptoJS from 'crypto-js'
 import { customAlphabet, nanoid } from 'nanoid'
 import { Request } from 'express'
 import * as iconv from 'iconv-lite'
+import { isIP } from 'net'
 
 import { loggedFetch } from 'src/common/http_logger'
+import { env } from 'src/common/env'
+import { isPrivateIp } from 'src/common/ssrf_guard'
 
 @Injectable()
 export class SharedService {
@@ -89,11 +92,13 @@ export class SharedService {
 
   /* 通过ip获取地理位置 */
   async getLocation(ip: string) {
-    if (this.IsLAN(ip)) return '内网IP'
+    if (!isIP(ip)) return '未知'
+    if (isPrivateIp(ip)) return '内网IP'
+    if (!env.ipLocationEnable) return '未知'
     try {
       const resp = await loggedFetch(
-        `http://whois.pconline.com.cn/ipJson.jsp?ip=${ip}&json=true`,
-        {},
+        `https://whois.pconline.com.cn/ipJson.jsp?ip=${encodeURIComponent(ip)}&json=true`,
+        { redirect: 'error' },
         { label: 'ip_location', compact: true },
       )
       if (!resp.ok) return '未知'

@@ -22,6 +22,7 @@ from app.libs import utc_now
 from app.log import get_logger
 from app.modules.login import login_router
 from app.modules.monitor import (
+    frontend_router,
     mon_cache_router,
     mon_clickhouse_router,
     mon_dashboard_router,
@@ -70,6 +71,7 @@ async def lifespan(app: FastAPI):
     await worker.start()
     # 启动 ClickHouse 探活（弱依赖：连不上不阻塞启动，后台 30s 重试；未就绪期间相关端点降级 503）
     await clickhouse.start()
+    await frontend_router.service.start()
     # 启动 CPU 采样指令总线订阅（跨 worker 性能诊断，收到指令采样写回 result key）
     await mon_diag_profile_bus.start()
     # 启动 WebSocket 推送（可选，WEBSOCKET_ENABLE=true 时记录事件循环并订阅 notify 事件）
@@ -102,6 +104,7 @@ async def lifespan(app: FastAPI):
     # 取消本端运行中的压测任务并广播停止
     await proxy_stress.shutdown()
     await mon_diag_profile_bus.stop()
+    await frontend_router.service.stop()
     await clickhouse.stop()
     await worker.stop()
     await engine.dispose()
@@ -170,6 +173,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(frontend_router.FrontendCollectorMiddleware,prefix=settings.api_global_prefix)
 
 # 上传目录静态服务（对齐 NestJS useStaticAssets(uploadPath,{prefix:'/upload'})；三套后端共用 server_data/shared/uploads）
 app.mount("/upload", StaticFiles(directory=settings.upload_path, check_dir=False), name="upload")
@@ -239,6 +243,7 @@ app.include_router(notice_router.router, prefix=f"{_prefix}/system/notice")
 app.include_router(post_router.router, prefix=f"{_prefix}/system/post")
 # monitor 路由均自带 /monitor/... 绝对路径，挂在全局前缀下
 app.include_router(mon_dashboard_router.router, prefix=_prefix)
+app.include_router(frontend_router.router, prefix=_prefix)
 app.include_router(mon_server_router.router, prefix=_prefix)
 app.include_router(mon_cache_router.router, prefix=_prefix)
 app.include_router(mon_clickhouse_router.router, prefix=_prefix)

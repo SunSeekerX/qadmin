@@ -1,0 +1,37 @@
+.virtual-table-control-scope {
+  --virtual-checkbox-size: 32px;
+  --virtual-checkbox-inner: 18px;
+}
+html[data-admin-size='default'] .virtual-table-control-scope,
+.virtual-table-control-scope.el-table--default {
+  --virtual-checkbox-size: 36px;
+  --virtual-checkbox-inner: 20px;
+}
+html[data-admin-size='large'] .virtual-table-control-scope,
+.virtual-table-control-scope.el-table--large {
+  --virtual-checkbox-size: 40px;
+  --virtual-checkbox-inner: 22px;
+}
+.virtual-table-control-scope .virtual-table-checkbox.el-checkbox,
+.virtual-table-control-scope .tbl-v2-check.el-checkbox {
+  width: var(--virtual-checkbox-size) !important;
+  min-width: var(--virtual-checkbox-size);
+  height: var(--virtual-checkbox-size) !important;
+  min-height: var(--virtual-checkbox-size);
+  margin: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.virtual-table-control-scope .virtual-table-checkbox .el-checkbox__input,
+.virtual-table-control-scope .virtual-table-checkbox .el-checkbox__inner,
+.virtual-table-control-scope .tbl-v2-check .el-checkbox__input,
+.virtual-table-control-scope .tbl-v2-check .el-checkbox__inner {
+  width: var(--virtual-checkbox-inner) !important;
+  height: var(--virtual-checkbox-inner) !important;
+}
+.virtual-table-control-scope .virtual-table-checkbox .el-checkbox__inner::after,
+.virtual-table-control-scope .tbl-v2-check .el-checkbox__inner::after {
+  width: calc(var(--virtual-checkbox-inner) * .28) !important;
+  height: calc(var(--virtual-checkbox-inner) * .56) !important;
+}

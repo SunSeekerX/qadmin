@@ -1,7 +1,7 @@
 import { Injectable, ExecutionContext } from '@nestjs/common'
 import { ThrottlerGuard } from '@nestjs/throttler'
 
-import { AdminKeys } from 'src/modules/sys_redis_keys'
+import { AdminKeys, ObservabilityKeys } from 'src/modules/sys_redis_keys'
 
 @Injectable()
 export class RedisThrottlerGuard extends ThrottlerGuard {
@@ -10,7 +10,8 @@ export class RedisThrottlerGuard extends ThrottlerGuard {
   }
 
   protected generateKey(context: ExecutionContext, suffix: string, name: string): string {
-    void context
+    const request = context.switchToHttp().getRequest()
+    if (String(request.route?.path ?? '').endsWith('/monitor/errors/client-events')) return ObservabilityKeys.clientThrottle(suffix)
     void name
     return AdminKeys.throttle(suffix)
   }

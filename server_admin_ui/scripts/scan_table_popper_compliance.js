@@ -2,7 +2,7 @@
 //
 // 判据：el-table 行内是否还有 el-button / el-tag / el-tooltip / el-popconfirm。
 // 这四类是「纯展示或可委托」的，标准要求换成纯 HTML + 整格事件委托 + 共用单实例，
-// 机制与判据见 src/admin/views/biz/libs/table_popper.js 头注释。
+// 机制与判据见 src/admin/libs/table_popper.js 头注释。
 //
 // 三处刻意排除（排错了会让排序失真，之前就因此把最重的表漏掉过）：
 //   ① type="expand" 列的内容 —— EP 只在该行展开时才建
@@ -18,11 +18,13 @@
 // 用法：
 //   node scripts/scan_table_popper_compliance.js [srcDir]
 //   node scripts/scan_table_popper_compliance.js src --min=5   # 只看每行 >=5 的表
-import fs from 'fs'
-import path from 'path'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const args = process.argv.slice(2)
-const ROOT = args.find((a) => !a.startsWith('--')) || 'src'
+const frontendRoot = fileURLToPath(new URL('../', import.meta.url))
+const ROOT = path.resolve(frontendRoot, args.find((a) => !a.startsWith('--')) || 'src/admin')
 const MIN = Number((args.find((a) => a.startsWith('--min=')) || '--min=1').slice(6))
 
 const files = []

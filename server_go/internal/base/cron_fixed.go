@@ -8,9 +8,9 @@ import (
 	"github.com/go-redis/redis/v8"
 
 	"server_go/config"
+	"server_go/internal/base/apilog"
 	"server_go/internal/base/rediskey"
 	svc "server_go/internal/base/service"
-	"server_go/internal/biz/apilog"
 	"server_go/pkg/logger"
 	rds "server_go/pkg/redis"
 )

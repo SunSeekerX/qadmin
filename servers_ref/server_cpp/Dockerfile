@@ -6,7 +6,7 @@ FROM drogonframework/drogon:latest AS builder
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update -qq \
-    && apt-get install -y -qq --no-install-recommends git ca-certificates autoconf automake libtool autoconf-archive gettext pkg-config \
+    && apt-get install -y -qq --no-install-recommends git ca-certificates autoconf automake libtool autoconf-archive gettext pkg-config libcjson-dev libcurl4-openssl-dev libhiredis-dev default-libmysqlclient-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # jwt-cpp（header-only）

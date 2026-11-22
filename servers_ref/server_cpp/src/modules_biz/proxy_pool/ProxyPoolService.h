@@ -13,8 +13,11 @@
 #include <string>
 #include <vector>
 
+#include "modules_biz/proxy_pool/ProxyTenant.h"
+
 class ProxyPoolService {
  public:
+  explicit ProxyPoolService(ProxyTenant tenant = ProxyTenant{}) : tenant_(std::move(tenant)) {}
   // ===== 初始化数据（代理+分组+关联+健康检查配置+传输配置）=====
   Json::Value getInitData();
 
@@ -59,6 +62,11 @@ class ProxyPoolService {
   void syncProxyToRedis(long id);
 
  private:
+  const ProxyTenant tenant_;
+  void requireProxyIds(const std::vector<long>& ids);
+  void requireGroup(long id);
+  void validateReferences(const Json::Value& body);
+  void validateTransport(const Json::Value& transport);
   // 去 transport_config 的 null 字段；空对象返回空串（写 NULL）
   std::string sanitizeTransportConfigJson(const Json::Value& tc);
   // 代理实体行 → ProxyStaticConfig JSON（Redis configs 用，逐字对齐跨后端字段名）

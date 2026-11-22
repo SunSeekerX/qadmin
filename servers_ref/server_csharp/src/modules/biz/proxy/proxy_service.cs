@@ -4,6 +4,8 @@ using SqlSugar;
 using StackExchange.Redis;
 using QAdmin.Common;
 using QAdmin.Infrastructure.Redis;
+using QAdmin.Infrastructure.Tenant;
+using QAdmin.Modules.System;
 
 namespace QAdmin.Modules.Biz;
 
@@ -47,9 +49,10 @@ public sealed class ProxyService
     }
 
     // 构建 ProxyStaticConfig（写 configs Hash 的 JSON 值）
-    private static ProxyStaticConfig BuildStaticConfig(BizProxy p, List<int> groupIds) => new()
+    internal static ProxyStaticConfig BuildStaticConfig(BizProxy p, List<int> groupIds) => new()
     {
         Id = p.Id,
+        TenantId = p.TenantId,
         Name = p.Name,
         Url = p.Url,
         Status = p.Status,
@@ -71,7 +74,7 @@ public sealed class ProxyService
     {
         var p = await _db.Queryable<BizProxy>().InSingleAsync(id);
         if (p == null) return;
-        var groupIds = await GetProxyGroupIdsAsync(id);
+        var groupIds = await ReadProxyGroupIdsAsync(id);
         var json = JsonSerializer.Serialize(BuildStaticConfig(p, groupIds), JsonConfig.Options);
         await Redis.HashSetAsync(ProxyKeys.Configs, id.ToString(), json);
     }
@@ -167,8 +170,21 @@ public sealed class ProxyService
         return (rows, total);
     }
 
-    // 详情：不存在返回 null（对齐 NestJS 不抛错）
-    public async Task<BizProxy?> FindByIdAsync(int id) => await _db.Queryable<BizProxy>().InSingleAsync(id);
+    public async Task<BizProxy> FindByIdAsync(int id) => await _db.Queryable<BizProxy>().InSingleAsync(id)
+        ?? throw BizErrors.BizError("NOT_FOUND");
+
+    private async Task RequireProxyIdsAsync(List<int> ids)
+    {
+        if (ids.Count > 0 && await _db.Queryable<BizProxy>().Where(t => ids.Contains(t.Id)).CountAsync() != ids.Distinct().Count())
+            throw BizErrors.BizError("NOT_FOUND");
+    }
+
+    private async Task ValidateReferencesAsync(int? backupId, int? profileId)
+    {
+        if (backupId is > 0) await FindByIdAsync(backupId.Value);
+        if (profileId is > 0 && !await ProxyTenant.TlsQuery(_db, true).Where(t => t.Id == profileId.Value).AnyAsync())
+            throw BizErrors.BizError("NOT_FOUND");
+    }
 
     // 业务时区字符串 → UTC；空串 → 清除（null）；未传 → 不变（返回 (set, value)）
     private static (bool set, DateTime? value) NormalizeExpiry(string? expiresAt)
@@ -180,10 +196,12 @@ public sealed class ProxyService
 
     public async Task<BizProxy> CreateAsync(ReqCreateProxy dto, string operatorName)
     {
+        await ValidateReferencesAsync(dto.BackupProxyId, dto.TransportConfig?.TlsFingerprintProfileId);
         var now = TimeUtil.NowUtc;
         var (expSet, expVal) = NormalizeExpiry(dto.ExpiresAt);
         var p = new BizProxy
         {
+            TenantId = ProxyTenant.Id,
             Name = dto.Name,
             Url = dto.Url,
             TransportConfig = Sanitize(dto.TransportConfig),
@@ -222,7 +240,7 @@ public sealed class ProxyService
         var now = TimeUtil.NowUtc;
         // 取插入前最大 id，批量 INSERT 后按 id > maxId 反查本批新行（不依赖 datetime 精度/url 去重）
         var maxId = await _db.Queryable<BizProxy>().MaxAsync(t => (int?)t.Id) ?? 0;
-        var entities = valid.Select(v => new BizProxy { Name = v.Name, Url = v.Url, CreateTime = now, UpdateTime = now }).ToList();
+        var entities = valid.Select(v => new BizProxy { TenantId = ProxyTenant.Id, Name = v.Name, Url = v.Url, CreateTime = now, UpdateTime = now }).ToList();
         await _db.Insertable(entities).ExecuteCommandAsync();
         var createdIds = await _db.Queryable<BizProxy>().Where(t => t.Id > maxId).Select(t => t.Id).ToListAsync();
         foreach (var id in createdIds) await SyncSingleProxyToRedisAsync(id);
@@ -232,8 +250,8 @@ public sealed class ProxyService
 
     public async Task UpdateAsync(int id, ReqUpdateProxy dto, string operatorName)
     {
-        var p = await _db.Queryable<BizProxy>().InSingleAsync(id);
-        if (p == null) throw new ApiException($"代理 {id} 不存在");
+        var p = await FindByIdAsync(id);
+        await ValidateReferencesAsync(dto.BackupProxyId, dto.TransportConfig?.TlsFingerprintProfileId);
         if (dto.Name != null) p.Name = dto.Name;
         if (dto.Url != null) p.Url = dto.Url;
         if (dto.Status != null) p.Status = dto.Status.Value;
@@ -247,15 +265,16 @@ public sealed class ProxyService
         if (expSet) p.ExpiresAt = expVal;
         p.UpdateBy = operatorName;
         p.UpdateTime = TimeUtil.NowUtc;
-        await _db.Updateable(p).ExecuteCommandAsync();
+        await _db.Updateable(p).PageSize(1).EnableQueryFilter().ExecuteCommandAsync();
         await SyncSingleProxyToRedisAsync(id);
         await PublishConfigChangedAsync();
     }
 
     public async Task DeleteAsync(int id) => await WithGroupWriteLockAsync(async () =>
     {
-        await _db.Deleteable<BizProxyGroupRel>().Where(t => t.ProxyId == id).ExecuteCommandAsync();
-        await _db.Deleteable<BizProxy>().Where(t => t.Id == id).ExecuteCommandAsync();
+        await FindByIdAsync(id);
+        await _db.Deleteable<BizProxyGroupRel>().EnableQueryFilter().Where(t => t.ProxyId == id).ExecuteCommandAsync();
+        await _db.Deleteable<BizProxy>().EnableQueryFilter().Where(t => t.Id == id).ExecuteCommandAsync();
         await Redis.HashDeleteAsync(ProxyKeys.Configs, id.ToString());
         await PublishConfigChangedAsync();
     });
@@ -265,8 +284,9 @@ public sealed class ProxyService
         if (ids.Count == 0) return;
         await WithGroupWriteLockAsync(async () =>
         {
-            await _db.Deleteable<BizProxyGroupRel>().Where(t => ids.Contains(t.ProxyId)).ExecuteCommandAsync();
-            await _db.Deleteable<BizProxy>().Where(t => ids.Contains(t.Id)).ExecuteCommandAsync();
+            await RequireProxyIdsAsync(ids);
+            await _db.Deleteable<BizProxyGroupRel>().EnableQueryFilter().Where(t => ids.Contains(t.ProxyId)).ExecuteCommandAsync();
+            await _db.Deleteable<BizProxy>().EnableQueryFilter().Where(t => ids.Contains(t.Id)).ExecuteCommandAsync();
             await Redis.HashDeleteAsync(ProxyKeys.Configs, ids.Select(i => (RedisValue)i.ToString()).ToArray());
             await PublishConfigChangedAsync();
         });
@@ -275,43 +295,86 @@ public sealed class ProxyService
     // per-context 运行态统计：读 qadmin:proxy:stats:{id}:* Hash（运行态由转发引擎写，C# 只读展示）。
     public async Task<object> GetProxyContextStatsAsync(int id)
     {
-        var server = _mux.GetServer(_mux.GetEndPoints()[0]);
+        await FindByIdAsync(id);
+        var prefix = ProxyKeys.StatsPrefix + id + ":";
+        var keys = (await Redis.SortedSetRangeByRankAsync(ProxyKeys.StatsKeys(id)))
+            .Select(v => v.ToString()).Where(k => k.StartsWith(prefix, StringComparison.Ordinal)
+                && !k.EndsWith(ProxyKeys.StatsProbeSuffix, StringComparison.Ordinal)).ToList();
         var stats = new List<object>();
-        await foreach (var key in server.KeysAsync(pattern: ProxyKeys.StatsPattern(id), pageSize: 200))
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        foreach (var batch in keys.Chunk(500))
         {
-            var k = key.ToString();
-            if (k.EndsWith(ProxyKeys.StatsProbeSuffix)) continue; // 跳过 probe 锁 key
-            var ctx = k[(k.LastIndexOf(':') + 1)..];
-            var entries = await Redis.HashGetAllAsync(key);
-            if (entries.Length == 0) continue;
-            var map = entries.ToDictionary(e => e.Name.ToString(), e => e.Value.ToString());
-            stats.Add(new
+            var rows = await Task.WhenAll(batch.Select(k => Redis.HashGetAllAsync(k)));
+            for (var i = 0; i < batch.Length; i++)
             {
-                contextKey = ctx,
-                weight = ParseDouble(map, "weight"),
-                successRate = ParseDouble(map, "successRate"),
-                avgLatencyMs = ParseDouble(map, "avgLatencyMs"),
-                circuitState = map.GetValueOrDefault("circuitState", "closed"),
-                requests = ParseDouble(map, "requests"),
-            });
+                var aggregate = AggregateContextStats(batch[i][prefix.Length..], rows[i], now);
+                if (aggregate != null) stats.Add(aggregate);
+            }
         }
         return new { workerId = ShardId, stats };
     }
 
-    private static double ParseDouble(Dictionary<string, string> map, string key) =>
-        map.TryGetValue(key, out var v) && double.TryParse(v, out var d) ? d : 0;
+    internal static object? AggregateContextStats(string contextKey, HashEntry[] entries, long now)
+    {
+        long requests = 0, successes = 0, totalLatency = 0;
+        int weight = 0, severity = 0;
+        bool active = false;
+        foreach (var entry in entries)
+        {
+            try
+            {
+                using var json = JsonDocument.Parse(entry.Value.ToString());
+                var shard = json.RootElement;
+                if (!shard.TryGetProperty("la", out var lastActive) || now - lastActive.GetInt64() > 120_000) continue;
+                long shardRequests = 0, shardSuccesses = 0, shardLatency = 0;
+                int shardWeight = shard.TryGetProperty("wt", out var wt) ? wt.GetInt32() : 0;
+                int shardSeverity = 0;
+                if (shard.TryGetProperty("cb", out var cb) && cb.TryGetProperty("state", out var state))
+                    shardSeverity = state.GetString() switch { "open" => 2, "half_open" => 1, _ => 0 };
+                if (shard.TryGetProperty("w5", out var window) && window.TryGetProperty("b", out var buckets))
+                {
+                    foreach (var bucket in buckets.EnumerateArray())
+                    {
+                        if (now - bucket.GetProperty("ts").GetInt64() >= 300_000) continue;
+                        shardRequests += bucket.GetProperty("r").GetInt64();
+                        shardSuccesses += bucket.GetProperty("s").GetInt64();
+                        shardLatency += bucket.GetProperty("tl").GetInt64();
+                    }
+                }
+                // 坏分片整体跳过，不能把异常前解析的部分桶和状态计入汇总。
+                requests += shardRequests;
+                successes += shardSuccesses;
+                totalLatency += shardLatency;
+                weight = Math.Max(weight, shardWeight);
+                severity = Math.Max(severity, shardSeverity);
+                active = true;
+            }
+            catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or KeyNotFoundException)
+            { Serilog.Log.ForContext<ProxyService>().Warning(e, "解析代理统计分片失败 {Shard}", entry.Name.ToString()); }
+        }
+        return active ? new
+        {
+            contextKey, weight, requests,
+            successRate = requests == 0 ? 1d : (double)successes / requests,
+            avgLatencyMs = requests == 0 ? 0d : (double)totalLatency / requests,
+            circuitState = severity switch { 2 => "open", 1 => "half_open", _ => "closed" },
+        } : null;
+    }
 
     // ========== 全局传输配置 ==========
 
     public async Task<Dictionary<string, object>> GetTransportConfigAsync()
     {
-        var row = await _db.Queryable<BizProxyConfig>().Where(t => t.ConfigKey == TransportConfigKey).FirstAsync();
+        var tenantId = ProxyTenant.Id;
+        var row = await _db.Queryable<BizProxyConfig>().Where(t => t.ConfigKey == TransportConfigKey && t.TenantId == tenantId).FirstAsync();
         return row?.ConfigJson ?? new Dictionary<string, object>();
     }
 
     // 合并 partial 到 current，去除 null 值后整存。不填默认（默认只在转发引擎 resolve 时套用）。
     public async Task<Dictionary<string, object>> UpdateTransportConfigAsync(ReqUpdateTransportConfig dto)
     {
+        await ValidateReferencesAsync(null, dto.TlsFingerprintProfileId);
+        var tenantId = ProxyTenant.Id;
         var current = await GetTransportConfigAsync();
         var merged = new Dictionary<string, object>(current);
         void Set(string key, object? val) { if (val != null) merged[key] = val; }
@@ -331,17 +394,18 @@ public sealed class ProxyService
         Set("socksTlsVerify", dto.SocksTlsVerify);
 
         var now = TimeUtil.NowUtc;
-        var row = await _db.Queryable<BizProxyConfig>().Where(t => t.ConfigKey == TransportConfigKey).FirstAsync();
+        var row = await _db.Queryable<BizProxyConfig>().Where(t => t.ConfigKey == TransportConfigKey && t.TenantId == tenantId).FirstAsync();
         if (row != null)
         {
             row.ConfigJson = merged;
             row.UpdateTime = now;
-            await _db.Updateable(row).ExecuteCommandAsync();
+            await _db.Updateable(row).PageSize(1).EnableQueryFilter().ExecuteCommandAsync();
         }
         else
         {
             await _db.Insertable(new BizProxyConfig
             {
+                TenantId = tenantId,
                 ConfigKey = TransportConfigKey, ConfigValue = "", Description = "传输层配置", ConfigJson = merged,
                 CreateTime = now, UpdateTime = now,
             }).ExecuteCommandAsync();
@@ -357,15 +421,17 @@ public sealed class ProxyService
 
     private async Task SyncGroupToRedisAsync(BizProxyGroup g)
     {
-        var cache = new ProxyGroupCache { Id = g.Id, Name = g.Name, Status = g.Status, TransportConfig = g.TransportConfig };
+        var cache = new ProxyGroupCache { Id = g.Id, TenantId = g.TenantId, Name = g.Name, Status = g.Status, TransportConfig = g.TransportConfig };
         await Redis.HashSetAsync(ProxyKeys.Groups, g.Id.ToString(), JsonSerializer.Serialize(cache, JsonConfig.Options));
     }
 
     public async Task<BizProxyGroup> CreateGroupAsync(ReqCreateProxyGroup dto, string operatorName)
     {
+        await ValidateReferencesAsync(null, dto.TransportConfig?.TlsFingerprintProfileId);
         var now = TimeUtil.NowUtc;
         var g = new BizProxyGroup
         {
+            TenantId = ProxyTenant.Id,
             Name = dto.Name,
             Description = dto.Description,
             Status = dto.Status ?? 1,
@@ -382,7 +448,8 @@ public sealed class ProxyService
     public async Task UpdateGroupAsync(int id, ReqUpdateProxyGroup dto, string operatorName)
     {
         var g = await _db.Queryable<BizProxyGroup>().InSingleAsync(id);
-        if (g == null) throw new ApiException($"分组 {id} 不存在");
+        if (g == null) throw BizErrors.BizError("NOT_FOUND");
+        await ValidateReferencesAsync(null, dto.TransportConfig?.TlsFingerprintProfileId);
         if (dto.Name != null) g.Name = dto.Name;
         if (dto.Description != null) g.Description = dto.Description;
         if (dto.Status != null) g.Status = dto.Status.Value;
@@ -390,17 +457,18 @@ public sealed class ProxyService
         if (dto.TransportConfig != null) g.TransportConfig = Sanitize(dto.TransportConfig);
         g.UpdateBy = operatorName;
         g.UpdateTime = TimeUtil.NowUtc;
-        await _db.Updateable(g).ExecuteCommandAsync();
+        await _db.Updateable(g).PageSize(1).EnableQueryFilter().ExecuteCommandAsync();
         await SyncGroupToRedisAsync(g);
         await PublishConfigChangedAsync();
     }
 
     public async Task DeleteGroupAsync(int id) => await WithGroupWriteLockAsync(async () =>
     {
+        if (!await _db.Queryable<BizProxyGroup>().Where(t => t.Id == id).AnyAsync()) throw BizErrors.BizError("NOT_FOUND");
         // 受影响代理：删 rel 前先取出，回写它们的 config.groupIds
         var affected = await _db.Queryable<BizProxyGroupRel>().Where(t => t.GroupId == id).Select(t => t.ProxyId).ToListAsync();
-        await _db.Deleteable<BizProxyGroupRel>().Where(t => t.GroupId == id).ExecuteCommandAsync();
-        await _db.Deleteable<BizProxyGroup>().Where(t => t.Id == id).ExecuteCommandAsync();
+        await _db.Deleteable<BizProxyGroupRel>().EnableQueryFilter().Where(t => t.GroupId == id).ExecuteCommandAsync();
+        await _db.Deleteable<BizProxyGroup>().EnableQueryFilter().Where(t => t.Id == id).ExecuteCommandAsync();
         await Redis.HashDeleteAsync(ProxyKeys.Groups, id.ToString());
         await Redis.KeyDeleteAsync(ProxyKeys.GroupMembers(id));
         foreach (var pid in affected) await SyncSingleProxyToRedisAsync(pid);
@@ -411,6 +479,7 @@ public sealed class ProxyService
     {
         var map = new Dictionary<int, List<int>>();
         if (proxyIds.Count == 0) return map;
+        await RequireProxyIdsAsync(proxyIds);
         var rels = await _db.Queryable<BizProxyGroupRel>().Where(t => proxyIds.Contains(t.ProxyId)).ToListAsync();
         foreach (var rel in rels)
         {
@@ -420,26 +489,31 @@ public sealed class ProxyService
         return map;
     }
 
-    public async Task<List<int>> GetProxyGroupIdsAsync(int id) =>
-        await _db.Queryable<BizProxyGroupRel>().Where(t => t.ProxyId == id).Select(t => t.GroupId).ToListAsync();
+    public async Task<List<int>> GetProxyGroupIdsAsync(int id)
+    {
+        await FindByIdAsync(id);
+        return await ReadProxyGroupIdsAsync(id);
+    }
+
+    // 调用方已读取所属代理时复用，避免缓存同步重复查询父记录。
+    internal Task<List<int>> ReadProxyGroupIdsAsync(int id) =>
+        _db.Queryable<BizProxyGroupRel>().Where(t => t.ProxyId == id).Select(t => t.GroupId).ToListAsync();
 
     public async Task SetProxyGroupsAsync(int id, List<int> groupIds) => await WithGroupWriteLockAsync(async () =>
     {
-        var exists = await _db.Queryable<BizProxy>().Where(t => t.Id == id).CountAsync();
-        if (exists == 0) throw new ApiException($"代理 {id} 不存在");
         var oldIds = await GetProxyGroupIdsAsync(id);
         var newIds = groupIds.Distinct().ToList();
         if (newIds.Count > 0)
         {
             var found = await _db.Queryable<BizProxyGroup>().Where(t => newIds.Contains(t.Id)).Select(t => t.Id).ToListAsync();
             var missing = newIds.Except(found).ToList();
-            if (missing.Count > 0) throw new ApiException($"分组 {string.Join(", ", missing)} 不存在");
+            if (missing.Count > 0) throw BizErrors.BizError("NOT_FOUND");
         }
-        await _db.Deleteable<BizProxyGroupRel>().Where(t => t.ProxyId == id).ExecuteCommandAsync();
+        await _db.Deleteable<BizProxyGroupRel>().EnableQueryFilter().Where(t => t.ProxyId == id).ExecuteCommandAsync();
         if (newIds.Count > 0)
         {
             var now = TimeUtil.NowUtc;
-            var rels = newIds.Select(gid => new BizProxyGroupRel { ProxyId = id, GroupId = gid, CreateTime = now, UpdateTime = now }).ToList();
+            var rels = newIds.Select(gid => new BizProxyGroupRel { TenantId = ProxyTenant.Id, ProxyId = id, GroupId = gid, CreateTime = now, UpdateTime = now }).ToList();
             await _db.Insertable(rels).ExecuteCommandAsync();
         }
         // group:members 差量更新

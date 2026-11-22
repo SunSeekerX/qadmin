@@ -336,11 +336,30 @@ html[data-admin-theme] .dialog-tall.el-dialog > .el-dialog__body {
 }
 
 /** 表格布局 **/
+.admin-tab-content:has(.virtual-table, .virtual-native-scroll) {
+  padding-bottom: 0;
+}
+
 .pagination-container {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  padding: calc(15px * var(--admin-density-scale)) calc(16px * var(--admin-density-scale)) calc(10px * var(--admin-density-scale));
+  justify-content: flex-start;
+  padding: calc(4px * var(--admin-density-scale, 1)) 0;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.el-pagination {
+  min-width: 0;
+  max-width: 100%;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.el-pagination .el-pager {
+  max-width: 100%;
+  flex-wrap: wrap;
 }
 
 /* tree border */
@@ -350,16 +369,6 @@ html[data-admin-theme] .dialog-tall.el-dialog > .el-dialog__body {
   border: 1px solid var(--admin-border);
   border-radius: 4px;
   background: var(--admin-bg-surface) none;
-}
-
-@media (width <= 768px) {
-  .pagination-container .el-pagination > .el-pagination__jump {
-    display: none !important;
-  }
-
-  .pagination-container .el-pagination > .el-pagination__sizes {
-    display: none !important;
-  }
 }
 
 .el-table .fixed-width .el-button--small {

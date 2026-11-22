@@ -90,9 +90,9 @@
       @sort-change="handleSortChange"
     >
       <VirtualTableColumn type="selection" width="50" align="center" />
-      <VirtualTableColumn v-if="showCol('operId')" width="100" label="日志编号" align="center" prop="operId" />
-      <VirtualTableColumn v-if="showCol('title')" width="140" label="系统模块" align="center" prop="title" :show-overflow-tooltip="true" />
-      <VirtualTableColumn v-if="showCol('businessType')" width="110" label="操作类型" align="center" prop="businessType">
+      <VirtualTableColumn v-if="showCol('operId')" width="110" label="日志编号" align="center" prop="operId" />
+      <VirtualTableColumn v-if="showCol('title')" width="180" label="系统模块" align="center" prop="title" :show-overflow-tooltip="true" />
+      <VirtualTableColumn v-if="showCol('businessType')" width="130" label="操作类型" align="center" prop="businessType">
         <template #default="scope">
           <dict-tag :options="sys_oper_type" :value="scope.row.businessType" />
         </template>
@@ -101,13 +101,13 @@
         v-if="showCol('operName')"
         label="操作人员"
         align="center"
-        width="110"
+        width="150"
         prop="operName"
         :show-overflow-tooltip="true"
         sortable="custom"
         :sort-orders="['descending', 'ascending', null]"
       />
-      <VirtualTableColumn v-if="showCol('operIp')" label="主机" align="center" prop="operIp" width="130" :show-overflow-tooltip="true" />
+      <VirtualTableColumn v-if="showCol('operIp')" label="主机" align="center" prop="operIp" width="150" :show-overflow-tooltip="true" />
       <VirtualTableColumn v-if="showCol('status')" width="110" label="操作状态" align="center" prop="status">
         <template #default="scope">
           <dict-tag :options="sys_common_status" :value="scope.row.status" />

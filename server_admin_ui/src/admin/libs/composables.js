@@ -8,7 +8,7 @@ import { measureTableAvailableHeight, tableViewportAncestors } from '@/shared/li
 // 替代手拍 calc(100vh - Npx) 常量——工具栏换行、嵌套子 tab 外壳都会让常量失准
 // 用法：const tableRef = ref(null); const tableMaxHeight = useTableMaxHeight(tableRef)
 //       <el-table ref="tableRef" :max-height="tableMaxHeight">
-export const useTableMaxHeight = (tableRef, bottomReserve = 76) => {
+export const useTableMaxHeight = (tableRef, bottomReserve = 8) => {
   const tableMaxHeight = ref(undefined)
   let frame = null
   let resizeObserver = null

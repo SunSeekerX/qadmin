@@ -33,7 +33,7 @@
       :total="filteredNames.length"
       :page-sizes="[60, 120, 240, 480]"
       layout="total, sizes, prev, pager, next, jumper"
-      class="mt-3 justify-center"
+      class="my-1 justify-start"
       @current-change="scrollToTop"
       @size-change="onSizeChange"
     />

@@ -16,7 +16,7 @@
     </div>
 
     <!-- 分页 -->
-    <div v-if="store.switchLogsTotal > 0" class="mb-2 flex justify-end">
+    <div v-if="store.switchLogsTotal > 0" class="my-1 flex justify-start">
       <el-pagination
         v-model:current-page="store.switchLogsPage"
         v-model:page-size="store.switchLogsPageSize"

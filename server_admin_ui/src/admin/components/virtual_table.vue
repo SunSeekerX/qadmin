@@ -329,7 +329,7 @@ const measureLayout = () => {
   const parent = root.value.parentElement
   const style = getComputedStyle(parent)
   availableWidth.value = Math.floor(parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
-  availableHeight.value = measureTableAvailableHeight(root.value, 24)
+  availableHeight.value = measureTableAvailableHeight(root.value, 8)
   scrollbarWidth.value = scroller.value.offsetWidth - scroller.value.clientWidth
   scrollbarHeight.value = scroller.value.offsetHeight - scroller.value.clientHeight
   headerHeight.value = header.value.getBoundingClientRect().height
@@ -467,8 +467,6 @@ defineExpose({
 .virtual-table.el-table .el-table-column--selection :deep(.el-checkbox) { width: var(--virtual-checkbox-size) !important; min-width: var(--virtual-checkbox-size); height: var(--virtual-checkbox-size) !important; min-height: var(--virtual-checkbox-size); }
 .virtual-table.el-table .el-table-column--selection :deep(.el-checkbox__input), .virtual-table.el-table .el-table-column--selection :deep(.el-checkbox__inner) { width: var(--virtual-checkbox-inner) !important; height: var(--virtual-checkbox-inner) !important; }
 .virtual-table.el-table .el-table-column--selection :deep(.el-checkbox__inner::after) { width: calc(var(--virtual-checkbox-inner) * .28) !important; height: calc(var(--virtual-checkbox-inner) * .56) !important; }
-.virtual-table.is-mobile :deep(.table-action-cell .action-btns) { display: flex; flex-wrap: wrap; gap: var(--admin-action-gap, 4px); }
-.virtual-table.is-mobile :deep(.table-action-cell .action-btns > .table-action-row) { display: contents; }
 .virtual-table :deep(.table-action-cell .el-button + .el-button) { margin-left: 0; }
 .virtual-table-sort { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-align: inherit; }
 .virtual-table-sort .sort-caret.ascending.active { border-bottom-color: var(--el-color-primary); }

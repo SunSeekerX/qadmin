@@ -34,7 +34,9 @@ pipeline {
 
     environment {
         DEPLOY_ENV = 'production'
-        SSH_TARGET = 'us_1'
+        SSH_HOST = '192.129.246.131'
+        SSH_PORT = '2243'
+        SSH_CREDENTIALS_ID = 'us_1_2243_root'
         BASE_DIR = '/data/docker/qadmin'
         RESET_DIR = '/data/docker/qadmin/_reset'
         // [go][source] 编译用；与 server_go/go.mod 的 go 1.26 及 Dockerfile 的 golang:1.26-alpine 对齐。
@@ -50,9 +52,8 @@ pipeline {
         stage('[reset] 清空 MySQL+Redis+CH 重建') {
             when { expression { params.RESET_DATA } }
             steps {
-                // sshPublisher 的 execTimeout 只管远端命令执行，不管 SFTP 建连：会话僵死会让 stage
-                // 永久挂起而非失败（llysc 2026-07-14 两次: 僵尸会话挂 12 小时 + 卡在 cd）。
-                // 故包 timeout 快速失败。15min = execTimeout 10min + 传输/建连余量。
+                // 外层 timeout 覆盖连接和传输,脚本另限制远端命令为 10min。
+                // 15min = 远端执行 10min + 传输/建连余量。
                 //
                 // [人工决策-2026-08-07 12:08:45] 这里刻意不加 retry：timeout 只能中断 Jenkins 侧等待，
                 // 不能证明目标机上的 reset_data.sh 已停止。它做 DROP TABLE / FLUSHDB / DROP DATABASE，
@@ -62,59 +63,11 @@ pipeline {
                 timeout(time: 15, unit: 'MINUTES') {
                     script {
                         def start = System.currentTimeMillis()
-                        sshPublisher(
-                            failOnError: true,
-                            continueOnError: false,
-                            publishers: [
-                                sshPublisherDesc(
-                                    configName: SSH_TARGET,
-                                    verbose: true,
-                                    transfers: [
-                                        sshTransfer(
-                                            sourceFiles: 'server_data/demo_deploy/reset_data.sh, server_data/shared/mysql/init.sql, server_data/shared/clickhouse/clickhouse_ddl.sql',
-                                            // 三个源文件分属不同子目录，全部拍平到 RESET_DIR(reset_data.sh 用同目录相对路径找 init.sql/ddl)
-                                            removePrefix: 'server_data',
-                                            remoteDirectory: "${RESET_DIR}",
-                                            // sshPublisher 保留 removePrefix 之后的子路径，故先把拍平的文件归位再执行
-                                            execCommand: """
-                                                set -e
-                                                # 目标机状态先打一行：这是全流水线第一次接触目标机，卡住/失败时
-                                                # 靠它区分「机器负载高/磁盘慢」还是别的原因(原独立 probe stage 已移除)
-                                                echo "[remote] \$(date '+%Y-%m-%d %H:%M:%S') \$(uptime | sed 's/.*load/load/')"
-                                                cd ${RESET_DIR}
-                                                mv -f demo_deploy/reset_data.sh reset_data.sh
-                                                mv -f shared/mysql/init.sql init.sql
-                                                mv -f shared/clickhouse/clickhouse_ddl.sql clickhouse_ddl.sql
-                                                rm -rf demo_deploy shared
-                                                chmod +x reset_data.sh
-                                                bash reset_data.sh
-                                            """.stripIndent().trim(),
-                                            execTimeout: 600000
-                                        )
-                                    ]
-                                )
-                            ]
-                        )
+                        runRemote('reset', ['REMOTE_TIMEOUT_SECONDS=600'])
                         def elapsed = (System.currentTimeMillis() - start) / 1000
                         echo "=== reset data: ${elapsed}s ==="
                         // [人工决策-2026-08-07 17:53:41] reset 失败必须真正中止流水线，而非只标 FAILURE。
-                        // sshPublisher 的 failOnError:true 只把 build result 置为 FAILURE、不抛异常，
-                        // declarative pipeline 于是继续进入后续 stage——实测(第 33 次构建)reset 失败后
-                        // 前端仍跑完整个 vite build(2642 modules)+6.7M 打包，最后才在部署 stage 里打印
-                        // "Current build result is [FAILURE], not going to run." 白跑一场。
-                        // reset 任一步失败必须非零退出并中止流水线,不再部署后端。
-                        //
-                        // 判定依据是 currentBuild.result：远端 execCommand 带 set -e，reset_data.sh 非零退出
-                        // 会让整条远端命令非零，failOnError:true 随即把 result 标成 FAILURE。本 stage 是全流水线
-                        // 第一个接触目标机的步骤(原先在它前面的 [probe] 诊断 stage 已移除，正因为那个 stage
-                        // 无法既可靠判定成败又不污染 result)，故此处 result 若脏必定来自本 stage 自身，可直接采信。
-                        // 不用「读构建日志找完成标记」的办法：那要 currentBuild.rawBuild，而 RunWrapper 的
-                        // javadoc 明确写着 "Raw access to the internal build object. Intentionally not Whitelisted"，
-                        // 沙箱下会被拒绝、需管理员审批，落地即退化成 fallback。
-                        if (currentBuild.result != null && currentBuild.result != 'SUCCESS') {
-                            error("[reset] 数据重建失败(build result=${currentBuild.result})，中止流水线：数据为全后端共享，未成功重置不继续部署")
-                        }
-
+                        // sh 对连接、传输、超时及远端非零退出直接抛错,后续构建与部署不会继续。
                     }
                 }
             }
@@ -189,30 +142,20 @@ pipeline {
                     def deployScript = params.RUNTIME == 'bun' ? 'deploy_bun.sh' : 'deploy.sh'
                     def artifact = params.MODE == 'source' ? 'server/src_bundle.tar.gz' : "server/${img}.tar.zst"
                     def execTimeout = params.MODE == 'source' ? 1800000 : 600000
-                    // 见 [reset] stage 同类注释：execTimeout 不覆盖 SFTP 建连，会话僵死会永久挂起。
+                    // 外层 timeout 覆盖连接和传输,脚本另保留远端执行时限。
                     // 外层 timeout 取 execTimeout + 10min 传输余量；部署不幂等风险低(deploy.sh 自带蓝绿+回滚)，可重试一次
                     def stageTimeoutMin = (int) (execTimeout / 60000) + 10
                     retry(2) {
                         timeout(time: stageTimeoutMin, unit: 'MINUTES') {
-                            sshPublisher(
-                                failOnError: true,
-                                continueOnError: false,
-                                publishers: [
-                                    sshPublisherDesc(
-                                        configName: SSH_TARGET,
-                                        verbose: true,
-                                        transfers: [
-                                            sshTransfer(
-                                                sourceFiles: "${artifact}, server/deploy.sh, server/deploy_bun.sh",
-                                                removePrefix: 'server/',
-                                                remoteDirectory: "${BASE_DIR}/nest",
-                                                execCommand: "cd ${BASE_DIR}/nest && chmod +x ${deployScript} && bash ${deployScript} ${img} ${BUILD_NUMBER} ${DEPLOY_ENV} ${params.MODE}",
-                                                execTimeout: execTimeout
-                                            )
-                                        ]
-                                    )
-                                ]
-                            )
+                            runRemote('deploy', [
+                                "REMOTE_DIR=${BASE_DIR}/nest",
+                                'DEPLOY_SOURCE_DIR=server',
+                                "DEPLOY_SCRIPT=${deployScript}",
+                                "DEPLOY_IMAGE=${img}",
+                                "DEPLOY_MODE=${params.MODE}",
+                                "ARTIFACT=${artifact}",
+                                "REMOTE_TIMEOUT_SECONDS=${(int) (execTimeout / 1000)}"
+                            ])
                         }
                     }
                 }
@@ -391,29 +334,19 @@ pipeline {
                     } else {
                         execTimeout = 900000
                     }
-                    // 见 [reset] stage 同类注释：execTimeout 不覆盖 SFTP 建连，会话僵死会永久挂起
+                    // 外层 timeout 覆盖连接和传输,脚本另保留远端执行时限。
                     def stageTimeoutMin = (int) (execTimeout / 60000) + 10
                     retry(2) {
                         timeout(time: stageTimeoutMin, unit: 'MINUTES') {
-                            sshPublisher(
-                                failOnError: true,
-                                continueOnError: false,
-                                publishers: [
-                                    sshPublisherDesc(
-                                        configName: SSH_TARGET,
-                                        verbose: true,
-                                        transfers: [
-                                            sshTransfer(
-                                                sourceFiles: "${artifact}, ${conf.dir}/deploy.sh",
-                                                removePrefix: "${conf.dir}/",
-                                                remoteDirectory: "${BASE_DIR}/${conf.deployDir}",
-                                                execCommand: "cd ${BASE_DIR}/${conf.deployDir} && chmod +x deploy.sh && bash deploy.sh ${conf.image} ${BUILD_NUMBER} ${DEPLOY_ENV} ${mode}",
-                                                execTimeout: execTimeout
-                                            )
-                                        ]
-                                    )
-                                ]
-                            )
+                            runRemote('deploy', [
+                                "REMOTE_DIR=${BASE_DIR}/${conf.deployDir}",
+                                "DEPLOY_SOURCE_DIR=${conf.dir}",
+                                'DEPLOY_SCRIPT=deploy.sh',
+                                "DEPLOY_IMAGE=${conf.image}",
+                                "DEPLOY_MODE=${mode}",
+                                "ARTIFACT=${artifact}",
+                                "REMOTE_TIMEOUT_SECONDS=${(int) (execTimeout / 1000)}"
+                            ])
                         }
                     }
                 }
@@ -439,6 +372,23 @@ pipeline {
         }
         success { echo '部署成功' }
         failure { echo '部署失败' }
+    }
+}
+
+// 只绑定远程操作所需的凭据,不把密码插入 Groovy 字符串、命令参数或部署包。
+def runRemote(String action, List<String> remoteEnv) {
+    withEnv(remoteEnv + ["REMOTE_ACTION=${action}"]) {
+        withCredentials([usernamePassword(
+            credentialsId: env.SSH_CREDENTIALS_ID,
+            usernameVariable: 'SSH_USER',
+            passwordVariable: 'SSHPASS'
+        )]) {
+            sh label: "SSH ${action}", script: '''#!/usr/bin/env bash
+set +x
+set -euo pipefail
+bash server_data/demo_deploy/jenkins_remote.sh "$REMOTE_ACTION"
+'''
+        }
     }
 }
 

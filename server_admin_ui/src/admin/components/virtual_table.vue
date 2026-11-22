@@ -8,7 +8,7 @@
           <thead ref="header">
             <template v-if="showHeader">
               <tr v-for="(headings, headerIndex) in headerRows" :key="headerIndex">
-                <th v-for="heading in headings" :key="heading.column.id" scope="col" :colspan="heading.colspan" :rowspan="heading.rowspan" :class="headerClass(heading.column)" :style="headerStyle(heading.column, headerIndex)" :aria-sort="ariaSort(heading.column)">
+                <th v-for="heading in headings" :key="heading.column.id" :data-column-id="heading.column.id" scope="col" :colspan="heading.colspan" :rowspan="heading.rowspan" :class="headerClass(heading.column)" :style="headerStyle(heading.column, headerIndex)" :aria-sort="ariaSort(heading.column)">
                   <div class="cell">
                     <el-checkbox v-if="heading.column.type === 'selection'" :model-value="allSelected" :indeterminate="partlySelected" :disabled="!selectableRows.length" aria-label="选择本页全部记录" @change="selectPage" />
                     <button v-else-if="heading.column.sortable" type="button" class="virtual-table-sort" @click="toggleSort(heading.column)">
@@ -82,7 +82,7 @@ const props = defineProps({
   size: String,
   border: Boolean,
   stripe: Boolean,
-  fit: { type: Boolean, default: true },
+  fit: { type: Boolean, default: false },
   showHeader: { type: Boolean, default: true },
   emptyText: { type: String, default: '暂无数据' },
   defaultSort: Object,
@@ -119,6 +119,7 @@ const viewportHeight = ref(window.innerHeight)
 const viewportWidth = ref(window.innerWidth)
 const isMobile = computed(() => viewportWidth.value < MOBILE_WIDTH)
 const scrollbarWidth = ref(0)
+const scrollbarHeight = ref(0)
 const currentKey = ref(props.currentRowKey)
 const selected = shallowReactive(new Map())
 const expanded = shallowReactive(new Set(props.expandRowKeys ?? []))
@@ -181,7 +182,15 @@ const columns = computed(() => {
     const desktop = flexible ? column.minimum + Math.floor((target - minimum) * (column.preferred - column.minimum) / flexible) : column.preferred
     return { ...column, realWidth: isMobile.value ? desktopWidths.value.get(column.id) ?? column.preferred : desktop }
   })
-  if (!isMobile.value && resolved.length) resolved.at(-1).realWidth += target - resolved.reduce((sum, column) => sum + column.realWidth, 0)
+  if (!isMobile.value && resolved.length) {
+    resolved.at(-1).realWidth += target - resolved.reduce((sum, column) => sum + column.realWidth, 0)
+    const extra = props.fit ? Math.max(0, availableWidth.value - scrollbarWidth.value - target) : 0
+    if (extra) {
+      const flexibleColumns = resolved.filter(column => column.width == null && column.type === 'default')
+      const grow = flexibleColumns.length ? flexibleColumns : resolved.filter(column => !['selection', 'expand', 'index'].includes(column.type))
+      grow.forEach((column, index) => { column.realWidth += Math.floor(extra / grow.length) + (index === grow.length - 1 ? extra % grow.length : 0) })
+    }
+  }
   return resolved.map(column => ({ ...column, width: column.realWidth }))
 })
 const widthMap = computed(() => new Map(columns.value.map(column => [column.id, column.realWidth])))
@@ -225,11 +234,12 @@ const { virtualRows, endGap, totalSize, measureElement, rowAttrs, scrollToIndex,
   rows: visibleRows, scroller, root, getRowKey: record => record.key, headerHeight, estimateSize: () => props.estimateRowHeight,
 })
 const cssDimension = value => typeof value === 'number' || /^\d+(\.\d+)?$/.test(value) ? `${value}px` : value
-const naturalHeight = computed(() => rows.value.length ? totalSize.value + headerHeight.value + scrollbarWidth.value + 1 : 180)
+const naturalHeight = computed(() => rows.value.length ? totalSize.value + headerHeight.value + scrollbarHeight.value + 1 : 180)
 const rootStyle = computed(() => {
   const cap = isMobile.value ? Math.round(viewportHeight.value * .8) : availableHeight.value
   const height = props.height != null ? cssDimension(props.height) : props.maxHeight != null ? `min(${Math.ceil(naturalHeight.value)}px, ${cssDimension(props.maxHeight)})` : `${Math.min(Math.ceil(naturalHeight.value), cap)}px`
-  return { height, maxHeight: isMobile.value ? (props.maxHeight != null ? cssDimension(props.maxHeight) : undefined) : props.maxHeight != null ? `min(${cssDimension(props.maxHeight)}, ${availableHeight.value}px)` : `${availableHeight.value}px`, width: tableWidth.value ? `${tableWidth.value + scrollbarWidth.value + 1}px` : '100%', maxWidth: '100%' }
+  const maxHeight = props.height == null && props.maxHeight != null ? cssDimension(props.maxHeight) : isMobile.value ? (props.maxHeight != null ? cssDimension(props.maxHeight) : undefined) : props.maxHeight != null ? `min(${cssDimension(props.maxHeight)}, ${availableHeight.value}px)` : `${availableHeight.value}px`
+  return { height, maxHeight, width: tableWidth.value ? `${tableWidth.value + scrollbarWidth.value + 1}px` : '100%', maxWidth: '100%' }
 })
 const isSelectable = (row, index) => !selectionColumn.value?.selectable || selectionColumn.value.selectable(row, index)
 const selectableRows = computed(() => allRows.value.filter(isSelectable))
@@ -321,6 +331,7 @@ const measureLayout = () => {
   availableWidth.value = Math.floor(parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
   availableHeight.value = measureTableAvailableHeight(root.value, 24)
   scrollbarWidth.value = scroller.value.offsetWidth - scroller.value.clientWidth
+  scrollbarHeight.value = scroller.value.offsetHeight - scroller.value.clientHeight
   headerHeight.value = header.value.getBoundingClientRect().height
   const widths = new Map(measuredWidths.value)
   const textMeasure = document.createElement('canvas').getContext('2d')
@@ -328,10 +339,21 @@ const measureLayout = () => {
   for (const column of columns.value) {
     const action = column.className?.includes('table-action-cell') || /^(?:操作|业务操作|查看|测试)$/.test(column.label ?? '')
     const dateTime = column.className?.includes('audit-date-time') || /(?:time|date|At)$/i.test(column.property ?? '') || /时间|日期/.test(column.label ?? '')
-    if (!action && !dateTime) continue
     const selector = columns.value.indexOf(column) + 1
-    const cells = [...root.value.querySelectorAll(`.virtual-table-row-group > .el-table__row > td:nth-child(${selector}) > .cell`)]
     let needed = widths.get(column.id) ?? 0
+    for (const heading of header.value.querySelectorAll('th .cell')) {
+      if (column.className?.includes('tbl-expand-hidden')) continue
+      if (heading.closest('th').dataset.columnId !== column.id) continue
+      const headingStyle = getComputedStyle(heading)
+      const range = document.createRange()
+      range.selectNodeContents(heading)
+      needed = Math.max(needed, Math.ceil(range.getBoundingClientRect().width + parseFloat(headingStyle.paddingLeft) + parseFloat(headingStyle.paddingRight)))
+    }
+    if (!action && !dateTime) {
+      if (needed !== (widths.get(column.id) ?? 0)) { widths.set(column.id, needed); changed = true }
+      continue
+    }
+    const cells = [...root.value.querySelectorAll(`.virtual-table-row-group > .el-table__row > td:nth-child(${selector}) > .cell`)]
     if (action) {
       for (const cell of cells) {
         const buttons = [...cell.querySelectorAll('button')].filter(button => !button.classList.contains('virtual-table-expand'))

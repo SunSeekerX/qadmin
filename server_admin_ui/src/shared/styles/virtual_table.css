@@ -3,6 +3,22 @@
   position: sticky;
   top: 0;
 }
+.virtual-table-watermarked.el-table th .cell,
+.virtual-table-watermarked.el-table .virtual-table-sort {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.virtual-table-watermarked > table > thead th,
+.virtual-table-watermarked > table > thead th button {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.virtual-table-watermarked .virtual-table-date-line,
+.virtual-table-watermarked .virtual-table-date-line * {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
 .virtual-table-watermarked > table > thead::after,
 .virtual-table-watermarked > .el-table__body-wrapper > .virtual-table-scroll > table > thead::after {
   content: '';
@@ -22,4 +38,31 @@
 .client-virtual-table.virtual-table-watermarked,
 .virtual-native-scroll.virtual-table-watermarked {
   background: color-mix(in srgb, currentColor 3%, transparent);
+}
+.virtual-table-watermarked.el-table .caret-wrapper {
+  width: 48px;
+  height: 28px;
+  flex-shrink: 0;
+}
+.virtual-table-watermarked.el-table .sort-caret {
+  border-width: 10px;
+  left: 14px;
+}
+.virtual-table-watermarked.el-table .sort-caret.ascending {
+  top: -10px;
+}
+.virtual-table-watermarked.el-table .sort-caret.descending {
+  bottom: -6px;
+}
+.virtual-table-watermarked .data-table .dt-sort-icon {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+}
+.virtual-table-watermarked th[aria-sort] .iconify,
+.virtual-table-watermarked .virtual-table-sort-icon {
+  width: 32px;
+  height: 32px;
+  font-size: 28px;
+  flex-shrink: 0;
 }

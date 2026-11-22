@@ -1,0 +1,2 @@
+# us_1: 本机已有主机记录,2026-11-22 只读 SSH 核对一致。这里只保存公开主机公钥。
+[192.129.246.131]:2243 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIazufjB6pjL3L4f1gStUpceJ/nEuZcqzMzT61a+CtPx

@@ -7,9 +7,9 @@ export const tableViewportAncestors = element => {
 // Natural-height dialog bodies must grow to their allowed maximum. Their
 // current content bottom cannot be a boundary for the table growing inside.
 const hasFixedHeight = element => {
-  if (!element || element === document.body || element === document.documentElement) return false
+  if (!element) return false
   const height = element.computedStyleMap?.().get('height')?.toString()
-  if (height != null && height !== 'auto') return !height.includes('%') || hasFixedHeight(element.parentElement)
+  if (height != null && height !== 'auto') return !height.includes('%') || element === document.documentElement || hasFixedHeight(element.parentElement)
   const parent = element.parentElement
   const style = getComputedStyle(element)
   const parentStyle = parent && getComputedStyle(parent)

@@ -105,6 +105,26 @@ func RequiresRoles(roles []string, logical string) gin.HandlerFunc {
 	}
 }
 
+// UserHasPermissions 复用 HTTP 权限缓存与回源逻辑,供已建立的长连接推送前重验。
+func UserHasPermissions(ctx context.Context, userID int, perms []string, logical string) (bool, error) {
+	permsJSON, err := getWithReload(ctx, rediskey.AdminPermissions(userID), userID)
+	if err != nil && err != redis.Nil {
+		return false, err
+	}
+	var owned []string
+	if permsJSON != "" {
+		if err := json.Unmarshal([]byte(permsJSON), &owned); err != nil {
+			return false, err
+		}
+	}
+	for _, permission := range owned {
+		if permission == "*:*:*" {
+			return true, nil
+		}
+	}
+	return checkAccess(perms, owned, logical), nil
+}
+
 // RequiresPermissions 声明 + 校验权限（合一，不再依赖全局 PermissionAuth）
 func RequiresPermissions(perms []string, logical string) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -113,32 +133,14 @@ func RequiresPermissions(perms []string, logical string) gin.HandlerFunc {
 		}
 		userID, _ := c.Get(CtxUserID)
 		uid, _ := userID.(int)
-		ctx := context.Background()
-		permsJSON, err := getWithReload(ctx, rediskey.AdminPermissions(uid), uid)
-		if err != nil && err != redis.Nil {
+		allowed, err := UserHasPermissions(c.Request.Context(), uid, perms, logical)
+		if err != nil {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]interface{}{
 				"code": 401, "msg": "登录状态已过期",
 			})
 			return
 		}
-		var userPerms []string
-		if permsJSON != "" {
-			if err := json.Unmarshal([]byte(permsJSON), &userPerms); err != nil {
-				c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]interface{}{
-					"code": 401, "msg": "登录状态已过期",
-				})
-				return
-			}
-		}
-
-		// *:*:* 权限自动通过
-		for _, p := range userPerms {
-			if p == "*:*:*" {
-				c.Next()
-				return
-			}
-		}
-		if checkAccess(perms, userPerms, logical) {
+		if allowed {
 			c.Next()
 			return
 		}

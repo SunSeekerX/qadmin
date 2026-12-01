@@ -36,9 +36,9 @@ export class RoleService {
   ) {}
 
   /* 新增或者编辑 */
-  async addOrUpdate(reqAddRoleDto: dtos.ReqAddSysRoleDto) {
-    await this.assertMenusInTenantPackage(reqAddRoleDto.menuIds)
-    const menuArr = await this.menuService.listByIdArr(reqAddRoleDto.menuIds)
+  async addOrUpdate(reqAddRoleDto: dtos.ReqAddSysRoleDto | dtos.ReqUpdateSysRoleDto) {
+    if (reqAddRoleDto.menuIds != null) await this.assertMenusInTenantPackage(reqAddRoleDto.menuIds)
+    const menuArr = reqAddRoleDto.menuIds == null ? null : await this.menuService.listByIdArr(reqAddRoleDto.menuIds)
     const roleId = (reqAddRoleDto as dtos.ReqUpdateSysRoleDto).roleId
     if (roleId) {
       // 编辑：校验角色属于当前租户
@@ -61,12 +61,14 @@ export class RoleService {
     const __t = new Date(); (reqAddRoleDto as any).roleId ? ((reqAddRoleDto as any).updateTime = __t) : ((reqAddRoleDto as any).createTime = (reqAddRoleDto as any).updateTime = __t)
     await this.dataSource.transaction(async (manager) => {
       const result = await manager.save(SysRole, reqAddRoleDto as any)
-      await manager.query('DELETE FROM sys_role_menu WHERE role_id = ?', [result.roleId])
-      if (menuArr.length) {
-        await manager.query(
-          `INSERT INTO sys_role_menu (role_id, menu_id) VALUES ${menuArr.map(() => '(?, ?)').join(',')}`,
-          menuArr.flatMap((m) => [result.roleId, m.menuId]),
-        )
+      if (menuArr !== null) {
+        await manager.query('DELETE FROM sys_role_menu WHERE role_id = ?', [result.roleId])
+        if (menuArr.length) {
+          await manager.query(
+            `INSERT INTO sys_role_menu (role_id, menu_id) VALUES ${menuArr.map(() => '(?, ?)').join(',')}`,
+            menuArr.flatMap((m) => [result.roleId, m.menuId]),
+          )
+        }
       }
     })
     // 编辑角色(菜单/名称等变更)后失效该角色下用户的登录态，使新权限立即生效；新增角色无关联用户

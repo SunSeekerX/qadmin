@@ -1,155 +1,158 @@
-// macOS Sonoma 主题 - Apple 设计语言,大圆角 + 毛玻璃 + 柔和阴影
+// macOS Sonoma 主题 - 雾银磨砂桌面风格,柔和圆角 + 清晰边界与舒适对比度
 
 [data-admin-theme][data-theme='macos'] {
   // ========== 形态 token ==========
 
-  // 圆角 - Sonoma 大圆角
-  --t-radius-sm: 6px;
-  --t-radius: 10px;
-  --t-radius-md: 14px;
-  --t-radius-lg: 18px;
+  // 圆角 - 保留柔和桌面圆角,兼顾密集后台空间利用率
+  --t-radius-sm: 5px;
+  --t-radius: 8px;
+  --t-radius-md: 11px;
+  --t-radius-lg: 15px;
 
   // 过渡
-  --t-transition-fast: 180ms;
-  --t-transition: 250ms;
-  --t-transition-slow: 350ms;
+  --t-transition-fast: 160ms;
+  --t-transition: 230ms;
+  --t-transition-slow: 330ms;
 
-  // 字体 - 不覆盖,继承默认 Inter
+  // 字体 - 继承默认 Inter
   --t-font-weight-normal: 500;
   --t-font-weight-medium: 500;
   --t-font-weight-bold: 600;
-  --t-letter-spacing: -0.01em;
+  --t-letter-spacing: -0.005em;
+  --t-text-shadow: none;
 
   // 布局尺寸
-  --t-navbar-base-height: 52px;
-  --t-tagsview-base-height: 36px;
+  --t-navbar-base-height: 50px;
+  --t-tagsview-base-height: 34px;
 
   // 标签页形态 - 胶囊
   --t-tag-base-height: 24px;
   --t-tag-radius: 9999px;
   --t-tag-font-size: var(--admin-font-tag);
 
-  // 卡片 - 宽松
-  --t-card-header-padding: 16px 20px 10px;
-  --t-card-body-padding: 20px 24px 24px;
+  // 卡片
+  --t-card-header-padding: 14px 18px 8px;
+  --t-card-body-padding: 16px 20px 20px;
 
   // 表格
   --t-table-header-height: 40px;
   --t-table-header-font-size: var(--admin-font-table-header);
 
-  // 密度 - 更多呼吸空间
+  // 密度
   --t-density-padding: 20px;
   --t-density-gap: 12px;
 
-  // ========== 品牌色(Apple 系统色)==========
+  // ========== 品牌色(柔化 Apple 色系)==========
 
-  --t-color-primary: #007aff;
-  --t-color-primary-hover: #0066d6;
-  --t-color-primary-light: rgba(0, 122, 255, 0.1);
-  --t-color-primary-ring: rgba(0, 122, 255, 0.25);
-  --t-color-success: #34c759;
-  --t-color-warning: #ff9500;
-  --t-color-danger: #ff3b30;
-  --t-color-info: #8e8e93;
+  --t-color-primary: #0b63ce;
+  --t-color-primary-hover: #084fa8;
+  --t-color-primary-light: rgba(11, 99, 206, 0.11);
+  --t-color-primary-ring: rgba(11, 99, 206, 0.26);
+  --t-color-success: #1d8042;
+  --t-color-warning: #a66208;
+  --t-color-danger: #c9342b;
+  --t-color-info: #5d636e;
 
-  // 背景
-  --t-bg-page: #f5f5f7;
-  --t-bg-surface: #ffffff;
-  --t-bg-surface-alt: #f5f5f7;
-  --t-bg-overlay: rgba(0, 0, 0, 0.4);
-  --t-bg-hover: rgba(0, 0, 0, 0.04);
-  --t-bg-active: rgba(0, 0, 0, 0.06);
+  // 背景 - 雾银哑光底色
+  --t-bg-page: #e1e4ea;
+  --t-bg-surface: #f1f3f7;
+  --t-bg-surface-alt: #e6e9f0;
+  --t-bg-overlay: rgba(16, 20, 28, 0.44);
+  --t-bg-hover: rgba(24, 30, 42, 0.045);
+  --t-bg-active: rgba(11, 99, 206, 0.1);
 
   // 文字
-  --t-text-primary: #1d1d1f;
-  --t-text-secondary: #86868b;
-  --t-text-muted: #aeaeb2;
-  --t-text-disabled: #d1d1d6;
+  --t-text-primary: #1c1f24;
+  --t-text-secondary: #4a4f5a;
+  --t-text-muted: #646a76;
+  --t-text-disabled: #a5aab5;
 
-  // 边框 - 更淡,依靠阴影分层
-  --t-border: rgba(0, 0, 0, 0.06);
-  --t-border-light: rgba(0, 0, 0, 0.03);
+  // 边框 - 清晰柔和,不再在浅底上隐身
+  --t-border: #c7ccd6;
+  --t-border-light: #d8dce4;
 
   // 阴影 - Sonoma 柔化扩散
-  --t-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 1px rgba(0, 0, 0, 0.02);
-  --t-shadow: 0 2px 8px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
-  --t-shadow-md: 0 4px 16px rgba(0, 0, 0, 0.08), 0 2px 4px rgba(0, 0, 0, 0.03);
-  --t-shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.12), 0 4px 12px rgba(0, 0, 0, 0.06);
+  --t-shadow-sm: 0 1px 3px rgba(24, 30, 42, 0.05), 0 1px 1px rgba(24, 30, 42, 0.03);
+  --t-shadow: 0 2px 8px rgba(24, 30, 42, 0.07), 0 1px 2px rgba(24, 30, 42, 0.04);
+  --t-shadow-md: 0 4px 16px rgba(24, 30, 42, 0.09), 0 2px 4px rgba(24, 30, 42, 0.04);
+  --t-shadow-lg: 0 12px 36px rgba(24, 30, 42, 0.13), 0 4px 10px rgba(24, 30, 42, 0.06);
 
-  // 表格 - 轻量表头
-  --t-table-header-bg: rgba(0, 0, 0, 0.02);
-  --t-table-header-text: #86868b;
+  // 表格
+  --t-table-header-bg: #e5e8ef;
+  --t-table-header-text: #353a44;
+  --t-table-stripe-bg: #ebeef3;
 
   // 认证页
-  --t-auth-gradient: linear-gradient(135deg, #f5f5f7, #e8e8ed, #d2d2d7);
+  --t-auth-gradient: linear-gradient(135deg, #d9dde5, #e6e9ef, #cfd4de);
 
-  // 滚动条 - 隐约
+  // 滚动条 - 柔和但随时可见
   --t-scrollbar-track: transparent;
-  --t-scrollbar-thumb: rgba(0, 0, 0, 0.12);
-  --t-scrollbar-thumb-hover: rgba(0, 0, 0, 0.2);
+  --t-scrollbar-thumb: #b0b6c2;
+  --t-scrollbar-thumb-hover: #8e95a4;
 
-  // 侧边栏 - 更通透毛玻璃
-  --t-sidebar-bg: rgba(246, 246, 246, 0.6);
-  --t-sidebar-bg-sub: rgba(236, 236, 236, 0.6);
-  --t-sidebar-bg-hover: rgba(0, 0, 0, 0.04);
-  --t-sidebar-bg-active: rgba(0, 122, 255, 0.1);
-  --t-sidebar-text: #3c3c43;
-  --t-sidebar-text-active: #007aff;
-  --t-sidebar-logo-bg: rgba(246, 246, 246, 0.6);
-  --t-sidebar-logo-text: #1d1d1f;
-  --t-sidebar-border: rgba(0, 0, 0, 0.06);
+  // 侧边栏 - 雾银半透毛玻璃
+  --t-sidebar-bg: rgba(230, 233, 239, 0.9);
+  --t-sidebar-bg-sub: rgba(220, 224, 232, 0.9);
+  --t-sidebar-bg-hover: rgba(24, 30, 42, 0.055);
+  --t-sidebar-bg-active: rgba(11, 99, 206, 0.12);
+  --t-sidebar-text: #323741;
+  --t-sidebar-text-active: #0955b3;
+  --t-sidebar-logo-bg: rgba(230, 233, 239, 0.9);
+  --t-sidebar-logo-text: #1c1f24;
+  --t-sidebar-border: #c7ccd6;
   --t-sidebar-shadow: none;
 }
 
 [data-admin-theme][data-theme='macos'].dark {
-  --t-color-primary: #0a84ff;
-  --t-color-primary-hover: #409cff;
-  --t-color-primary-light: rgba(10, 132, 255, 0.15);
-  --t-color-primary-ring: rgba(10, 132, 255, 0.3);
-  --t-color-success: #30d158;
-  --t-color-warning: #ff9f0a;
-  --t-color-danger: #ff453a;
-  --t-color-info: #98989d;
+  --t-color-primary: #4692f5;
+  --t-color-primary-hover: #66a7fa;
+  --t-color-primary-light: rgba(70, 146, 245, 0.16);
+  --t-color-primary-ring: rgba(70, 146, 245, 0.32);
+  --t-color-success: #2ca95d;
+  --t-color-warning: #cf891c;
+  --t-color-danger: #e45c53;
+  --t-color-info: #888e9c;
 
-  --t-bg-page: #161616;
-  --t-bg-surface: #1c1c1e;
-  --t-bg-surface-alt: #2c2c2e;
-  --t-bg-overlay: rgba(0, 0, 0, 0.6);
+  --t-bg-page: #15171b;
+  --t-bg-surface: #1f2127;
+  --t-bg-surface-alt: #2a2d35;
+  --t-bg-overlay: rgba(0, 0, 0, 0.62);
   --t-bg-hover: rgba(255, 255, 255, 0.06);
-  --t-bg-active: rgba(255, 255, 255, 0.1);
+  --t-bg-active: rgba(70, 146, 245, 0.16);
 
-  --t-text-primary: #f5f5f7;
-  --t-text-secondary: #98989d;
-  --t-text-muted: #636366;
-  --t-text-disabled: #48484a;
+  --t-text-primary: #e4e6ec;
+  --t-text-secondary: #a6abb7;
+  --t-text-muted: #868c9a;
+  --t-text-disabled: #525763;
 
-  --t-border: rgba(255, 255, 255, 0.08);
-  --t-border-light: rgba(255, 255, 255, 0.04);
+  --t-border: #3a3f4b;
+  --t-border-light: #2d313b;
 
-  // 阴影 - 暗色更深邃
-  --t-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.2), 0 1px 1px rgba(0, 0, 0, 0.15);
-  --t-shadow: 0 2px 8px rgba(0, 0, 0, 0.25), 0 1px 2px rgba(0, 0, 0, 0.2);
-  --t-shadow-md: 0 4px 16px rgba(0, 0, 0, 0.3), 0 2px 4px rgba(0, 0, 0, 0.2);
-  --t-shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.25);
+  // 阴影 - 暗色柔和深邃
+  --t-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.22), 0 1px 1px rgba(0, 0, 0, 0.15);
+  --t-shadow: 0 2px 8px rgba(0, 0, 0, 0.28), 0 1px 2px rgba(0, 0, 0, 0.2);
+  --t-shadow-md: 0 4px 16px rgba(0, 0, 0, 0.34), 0 2px 4px rgba(0, 0, 0, 0.22);
+  --t-shadow-lg: 0 12px 36px rgba(0, 0, 0, 0.44), 0 4px 12px rgba(0, 0, 0, 0.26);
 
-  --t-table-header-bg: rgba(255, 255, 255, 0.04);
-  --t-table-header-text: #f5f5f7;
+  --t-table-header-bg: #282b33;
+  --t-table-header-text: #d0d4de;
+  --t-table-stripe-bg: #24272e;
 
-  --t-auth-gradient: linear-gradient(135deg, #161616, #1c1c1e, #161616);
+  --t-auth-gradient: linear-gradient(135deg, #15171b, #1f2127, #15171b);
 
   --t-scrollbar-track: transparent;
-  --t-scrollbar-thumb: rgba(255, 255, 255, 0.35);
-  --t-scrollbar-thumb-hover: rgba(255, 255, 255, 0.5);
+  --t-scrollbar-thumb: #595f6e;
+  --t-scrollbar-thumb-hover: #777f92;
 
-  // 侧边栏 - 深色毛玻璃更通透
-  --t-sidebar-bg: rgba(28, 28, 30, 0.6);
-  --t-sidebar-bg-sub: rgba(22, 22, 22, 0.6);
+  // 侧边栏 - 深色磨砂
+  --t-sidebar-bg: rgba(26, 28, 33, 0.9);
+  --t-sidebar-bg-sub: rgba(19, 21, 25, 0.9);
   --t-sidebar-bg-hover: rgba(255, 255, 255, 0.06);
-  --t-sidebar-bg-active: rgba(10, 132, 255, 0.15);
-  --t-sidebar-text: #98989d;
-  --t-sidebar-text-active: #0a84ff;
-  --t-sidebar-logo-bg: rgba(28, 28, 30, 0.6);
-  --t-sidebar-logo-text: #f5f5f7;
-  --t-sidebar-border: rgba(255, 255, 255, 0.06);
+  --t-sidebar-bg-active: rgba(70, 146, 245, 0.18);
+  --t-sidebar-text: #b5bac6;
+  --t-sidebar-text-active: #5ca3ff;
+  --t-sidebar-logo-bg: rgba(26, 28, 33, 0.9);
+  --t-sidebar-logo-text: #e4e6ec;
+  --t-sidebar-border: #2e323c;
   --t-sidebar-shadow: none;
 }

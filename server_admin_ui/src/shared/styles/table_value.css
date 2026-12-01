@@ -1,0 +1,26 @@
+/* 与请求日志维度色一致;只由业务显式标记的列或值使用. */
+.table-value-money,
+.table-value-success { color: var(--table-value-success, #15803d); }
+.table-value-count { color: var(--table-value-count, #2563eb); }
+.table-value-duration { color: var(--table-value-duration, #0e7490); }
+.table-value-rate { color: #7e22ce; }
+.table-value-warning { color: var(--table-value-warning, #a16207); }
+.table-value-danger { color: var(--table-value-danger, #dc2626); }
+.table-value-muted { color: var(--text-secondary, var(--el-text-color-secondary, #64748b)); }
+.table-value-money :is(.t-text, .text-t) { color: inherit; }
+:is(.table-value-money, .table-value-count, .table-value-duration, .table-value-rate) {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+html:is(.dark, .data-client-dark) :is(.table-value-money, .table-value-success),
+[data-theme='dark'] :is(.table-value-money, .table-value-success) { color: #4ade80; }
+html:is(.dark, .data-client-dark) .table-value-count,
+[data-theme='dark'] .table-value-count { color: #60a5fa; }
+html:is(.dark, .data-client-dark) .table-value-duration,
+[data-theme='dark'] .table-value-duration { color: #22d3ee; }
+html:is(.dark, .data-client-dark) .table-value-rate,
+[data-theme='dark'] .table-value-rate { color: #c084fc; }
+html:is(.dark, .data-client-dark) .table-value-warning,
+[data-theme='dark'] .table-value-warning { color: #facc15; }
+html:is(.dark, .data-client-dark) .table-value-danger,
+[data-theme='dark'] .table-value-danger { color: #f87171; }

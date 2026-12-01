@@ -5,10 +5,10 @@
   "description": "qadmin 通用后台管理底座 —— 仓库根本地开发命令（操作全在容器内跑，宿主机只需 Docker）",
   "scripts": {
     "gs": "git add -A && (git diff --cached --quiet || git commit -m \"1\") && git pull && git push",
-    "test:frontend-sdk": "node --test packages/frontend-observability/test/*.test.mjs",
+    "test:frontend-sdk": "node --test packages/frontend_observability/test/*.test.mjs",
     "test:frontend-observability-browser": "node tests/scripts/frontend_observability_browser.mjs",
-    "setup": "node server_data/dev_tools/run_docker.js \"docker compose -f server_data/dev_tools/dev_env.compose.yml up -d mysql redis clickhouse && docker compose -f server_data/dev_tools/dev_tools.compose.yml run --rm mysqlc && docker compose -f server_data/dev_tools/dev_tools.compose.yml run --rm chc\"",
-    "reset": "node server_data/dev_tools/run_docker.js \"docker compose -f server_data/dev_tools/dev_env.compose.yml up -d mysql redis clickhouse && docker compose -f server_data/dev_tools/dev_tools.compose.yml run --rm mysqlc && docker compose -f server_data/dev_tools/dev_tools.compose.yml run --rm redisc && docker compose -f server_data/dev_tools/dev_tools.compose.yml run --rm chc reset\"",
+    "setup": "node server_data/dev_tools/run_docker.js \"node server_data/dev_tools/initialize.mjs setup\"",
+    "reset": "node server_data/dev_tools/run_docker.js \"node server_data/dev_tools/initialize.mjs reset\"",
     "up": "node server_data/dev_tools/run_docker.js \"docker compose -f server_data/dev_tools/dev_env.compose.yml up -d mysql redis clickhouse\"",
     "down": "node server_data/dev_tools/run_docker.js \"docker compose -f server_data/dev_tools/dev_env.compose.yml down\"",
     "host_ip": "node server_data/dev_tools/host_ip.js"

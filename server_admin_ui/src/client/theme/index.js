@@ -15,6 +15,7 @@ import { getLuminance, getTagTextColor, clampAlpha, computeCssVars } from './uti
 import './theme.css'
 import './theme_fx.css'
 import './controls.css'
+import './filter_highlight.css'
 
 // 安全的 localStorage 访问（兼容 SSR/测试环境）
 const storage = typeof window !== 'undefined' && window.localStorage ? window.localStorage : null

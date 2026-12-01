@@ -17,6 +17,11 @@ if (args.Contains("--frontend-self-test", StringComparer.Ordinal))
     QAdmin.Modules.Monitor.FrontendContractChecks.Run();
     return;
 }
+if (args.Contains("--worker-stream-self-test", StringComparer.Ordinal))
+{
+    await QAdmin.Modules.Monitor.WorkerStreamChecks.RunAsync();
+    return;
+}
 if (args.Contains("--frontend-fixture", StringComparer.Ordinal))
 {
     await QAdmin.Modules.Monitor.FrontendFixture.RunAsync(args);
@@ -66,6 +71,8 @@ services.AddHttpClient();                                   // social OAuth / sm
 services.AddHttpClient("nav_probe").ConfigurePrimaryHttpMessageHandler(() =>
     new HttpClientHandler { AllowAutoRedirect = false });
 services.AddHostedService<WorkerHeartbeatService>();
+services.AddSingleton<QAdmin.Modules.Monitor.WorkerStreamFeed>();
+services.AddHostedService(sp => sp.GetRequiredService<QAdmin.Modules.Monitor.WorkerStreamFeed>());
 services.AddSingleton<QAdmin.Modules.Monitor.JobSchedulerService>();
 services.AddHostedService(sp => sp.GetRequiredService<QAdmin.Modules.Monitor.JobSchedulerService>());
 services.AddHostedService<QAdmin.Modules.Infra.ApiLogCleanupService>(); // API 日志定时清理（分布式锁）

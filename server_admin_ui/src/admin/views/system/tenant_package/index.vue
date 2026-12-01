@@ -1,101 +1,137 @@
 <template>
-  <div class="app-container">
-    <!-- 搜索栏 -->
-    <div class="table-toolbar">
-    <el-form :model="queryParams" ref="queryRef" :inline="true">
-      <el-form-item label="套餐名" prop="name">
-        <el-input v-model="queryParams.name" placeholder="请输入套餐名" clearable class="field-w-40" @keyup.enter="handleQuery" />
-      </el-form-item>
-      <el-form-item label="状态" prop="status">
-        <el-select v-model="queryParams.status" placeholder="套餐状态" clearable class="field-w-40">
-          <el-option label="正常" value="0" />
-          <el-option label="停用" value="1" />
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" icon="Search" @click="handleQuery">搜索</el-button>
-        <el-button icon="Refresh" @click="resetQuery">重置</el-button>
-      </el-form-item>
-    </el-form>
+  <div class="app-container relative flex flex-col gap-2 md:h-[calc(100dvh_-_var(--admin-header-height))] md:min-h-0">
+    <TimeColumnProbe v-model="timeColumnWidth" />
 
-    <!-- 工具栏 -->
-    <el-row :gutter="10" class="mb8">
-      <el-col :span="1.5">
-        <el-button type="primary" plain icon="Plus" @click="handleAdd" v-if="hasPermiOr(['system:tenant:add'])">新增</el-button>
-      </el-col>
-      <right-toolbar @queryTable="getList"></right-toolbar>
-    </el-row>
-    </div>
+    <AdminFilterBar
+      quick-label="状态"
+      :quick-options="statusQuickOptions"
+      :quick-value="queryParams.status ?? ''"
+      :disabled="loading"
+      @quick-change="onStatusQuickChange"
+      @submit="handleQuery"
+    >
+      <el-input
+        v-model="queryParams.name"
+        placeholder="套餐名"
+        aria-label="套餐名"
+        clearable
+        class="!w-[190px] max-w-full"
+        @keyup.enter="handleQuery"
+        @clear="handleQuery"
+      />
+      <template #actions>
+        <el-button type="primary" native-type="submit" icon="Search" :loading="loading">搜索</el-button>
+        <el-button icon="Refresh" :disabled="loading" @click="resetQuery">重置</el-button>
+        <el-button :loading="loading" @click="getList">刷新</el-button>
+        <template v-if="hasPermiOr(['system:tenant:add'])">
+          <span class="h-4 w-px bg-[var(--el-border-color)] mx-0.5" aria-hidden="true" />
+          <el-button type="primary" plain icon="Plus" @click="handleAdd">新增</el-button>
+        </template>
+      </template>
+    </AdminFilterBar>
 
-    <!-- 表格 -->
     <pagination
       v-show="total > 0"
+      class="shrink-0"
       :total="total"
       v-model:page="queryParams.pageNum"
       v-model:limit="queryParams.pageSize"
       storage-key="system:tenant_package"
+      :auto-scroll="false"
       @pagination="getList"
     />
-    <VirtualTable ref="tableRef" v-loading="loading" :data="packageList" :height="tableMaxHeight">
-      <VirtualTableColumn label="套餐编号" align="center" prop="packageId" width="100"  show-overflow-tooltip/>
-      <VirtualTableColumn label="套餐名" align="center" prop="name" :show-overflow-tooltip="true" />
-      <VirtualTableColumn label="状态" align="center" width="90">
-        <template #default="scope">
-          <span :class="tag({ type: scope.row.status === '0' ? 'success' : 'danger' })">
-            {{ scope.row.status === '0' ? '正常' : '停用' }}
-          </span>
-        </template>
-      </VirtualTableColumn>
-      <VirtualTableColumn label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
-      <VirtualTableColumn label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
-        <template #default="scope">
-          <span>{{ formatDateTime(scope.row.createTime) }}</span>
-        </template>
-      </VirtualTableColumn>
-      <VirtualTableColumn label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'" min-width="200">
-        <template #default="scope">
-          <div class="table-action-row" @click="onActionClick($event, scope.row)">
-            <button v-if="hasPermiOr(['system:tenant:edit'])" type="button" :class="btn({ link: true, type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
-            <button v-if="hasPermiOr(['system:tenant:remove'])" type="button" :class="btn({ link: true, type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
-          </div>
-        </template>
-      </VirtualTableColumn>
-    </VirtualTable>
 
+    <div class="md:flex-1 md:min-h-0">
+      <VirtualTable
+        ref="tableRef"
+        v-loading="loading"
+        :data="packageList"
+        :height="isMobile ? '80dvh' : '100%'"
+        row-key="packageId"
+      >
+        <VirtualTableColumn label="套餐编号" align="left" prop="packageId" width="92">
+          <template #default="{ row }">
+            <CopyText :value="row.packageId" class="font-mono tabular-nums" />
+          </template>
+        </VirtualTableColumn>
+        <VirtualTableColumn label="套餐名" align="left" prop="name" min-width="180">
+          <template #default="{ row }">
+            <CopyText :value="row.name" class="font-medium" />
+          </template>
+        </VirtualTableColumn>
+        <VirtualTableColumn label="状态" align="center" prop="status" width="92">
+          <template #default="scope">
+            <AdminStatusDot
+              :type="scope.row.status === '0' ? 'success' : 'danger'"
+              :label="scope.row.status === '0' ? '正常' : '停用'"
+              :pulse="scope.row.status === '0'"
+            />
+          </template>
+        </VirtualTableColumn>
+        <VirtualTableColumn label="备注" align="left" prop="remark" min-width="200">
+          <template #default="{ row }">
+            <CopyText :value="row.remark" />
+          </template>
+        </VirtualTableColumn>
+        <VirtualTableColumn label="创建时间" align="left" prop="createTime" :width="timeColumnWidth" class-name="audit-date-time">
+          <template #default="scope">
+            <CopyText :value="scope.row.createTime ? formatDateTime(scope.row.createTime) : ''" :copy-value="scope.row.createTime" nowrap class="font-mono tabular-nums" />
+          </template>
+        </VirtualTableColumn>
+        <VirtualTableColumn label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'" min-width="155">
+          <template #default="scope">
+            <div class="table-action-row" @click="onActionClick($event, scope.row)">
+              <button v-if="hasPermiOr(['system:tenant:edit'])" type="button" :class="btn({ plain: true, type: 'primary' })" data-act="edit"><el-icon><Edit /></el-icon><span>修改</span></button>
+              <button v-if="hasPermiOr(['system:tenant:remove'])" type="button" :class="btn({ plain: true, type: 'danger' })" data-act="delete"><el-icon><Delete /></el-icon><span>删除</span></button>
+            </div>
+          </template>
+        </VirtualTableColumn>
+      </VirtualTable>
+    </div>
 
     <!-- 新增/编辑弹窗 -->
-    <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '600px'" append-to-body>
-      <el-form ref="packageRef" :model="form" :rules="rules" label-width="auto" :label-position="isMobile ? 'top' : 'right'">
-        <el-form-item label="套餐名" prop="name">
-          <el-input v-model="form.name" placeholder="请输入套餐名" />
-        </el-form-item>
-        <el-form-item label="状态">
-          <el-radio-group v-model="form.status">
-            <el-radio value="0">正常</el-radio>
-            <el-radio value="1">停用</el-radio>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="菜单权限">
-          <el-checkbox v-model="menuExpand" @change="handleCheckedTreeExpand($event)">展开/折叠</el-checkbox>
-          <el-checkbox v-model="menuNodeAll" @change="handleCheckedTreeNodeAll($event)">全选/全不选</el-checkbox>
-          <el-tree
-            class="tree-border"
-            :data="menuOptions"
-            show-checkbox
-            ref="menuRef"
-            node-key="id"
-            empty-text="加载中，请稍候"
-            :props="{ label: 'label', children: 'children' }"
-          ></el-tree>
-        </el-form-item>
-        <el-form-item label="备注" prop="remark">
-          <el-input v-model="form.remark" type="textarea" placeholder="请输入内容" />
-        </el-form-item>
+    <el-dialog
+      :title="title"
+      v-model="open"
+      width="min(760px, calc(100vw - 24px))"
+      append-to-body
+      align-center
+      :close-on-click-modal="false"
+      :close-on-press-escape="!submitting"
+      :show-close="!submitting"
+    >
+      <el-form ref="packageRef" :model="form" :rules="rules" :disabled="submitting" label-position="top">
+        <div class="admin-form-grid">
+          <el-form-item label="套餐名" prop="name">
+            <el-input v-model="form.name" placeholder="请输入套餐名" />
+          </el-form-item>
+          <el-form-item label="状态">
+            <el-switch v-model="form.status" active-value="0" inactive-value="1" active-text="正常" inactive-text="停用" />
+          </el-form-item>
+          <el-form-item label="菜单权限" class="admin-form-span-2">
+            <div class="flex flex-wrap items-center gap-3 w-full">
+              <el-checkbox v-model="menuExpand" @change="handleCheckedTreeExpand($event)">展开/折叠</el-checkbox>
+              <el-checkbox v-model="menuNodeAll" @change="handleCheckedTreeNodeAll($event)">全选/全不选</el-checkbox>
+            </div>
+            <el-tree
+              class="tree-border max-h-[300px] overflow-auto p-1"
+              :data="menuOptions"
+              show-checkbox
+              ref="menuRef"
+              node-key="id"
+              empty-text="加载中，请稍候"
+              :props="{ label: 'label', children: 'children' }"
+            />
+          </el-form-item>
+          <el-form-item label="备注" prop="remark" class="admin-form-span-2">
+            <el-input v-model="form.remark" type="textarea" :rows="3" placeholder="请输入内容" />
+          </el-form-item>
+        </div>
       </el-form>
       <template #footer>
         <div class="dialog-footer">
-          <el-button type="primary" @click="submitForm">确 定</el-button>
-          <el-button @click="cancel">取 消</el-button>
+          <el-button type="primary" :loading="submitting" @click="submitForm">确 定</el-button>
+          <el-button :disabled="submitting" @click="cancel">取 消</el-button>
         </div>
       </template>
     </el-dialog>
@@ -106,40 +142,45 @@
 </template>
 
 <script setup name="TenantPackage">
+import AdminFilterBar from '@/admin/components/admin_filter_bar.vue'
+import AdminStatusDot from '@/admin/components/admin_status_dot.vue'
+import CopyText from '@/admin/components/CopyText/index.vue'
+import TablePopperHost from '@/admin/components/table_popper_host.vue'
+import TimeColumnProbe from '@/admin/components/time_column_probe.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
-import { hasPermiOr } from '@/admin/libs/permission.js'
-import { listPackage, getPackage, addPackage, updatePackage, delPackage } from '@/admin/libs/http_api.js'
-import { treeselect as menuTreeselect } from '@/admin/libs/http_api.js'
-import * as pagePref from '@/admin/libs/page_pref.js'
+import * as tenantApi from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
-import { useTableMaxHeight } from '@/admin/libs/composables.js'
+import * as pagePref from '@/admin/libs/page_pref.js'
+import { hasPermiOr } from '@/admin/libs/permission.js'
+import { useTablePopper } from '@/admin/libs/table_popper.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
-import { useTablePopper } from '@/admin/libs/table_popper.js'
-import TablePopperHost from '@/admin/components/table_popper_host.vue'
 
 const { proxy } = getCurrentInstance()
 
 const tableRef = ref(null)
-const tableMaxHeight = useTableMaxHeight(tableRef)
+const timeColumnWidth = ref(220)
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 
-// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
-// btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
-const { btn, tag, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
+const statusQuickOptions = [
+  { label: '全部', value: '' },
+  { label: '正常', value: '0', dot: 'success' },
+  { label: '停用', value: '1', dot: 'danger' },
+]
+
+// 纯 HTML 按钮的 class + 整格事件委托，机制见 libs/table_popper.js
+const { btn, openConfirm, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
 const actionHandlers = {
   edit: (row) => handleUpdate(row),
-  // 破坏性操作走共用单实例 popconfirm，文案与原 el-popconfirm 逐字一致
   delete: (row, el) => openConfirm(el, `是否确认删除套餐"${row.name}"？`, () => handleDelete(row), { width: 280 }),
 }
 
 const onActionClick = (event, row) => {
   const actEl = event.target.closest('[data-act]')
-  if (!actEl) return
-  if (actEl.classList.contains('is-disabled')) return
+  if (!actEl || actEl.classList.contains('is-disabled')) return
   actionHandlers[actEl.dataset.act]?.(row, actEl)
 }
 
@@ -147,6 +188,7 @@ const packageList = ref([])
 const menuOptions = ref([])
 const open = ref(false)
 const loading = ref(true)
+const submitting = ref(false)
 const total = ref(0)
 const title = ref('')
 const menuExpand = ref(false)
@@ -167,47 +209,46 @@ const data = reactive({
 
 const { queryParams, form, rules } = toRefs(data)
 
-async function getList() {
+const getList = async () => {
   loading.value = true
-  const response = await listPackage(queryParams.value)
+  const response = await tenantApi.listPackage(queryParams.value)
   loading.value = false
   if (!response) return
-  // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
   resetConfirm()
   packageList.value = response.data.rows
   total.value = response.data.total
 }
 
-async function getMenuTreeselect() {
-  const response = await menuTreeselect()
+const getMenuTreeselect = async () => {
+  const response = await tenantApi.treeselect()
   if (!response) return
   menuOptions.value = response.data
 }
 
-// 树节点 id 收集
-function getMenuAllCheckedKeys() {
+const getMenuAllCheckedKeys = () => {
   const checkedKeys = proxy.$refs.menuRef.getCheckedKeys()
   const halfCheckedKeys = proxy.$refs.menuRef.getHalfCheckedKeys()
   return halfCheckedKeys.concat(checkedKeys)
 }
 
-function handleCheckedTreeExpand(value) {
+const handleCheckedTreeExpand = (value) => {
   const treeList = menuOptions.value
   for (let i = 0; i < treeList.length; i++) {
-    proxy.$refs.menuRef.store.nodesMap[treeList[i].id].expanded = value
+    const node = proxy.$refs.menuRef?.store?.nodesMap?.[treeList[i].id]
+    if (node) node.expanded = value
   }
 }
 
-function handleCheckedTreeNodeAll(value) {
-  proxy.$refs.menuRef.setCheckedNodes(value ? menuOptions.value : [])
+const handleCheckedTreeNodeAll = (value) => {
+  proxy.$refs.menuRef?.setCheckedNodes(value ? menuOptions.value : [])
 }
 
-function cancel() {
+const cancel = () => {
   open.value = false
   reset()
 }
 
-function reset() {
+const reset = () => {
   if (proxy.$refs.menuRef !== undefined) {
     proxy.$refs.menuRef.setCheckedKeys([])
   }
@@ -223,27 +264,33 @@ function reset() {
   proxy.resetForm('packageRef')
 }
 
-function handleQuery() {
+const handleQuery = () => {
   queryParams.value.pageNum = 1
   getList()
 }
 
-function resetQuery() {
-  proxy.resetForm('queryRef')
+const onStatusQuickChange = (value) => {
+  queryParams.value.status = value || undefined
   handleQuery()
 }
 
-async function handleAdd() {
+const resetQuery = () => {
+  queryParams.value.name = undefined
+  queryParams.value.status = undefined
+  handleQuery()
+}
+
+const handleAdd = async () => {
   reset()
   await getMenuTreeselect()
   open.value = true
   title.value = '新增套餐'
 }
 
-async function handleUpdate(row) {
+const handleUpdate = async (row) => {
   reset()
   await getMenuTreeselect()
-  const response = await getPackage(row.packageId)
+  const response = await tenantApi.getPackage(row.packageId)
   if (!response) return
   form.value = response.data
   open.value = true
@@ -251,37 +298,41 @@ async function handleUpdate(row) {
   nextTick(() => {
     const menuIds = response.data.menuIds || []
     menuIds.forEach((id) => {
-      proxy.$refs.menuRef.setChecked(id, true, false)
+      proxy.$refs.menuRef?.setChecked(id, true, false)
     })
   })
 }
 
-function submitForm() {
-  proxy.$refs['packageRef'].validate(async (valid) => {
-    if (!valid) return
-    form.value.menuIds = getMenuAllCheckedKeys()
-    if (form.value.packageId !== undefined) {
-      const res = await updatePackage(form.value)
-      if (!res) return
-      modal.msgSuccess('修改成功')
+const submitForm = () => {
+  proxy.$refs.packageRef.validate(async (valid) => {
+    if (!valid || submitting.value) return
+    submitting.value = true
+    try {
+      form.value.menuIds = getMenuAllCheckedKeys()
+      if (form.value.packageId !== undefined) {
+        const res = await tenantApi.updatePackage(form.value)
+        if (!res) return
+        modal.msgSuccess('修改成功')
+      } else {
+        const res = await tenantApi.addPackage(form.value)
+        if (!res) return
+        modal.msgSuccess('新增成功')
+      }
       open.value = false
       getList()
-    } else {
-      const res = await addPackage(form.value)
-      if (!res) return
-      modal.msgSuccess('新增成功')
-      open.value = false
-      getList()
+    } finally {
+      submitting.value = false
     }
   })
 }
 
-async function handleDelete(row) {
-  const res = await delPackage(row.packageId)
+const handleDelete = async (row) => {
+  const res = await tenantApi.delPackage(row.packageId)
   if (!res) return
   getList()
   modal.msgSuccess('删除成功')
 }
 
+onBeforeUnmount(resetConfirm)
 getList()
 </script>

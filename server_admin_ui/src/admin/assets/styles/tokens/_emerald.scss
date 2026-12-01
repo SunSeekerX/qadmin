@@ -1,103 +1,107 @@
-// Emerald 主题 - 自然绿
+// Emerald 主题 - 护眼豆沙松烟绿,低饱和自然底色 + 中性清晰文字
 
 [data-admin-theme][data-theme='emerald'] {
-  --t-color-primary: #059669;
-  --t-color-primary-hover: #047857;
-  --t-color-primary-light: rgba(5, 150, 105, 0.1);
-  --t-color-primary-ring: rgba(5, 150, 105, 0.35);
-  --t-color-success: #22c55e;
-  --t-color-warning: #d97706;
-  --t-color-danger: #dc2626;
-  --t-color-info: #64748b;
+  --t-text-shadow: none;
 
-  --t-bg-page: #f0fdf4;
-  --t-bg-surface: #ffffff;
-  --t-bg-surface-alt: #f0fdf4;
-  --t-bg-overlay: rgba(0, 0, 0, 0.5);
-  --t-bg-hover: rgba(5, 150, 105, 0.04);
-  --t-bg-active: rgba(5, 150, 105, 0.08);
+  --t-color-primary: #167554;
+  --t-color-primary-hover: #115d42;
+  --t-color-primary-light: rgba(22, 117, 84, 0.1);
+  --t-color-primary-ring: rgba(22, 117, 84, 0.28);
+  --t-color-success: #1a7f4b;
+  --t-color-warning: #a5650c;
+  --t-color-danger: #c53a3a;
+  --t-color-info: #566d62;
 
-  --t-text-primary: #14532d;
-  --t-text-secondary: #4b5563;
-  --t-text-muted: #9ca3af;
-  --t-text-disabled: #d1d5db;
+  --t-bg-page: #dde7e1;
+  --t-bg-surface: #eef4f0;
+  --t-bg-surface-alt: #e2ece6;
+  --t-bg-overlay: rgba(15, 29, 22, 0.48);
+  --t-bg-hover: rgba(22, 117, 84, 0.06);
+  --t-bg-active: rgba(22, 117, 84, 0.11);
 
-  --t-border: #d1fae5;
-  --t-border-light: #ecfdf5;
+  --t-text-primary: #182820;
+  --t-text-secondary: #40564b;
+  --t-text-muted: #5a7165;
+  --t-text-disabled: #9db0a6;
 
-  --t-shadow-sm: 0 1px 2px rgba(5, 150, 105, 0.04);
-  --t-shadow: 0 1px 3px rgba(5, 150, 105, 0.06);
-  --t-shadow-md: 0 4px 8px rgba(5, 150, 105, 0.08);
-  --t-shadow-lg: 0 10px 24px rgba(5, 150, 105, 0.1);
+  --t-border: #bfd1c6;
+  --t-border-light: #d3e1d8;
 
-  --t-table-header-bg: #f0fdf4;
-  --t-table-header-text: #14532d;
+  --t-shadow-sm: 0 1px 2px rgba(24, 40, 32, 0.05);
+  --t-shadow: 0 1px 3px rgba(24, 40, 32, 0.07), 0 1px 2px rgba(24, 40, 32, 0.04);
+  --t-shadow-md: 0 4px 10px -2px rgba(24, 40, 32, 0.09);
+  --t-shadow-lg: 0 10px 24px -4px rgba(24, 40, 32, 0.12);
 
-  --t-auth-gradient: linear-gradient(135deg, #f0fdf4, #d1fae5, #ecfdf5);
+  --t-table-header-bg: #e0ebe4;
+  --t-table-header-text: #2c4338;
+  --t-table-stripe-bg: #e7f0ea;
+
+  --t-auth-gradient: linear-gradient(135deg, #d5e2da, #e3ece6, #cddcd3);
 
   --t-scrollbar-track: transparent;
-  --t-scrollbar-thumb: #a7f3d0;
-  --t-scrollbar-thumb-hover: #6ee7b7;
+  --t-scrollbar-thumb: #a7bdb0;
+  --t-scrollbar-thumb-hover: #85a191;
 
-  --t-sidebar-bg: #14532d;
-  --t-sidebar-bg-sub: #052e16;
-  --t-sidebar-bg-hover: rgba(255, 255, 255, 0.08);
-  --t-sidebar-bg-active: rgba(5, 150, 105, 0.2);
-  --t-sidebar-text: #bbf7d0;
-  --t-sidebar-text-active: #ffffff;
-  --t-sidebar-logo-bg: #14532d;
-  --t-sidebar-logo-text: #ffffff;
+  --t-sidebar-bg: #192d24;
+  --t-sidebar-bg-sub: #11211a;
+  --t-sidebar-bg-hover: rgba(255, 255, 255, 0.07);
+  --t-sidebar-bg-active: rgba(36, 156, 113, 0.22);
+  --t-sidebar-text: #bdd4c8;
+  --t-sidebar-text-active: #eef5f1;
+  --t-sidebar-logo-bg: #192d24;
+  --t-sidebar-logo-text: #eef5f1;
   --t-sidebar-border: transparent;
-  --t-sidebar-shadow: 2px 0 6px rgba(5, 150, 105, 0.08);
+  --t-sidebar-shadow: 2px 0 8px rgba(15, 29, 22, 0.12);
 }
 
 [data-admin-theme][data-theme='emerald'].dark {
-  --t-color-primary: #34d399;
-  --t-color-primary-hover: #6ee7b7;
-  --t-color-primary-light: rgba(52, 211, 153, 0.15);
-  --t-color-primary-ring: rgba(52, 211, 153, 0.35);
-  --t-color-success: #4ade80;
-  --t-color-warning: #fbbf24;
-  --t-color-danger: #f87171;
-  --t-color-info: #94a3b8;
+  --t-color-primary: #249c71;
+  --t-color-primary-hover: #35b486;
+  --t-color-primary-light: rgba(36, 156, 113, 0.16);
+  --t-color-primary-ring: rgba(36, 156, 113, 0.34);
+  --t-color-success: #2ca868;
+  --t-color-warning: #c98c20;
+  --t-color-danger: #df5c5c;
+  --t-color-info: #7f988c;
 
-  --t-bg-page: #052e16;
-  --t-bg-surface: #14532d;
-  --t-bg-surface-alt: #166534;
-  --t-bg-overlay: rgba(0, 0, 0, 0.6);
-  --t-bg-hover: rgba(52, 211, 153, 0.06);
-  --t-bg-active: rgba(52, 211, 153, 0.1);
+  --t-bg-page: #0f1714;
+  --t-bg-surface: #17231e;
+  --t-bg-surface-alt: #21312a;
+  --t-bg-overlay: rgba(6, 12, 9, 0.62);
+  --t-bg-hover: rgba(162, 185, 173, 0.07);
+  --t-bg-active: rgba(36, 156, 113, 0.16);
 
-  --t-text-primary: #ecfdf5;
-  --t-text-secondary: #6ee7b7;
-  --t-text-muted: #34d399;
-  --t-text-disabled: #14532d;
+  --t-text-primary: #dce8e1;
+  --t-text-secondary: #a2b9ad;
+  --t-text-muted: #7d978a;
+  --t-text-disabled: #485e53;
 
-  --t-border: rgba(52, 211, 153, 0.2);
-  --t-border-light: rgba(52, 211, 153, 0.1);
+  --t-border: #2f453b;
+  --t-border-light: #24352d;
 
-  --t-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
-  --t-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  --t-shadow-md: 0 4px 8px rgba(0, 0, 0, 0.35);
-  --t-shadow-lg: 0 10px 24px rgba(0, 0, 0, 0.4);
+  --t-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.22);
+  --t-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  --t-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.36);
+  --t-shadow-lg: 0 10px 24px rgba(0, 0, 0, 0.44);
 
-  --t-table-header-bg: #166534;
-  --t-table-header-text: #ecfdf5;
+  --t-table-header-bg: #203029;
+  --t-table-header-text: #c8dbd0;
+  --t-table-stripe-bg: #1c2923;
 
-  --t-auth-gradient: linear-gradient(135deg, #052e16, #14532d, #052e16);
+  --t-auth-gradient: linear-gradient(135deg, #0f1714, #17231e, #0f1714);
 
   --t-scrollbar-track: transparent;
-  --t-scrollbar-thumb: #4ade80;
-  --t-scrollbar-thumb-hover: #86efac;
+  --t-scrollbar-thumb: #4b685a;
+  --t-scrollbar-thumb-hover: #678978;
 
-  --t-sidebar-bg: #052e16;
-  --t-sidebar-bg-sub: #022c22;
+  --t-sidebar-bg: #0d1512;
+  --t-sidebar-bg-sub: #080e0c;
   --t-sidebar-bg-hover: rgba(255, 255, 255, 0.06);
-  --t-sidebar-bg-active: rgba(52, 211, 153, 0.2);
-  --t-sidebar-text: #bbf7d0;
-  --t-sidebar-text-active: #ffffff;
-  --t-sidebar-logo-bg: #052e16;
-  --t-sidebar-logo-text: #ecfdf5;
+  --t-sidebar-bg-active: rgba(36, 156, 113, 0.2);
+  --t-sidebar-text: #b4cbbd;
+  --t-sidebar-text-active: #edf6f1;
+  --t-sidebar-logo-bg: #0d1512;
+  --t-sidebar-logo-text: #dce8e1;
   --t-sidebar-border: transparent;
-  --t-sidebar-shadow: 2px 0 6px rgba(0, 0, 0, 0.3);
+  --t-sidebar-shadow: 2px 0 8px rgba(0, 0, 0, 0.32);
 }

@@ -1,9 +1,9 @@
 <template>
   <div class="app-container">
     <div class="table-toolbar">
-    <el-form :model="queryParams" ref="queryRef" :inline="true">
+    <el-form v-filter-scope="{ manual: 'auto' }" :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="字典名称" prop="dictType">
-        <el-select v-model="queryParams.dictType" filterable class="field-w-40">
+        <el-select v-model="queryParams.dictType" filterable data-filter-ignore class="field-w-40">
           <el-option v-for="item in typeOptions" :key="item.dictId" :label="item.dictName" :value="item.dictType" />
         </el-select>
       </el-form-item>
@@ -68,13 +68,13 @@
       storage-key="biz:nav_websites"
       @pagination="getList"
     />
-    <VirtualTable ref="tableRef" v-loading="loading" :data="dataList" :height="tableMaxHeight" @selection-change="handleSelectionChange">
+    <VirtualTable row-key="id" ref="tableRef" v-loading="loading" :data="dataList" :height="tableMaxHeight" @selection-change="handleSelectionChange">
       <VirtualTableColumn type="selection" width="55" align="center" />
       <VirtualTableColumn width="160" label="网站名称" align="center" prop="name" />
       <VirtualTableColumn width="180" label="url" align="center" prop="url" />
       <VirtualTableColumn width="200" label="描述" align="center" prop="description" :show-overflow-tooltip="true" />
       <VirtualTableColumn width="110" label="color" align="center" prop="color" />
-      <VirtualTableColumn width="80" label="排序" align="center" prop="sort" />
+      <VirtualTableColumn prop="sort" label="排序" width="120"><template #default="{ row }"><InlineNumber :row="row" field="sort" :min="0" :disabled="!(hasPermiOr(['biz:nav:edit']))" :save="value => saveSort(row, value)" /></template></VirtualTableColumn>
       <VirtualTableColumn width="200" label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
       <VirtualTableColumn label="创建时间" align="center" prop="createTime" width="210">
         <template #default="scope">
@@ -131,6 +131,7 @@
 <script setup name="Data">
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import InlineNumber from '@/admin/components/inline_number.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
@@ -144,6 +145,12 @@ import useAppStore from '@/admin/store/modules/app.js'
 import { useTablePopper } from '@/admin/libs/table_popper.js'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import * as api from './http_api.js'
+
+const saveSort = async (row, sort) => {
+  const detail = await api.getWebsite(row.id)
+  if (detail?.code !== 200) return detail
+  return api.updateWebsite(row.id, { ...detail.data, sort })
+}
 
 const { proxy } = getCurrentInstance()
 const { sys_normal_disable } = proxy.useDict('sys_normal_disable')

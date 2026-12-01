@@ -20,7 +20,7 @@
       </div>
     </div>
 
-    <VirtualTable ref="tableRef" :data="profiles" v-loading="loading" border :height="tableMaxHeight" @selection-change="onSelectionChange">
+    <VirtualTable row-key="id" ref="tableRef" :data="profiles" v-loading="loading" border :height="tableMaxHeight" @selection-change="onSelectionChange">
       <VirtualTableColumn type="selection" width="45" />
       <VirtualTableColumn prop="id" label="ID" width="80" show-overflow-tooltip>
         <template #default="{ row }"><span class="cursor-pointer" @click="copy(row.id)">{{ row.id }}</span></template>
@@ -41,7 +41,7 @@
           <span v-else>-</span>
         </template>
       </VirtualTableColumn>
-      <VirtualTableColumn prop="sort" label="排序" width="80"  show-overflow-tooltip/>
+      <VirtualTableColumn prop="sort" label="排序" width="120" sortable><template #default="{ row }"><InlineNumber :row="row" field="sort" :min="0" :disabled="!(hasPermiOr(['biz:proxy:edit']))" :save="value => saveSort(row, value)" /></template></VirtualTableColumn>
       <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js -->
       <VirtualTableColumn align="left" class-name="table-action-cell" label="操作" width="220" :fixed="isMobile ? false : 'right'">
         <template #default="{ row }">
@@ -166,6 +166,7 @@ import { ArrowDown } from '@element-plus/icons-vue'
 
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import InlineNumber from '@/admin/components/inline_number.vue'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
@@ -173,6 +174,12 @@ import { copyToClipboard } from '@/admin/libs/modal.js'
 import { useTablePopper } from '@/admin/libs/table_popper.js'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import * as httpApis from '../http_api.js'
+
+const saveSort = async (row, sort) => {
+  const detail = await httpApis.getTlsProfileApi(row.id)
+  if (detail?.code !== 200) return detail
+  return httpApis.updateTlsProfileApi(row.id, { ...detail.data, sort })
+}
 
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')

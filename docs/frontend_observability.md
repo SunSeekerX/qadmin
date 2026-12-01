@@ -12,7 +12,7 @@ mon_frontend_config 是单行可靠配置。mon_frontend_alert 保存每个稳�
 
 本项目采用 init.sql + clickhouse_ddl.sql 全量初始化，不引入其他项目的增量迁移。源码已扩展共享基线并重新生成 schema_baseline.json；生成结构投影不连接数据库。实际初始化/重建/生产部署须按项目操作授权执行。
 
-SDK位于 packages/frontend-observability，通过前端所属package的file依赖安装，源码与llysc同版。生产源码映射单独保存到server_admin_ui/.sourcemaps/<release>/<build-id>，不部署到dist；scripts/symbolicate.mjs支持行列或LoAF字符偏移定位。无需增加发布性能门禁。
+SDK位于 packages/frontend_observability，通过前端所属package的file依赖安装，源码与llysc同版。生产源码映射单独保存到server_admin_ui/.sourcemaps/<release>/<build-id>，不部署到dist；scripts/symbolicate.mjs支持行列或LoAF字符偏移定位。无需增加发布性能门禁。
 
 常用验证：在Windows运行根pnpm test:frontend-sdk、pnpm test:frontend-observability-browser；Go在server_go执行go test ./internal/base/observability -run TestFrontend。前端pnpm build:prod构建必须同时确认dist没有performance_debug_panel和.map。浏览器脚本使用统一Job Object托管，独立profile/端口及产物记录在本项目.agent_tmp，不连接生产。
 

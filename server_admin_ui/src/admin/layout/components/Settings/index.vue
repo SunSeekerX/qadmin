@@ -265,7 +265,7 @@ defineExpose({
     }
 
     .theme-label {
-      font-size: 14px;
+      font-size: var(--admin-font-reference, 14px);
       color: var(--t-text-secondary);
     }
   }
@@ -279,7 +279,7 @@ defineExpose({
 .drawer-item {
   padding: 12px 0;
   color: var(--admin-text-secondary);
-  font-size: 14px;
+  font-size: var(--admin-font-reference, 14px);
 
   .comp-style {
     margin: -3px 8px 0 0;

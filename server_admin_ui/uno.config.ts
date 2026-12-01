@@ -100,11 +100,25 @@ const clientDisplayUtilities: Postprocessor = (util) => {
   ]
 }
 
+// 正文、标题及响应式字号跟随后台基准字号,不改变 rem 布局或组件尺寸.
+const adminTypographyUtilities: Postprocessor = (util) => {
+  if (util.selector.includes('::')) return
+  const entries: CSSEntries = []
+  for (const [property, value] of util.entries) {
+    if (property !== 'font-size') continue
+    const match = String(value).match(/^([\d.]+(?:px|rem))(\s*!important)?$/)
+    if (match) entries.push([property, `calc(${match[1]} + var(--admin-font-reference) - 14px)${match[2] ?? ''}`])
+  }
+  if (!entries.length) return
+  return [util, { ...util, selector: `html[data-admin-theme] :is(${util.selector})`, entries, sort: (util.sort ?? 0) + 0.01, noMerge: true }]
+}
+
 export default defineConfig({
   postprocess: (util) => {
     const admin = adminDensityUtilities(util)
     const client = clientDisplayUtilities(util)
-    return [...(Array.isArray(admin) ? admin : [util]), ...(Array.isArray(client) ? client.slice(1) : [])]
+    const typography = adminTypographyUtilities(util)
+    return [...(Array.isArray(admin) ? admin : [util]), ...(Array.isArray(client) ? client.slice(1) : []), ...(Array.isArray(typography) ? typography.slice(1) : [])]
   },
   presets: [
     // 原 tailwind.config.js 设了 corePlugins.preflight=false(无 reset), 迁移保持一致: 关闭 unocss preflight
@@ -170,10 +184,10 @@ export default defineConfig({
     // 为什么需要: Element Plus 换档不只变高, 横向 padding(select 16→24→32px)与字号(12→14px)一起长,
     // 硬上限 w-N 在 default/large 档会截断占位符与选项文本。系数与推导见 tokens/_base.scss 的 --admin-field-scale
     // 用在会随档位变形的交互控件上(el-input/el-select/el-input-number/el-date-picker 等), 纯展示容器仍用 w-N
-    [/^field-w-(\d+)$/, ([, n]) => ({ width: `calc(${Number(n) * 0.25}rem * var(--admin-field-scale))` })],
+    [/^field-w-(\d+)$/, ([, n]) => ({ '--admin-field-w': `calc(${Number(n) * 0.25}rem * var(--admin-field-scale))`, width: `calc(${Number(n) * 0.25}rem * var(--admin-field-scale))` })],
     // 任意值形态: field-w-[200px] / field-w-[18.8rem] —— 单位不限死(px/rem/em/ch 都收),
     // 否则现场写了 rem 会静默不生成类, 宽度直接丢失
-    [/^field-w-\[([^\]]+)\]$/, ([, v]) => ({ width: `calc(${v} * var(--admin-field-scale))` })],
+    [/^field-w-\[([^\]]+)\]$/, ([, v]) => ({ '--admin-field-w': `calc(${v} * var(--admin-field-scale))`, width: `calc(${v} * var(--admin-field-scale))` })],
   ],
   // 模板/JS 里的静态图标 class(lucide / tabler 系列)由 unocss 自动提取
   // 后端动态菜单图标走 @iconify/vue <Icon> 运行时渲染, 无需 safelist

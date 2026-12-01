@@ -70,7 +70,15 @@ func routes(_ app: Application) throws {
     try protected.register(collection: JobController())
     try protected.register(collection: OnlineController())
     try protected.register(collection: LogController())
-    try protected.register(collection: WorkerController())
+    let workerStream = WorkerStreamFeed(sample: {
+        let result = try await WorkerQueryService.allWorkerMetrics(app.redis)
+        let cluster = WorkerMetricsResult(workers: result.workers.sorted { $0.id < $1.id }, metrics: result.metrics, slots: result.slots)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(cluster)
+    })
+    app.lifecycle.use(WorkerStreamLifecycle(feed: workerStream))
+    try protected.register(collection: WorkerController(streamFeed: workerStream))
 
     // 批次4b monitor 其余：缓存监控 / 服务资源 / 仪表盘 / 数据库自省(admin) / ClickHouse(弱依赖) / 诊断管理 / 资源趋势
     try protected.register(collection: CacheController())

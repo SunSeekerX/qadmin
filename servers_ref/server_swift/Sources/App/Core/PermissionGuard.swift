@@ -23,6 +23,11 @@ struct RequiresPermissions: AsyncMiddleware {
     }
 
     func respond(to req: Request, chainingTo next: AsyncResponder) async throws -> Response {
+        try await authorize(req)
+        return try await next.respond(to: req)
+    }
+
+    func authorize(_ req: Request) async throws {
         let lang = req.requestLang
         let userId = try req.requireUser().userId
 
@@ -32,13 +37,12 @@ struct RequiresPermissions: AsyncMiddleware {
         }
         let permissionSet = Set(permissionList)
         // god-mode：*:*:* 放行（admin 角色登录时 permissions 已被特判为 ['*:*:*']）
-        if permissionSet.contains("*:*:*") { return try await next.respond(to: req) }
+        if permissionSet.contains("*:*:*") { return }
 
         let ok = logical == .or
             ? permissions.contains(where: { permissionSet.contains($0) })
             : permissions.allSatisfy { permissionSet.contains($0) }
         if !ok { throw bizError("FORBIDDEN_ACCESS", lang: lang) }
-        return try await next.respond(to: req)
     }
 }
 

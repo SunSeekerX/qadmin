@@ -249,7 +249,8 @@ export class ReqAddSysRoleDto extends OmitType(entities.SysRole, ['roleId'] as c
 // ========== ReqUpdateSysRoleDto ==========
 
 /* 编辑角色 */
-export class ReqUpdateSysRoleDto extends ReqAddSysRoleDto {
+export class ReqUpdateSysRoleDto extends OmitType(ReqAddSysRoleDto, ['menuIds'] as const) {
+  @ApiPropertyOptional({ description: '菜单id数组，未提供时保留原菜单权限' }) @IsOptional() @IsArray() menuIds?: number[]
   // 编辑必须带有效 roleId(>0)，否则 roleId=0/缺失会掉进 addOrUpdate 的新增分支产生"误创建"副作用
   @ApiProperty({ description: '角色id' }) @Type() @IsNumber() @Min(1) roleId: number
 }

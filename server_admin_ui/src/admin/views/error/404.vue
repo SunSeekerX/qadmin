@@ -176,7 +176,7 @@ let message = computed(() => {
       animation-duration: 0.2s;
       opacity: 0;
       color: #1482f0;
-      font-size: 32px;
+      font-size: calc(var(--admin-font-reference, 14px) + 18px);
       font-weight: bold;
       line-height: 40px;
       animation-fill-mode: forwards;
@@ -189,7 +189,7 @@ let message = computed(() => {
       animation-delay: 0.1s;
       opacity: 0;
       color: #222;
-      font-size: 20px;
+      font-size: calc(var(--admin-font-reference, 14px) + 6px);
       font-weight: bold;
       line-height: 24px;
       animation-fill-mode: forwards;
@@ -202,7 +202,7 @@ let message = computed(() => {
       animation-delay: 0.2s;
       opacity: 0;
       color: grey;
-      font-size: 14px;
+      font-size: var(--admin-font-reference, 14px);
       line-height: 21px;
       animation-fill-mode: forwards;
     }
@@ -219,7 +219,7 @@ let message = computed(() => {
       opacity: 0;
       background: #1482f0;
       color: #fff;
-      font-size: 14px;
+      font-size: var(--admin-font-reference, 14px);
       line-height: 36px;
       text-align: center;
       cursor: pointer;

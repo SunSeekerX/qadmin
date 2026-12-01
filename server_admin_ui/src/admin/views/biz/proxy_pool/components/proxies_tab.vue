@@ -2,17 +2,17 @@
   <div>
     <!-- 工具栏 -->
     <div class="table-toolbar">
-      <div class="table-toolbar__search">
+      <div v-filter-scope="{ manual: false }" class="table-toolbar__search">
         <el-input v-model="keyword" placeholder="搜索名称/URL" clearable style="width: calc(200px * var(--admin-field-scale))" />
-        <el-select v-model="filterGroup" placeholder="分组" filterable clearable style="width: calc(120px * var(--admin-field-scale))">
+        <el-select v-model="filterGroup" placeholder="分组" filterable clearable style="--admin-field-w: calc(120px * var(--admin-field-scale)); width: var(--admin-field-w)">
           <el-option v-for="g in store.groups" :key="g.id" :label="g.name" :value="g.id" />
         </el-select>
-        <el-select v-model="filterStatus" placeholder="状态" clearable style="width: calc(100px * var(--admin-field-scale))">
+        <el-select v-model="filterStatus" placeholder="状态" clearable style="--admin-field-w: calc(100px * var(--admin-field-scale)); width: var(--admin-field-w)">
           <el-option label="启用" :value="1" />
           <el-option label="禁用" :value="2" />
           <el-option label="故障" :value="3" />
         </el-select>
-        <el-select v-model="filterHealth" placeholder="健康" clearable style="width: calc(100px * var(--admin-field-scale))">
+        <el-select v-model="filterHealth" placeholder="健康" clearable style="--admin-field-w: calc(100px * var(--admin-field-scale)); width: var(--admin-field-w)">
           <el-option label="健康" :value="1" />
           <el-option label="不健康" :value="0" />
         </el-select>
@@ -48,13 +48,13 @@
                 <VirtualTableColumn label="动态权重" width="100">
                   <template #default="{ row: s }">{{ s.weight }}</template>
                 </VirtualTableColumn>
-                <VirtualTableColumn label="成功率" width="100">
+                <VirtualTableColumn semantic="rate" label="成功率" width="100">
                   <template #default="{ row: s }">{{ (s.successRate * 100).toFixed(1) }}%</template>
                 </VirtualTableColumn>
-                <VirtualTableColumn label="延迟" width="100">
+                <VirtualTableColumn semantic="duration" label="延迟" width="100">
                   <template #default="{ row: s }">{{ tools.formatLatency(s.avgLatencyMs) }}</template>
                 </VirtualTableColumn>
-                <VirtualTableColumn label="请求数" width="100">
+                <VirtualTableColumn semantic="count" label="请求数" width="100">
                   <template #default="{ row: s }">{{ tools.formatNumber(s.requests) }}</template>
                 </VirtualTableColumn>
                 <VirtualTableColumn label="熔断" width="100">
@@ -77,13 +77,13 @@
                 <el-alert v-if="row._chUnavailable" type="warning" :closable="false" title="历史统计暂不可用（ClickHouse）" />
                 <VirtualTable v-else-if="row._contextHistory" :data="row._contextHistory" border v-loading="row._chLoading" max-height="min(400px, 50dvh)">
                   <VirtualTableColumn prop="context_key" label="Context" width="120"  show-overflow-tooltip/>
-                  <VirtualTableColumn label="请求数" width="100">
+                  <VirtualTableColumn semantic="count" label="请求数" width="100">
                     <template #default="{ row: s }">{{ tools.formatNumber(Number(s.requests)) }}</template>
                   </VirtualTableColumn>
-                  <VirtualTableColumn label="成功率" width="100">
+                  <VirtualTableColumn semantic="rate" label="成功率" width="100">
                     <template #default="{ row: s }">{{ (Number(s.success_rate) * 100).toFixed(1) }}%</template>
                   </VirtualTableColumn>
-                  <VirtualTableColumn label="平均延迟" width="100">
+                  <VirtualTableColumn semantic="duration" label="平均延迟" width="100">
                     <template #default="{ row: s }">{{ tools.formatLatency(Math.round(Number(s.avg_latency))) }}</template>
                   </VirtualTableColumn>
                   <VirtualTableColumn label="错误数" width="100">
@@ -142,13 +142,13 @@
           <span :class="tag({ type: row.isHealthy === 1 ? 'success' : 'danger' })">{{ row.isHealthy === 1 ? '健康' : '异常' }}</span>
         </template>
       </VirtualTableColumn>
-      <VirtualTableColumn label="延迟" width="80">
+      <VirtualTableColumn semantic="duration" label="延迟" width="80">
         <template #default="{ row }">{{ tools.formatLatency(row.avgLatencyMs) }}</template>
       </VirtualTableColumn>
-      <VirtualTableColumn label="请求数" width="100">
+      <VirtualTableColumn semantic="count" label="请求数" width="100">
         <template #default="{ row }">{{ tools.formatNumber(row.totalRequests) }}</template>
       </VirtualTableColumn>
-      <VirtualTableColumn label="成功率" width="80">
+      <VirtualTableColumn semantic="rate" label="成功率" width="80">
         <template #default="{ row }">{{ tools.formatSuccessRate(row.totalRequests, row.successRequests) }}</template>
       </VirtualTableColumn>
       <!-- 操作列用纯 HTML button + 整格委托 [人工决策-2026-08-08 12:54:53]
@@ -366,7 +366,7 @@
               <span v-else class="text-t-muted">-</span>
             </template>
           </VirtualTableColumn>
-          <VirtualTableColumn label="延迟" width="100">
+          <VirtualTableColumn semantic="duration" label="延迟" width="100">
             <template #default="{ row }">{{ row.latencyMs }}ms</template>
           </VirtualTableColumn>
           <VirtualTableColumn prop="message" label="说明" show-overflow-tooltip />
@@ -416,13 +416,13 @@
           <VirtualTableColumn prop="context_key" label="Context" width="160">
             <template #default="{ row }"><span class="cursor-pointer" @click="copy(row.context_key)" title="点击复制">{{ row.context_key }}</span></template>
           </VirtualTableColumn>
-          <VirtualTableColumn label="请求数" width="100">
+          <VirtualTableColumn semantic="count" label="请求数" width="100">
             <template #default="{ row }">{{ tools.formatNumber(Number(row.requests)) }}</template>
           </VirtualTableColumn>
-          <VirtualTableColumn label="成功率" width="100">
+          <VirtualTableColumn semantic="rate" label="成功率" width="100">
             <template #default="{ row }">{{ (Number(row.success_rate) * 100).toFixed(1) }}%</template>
           </VirtualTableColumn>
-          <VirtualTableColumn label="平均延迟" width="100">
+          <VirtualTableColumn semantic="duration" label="平均延迟" width="100">
             <template #default="{ row }">{{ tools.formatLatency(Math.round(Number(row.avg_latency))) }}</template>
           </VirtualTableColumn>
           <VirtualTableColumn label="错误数" width="100">

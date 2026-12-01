@@ -236,7 +236,7 @@ onMounted(() => {
   overflow: hidden;
   border-radius: 5px;
   background: var(--admin-bg-surface);
-  font-size: 14px;
+  font-size: var(--admin-font-reference, 14px);
 }
 
 .popup-title {
@@ -262,7 +262,7 @@ onMounted(() => {
   width: 140px;
   margin-left: -70px;
   background: var(--admin-bg-surface);
-  font-size: 14px;
+  font-size: var(--admin-font-reference, 14px);
   line-height: 30px;
   text-align: center;
 }
@@ -293,7 +293,7 @@ onMounted(() => {
 .popup-result-scroll {
   height: 10em;
   overflow-y: auto;
-  font-size: 14px;
+  font-size: var(--admin-font-reference, 14px);
   line-height: 24px;
 }
 </style>

@@ -1,84 +1,92 @@
-// macOS Sonoma FX - 毛玻璃 + 无边框卡片 + Apple 设计语言组件覆盖
+// macOS Sonoma FX - 柔光磨砂 + 细描边悬浮卡片 + Apple 设计语言组件覆盖
 
 [data-admin-theme][data-theme='macos'] {
   // 侧边栏毛玻璃
   .sidebar-container {
-    backdrop-filter: saturate(180%) blur(30px);
-    -webkit-backdrop-filter: saturate(180%) blur(30px);
+    backdrop-filter: saturate(150%) blur(24px);
+    -webkit-backdrop-filter: saturate(150%) blur(24px);
   }
 
-  // 卡片: 无边框,纯阴影悬浮 + 微毛玻璃
+  // 卡片: 柔光哑光磨砂 + 清晰细边
   .el-card {
-    border: none;
-    background: rgba(255, 255, 255, 0.72);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(28, 35, 50, 0.12);
+    background: rgba(241, 243, 247, 0.92);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
     box-shadow:
-      0 2px 8px rgba(0, 0, 0, 0.06),
-      0 0 1px rgba(0, 0, 0, 0.08);
+      0 2px 8px rgba(24, 30, 42, 0.06),
+      0 1px 2px rgba(24, 30, 42, 0.04);
   }
 
-  // 对话框: 毛玻璃 + 大圆角
+  // 对话框: 哑光毛玻璃 + 柔和圆角
   .el-dialog {
-    border: none;
-    background: rgba(255, 255, 255, 0.85);
-    backdrop-filter: saturate(180%) blur(30px);
-    -webkit-backdrop-filter: saturate(180%) blur(30px);
+    border: 1px solid rgba(28, 35, 50, 0.14);
+    background: rgba(242, 244, 248, 0.96);
+    backdrop-filter: saturate(150%) blur(24px);
+    -webkit-backdrop-filter: saturate(150%) blur(24px);
     box-shadow:
-      0 12px 40px rgba(0, 0, 0, 0.12),
-      0 0 1px rgba(0, 0, 0, 0.1);
+      0 14px 40px rgba(24, 30, 42, 0.14),
+      0 2px 6px rgba(24, 30, 42, 0.06);
     border-radius: var(--t-radius-lg);
   }
 
-  // Input focus 蓝光 ring
+  // Input focus 柔和蓝光 ring
   .el-input__wrapper:focus-within {
-    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.25) !important;
+    box-shadow: 0 0 0 3px var(--t-color-primary-ring) !important;
   }
 
-  // 表头: 轻量分割线
+  // 表头: 清晰底部分割线
   .el-table th {
-    border-bottom: 1px solid rgba(0, 0, 0, 0.06) !important;
+    border-bottom: 1px solid var(--t-border) !important;
   }
 
-  // 标签页 active: 浮起卡片感
+  // 标签页 active: 柔和浅蓝胶囊,区别于同色底栏
   .tags-view-wrapper .tags-view-item.active {
-    background: var(--t-bg-surface) !important;
-    color: var(--t-text-primary) !important;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    background: var(--t-color-primary-light) !important;
+    color: var(--t-color-primary) !important;
+    border: 1px solid rgba(11, 99, 206, 0.28);
+    box-shadow: none;
   }
 }
 
 [data-admin-theme][data-theme='macos'].dark {
   // 卡片暗色
   .el-card {
-    border: none;
-    background: rgba(28, 28, 30, 0.72);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(31, 33, 39, 0.92);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
     box-shadow:
-      0 2px 8px rgba(0, 0, 0, 0.25),
-      0 0 1px rgba(255, 255, 255, 0.06);
+      0 2px 10px rgba(0, 0, 0, 0.28),
+      0 1px 2px rgba(0, 0, 0, 0.18);
   }
 
   // 对话框暗色
   .el-dialog {
-    border: none;
-    background: rgba(44, 44, 46, 0.85);
-    backdrop-filter: saturate(180%) blur(30px);
-    -webkit-backdrop-filter: saturate(180%) blur(30px);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    background: rgba(36, 39, 46, 0.96);
+    backdrop-filter: saturate(150%) blur(24px);
+    -webkit-backdrop-filter: saturate(150%) blur(24px);
     box-shadow:
-      0 12px 40px rgba(0, 0, 0, 0.4),
-      0 0 1px rgba(255, 255, 255, 0.06);
+      0 14px 40px rgba(0, 0, 0, 0.45),
+      0 2px 6px rgba(0, 0, 0, 0.24);
     border-radius: var(--t-radius-lg);
   }
 
-  // Input focus 蓝光 ring
+  // Input focus 柔和蓝光 ring
   .el-input__wrapper:focus-within {
-    box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.3) !important;
+    box-shadow: 0 0 0 3px var(--t-color-primary-ring) !important;
   }
 
   // 表头暗色
   .el-table th {
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
+    border-bottom: 1px solid var(--t-border) !important;
+  }
+
+  .tags-view-wrapper .tags-view-item.active {
+    background: var(--t-color-primary-light) !important;
+    color: #7cb6ff !important;
+    border: 1px solid rgba(70, 146, 245, 0.36);
+    box-shadow: none;
   }
 }

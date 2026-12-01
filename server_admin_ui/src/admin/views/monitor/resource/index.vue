@@ -1,59 +1,121 @@
 <!-- src/views/monitor/resource/index.vue 资源监控（数据库浏览 + Redis 内存） -->
 <template>
-  <div class="app-container">
-    <!-- 工具栏 -->
-    <div class="mb-4 flex flex-wrap gap-2 items-center">
-      <el-radio-group v-model="viewMode">
-        <el-radio-button value="tables">数据库</el-radio-button>
-        <el-radio-button value="redis">Redis 内存</el-radio-button>
-        <el-radio-button v-if="hasRole('admin')" value="go_memory">Go 内存</el-radio-button>
-        <el-radio-button value="schemaDiff">结构漂移</el-radio-button>
-      </el-radio-group>
-      <el-button v-if="viewMode !== 'go_memory'" @click="refresh" :loading="loading">刷新</el-button>
-    </div>
+  <div class="app-container flex flex-col gap-2.5 min-h-0" :class="(viewMode === 'tables' || viewMode === 'schemaDiff') && !isMobile ? 'md:h-full' : ''">
+    <AdminFilterBar
+      :quick-options="viewQuickOptions"
+      :quick-value="viewMode"
+      quick-label="视图"
+      :show-form="viewMode === 'tables'"
+      @quick-change="value => { viewMode = value }"
+    >
+      <template #headerRight>
+        <template v-if="viewMode === 'tables'">
+          <span v-if="tables.length" class="text-[var(--el-text-color-secondary)] tabular-nums">
+            共 {{ tables.length }} 张表 · 数据总量 {{ formatSize(sumBig(tables, row => row.dataLength)) }}
+          </span>
+          <el-button icon="CopyDocument" :disabled="!tables.length" @click="copyAllTables">复制全部表信息</el-button>
+          <el-button icon="Refresh" :loading="tableLoading" @click="refresh">刷新</el-button>
+        </template>
+        <template v-else-if="viewMode === 'redis'">
+          <el-button icon="Refresh" :loading="redisLoading" @click="refresh">刷新</el-button>
+        </template>
+        <template v-else-if="viewMode === 'schemaDiff'">
+          <template v-if="schemaDiff">
+            <span class="text-[var(--el-text-color-secondary)]">库：<strong class="text-[var(--el-text-color-primary)]">{{ schemaDiff.database }}</strong></span>
+            <AdminStatusDot
+              :type="schemaDiff.total ? 'warning' : 'success'"
+              :label="schemaDiff.total ? `差异语句 ${schemaDiff.total} 条` : '无结构漂移'"
+            />
+            <AdminStatusDot v-if="schemaDiff.dangerousCount" type="danger" :label="`含危险语句 ${schemaDiff.dangerousCount} 条`" />
+            <el-button v-if="schemaDiff.total" icon="CopyDocument" @click="copySchemaDiff">复制全部语句</el-button>
+          </template>
+          <el-button icon="Refresh" :loading="loading" @click="refresh">刷新</el-button>
+        </template>
+      </template>
 
-    <!-- 数据库视图 -->
+      <el-input v-model="searchText" placeholder="搜索表名/注释" clearable prefix-icon="Search" class="!field-w-56" />
+    </AdminFilterBar>
+
+    <!-- Go 内存视图 -->
     <GoMemoryPanel v-if="viewMode === 'go_memory' && hasRole('admin')" />
 
+    <!-- 数据库视图 -->
     <template v-if="viewMode === 'tables'">
-      <div class="mb-2 flex flex-wrap gap-2 items-center">
-        <el-input v-model="searchText" placeholder="搜索表名/注释" clearable prefix-icon="Search" style="width: calc(240px * var(--admin-field-scale))" />
-        <el-button icon="CopyDocument" @click="copyAllTables">复制全部表信息</el-button>
+      <div class="md:flex-1 md:min-h-0">
+        <VirtualTable
+          ref="tableRef"
+          v-loading="tableLoading"
+          :data="filteredTables"
+          border
+          highlight-current-row
+          class="cursor-pointer"
+          :height="isMobile ? '80dvh' : '100%'"
+          row-key="tableName"
+          :default-sort="{ prop: 'tableName', order: 'ascending' }"
+          @row-click="openDetail"
+        >
+          <VirtualTableColumn label="表名" prop="tableName" min-width="260" sortable>
+            <template #default="{ row }"><CopyText :value="row.tableName" class="font-mono" /></template>
+          </VirtualTableColumn>
+          <VirtualTableColumn label="引擎" prop="engine" width="88" sortable show-overflow-tooltip />
+          <VirtualTableColumn label="行数" prop="tableRows" width="98" align="right" sortable :sort-method="(a, b) => cmpBig(a.tableRows, b.tableRows)">
+            <template #default="{ row }"><span class="tabular-nums">{{ formatNum(row.tableRows) }}</span></template>
+          </VirtualTableColumn>
+          <VirtualTableColumn
+            :label="sizeSortField === 'indexLength' ? '索引大小' : '数据 / 索引'"
+            :prop="sizeSortField"
+            min-width="148"
+            align="right"
+            sortable
+            :sort-method="(a, b) => cmpBig(a[sizeSortField], b[sizeSortField])"
+          >
+            <template #header>
+              <span class="inline-flex items-center gap-1">
+                <span>{{ sizeSortField === 'indexLength' ? '索引 / 数据' : '数据 / 索引' }}</span>
+                <el-dropdown trigger="click" :persistent="false" @command="switchSizeSort">
+                  <button type="button" class="p-0 border-0 bg-transparent text-[var(--el-text-color-secondary)] hover:text-[var(--el-color-primary)] cursor-pointer inline-flex items-center" title="切换排序口径" @click.stop>
+                    <el-icon><ArrowDown /></el-icon>
+                  </button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="dataLength">按数据大小排序</el-dropdown-item>
+                      <el-dropdown-item command="indexLength">按索引大小排序</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </span>
+            </template>
+            <template #default="{ row }">
+              <div class="flex flex-col items-end gap-0.5 tabular-nums">
+                <span>{{ formatSize(row.dataLength) }}</span>
+                <span class="text-[var(--el-text-color-secondary)]">索引 {{ formatSize(row.indexLength) }}</span>
+              </div>
+            </template>
+          </VirtualTableColumn>
+          <VirtualTableColumn label="自增值" prop="autoIncrement" width="102" align="right" sortable :sort-method="(a, b) => cmpBig(a.autoIncrement, b.autoIncrement)" show-overflow-tooltip />
+          <VirtualTableColumn label="注释" prop="tableComment" min-width="200" show-overflow-tooltip />
+          <!-- 操作列纯 HTML button + 整格事件委托，机制见 libs/table_popper.js -->
+          <VirtualTableColumn label="操作" width="145" :fixed="isMobile ? false : 'right'" align="left" class-name="small-padding fixed-width table-action-cell">
+            <template #default="{ row }">
+              <div class="table-action-row" @click.stop="onActionClick($event, row)">
+                <button type="button" :class="btn({ plain: true, type: 'primary' })" data-act="detail">详情</button>
+                <button type="button" :class="btn({ plain: true })" data-act="trend">趋势</button>
+              </div>
+            </template>
+          </VirtualTableColumn>
+        </VirtualTable>
       </div>
-      <div v-if="tables.length" class="mb-2 text-sm text-gray-500">
-        共 {{ tables.length }} 张表，数据总量 {{ formatSize(tables.reduce((s, t) => s + (Number(t.dataLength) || 0), 0)) }}
-      </div>
-
-      <VirtualTable ref="tableRef" :data="filteredTables" v-loading="tableLoading" border @row-click="openDetail"
-        highlight-current-row class="cursor-pointer"
-        :height="tableMaxHeight" row-key="tableName"
-        :default-sort="{ prop: 'tableName', order: 'ascending' }">
-        <VirtualTableColumn label="表名" prop="tableName" min-width="240" sortable show-overflow-tooltip />
-        <VirtualTableColumn label="引擎" prop="engine" width="100" sortable  show-overflow-tooltip/>
-        <VirtualTableColumn label="行数" width="100" align="right" sortable :sort-method="(a, b) => (Number(a.tableRows) || 0) - (Number(b.tableRows) || 0)">
-          <template #default="{ row }">{{ formatNum(row.tableRows) }}</template>
-        </VirtualTableColumn>
-        <VirtualTableColumn label="数据大小" width="120" align="right" sortable :sort-method="(a, b) => (Number(a.dataLength) || 0) - (Number(b.dataLength) || 0)">
-          <template #default="{ row }">{{ formatSize(row.dataLength) }}</template>
-        </VirtualTableColumn>
-        <VirtualTableColumn label="索引大小" width="120" align="right" sortable :sort-method="(a, b) => (Number(a.indexLength) || 0) - (Number(b.indexLength) || 0)">
-          <template #default="{ row }">{{ formatSize(row.indexLength) }}</template>
-        </VirtualTableColumn>
-        <VirtualTableColumn label="自增值" prop="autoIncrement" width="120" align="right" sortable :sort-method="(a, b) => (Number(a.autoIncrement) || 0) - (Number(b.autoIncrement) || 0)"  show-overflow-tooltip/>
-        <VirtualTableColumn label="注释" prop="tableComment" min-width="200"  show-overflow-tooltip/>
-        <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
-             委托带 .stop：整表有 @row-click="openDetail"，与原 el-button 的 @click.stop 语义一致 -->
-        <VirtualTableColumn label="操作" width="100" fixed="right" align="left" class-name="small-padding fixed-width table-action-cell">
-          <template #default="{ row }">
-            <div class="table-action-row" @click.stop="onActionClick($event, row)">
-              <button type="button" :class="btn({ link: true, type: 'primary' })" data-act="trend">趋势</button>
-            </div>
-          </template>
-        </VirtualTableColumn>
-      </VirtualTable>
 
       <!-- 趋势弹窗 -->
-      <el-dialog v-model="trendVisible" :title="`${trendTableName} 大小趋势`" :width="isMobile ? '95%' : '700px'" destroy-on-close @closed="disposeTrendChart">
+      <el-dialog
+        v-model="trendVisible"
+        :title="`${trendTableName} 大小趋势`"
+        width="min(760px, calc(100vw - 24px))"
+        align-center
+        append-to-body
+        destroy-on-close
+        @closed="disposeTrendChart"
+      >
         <div class="flex gap-2 mb-3">
           <el-radio-group v-model="trendDays" @change="loadTrend">
             <el-radio-button :value="1">24h</el-radio-button>
@@ -61,250 +123,389 @@
             <el-radio-button :value="30">30天</el-radio-button>
           </el-radio-group>
         </div>
-        <div v-if="trendNoData" class="text-center text-gray-400 py-12">暂无趋势数据，等待下次采集 (每 6 小时)</div>
-        <div v-else ref="trendChartRef" style="height: 300px" />
+        <div v-if="trendNoData" class="text-center text-[var(--el-text-color-secondary)] py-12">暂无趋势数据，等待下次采集</div>
+        <div v-else ref="trendChartRef" class="h-80 w-full" />
+        <template #footer>
+          <el-button @click="trendVisible = false">关闭</el-button>
+        </template>
       </el-dialog>
 
       <!-- 详情抽屉 -->
-      <el-drawer v-model="drawerVisible" :title="currentTable" size="70%" destroy-on-close>
-        <div class="mb-3">
-          <el-button icon="CopyDocument" @click="copyFullInfo" :loading="fullInfoLoading">复制完整信息 (给 AI)</el-button>
-        </div>
-        <el-tabs v-model="activeTab" @tab-change="onTabChange">
+      <AdminDetailDrawer
+        v-model="drawerVisible"
+        :title="currentTable || '表详情'"
+        :subtitle="currentTableSubtitle"
+        size="960px"
+        :items="filteredTables"
+        :current-item="currentTableRow"
+        row-key="tableName"
+        @navigate="openDetail"
+      >
+        <el-tabs v-model="activeTab" class="flex flex-col min-h-0 flex-1" @tab-change="onTabChange">
           <el-tab-pane label="列信息" name="columns">
-            <el-button class="mb-2" icon="CopyDocument" @click="copyColumns">复制列信息</el-button>
-            <VirtualTable v-loading="columnsLoading" :data="dbColumns" max-height="min(400px, 50dvh)">
-              <VirtualTableColumn label="列名" prop="columnName" width="200"  show-overflow-tooltip/>
-              <VirtualTableColumn label="类型" prop="columnType" width="180"  show-overflow-tooltip/>
-              <VirtualTableColumn label="可空" prop="isNullable" width="80"  show-overflow-tooltip/>
-              <VirtualTableColumn label="默认值" prop="columnDefault" width="140"  show-overflow-tooltip/>
-              <VirtualTableColumn label="Key" prop="columnKey" width="80"  show-overflow-tooltip/>
-              <VirtualTableColumn label="Extra" prop="extra" width="180"  show-overflow-tooltip/>
-              <VirtualTableColumn label="注释" prop="columnComment" min-width="200"  show-overflow-tooltip/>
+            <div class="mb-2 flex items-center justify-end">
+              <el-button icon="CopyDocument" :disabled="!dbColumns.length" @click="copyColumns">复制列信息</el-button>
+            </div>
+            <VirtualTable v-loading="columnsLoading" :data="dbColumns" max-height="min(460px, 56dvh)">
+              <VirtualTableColumn label="列名" prop="columnName" min-width="150">
+                <template #default="{ row }"><CopyText :value="row.columnName" class="font-mono" nowrap /></template>
+              </VirtualTableColumn>
+              <VirtualTableColumn label="类型" prop="columnType" min-width="140" show-overflow-tooltip />
+              <VirtualTableColumn label="可空" prop="isNullable" width="72" show-overflow-tooltip />
+              <VirtualTableColumn label="默认值" prop="columnDefault" min-width="100" show-overflow-tooltip />
+              <VirtualTableColumn label="Key" prop="columnKey" width="72" show-overflow-tooltip />
+              <VirtualTableColumn label="Extra" prop="extra" min-width="130" show-overflow-tooltip />
+              <VirtualTableColumn label="注释" prop="columnComment" min-width="150" show-overflow-tooltip />
             </VirtualTable>
           </el-tab-pane>
 
           <el-tab-pane label="索引" name="indexes">
-            <el-button class="mb-2" icon="CopyDocument" @click="copyIndexes">复制索引信息</el-button>
-            <VirtualTable v-loading="indexesLoading" :data="indexes" max-height="min(400px, 50dvh)">
-              <VirtualTableColumn label="索引名" prop="Key_name" width="200"  show-overflow-tooltip/>
-              <VirtualTableColumn label="列名" prop="Column_name" width="200"  show-overflow-tooltip/>
-              <VirtualTableColumn label="唯一" width="80">
+            <div class="mb-2 flex items-center justify-end">
+              <el-button icon="CopyDocument" :disabled="!indexes.length" @click="copyIndexes">复制索引信息</el-button>
+            </div>
+            <VirtualTable v-loading="indexesLoading" :data="indexes" max-height="min(460px, 56dvh)">
+              <VirtualTableColumn label="索引名" prop="Key_name" min-width="170">
+                <template #default="{ row }"><CopyText :value="row.Key_name" class="font-mono" nowrap /></template>
+              </VirtualTableColumn>
+              <VirtualTableColumn label="列名" prop="Column_name" min-width="160">
+                <template #default="{ row }"><CopyText :value="row.Column_name" class="font-mono" nowrap /></template>
+              </VirtualTableColumn>
+              <VirtualTableColumn label="唯一" width="76">
                 <template #default="{ row }">{{ row.Non_unique === 0 ? 'YES' : 'NO' }}</template>
               </VirtualTableColumn>
-              <VirtualTableColumn label="类型" prop="Index_type" width="120"  show-overflow-tooltip/>
-              <VirtualTableColumn label="序号" prop="Seq_in_index" width="80"  show-overflow-tooltip/>
-              <VirtualTableColumn label="基数" prop="Cardinality" width="120"  show-overflow-tooltip/>
+              <VirtualTableColumn label="类型" prop="Index_type" width="100" show-overflow-tooltip />
+              <VirtualTableColumn label="序号" prop="Seq_in_index" width="72" show-overflow-tooltip />
+              <VirtualTableColumn label="基数" prop="Cardinality" width="100" show-overflow-tooltip />
             </VirtualTable>
           </el-tab-pane>
 
           <el-tab-pane label="数据" name="data">
-            <div class="mb-2 flex items-center gap-2 flex-wrap">
-              <el-select v-model="dataQuery.filterColumn" placeholder="选择列" clearable
-                style="width: calc(160px * var(--admin-field-scale))" @change="onFilterColumnChange" filterable>
+            <AdminFilterBar class="mb-2" @submit="handleDataQuery">
+              <el-select
+                v-model="dataQuery.filterColumn"
+                placeholder="选择列"
+                clearable
+                filterable
+                class="!field-w-40"
+                @change="onFilterColumnChange"
+              >
                 <el-option v-for="col in tableData.columns" :key="col" :label="col" :value="col" />
               </el-select>
-              <el-input v-model="dataQuery.filterValue" placeholder="模糊匹配" clearable
-                style="width: calc(200px * var(--admin-field-scale))" @keyup.enter="handleDataQuery" :disabled="!dataQuery.filterColumn" />
-              <el-button type="primary" icon="Search" @click="handleDataQuery"
-                :disabled="!dataQuery.filterColumn">搜索</el-button>
-              <el-button icon="Refresh" @click="handleDataReset">重置</el-button>
-              <el-input v-model="quickId" placeholder="ID 跳转" clearable
-                style="width: calc(120px * var(--admin-field-scale))" @keyup.enter="handleQuickId" />
-              <div class="flex-1" />
-              <span v-if="tableData.total" class="text-sm text-gray-400">共 {{ tableData.total }} 行</span>
-              <el-button icon="CopyDocument" @click="copyData">复制</el-button>
-              <el-dropdown @command="handleExport">
-                <el-button>导出 <el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item command="json">JSON</el-dropdown-item>
-                    <el-dropdown-item command="csv">CSV</el-dropdown-item>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
-            </div>
+              <el-input
+                v-model="dataQuery.filterValue"
+                placeholder="模糊匹配"
+                clearable
+                class="!field-w-44"
+                :disabled="!dataQuery.filterColumn"
+                @keyup.enter="handleDataQuery"
+              />
+              <el-input v-model="quickId" placeholder="ID 跳转" clearable class="!field-w-32" @keyup.enter="handleQuickId" />
+              <template #actions>
+                <el-button type="primary" icon="Search" native-type="submit" :disabled="!dataQuery.filterColumn">搜索</el-button>
+                <el-button icon="Refresh" @click="handleDataReset">重置</el-button>
+                <span v-if="tableData.total" class="text-[var(--el-text-color-secondary)] tabular-nums">共 {{ tableData.total }} 行</span>
+                <el-button icon="CopyDocument" :disabled="!tableData.rows.length" @click="copyData">复制</el-button>
+                <el-dropdown @command="handleExport">
+                  <el-button :disabled="!tableData.rows.length">导出 <el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="json">JSON</el-dropdown-item>
+                      <el-dropdown-item command="csv">CSV</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </template>
+            </AdminFilterBar>
 
-            <pagination v-show="tableData.total > 0" :total="tableData.total"
-              v-model:page="dataQuery.pageNum" v-model:limit="dataQuery.pageSize"
-              @pagination="loadData" :auto-scroll="false" storage-key="monitor:database" />
-            <VirtualTable ref="dataTableRef" v-loading="dataLoading" :data="tableData.rows" max-height="min(500px, 50dvh)"
-              style="width: 100%" @sort-change="handleDataSortChange" @row-click="openRowDetail"
-              highlight-current-row class="cursor-pointer">
-              <VirtualTableColumn type="index" label="#" width="60" align="center"
-                :index="(i) => (dataQuery.pageNum - 1) * dataQuery.pageSize + i + 1" />
-              <VirtualTableColumn v-for="col in tableData.columns" :key="col" :label="col" :prop="col"
-                min-width="150" sortable="custom" :sort-orders="['descending', 'ascending', null]">
+            <pagination
+              v-show="tableData.total > 0"
+              v-model:page="dataQuery.pageNum"
+              v-model:limit="dataQuery.pageSize"
+              :total="tableData.total"
+              :auto-scroll="false"
+              storage-key="monitor:database"
+              @pagination="loadData"
+            />
+            <VirtualTable
+              ref="dataTableRef"
+              v-loading="dataLoading"
+              :data="tableData.rows"
+              max-height="min(500px, 52dvh)"
+              highlight-current-row
+              class="cursor-pointer"
+              @sort-change="handleDataSortChange"
+              @row-click="openRowDetail"
+            >
+              <VirtualTableColumn
+                type="index"
+                label="#"
+                width="60"
+                align="center"
+                :index="i => (dataQuery.pageNum - 1) * dataQuery.pageSize + i + 1"
+              />
+              <VirtualTableColumn
+                v-for="col in tableData.columns"
+                :key="col"
+                :label="col"
+                :prop="col"
+                min-width="150"
+                sortable="custom"
+                :sort-orders="['descending', 'ascending', null]"
+              >
                 <template #default="{ row }">
-                  <span v-if="row[col] === null" class="text-gray-400 italic">NULL</span>
-                  <span v-else-if="isJsonOrLong(row[col])" class="text-blue-500 cursor-pointer hover:underline"
-                    @click.stop="previewCell(col, row[col])">{{ truncateText(row[col]) }}</span>
+                  <span v-if="row[col] === null" class="text-[var(--el-text-color-placeholder)] italic">NULL</span>
+                  <span
+                    v-else-if="isJsonOrLong(row[col])"
+                    class="text-[var(--el-color-primary)] cursor-pointer hover:underline"
+                    @click.stop="previewCell(col, row[col])"
+                  >{{ truncateText(row[col]) }}</span>
                   <span v-else>{{ row[col] }}</span>
                 </template>
               </VirtualTableColumn>
             </VirtualTable>
-
           </el-tab-pane>
 
           <el-tab-pane label="建表语句" name="createSql">
-            <el-button class="mb-2" icon="CopyDocument" @click="copyCreateSql">复制建表语句</el-button>
-            <pre class="bg-gray-50 dark:bg-gray-800 p-4 rounded text-sm overflow-auto max-h-600px whitespace-pre-wrap">{{ createSql }}</pre>
+            <AdminCodeViewer title="建表语句" :value="createSql" placeholder="暂无建表语句" max-height="560px" />
           </el-tab-pane>
         </el-tabs>
 
-        <!-- 单元格预览 -->
-        <el-dialog v-model="cellPreviewVisible" :title="cellPreviewTitle" :width="isMobile ? '95%' : '700px'" append-to-body>
-          <pre class="bg-gray-50 dark:bg-gray-800 p-4 rounded text-sm overflow-auto max-h-500px whitespace-pre-wrap break-all">{{ cellPreviewContent }}</pre>
-          <template #footer>
-            <el-button icon="CopyDocument" @click="copyToClipboard(cellPreviewContent)">复制</el-button>
-          </template>
-        </el-dialog>
+        <template #footer-left>
+          <el-button icon="CopyDocument" :loading="fullInfoLoading" @click="copyFullInfo">复制完整信息 (给 AI)</el-button>
+        </template>
+        <template #footer>
+          <el-button @click="drawerVisible = false">关闭</el-button>
+        </template>
+      </AdminDetailDrawer>
 
-        <!-- 行详情 -->
-        <el-dialog v-model="rowDetailVisible" title="行详情" :width="isMobile ? '95%' : '650px'" append-to-body>
-          <VirtualTable :data="rowDetailData" max-height="min(500px, 50dvh)">
-            <VirtualTableColumn label="列名" prop="column" width="200" />
-            <VirtualTableColumn label="值" min-width="350">
-              <template #default="{ row }">
-                <span v-if="row.value === null" class="text-gray-400 italic">NULL</span>
-                <span v-else-if="isJsonOrLong(row.value)" class="text-blue-500 cursor-pointer hover:underline"
-                  @click="previewCell(row.column, row.value)">{{ truncateText(row.value) }}</span>
-                <span v-else>{{ row.value }}</span>
-              </template>
-            </VirtualTableColumn>
-          </VirtualTable>
-        </el-dialog>
-      </el-drawer>
+      <!-- 单元格预览 -->
+      <el-dialog
+        v-model="cellPreviewVisible"
+        :title="cellPreviewTitle"
+        width="min(760px, calc(100vw - 24px))"
+        align-center
+        append-to-body
+        destroy-on-close
+      >
+        <AdminCodeViewer :title="cellPreviewTitle" :value="cellPreviewContent" default-tree max-height="60dvh" />
+        <template #footer>
+          <el-button @click="cellPreviewVisible = false">关闭</el-button>
+        </template>
+      </el-dialog>
+
+      <!-- 行详情 -->
+      <el-dialog
+        v-model="rowDetailVisible"
+        title="行详情"
+        class="admin-dialog-table"
+        width="min(1360px, calc(100vw - 48px))"
+        align-center
+        append-to-body
+        destroy-on-close
+      >
+        <VirtualTable :data="rowDetailData" height="100%">
+          <VirtualTableColumn label="列名" prop="column" width="240">
+            <template #default="{ row }"><CopyText :value="row.column" class="font-mono" nowrap /></template>
+          </VirtualTableColumn>
+          <VirtualTableColumn label="值" min-width="400">
+            <template #default="{ row }">
+              <span v-if="row.value === null" class="text-[var(--el-text-color-placeholder)] italic">NULL</span>
+              <span
+                v-else-if="isJsonOrLong(row.value)"
+                class="text-[var(--el-color-primary)] cursor-pointer hover:underline"
+                @click="previewCell(row.column, row.value)"
+              >{{ truncateText(row.value) }}</span>
+              <CopyText v-else :value="row.value" />
+            </template>
+          </VirtualTableColumn>
+        </VirtualTable>
+        <template #footer>
+          <el-button @click="rowDetailVisible = false">关闭</el-button>
+        </template>
+      </el-dialog>
     </template>
 
     <!-- Redis 内存视图 -->
     <template v-if="viewMode === 'redis'">
-      <div v-if="redisSnapshot" class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-        <div class="border rounded-lg p-3">
-          <div class="text-sm text-gray-400">总 Key 数</div>
-          <div class="text-lg font-semibold mt-1">{{ formatNum(redisSnapshot.totalKeys) }}</div>
+      <div v-if="redisSnapshot" class="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div class="rounded-lg border border-solid border-[var(--el-border-color-lighter)] bg-[var(--el-fill-color-blank)] px-3.5 py-2.5">
+          <div class="text-[var(--el-text-color-secondary)]">总 Key 数</div>
+          <div class="text-lg font-semibold mt-1 tabular-nums">
+            <CopyText :value="formatNum(redisSnapshot.totalKeys)" :copy-value="redisSnapshot.totalKeys" class="font-mono" />
+          </div>
         </div>
-        <div class="border rounded-lg p-3">
-          <div class="text-sm text-gray-400">已用内存</div>
-          <div class="text-lg font-semibold mt-1">{{ redisSnapshot.usedMemoryHuman }}</div>
+        <div class="rounded-lg border border-solid border-[var(--el-border-color-lighter)] bg-[var(--el-fill-color-blank)] px-3.5 py-2.5">
+          <div class="text-[var(--el-text-color-secondary)]">已用内存</div>
+          <div class="text-lg font-semibold mt-1 tabular-nums">
+            <CopyText :value="redisSnapshot.usedMemoryHuman" class="font-mono" />
+          </div>
         </div>
-        <div class="border rounded-lg p-3">
-          <div class="text-sm text-gray-400">采样 Key 数</div>
-          <div class="text-lg font-semibold mt-1">{{ formatNum(redisSnapshot.sampledKeys) }}</div>
+        <div class="rounded-lg border border-solid border-[var(--el-border-color-lighter)] bg-[var(--el-fill-color-blank)] px-3.5 py-2.5">
+          <div class="text-[var(--el-text-color-secondary)]">采样 Key 数</div>
+          <div class="text-lg font-semibold mt-1 tabular-nums">
+            <CopyText :value="formatNum(redisSnapshot.sampledKeys)" :copy-value="redisSnapshot.sampledKeys" class="font-mono" />
+          </div>
         </div>
-        <div class="border rounded-lg p-3">
-          <div class="text-sm text-gray-400">快照时间</div>
-          <div class="text-sm mt-1">{{ formatTime(redisSnapshot.snapshotAt) }}</div>
+        <div class="rounded-lg border border-solid border-[var(--el-border-color-lighter)] bg-[var(--el-fill-color-blank)] px-3.5 py-2.5">
+          <div class="text-[var(--el-text-color-secondary)]">快照时间</div>
+          <div class="mt-1 tabular-nums">
+            <CopyText :value="redisSnapshot.snapshotAt ? formatTime(redisSnapshot.snapshotAt) : ''" class="font-mono" nowrap />
+          </div>
         </div>
       </div>
-      <div v-else-if="!redisLoading" class="text-center text-gray-400 py-8">暂无数据，等待首次采集 (每小时第 30 分钟)</div>
+      <div v-else-if="!redisLoading" class="text-center text-[var(--el-text-color-secondary)] py-8">暂无数据，等待首次采集</div>
 
-      <div v-if="redisHistory.length > 1" ref="redisChartRef" style="height: 200px" class="mb-4" />
+      <div v-if="redisHistory.length > 1" class="rounded-lg border border-solid border-[var(--el-border-color-lighter)] bg-[var(--el-fill-color-blank)] p-3">
+        <div ref="redisChartRef" class="h-52 w-full" />
+      </div>
 
       <template v-if="redisSnapshot?.topKeys?.length">
-        <h4 class="text-sm font-semibold mb-2">Top {{ redisSnapshot.topKeys.length }} 大 Key</h4>
+        <h4 class="m-0 font-semibold">Top {{ redisSnapshot.topKeys.length }} 大 Key</h4>
         <VirtualTable :data="redisSnapshot.topKeys" border :max-height="300">
-          <VirtualTableColumn prop="key" label="Key" min-width="300" show-overflow-tooltip />
-          <VirtualTableColumn label="大小" width="120" align="right">
-            <template #default="{ row }">{{ formatBytes(row.bytes) }}</template>
+          <VirtualTableColumn prop="key" label="Key" min-width="300">
+            <template #default="{ row }"><CopyText :value="row.key" class="font-mono" nowrap /></template>
           </VirtualTableColumn>
-          <VirtualTableColumn prop="type" label="类型" width="100" align="center"  show-overflow-tooltip/>
-          <VirtualTableColumn label="TTL" width="100" align="right">
-            <template #default="{ row }">{{ row.ttl === -1 ? '无' : row.ttl === -2 ? '已过期' : row.ttl + 's' }}</template>
+          <VirtualTableColumn label="大小" width="120" align="right">
+            <template #default="{ row }"><span class="tabular-nums">{{ formatBytes(row.bytes) }}</span></template>
+          </VirtualTableColumn>
+          <VirtualTableColumn prop="type" label="类型" width="100" align="center" show-overflow-tooltip />
+          <VirtualTableColumn label="TTL" width="110" align="right">
+            <template #default="{ row }"><span class="tabular-nums">{{ row.ttl === -1 ? '无' : row.ttl === -2 ? '已过期' : row.ttl + 's' }}</span></template>
           </VirtualTableColumn>
         </VirtualTable>
       </template>
 
       <template v-if="redisSnapshot?.prefixStats?.length">
-        <h4 class="text-sm font-semibold mt-4 mb-2">前缀分布 (采样)</h4>
+        <h4 class="m-0 mt-1 font-semibold">前缀分布 (采样)</h4>
         <VirtualTable :data="redisSnapshot.prefixStats" border :max-height="300">
-          <VirtualTableColumn prop="prefix" label="前缀" min-width="250" show-overflow-tooltip />
-          <VirtualTableColumn prop="count" label="Key 数量" width="120" align="right"  show-overflow-tooltip/>
-          <VirtualTableColumn label="占用" width="120" align="right">
-            <template #default="{ row }">{{ formatBytes(row.totalBytes) }}</template>
+          <VirtualTableColumn prop="prefix" label="前缀" min-width="260">
+            <template #default="{ row }"><CopyText :value="row.prefix" class="font-mono" nowrap /></template>
+          </VirtualTableColumn>
+          <VirtualTableColumn semantic="count" prop="count" label="Key 数量" width="130" align="right" show-overflow-tooltip />
+          <VirtualTableColumn label="占用" width="130" align="right">
+            <template #default="{ row }"><span class="tabular-nums">{{ formatBytes(row.totalBytes) }}</span></template>
           </VirtualTableColumn>
         </VirtualTable>
       </template>
     </template>
 
-    <!-- 结构漂移视图：只读对比，不提供执行入口（本项目表结构由 init.sql 清库重建维护） -->
+    <!-- 结构漂移（只读对比） -->
     <template v-if="viewMode === 'schemaDiff'">
-      <el-alert type="info" :closable="false" class="mb-3">
-        <template #title>init.sql vs 数据库实际结构的差异</template>
-        对比初始化基线与当前库的实际结构，列出建议调整语句。
-        本页<strong>只看不执行</strong>：本项目表结构由 server_data/shared/mysql/init.sql 清库重建维护，
-        发现差异后先核对基线与实际库，按项目重建流程处理；本页不会执行这些语句。
-      </el-alert>
+      <div v-if="schemaDiff && !schemaDiff.total" class="py-6 text-center text-sm text-[var(--el-text-color-secondary)] select-none">无结构漂移：init.sql 与库一致</div>
 
-      <div v-if="schemaDiff" class="mb-3 flex flex-wrap gap-4 items-center text-sm">
-        <span>库：<strong>{{ schemaDiff.database }}</strong></span>
-        <span>差异语句：<strong :class="schemaDiff.total ? 'text-[var(--el-color-warning)]' : 'text-[var(--el-color-success)]'">{{ schemaDiff.total }}</strong></span>
-        <span v-if="schemaDiff.dangerousCount">含危险语句：<strong class="text-[var(--el-color-danger)]">{{ schemaDiff.dangerousCount }}</strong></span>
-        <el-button v-if="schemaDiff.total" icon="CopyDocument" @click="copySchemaDiff">复制全部语句</el-button>
+      <div v-else-if="schemaDiff" class="md:flex-1 md:min-h-0">
+        <VirtualTable
+          ref="schemaDiffTableRef"
+          v-loading="loading"
+          :data="schemaDiff.statements"
+          border
+          :height="isMobile ? '80dvh' : '100%'"
+          row-key="index"
+        >
+          <VirtualTableColumn prop="index" label="#" width="64" align="center" />
+          <VirtualTableColumn label="类型" width="120" align="center">
+            <template #default="{ row }">
+              <AdminStatusDot
+                :type="SCHEMA_DIFF_TAG[row.category] ?? 'info'"
+                :label="SCHEMA_DIFF_LABEL[row.category] ?? row.category"
+              />
+            </template>
+          </VirtualTableColumn>
+          <VirtualTableColumn prop="sql" label="语句" min-width="460">
+            <template #default="{ row }"><CopyText :value="row.sql" class="font-mono" /></template>
+          </VirtualTableColumn>
+          <!-- 操作列纯 HTML button + 整格事件委托，机制见 libs/table_popper.js -->
+          <VirtualTableColumn label="操作" width="88" align="left" class-name="table-action-cell" :fixed="isMobile ? false : 'right'">
+            <template #default="{ row }">
+              <div class="table-action-row" @click.stop="onSchemaDiffActionClick($event, row)">
+                <button type="button" :class="btn({ plain: true, type: 'primary' })" data-act="sqlDetail">详情</button>
+              </div>
+            </template>
+          </VirtualTableColumn>
+        </VirtualTable>
       </div>
 
-      <el-empty v-if="schemaDiff && !schemaDiff.total" description="无结构漂移：init.sql 与库一致" />
-
-      <VirtualTable v-else-if="schemaDiff" :data="schemaDiff.statements" border :max-height="600">
-        <VirtualTableColumn prop="index" label="#" width="60" align="center"  show-overflow-tooltip/>
-        <!-- 纯展示标签用 span + tag()：el-tag 渲染出来就是 <span class="el-tag">，class 一致视觉相同、0 组件实例 -->
-        <VirtualTableColumn label="类型" width="110" align="center">
-          <template #default="{ row }">
-            <span :class="tag({ type: SCHEMA_DIFF_TAG[row.category] ?? 'info' })">{{ SCHEMA_DIFF_LABEL[row.category] ?? row.category }}</span>
-          </template>
-        </VirtualTableColumn>
-        <VirtualTableColumn prop="sql" label="语句" min-width="500" show-overflow-tooltip>
-          <template #default="{ row }">
-            <code class="text-xs break-all">{{ row.sql }}</code>
-          </template>
-        </VirtualTableColumn>
-      </VirtualTable>
+      <AdminDetailDrawer
+        :model-value="Boolean(selectedSchemaDiff)"
+        title="差异语句详情"
+        :subtitle="selectedSchemaDiff ? `#${selectedSchemaDiff.index} · ${SCHEMA_DIFF_LABEL[selectedSchemaDiff.category] ?? selectedSchemaDiff.category}` : ''"
+        size="780px"
+        :items="schemaDiff?.statements ?? []"
+        :current-item="selectedSchemaDiff"
+        row-key="index"
+        @update:model-value="open => { if (!open) selectedSchemaDiff = null }"
+        @navigate="row => { selectedSchemaDiff = row }"
+      >
+        <template v-if="selectedSchemaDiff" #badge>
+          <AdminStatusDot
+            :type="SCHEMA_DIFF_TAG[selectedSchemaDiff.category] ?? 'info'"
+            :label="SCHEMA_DIFF_LABEL[selectedSchemaDiff.category] ?? selectedSchemaDiff.category"
+          />
+        </template>
+        <AdminCodeViewer v-if="selectedSchemaDiff" title="建议调整 SQL（只读）" :value="selectedSchemaDiff.sql" max-height="60dvh" />
+      </AdminDetailDrawer>
     </template>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 
+import AdminCodeViewer from '@/admin/components/admin_code_viewer.vue'
+import AdminDetailDrawer from '@/admin/components/admin_detail_drawer.vue'
+import AdminFilterBar from '@/admin/components/admin_filter_bar.vue'
+import AdminStatusDot from '@/admin/components/admin_status_dot.vue'
+import CopyText from '@/admin/components/CopyText/index.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import * as httpApis from '@/admin/libs/http_api.js'
-import { hasRole } from '@/admin/libs/permission.js'
-import GoMemoryPanel from './go_memory_panel.vue'
-import { echarts, getChartColors, chartDarkMode } from '@/shared/libs/echarts.js'
-import * as pagePref from '@/admin/libs/page_pref.js'
-import { formatDateTime, formatUtc } from '@/shared/libs/lib.js'
-import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { copyToClipboard as copyToClipboardShared } from '@/admin/libs/modal.js'
-import useAppStore from '@/admin/store/modules/app.js'
+import * as pagePref from '@/admin/libs/page_pref.js'
+import { hasRole } from '@/admin/libs/permission.js'
 import { useTablePopper } from '@/admin/libs/table_popper.js'
+import useAppStore from '@/admin/store/modules/app.js'
+import { chartDarkMode, echarts, getChartColors } from '@/shared/libs/echarts.js'
+import { formatDateTime, formatUtc } from '@/shared/libs/lib.js'
+import { cmpBig, formatThousands as formatNum, sumBig } from '@/shared/libs/number_format.js'
+import GoMemoryPanel from './go_memory_panel.vue'
 
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
 const tableRef = ref(null)
-const tableMaxHeight = useTableMaxHeight(tableRef)
+const schemaDiffTableRef = ref(null)
+const sizeSortField = ref('dataLength')
+const switchSizeSort = (field) => {
+  sizeSortField.value = field
+  nextTick(() => tableRef.value?.sort?.(field, 'descending'))
+}
 
-// 纯 HTML 按钮/标签的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
-// btn/tag 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
-// 本页两张表无 tooltip / 二次确认，故不挂 TablePopperHost
-const { btn, tag } = useTablePopper(computed(() => appStore.size))
+// 纯 HTML 按钮的 class + 整格事件委托，尺寸档位随 appStore.size 同步。
+const { btn } = useTablePopper(computed(() => appStore.size))
 
-// 表列表的动作委托（该表只有这一个动作）
+const viewQuickOptions = computed(() => [
+  { value: 'tables', label: '数据库' },
+  { value: 'redis', label: 'Redis 内存' },
+  ...(hasRole('admin') ? [{ value: 'go_memory', label: 'Go 内存' }] : []),
+  { value: 'schemaDiff', label: '结构漂移' },
+])
+
 const onActionClick = (event, row) => {
   const actEl = event.target.closest('[data-act]')
-  if (!actEl) return
-  if (actEl.classList.contains('is-disabled')) return
-  if (actEl.dataset.act === 'trend') showTrend(row.tableName)
+  if (!actEl || actEl.classList.contains('is-disabled')) return
+  if (actEl.dataset.act === 'detail') openDetail(row)
+  else if (actEl.dataset.act === 'trend') showTrend(row.tableName)
+}
+
+const onSchemaDiffActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl || actEl.classList.contains('is-disabled')) return
+  if (actEl.dataset.act === 'sqlDetail') selectedSchemaDiff.value = row
 }
 
 const viewMode = ref('tables')
 const loading = ref(false)
-
-// 复制到剪贴板（qadmin libs 无封装，内联实现）
-// [人工决策-2026-08-05 10:52:31] 复制收口到 admin/libs/modal.js 的 copyToClipboard(底层 shared/libs/clipboard.js):
-// 原先此处裸调 navigator.clipboard.writeText, 无 execCommand 兜底、不识别内嵌页权限失败
 const copyToClipboard = (text) => copyToClipboardShared(text, { silent: true })
 
 // ========== 数据库: 表列表 ==========
@@ -314,8 +515,8 @@ const searchText = ref('')
 
 const filteredTables = computed(() => {
   if (!searchText.value) return tables.value
-  const kw = searchText.value.toLowerCase()
-  return tables.value.filter(t => t.tableName.toLowerCase().includes(kw) || (t.tableComment && t.tableComment.toLowerCase().includes(kw)))
+  const keyword = searchText.value.toLowerCase()
+  return tables.value.filter((table) => table.tableName.toLowerCase().includes(keyword) || (table.tableComment && table.tableComment.toLowerCase().includes(keyword)))
 })
 
 const loadTables = async () => {
@@ -352,26 +553,25 @@ const loadTrend = async () => {
 const renderTrendChart = (data) => {
   if (!data.length) { trendNoData.value = true; return }
   trendNoData.value = false
-  // v-if 从提示文案切回图表容器后需要等 DOM 挂载
   nextTick(() => {
     if (!trendChartRef.value) return
     trendChart?.dispose()
     trendChart = echarts.init(trendChartRef.value)
-    const xData = data.map((d) => formatUtc(d.snapshotAt, 'MM-dd HH:mm'))
+    const xData = data.map((point) => formatUtc(point.snapshotAt, 'MM-dd HH:mm'))
     const { textColor, gridColor } = getChartColors()
     trendChart.setOption({
       tooltip: { trigger: 'axis' },
       legend: { data: ['数据', '索引', '行数'], top: 0, textStyle: { color: textColor } },
       grid: { top: 36, right: 60, bottom: 24, left: 60 },
-      xAxis: { type: 'category', data: xData, axisLabel: { fontSize: 11, color: textColor } },
+      xAxis: { type: 'category', data: xData, axisLabel: { color: textColor } },
       yAxis: [
-        { type: 'value', name: 'MB', axisLabel: { fontSize: 11, color: textColor }, splitLine: { lineStyle: { color: gridColor } } },
-        { type: 'value', name: '行数', axisLabel: { fontSize: 11, color: textColor }, splitLine: { show: false } },
+        { type: 'value', name: 'MB', axisLabel: { color: textColor }, splitLine: { lineStyle: { color: gridColor } } },
+        { type: 'value', name: '行数', axisLabel: { color: textColor }, splitLine: { show: false } },
       ],
       series: [
-        { name: '数据', type: 'line', data: data.map((d) => Number(d.dataSizeMb)), itemStyle: { color: '#3b82f6' }, smooth: true },
-        { name: '索引', type: 'line', data: data.map((d) => Number(d.indexSizeMb)), itemStyle: { color: '#f59e0b' }, smooth: true },
-        { name: '行数', type: 'line', yAxisIndex: 1, data: data.map((d) => Number(d.tableRows)), itemStyle: { color: '#10b981' }, smooth: true },
+        { name: '数据', type: 'line', data: data.map((point) => Number(point.dataSizeMb)), itemStyle: { color: '#3b82f6' }, smooth: true },
+        { name: '索引', type: 'line', data: data.map((point) => Number(point.indexSizeMb)), itemStyle: { color: '#f59e0b' }, smooth: true },
+        { name: '行数', type: 'line', yAxisIndex: 1, data: data.map((point) => Number(point.tableRows)), itemStyle: { color: '#10b981' }, smooth: true },
       ],
     })
   })
@@ -382,6 +582,12 @@ const disposeTrendChart = () => { trendChart?.dispose(); trendChart = null }
 // ========== 数据库: 详情抽屉 ==========
 const drawerVisible = ref(false)
 const currentTable = ref('')
+const currentTableRow = computed(() => filteredTables.value.find((table) => table.tableName === currentTable.value) ?? null)
+const currentTableSubtitle = computed(() => {
+  const row = currentTableRow.value
+  if (!row) return ''
+  return [row.engine, `${formatNum(row.tableRows)} 行`, formatSize(row.dataLength), row.tableComment].filter(Boolean).join(' · ')
+})
 const activeTab = ref('columns')
 let detailVersion = 0
 
@@ -436,46 +642,46 @@ const openDetail = (row) => {
   resetDetail()
   detailVersion++
   drawerVisible.value = true
-  loadColumns()
+  void loadColumns()
 }
 
 const onTabChange = (tab) => {
-  if (tab === 'columns' && !dbColumns.value.length) loadColumns()
-  if (tab === 'indexes' && !indexes.value.length) loadIndexes()
-  if (tab === 'data' && !dataLoaded) loadData()
-  if (tab === 'createSql' && !createSql.value) loadCreateSql()
+  if (tab === 'columns' && !dbColumns.value.length) void loadColumns()
+  if (tab === 'indexes' && !indexes.value.length) void loadIndexes()
+  if (tab === 'data' && !dataLoaded) void loadData()
+  if (tab === 'createSql' && !createSql.value) void loadCreateSql()
 }
 
 const loadColumns = async () => {
   columnsLoading.value = true
-  const v = detailVersion
+  const version = detailVersion
   const res = await httpApis.getDbColumnsApi(currentTable.value)
   columnsLoading.value = false
-  if (v !== detailVersion) return
-  if (res) dbColumns.value = res.data
+  if (version !== detailVersion) return
+  if (res) dbColumns.value = res.data ?? []
 }
 
 const loadIndexes = async () => {
   indexesLoading.value = true
-  const v = detailVersion
+  const version = detailVersion
   const res = await httpApis.getDbIndexesApi(currentTable.value)
   indexesLoading.value = false
-  if (v !== detailVersion) return
-  if (res) indexes.value = res.data
+  if (version !== detailVersion) return
+  if (res) indexes.value = res.data ?? []
 }
 
 const loadData = async () => {
   dataLoading.value = true
-  const v = detailVersion
+  const version = detailVersion
   const params = { ...dataQuery }
   if (!params.filterColumn) { delete params.filterColumn; delete params.filterValue; delete params.filterMode }
   if (!params.filterMode) delete params.filterMode
   if (!params.orderByColumn) { delete params.orderByColumn; delete params.isAsc }
   const res = await httpApis.getDbDataApi(currentTable.value, params)
   dataLoading.value = false
-  if (v !== detailVersion) return
-  if (res) {
-    tableData.value = { columns: res.data.columns, rows: res.data.rows, total: res.data.total }
+  if (version !== detailVersion) return
+  if (res?.data) {
+    tableData.value = { columns: res.data.columns ?? [], rows: res.data.rows ?? [], total: res.data.total ?? 0 }
     dataLoaded = true
   }
 }
@@ -490,34 +696,34 @@ const handleDataSortChange = ({ prop, order }) => {
 const handleDataQuery = () => {
   dataQuery.filterMode = ''
   dataQuery.pageNum = 1
-  loadData()
+  void loadData()
 }
 
 const handleDataReset = () => {
   resetDataQuery()
   dataTableRef.value?.clearSort()
-  loadData()
+  void loadData()
 }
 
 const onFilterColumnChange = () => { dataQuery.filterValue = '' }
 
 const handleQuickId = () => {
   if (!quickId.value) return
-  const pkCols = dbColumns.value.filter(c => c.columnKey === 'PRI')
+  const pkCols = dbColumns.value.filter((col) => col.columnKey === 'PRI')
   if (pkCols.length === 0) { ElMessage.warning('该表没有主键列，无法使用 ID 跳转'); return }
   if (pkCols.length > 1) { ElMessage.warning('该表是复合主键，不支持 ID 跳转'); return }
   dataQuery.filterColumn = pkCols[0].columnName
   dataQuery.filterValue = quickId.value
   dataQuery.filterMode = 'exact'
   dataQuery.pageNum = 1
-  loadData()
+  void loadData()
 }
 
 const loadCreateSql = async () => {
-  const v = detailVersion
+  const version = detailVersion
   const res = await httpApis.getDbCreateSqlApi(currentTable.value)
-  if (v !== detailVersion) return
-  if (res) createSql.value = res.data.createSql
+  if (version !== detailVersion) return
+  if (res?.data) createSql.value = res.data.createSql ?? ''
 }
 
 // ========== 数据库: 单元格预览 / 行详情 ==========
@@ -539,7 +745,7 @@ const truncateText = (val) => {
 const previewCell = (colName, val) => {
   cellPreviewTitle.value = colName
   let content = String(val)
-  try { const parsed = JSON.parse(content); content = JSON.stringify(parsed, null, 2) } catch {}
+  try { const parsed = JSON.parse(content); content = JSON.stringify(parsed, null, 2) } catch { /* 保留非 JSON 原始内容 */ }
   cellPreviewContent.value = content
   cellPreviewVisible.value = true
 }
@@ -548,7 +754,7 @@ const rowDetailVisible = ref(false)
 const rowDetailData = ref([])
 
 const openRowDetail = (row) => {
-  rowDetailData.value = tableData.value.columns.map(col => ({ column: col, value: row[col] }))
+  rowDetailData.value = tableData.value.columns.map((col) => ({ column: col, value: row[col] }))
   rowDetailVisible.value = true
 }
 
@@ -569,51 +775,51 @@ const handleExport = (format) => {
       return str.includes(',') || str.includes('"') || str.includes('\n') ? `"${str.replace(/"/g, '""')}"` : str
     }
     const lines = [cols.join(',')]
-    for (const row of rows) lines.push(cols.map(c => escape(row[c])).join(','))
-    content = '﻿' + lines.join('\n')
+    for (const row of rows) lines.push(cols.map((col) => escape(row[col])).join(','))
+    content = '\uFEFF' + lines.join('\n')
     filename = `${currentTable.value}.csv`
     type = 'text/csv'
   }
   const blob = new Blob([content], { type })
   const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
   URL.revokeObjectURL(url)
 }
 
 // ========== 数据库: 复制 ==========
 const toTextTable = (headers, rows) => {
-  const lines = [headers.join(' | '), headers.map(h => '-'.repeat(h.length)).join(' | ')]
-  for (const row of rows) lines.push(headers.map(h => String(row[h] ?? '')).join(' | '))
+  const lines = [headers.join(' | '), headers.map((h) => '-'.repeat(h.length)).join(' | ')]
+  for (const row of rows) lines.push(headers.map((h) => String(row[h] ?? '')).join(' | '))
   return lines.join('\n')
 }
 
 const copyAllTables = () => {
   const displayHeaders = ['表名', '引擎', '行数', '数据量', '索引量', '自增值', '注释']
-  const rows = tables.value.map(t => ({
-    表名: t.tableName, 引擎: t.engine, 行数: t.tableRows,
-    数据量: formatSize(t.dataLength), 索引量: formatSize(t.indexLength),
-    自增值: t.autoIncrement, 注释: t.tableComment,
+  const rows = tables.value.map((table) => ({
+    表名: table.tableName, 引擎: table.engine, 行数: table.tableRows,
+    数据量: formatSize(table.dataLength), 索引量: formatSize(table.indexLength),
+    自增值: table.autoIncrement, 注释: table.tableComment,
   }))
   copyToClipboard(toTextTable(displayHeaders, rows))
 }
 
 const copyColumns = () => {
   const displayHeaders = ['列名', '类型', '可空', '默认值', 'Key', 'Extra', '注释']
-  const rows = dbColumns.value.map(c => ({
-    列名: c.columnName, 类型: c.columnType, 可空: c.isNullable,
-    默认值: c.columnDefault, Key: c.columnKey, Extra: c.extra, 注释: c.columnComment,
+  const rows = dbColumns.value.map((col) => ({
+    列名: col.columnName, 类型: col.columnType, 可空: col.isNullable,
+    默认值: col.columnDefault, Key: col.columnKey, Extra: col.extra, 注释: col.columnComment,
   }))
   copyToClipboard(`Table: ${currentTable.value}\n${toTextTable(displayHeaders, rows)}`)
 }
 
 const copyIndexes = () => {
   const displayHeaders = ['索引名', '列名', '唯一', '类型', '序号', '基数']
-  const rows = indexes.value.map(i => ({
-    索引名: i.Key_name, 列名: i.Column_name, 唯一: i.Non_unique === 0 ? 'YES' : 'NO',
-    类型: i.Index_type, 序号: i.Seq_in_index, 基数: i.Cardinality,
+  const rows = indexes.value.map((idx) => ({
+    索引名: idx.Key_name, 列名: idx.Column_name, 唯一: idx.Non_unique === 0 ? 'YES' : 'NO',
+    类型: idx.Index_type, 序号: idx.Seq_in_index, 基数: idx.Cardinality,
   }))
   copyToClipboard(`Table: ${currentTable.value} (Indexes)\n${toTextTable(displayHeaders, rows)}`)
 }
@@ -621,31 +827,29 @@ const copyIndexes = () => {
 const copyData = () => {
   const cols = tableData.value.columns
   const rows = tableData.value.rows
-  const lines = [cols.join(' | '), cols.map(c => '-'.repeat(c.length)).join(' | ')]
-  for (const row of rows) lines.push(cols.map(c => String(row[c] ?? '')).join(' | '))
+  const lines = [cols.join(' | '), cols.map((col) => '-'.repeat(col.length)).join(' | ')]
+  for (const row of rows) lines.push(cols.map((col) => String(row[col] ?? '')).join(' | '))
   copyToClipboard(`Table: ${currentTable.value} (第 ${dataQuery.pageNum} 页, ${rows.length} 行 / ${tableData.value.total} 总行)\n${lines.join('\n')}`)
 }
-
-const copyCreateSql = () => { copyToClipboard(createSql.value) }
 
 const fullInfoLoading = ref(false)
 const copyFullInfo = async () => {
   fullInfoLoading.value = true
-  const v = detailVersion
+  const version = detailVersion
   const name = currentTable.value
   const results = await Promise.all([
     httpApis.getDbColumnsApi(name),
     httpApis.getDbIndexesApi(name),
     httpApis.getDbCreateSqlApi(name),
   ])
-  if (v !== detailVersion) return
+  if (version !== detailVersion) return
   fullInfoLoading.value = false
   const [colRes, idxRes, sqlRes] = results
   if (!colRes || !idxRes || !sqlRes) return
   const colHeaders = ['列名', '类型', '可空', '默认值', 'Key', 'Extra', '注释']
-  const colRows = colRes.data.map(c => ({ 列名: c.columnName, 类型: c.columnType, 可空: c.isNullable, 默认值: c.columnDefault, Key: c.columnKey, Extra: c.extra, 注释: c.columnComment }))
+  const colRows = colRes.data.map((col) => ({ 列名: col.columnName, 类型: col.columnType, 可空: col.isNullable, 默认值: col.columnDefault, Key: col.columnKey, Extra: col.extra, 注释: col.columnComment }))
   const idxHeaders = ['索引名', '列名', '唯一', '类型']
-  const idxRows = idxRes.data.map(i => ({ 索引名: i.Key_name, 列名: i.Column_name, 唯一: i.Non_unique === 0 ? 'YES' : 'NO', 类型: i.Index_type }))
+  const idxRows = idxRes.data.map((idx) => ({ 索引名: idx.Key_name, 列名: idx.Column_name, 唯一: idx.Non_unique === 0 ? 'YES' : 'NO', 类型: idx.Index_type }))
   const parts = [
     `## Table: ${name}`, '',
     '### 列信息', toTextTable(colHeaders, colRows), '',
@@ -663,10 +867,9 @@ const redisChartRef = ref(null)
 let redisChart = null
 
 // ========== 结构漂移（init.sql vs 库） ==========
-
 const schemaDiff = ref(null)
+const selectedSchemaDiff = ref(null)
 
-// 语句危险度 → 标签样式/文案，与后端 classifyMysqlStatement 的分类一一对应
 const SCHEMA_DIFF_TAG = { safe: 'success', dangerous: 'danger', dml: 'warning', select: 'info', script: 'info', other: 'info' }
 const SCHEMA_DIFF_LABEL = { safe: '安全新增', dangerous: '危险', dml: '数据变更', select: '查询', script: '脚本', other: '其他' }
 
@@ -701,33 +904,32 @@ const renderRedisChart = () => {
   redisChart?.dispose()
   redisChart = echarts.init(redisChartRef.value)
   const sorted = [...redisHistory.value].reverse()
-  const xData = sorted.map((d) => formatUtc(d.snapshotAt, 'MM-dd HH:mm'))
+  const xData = sorted.map((point) => formatUtc(point.snapshotAt, 'MM-dd HH:mm'))
   const { textColor, gridColor } = getChartColors()
   redisChart.setOption({
     tooltip: { trigger: 'axis' },
     legend: { data: ['内存 (MB)', 'Key 数'], top: 0, textStyle: { color: textColor } },
     grid: { top: 36, right: 60, bottom: 24, left: 60 },
-    xAxis: { type: 'category', data: xData, axisLabel: { fontSize: 11, color: textColor } },
+    xAxis: { type: 'category', data: xData, axisLabel: { color: textColor } },
     yAxis: [
-      { type: 'value', name: 'MB', axisLabel: { fontSize: 11, color: textColor }, splitLine: { lineStyle: { color: gridColor } } },
-      { type: 'value', name: 'Key 数', axisLabel: { fontSize: 11, color: textColor }, splitLine: { show: false } },
+      { type: 'value', name: 'MB', axisLabel: { color: textColor }, splitLine: { lineStyle: { color: gridColor } } },
+      { type: 'value', name: 'Key 数', axisLabel: { color: textColor }, splitLine: { show: false } },
     ],
     series: [
-      { name: '内存 (MB)', type: 'line', data: sorted.map((d) => (d.usedMemory / 1024 / 1024).toFixed(1)), itemStyle: { color: '#ef4444' }, smooth: true, areaStyle: { opacity: 0.1 } },
-      { name: 'Key 数', type: 'line', yAxisIndex: 1, data: sorted.map((d) => d.totalKeys), itemStyle: { color: '#3b82f6' }, smooth: true },
+      { name: '内存 (MB)', type: 'line', data: sorted.map((point) => (point.usedMemory / 1024 / 1024).toFixed(1)), itemStyle: { color: '#ef4444' }, smooth: true, areaStyle: { opacity: 0.1 } },
+      { name: 'Key 数', type: 'line', yAxisIndex: 1, data: sorted.map((point) => point.totalKeys), itemStyle: { color: '#3b82f6' }, smooth: true },
     ],
   })
 }
 
 // ========== 通用 ==========
 const formatTime = (t) => formatDateTime(t)
-const formatNum = (n) => Number(n).toLocaleString()
 const formatSize = (bytes) => {
-  const n = Number(bytes)
-  if (!n || !isFinite(n)) return '0'
-  if (n < 1024) return n + ' B'
-  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB'
-  return (n / 1024 / 1024).toFixed(1) + ' MB'
+  const value = Number(bytes)
+  if (!value || !isFinite(value)) return '0'
+  if (value < 1024) return value + ' B'
+  if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB'
+  return (value / 1024 / 1024).toFixed(1) + ' MB'
 }
 const formatBytes = (bytes) => {
   if (bytes < 1024) return bytes + ' B'
@@ -737,30 +939,29 @@ const formatBytes = (bytes) => {
 
 const refresh = () => {
   if (viewMode.value === 'go_memory') return
-  if (viewMode.value === 'tables') loadTables()
-  else if (viewMode.value === 'schemaDiff') loadSchemaDiff()
-  else loadRedisMemory()
+  if (viewMode.value === 'tables') void loadTables()
+  else if (viewMode.value === 'schemaDiff') void loadSchemaDiff()
+  else void loadRedisMemory()
 }
 
-watch(viewMode, (v) => {
-  if (v === 'tables') {
-    if (!tables.value.length) loadTables()
+watch(viewMode, (mode) => {
+  if (mode === 'tables') {
+    if (!tables.value.length) void loadTables()
     if (redisChart) { redisChart.dispose(); redisChart = null }
   }
-  if (v === 'redis') {
-    if (!redisSnapshot.value) loadRedisMemory()
+  if (mode === 'redis') {
+    if (!redisSnapshot.value) void loadRedisMemory()
     else nextTick(renderRedisChart)
   }
-  // 结构漂移读取基线及 information_schema，只在首次进入时拉，之后靠「刷新」按钮
-  if (v === 'schemaDiff' && !schemaDiff.value) loadSchemaDiff()
+  if (mode === 'schemaDiff' && !schemaDiff.value) void loadSchemaDiff()
 })
 
 watch(chartDarkMode, () => {
-  if (trendChart && trendVisible.value) { disposeTrendChart(); loadTrend() }
+  if (trendChart && trendVisible.value) { disposeTrendChart(); void loadTrend() }
   if (redisChart && viewMode.value === 'redis') { redisChart.dispose(); redisChart = null; renderRedisChart() }
 })
 
 const handleResize = () => { redisChart?.resize(); trendChart?.resize() }
-onMounted(() => { loadTables(); window.addEventListener('resize', handleResize) })
+onMounted(() => { void loadTables(); window.addEventListener('resize', handleResize) })
 onUnmounted(() => { window.removeEventListener('resize', handleResize); trendChart?.dispose(); redisChart?.dispose() })
 </script>

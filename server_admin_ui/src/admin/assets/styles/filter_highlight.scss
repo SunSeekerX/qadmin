@@ -1,0 +1,206 @@
+// 管理后台筛选高亮与待应用态统一视觉规范
+// 放在 tokens/dark 之后加载, 使用主题语义变量 + color-mix, 自动适配全部明暗与毛玻璃主题.
+
+html[data-admin-theme] {
+  --filter-active-border: color-mix(in srgb, var(--el-color-primary) 58%, var(--el-border-color));
+  --filter-active-border-hover: color-mix(in srgb, var(--el-color-primary) 80%, var(--el-border-color));
+  --filter-active-bg: color-mix(in srgb, var(--el-color-primary) 8%, var(--el-fill-color-blank));
+  --filter-active-text: color-mix(in srgb, var(--el-color-primary) 78%, var(--el-text-color-primary));
+  --filter-pending-border: color-mix(in srgb, var(--el-color-warning) 80%, var(--el-border-color));
+  --filter-pending-bg: color-mix(in srgb, var(--el-color-warning) 9%, var(--el-fill-color-blank));
+  --filter-pending-text: var(--el-text-color-primary);
+  --filter-prefix-color: var(--el-text-color-secondary);
+}
+
+html.dark[data-admin-theme] {
+  --filter-active-border: color-mix(in srgb, var(--el-color-primary) 70%, var(--el-border-color));
+  --filter-active-border-hover: color-mix(in srgb, var(--el-color-primary) 88%, var(--el-border-color));
+  --filter-active-bg: color-mix(in srgb, var(--el-color-primary) 16%, var(--el-fill-color-blank));
+  --filter-active-text: color-mix(in srgb, var(--el-color-primary-light-3, var(--el-color-primary)) 82%, var(--el-text-color-primary));
+  --filter-pending-border: color-mix(in srgb, var(--el-color-warning) 85%, var(--el-border-color));
+  --filter-pending-bg: color-mix(in srgb, var(--el-color-warning) 15%, var(--el-fill-color-blank));
+}
+
+// ---------- 1. 已生效筛选态 (.is-filter-active) ----------
+// 排除禁用态与表单校验错误态; 特异性压过 liquid_glass 等主题基础覆盖.
+html[data-admin-theme] {
+  .el-select.is-filter-active:not(.is-disabled) > .el-select__wrapper:not(.is-disabled),
+  .el-select-v2.is-filter-active:not(.is-disabled) > .el-select__wrapper:not(.is-disabled),
+  .el-input.is-filter-active:not(.is-disabled) > .el-input__wrapper,
+  .el-date-editor.is-filter-active:not(.is-disabled).el-input__wrapper,
+  .el-date-editor.is-filter-active:not(.is-disabled) > .el-input__wrapper,
+  .el-input-number.is-filter-active:not(.is-disabled) .el-input__wrapper,
+  .el-cascader.is-filter-active:not(.is-disabled) .el-input__wrapper {
+    background: var(--filter-active-bg) !important;
+    box-shadow: 0 0 0 1px var(--filter-active-border) inset !important;
+    transition:
+      background-color 0.16s ease,
+      box-shadow 0.16s ease;
+  }
+
+  .el-select.is-filter-active:not(.is-disabled) > .el-select__wrapper:not(.is-disabled):hover,
+  .el-input.is-filter-active:not(.is-disabled) > .el-input__wrapper:hover,
+  .el-date-editor.is-filter-active:not(.is-disabled).el-input__wrapper:hover,
+  .el-date-editor.is-filter-active:not(.is-disabled) > .el-input__wrapper:hover,
+  .el-input-number.is-filter-active:not(.is-disabled) .el-input__wrapper:hover,
+  .el-cascader.is-filter-active:not(.is-disabled) .el-input__wrapper:hover {
+    box-shadow: 0 0 0 1px var(--filter-active-border-hover) inset !important;
+  }
+
+  .el-select.is-filter-active:not(.is-disabled) > .el-select__wrapper.is-focused,
+  .el-input.is-filter-active:not(.is-disabled) > .el-input__wrapper.is-focus,
+  .el-input.is-filter-active:not(.is-disabled) > .el-input__wrapper:focus-within,
+  .el-date-editor.is-filter-active:not(.is-disabled).el-input__wrapper.is-active,
+  .el-date-editor.is-filter-active:not(.is-disabled).el-input__wrapper:focus-within,
+  .el-input-number.is-filter-active:not(.is-disabled) .el-input__wrapper.is-focus,
+  .el-input-number.is-filter-active:not(.is-disabled) .el-input__wrapper:focus-within {
+    box-shadow:
+      0 0 0 1px var(--el-color-primary) inset,
+      0 0 0 2px color-mix(in srgb, var(--el-color-primary) 18%, transparent) !important;
+  }
+
+  // 已生效文本微加粗 + 主题主色倾向(不覆盖自定义带底色芯片/Tag 自身配色)
+  .el-select.is-filter-active:not(.is-disabled) > .el-select__wrapper .el-select__selected-item.el-select__placeholder:not(.is-transparent),
+  .el-input.is-filter-active:not(.is-disabled) > .el-input__wrapper .el-input__inner,
+  .el-date-editor.is-filter-active:not(.is-disabled) .el-range-input,
+  .el-date-editor.is-filter-active:not(.is-disabled) .el-input__inner,
+  .el-input-number.is-filter-active:not(.is-disabled) .el-input__inner {
+    color: var(--filter-active-text);
+    font-weight: 500;
+  }
+
+  // 复选框 / 开关 / 自定义触发按钮作为筛选条件时的生效态
+  .el-checkbox.is-filter-active:not(.is-disabled) {
+    padding: 0 8px;
+    border-radius: var(--el-border-radius-base);
+    background: var(--filter-active-bg);
+    box-shadow: 0 0 0 1px var(--filter-active-border) inset;
+
+    .el-checkbox__label {
+      color: var(--filter-active-text);
+      font-weight: 500;
+    }
+  }
+
+  .el-switch.is-filter-active:not(.is-disabled) {
+    .el-switch__label.is-active {
+      color: var(--filter-active-text);
+      font-weight: 500;
+    }
+  }
+
+  .el-button.is-filter-active:not(.is-disabled) {
+    color: var(--filter-active-text) !important;
+    background: var(--filter-active-bg) !important;
+    border-color: var(--filter-active-border) !important;
+    font-weight: 500;
+  }
+
+  // 表单校验出错仍交回危险红边
+  .el-form-item.is-error {
+    .is-filter-active > .el-select__wrapper,
+    .is-filter-active > .el-input__wrapper,
+    .is-filter-active.el-input__wrapper {
+      box-shadow: 0 0 0 1px var(--el-color-danger) inset !important;
+    }
+  }
+
+  // ---------- 2. 已改未搜待应用态 (.is-filter-pending) ----------
+  .el-select.is-filter-pending:not(.is-disabled) > .el-select__wrapper:not(.is-disabled),
+  .el-select-v2.is-filter-pending:not(.is-disabled) > .el-select__wrapper:not(.is-disabled),
+  .el-input.is-filter-pending:not(.is-disabled) > .el-input__wrapper,
+  .el-date-editor.is-filter-pending:not(.is-disabled).el-input__wrapper,
+  .el-date-editor.is-filter-pending:not(.is-disabled) > .el-input__wrapper,
+  .el-input-number.is-filter-pending:not(.is-disabled) .el-input__wrapper {
+    background: var(--filter-pending-bg) !important;
+    box-shadow: none !important;
+    outline: 1px dashed var(--filter-pending-border) !important;
+    outline-offset: -1px;
+    transition:
+      background-color 0.16s ease,
+      outline-color 0.16s ease;
+  }
+
+  .el-checkbox.is-filter-pending:not(.is-disabled) {
+    padding: 0 8px;
+    border-radius: var(--el-border-radius-base);
+    background: var(--filter-pending-bg);
+    outline: 1px dashed var(--filter-pending-border);
+    outline-offset: -1px;
+  }
+
+  .el-input.is-filter-pending:not(.is-disabled) > .el-input__wrapper.is-focus,
+  .el-input.is-filter-pending:not(.is-disabled) > .el-input__wrapper:focus-within,
+  .el-input-number.is-filter-pending:not(.is-disabled) .el-input__wrapper:focus-within {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--el-color-warning) 20%, transparent) !important;
+    outline: 1px dashed var(--el-color-warning) !important;
+    outline-offset: -1px;
+  }
+
+  .el-input.is-filter-pending:not(.is-disabled) > .el-input__wrapper .el-input__inner,
+  .el-input-number.is-filter-pending:not(.is-disabled) .el-input__inner {
+    color: var(--filter-pending-text);
+  }
+
+  // ---------- 3. 无外置标签下拉框的框内维度短前缀 ----------
+  .el-select.is-filter-active[data-filter-prefix]:not(.is-disabled) > .el-select__wrapper,
+  .el-select.is-filter-pending[data-filter-prefix]:not(.is-disabled) > .el-select__wrapper {
+    gap: 4px;
+
+    &::before {
+      content: var(--filter-prefix-label);
+      flex: 0 0 auto;
+      color: var(--filter-prefix-color);
+      font-weight: 400;
+      font-size: 0.92em;
+      line-height: 1;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+  }
+
+  // 对显式使用 field-w-* 或 --admin-field-w 定宽的无标签下拉框, 生效并带前缀时按前缀长度平滑补宽, 避免裁切选中值.
+  // 注意: 不可用 width: min(100%, calc(...)) -- 在 el-form-item__content 这类 shrink-to-fit 容器里含 % 会回退为 min-content 压扁选项文本.
+  .el-select[class*='field-w-'].is-filter-active[data-filter-prefix]:not(.is-disabled),
+  .el-select[class*='field-w-'].is-filter-pending[data-filter-prefix]:not(.is-disabled),
+  .el-select[style*='--admin-field-w'].is-filter-active[data-filter-prefix]:not(.is-disabled),
+  .el-select[style*='--admin-field-w'].is-filter-pending[data-filter-prefix]:not(.is-disabled) {
+    width: calc(var(--admin-field-w) + var(--filter-prefix-bump, 0px)) !important;
+    max-width: 100%;
+  }
+
+  // ---------- 4. 筛选清除按钮与分区容器 ----------
+  .filter-reset-btn.is-has-filters:not(.is-disabled) {
+    color: var(--filter-active-text);
+    background: var(--filter-active-bg);
+    border-color: var(--filter-active-border);
+    font-weight: 500;
+  }
+
+  .filter-reset-btn.is-has-filters[data-filter-count]:not([data-filter-no-auto-count])::after {
+    content: '(' attr(data-filter-count) ')';
+    margin-left: 3px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .filter-search-btn.is-has-pending:not(.is-disabled) {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--el-color-warning) 35%, transparent);
+  }
+
+  // 筛选面板轻外壳: 用于独立重筛选页与全局操作按钮视觉分区(保持紧凑高度, 不压缩表格可视区)
+  .admin-filter-surface {
+    border-radius: 6px;
+    border: 1px solid var(--el-border-color-lighter);
+    background: var(--el-fill-color-blank);
+    padding: 4px 8px;
+  }
+
+  .admin-filter-divider-v {
+    display: inline-block;
+    width: 1px;
+    height: 18px;
+    margin: 0 2px;
+    background: var(--el-border-color);
+    flex-shrink: 0;
+  }
+}

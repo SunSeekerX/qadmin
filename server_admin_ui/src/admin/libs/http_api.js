@@ -34,7 +34,7 @@ export const getRouters = () => request({ url: '/getRouters', method: 'GET' })
 
 // ========== 监控-仪表盘 ==========
 // 仪表盘全量数据（server+mysql+redis+process+cluster 单接口聚合）
-export const getDashboardApi = () => request({ url: '/monitor/dashboard', method: 'GET' })
+export const getDashboardApi = (config) => request({ url: '/monitor/dashboard', method: 'GET', ...config })
 
 // ========== 监控-数据库浏览 ==========
 export const getDbTablesApi = () => request({ url: '/monitor/database/tables', method: 'GET' })
@@ -172,9 +172,9 @@ export const deptTreeSelect = (roleId) => request({ url: `/system/dept/roleDeptT
 // ========== 系统-用户 ==========
 export const listUser = (params) => request({ url: '/system/user/list', method: 'GET', params })
 export const getUserOptionsApi = () => request({ url: '/system/user', method: 'GET' })
-export const getUser = (userId) => request({ url: `/system/user/${parseStrEmpty(userId)}`, method: 'GET' })
+export const getUser = (userId, options = {}) => request({ url: `/system/user/${parseStrEmpty(userId)}`, method: 'GET', ...options })
 export const addUser = (data) => request({ url: '/system/user', method: 'POST', data })
-export const updateUser = (data) => request({ url: '/system/user', method: 'PUT', data })
+export const updateUser = (data, options = {}) => request({ url: '/system/user', method: 'PUT', data, ...options })
 export const delUser = (userId) => request({ url: `/system/user/${userId}`, method: 'DELETE' })
 export const resetUserPwd = (userId, password) => request({ url: '/system/user/resetPwd', method: 'PUT', data: { userId, password } })
 export const changeUserStatus = (userId, status) => request({ url: '/system/user/changeStatus', method: 'PUT', data: { userId, status } })

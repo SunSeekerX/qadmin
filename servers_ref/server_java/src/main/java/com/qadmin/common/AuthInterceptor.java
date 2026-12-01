@@ -15,11 +15,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.web.method.HandlerMethod;
-import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.AsyncHandlerInterceptor;
 
 // 鉴权 + 权限校验，逻辑对齐 NestJS guards.ts（全程读 Redis，不回源 DB）
 @Component
-public class AuthInterceptor implements HandlerInterceptor {
+public class AuthInterceptor implements AsyncHandlerInterceptor {
 
   private final JwtUtil jwt;
   private final RedisService redis;
@@ -46,7 +46,41 @@ public class AuthInterceptor implements HandlerInterceptor {
     }
     String token = auth.substring(7);
 
-    // 2) 验签 + 过期
+    LoginUser user = authenticate(token);
+    AuthHolder.set(user);
+
+    // 租户上下文：系统租户(0)看全部，其余按租户隔离
+    TenantContext.set(user.getTenantId());
+    if (user.getTenantId() != null && user.getTenantId() == 0) {
+      TenantContext.setIgnore(true);
+    }
+
+    RequiresPermissions rp = hm.getMethodAnnotation(RequiresPermissions.class);
+    if (rp != null && !user.isSuperAdmin()) {
+      Set<String> owned = user.getPermissions() == null ? Set.of() : user.getPermissions();
+      boolean pass;
+      if (rp.logical() == RequiresPermissions.Logical.AND) {
+        pass = true;
+        for (String need : rp.value()) if (!owned.contains(need)) { pass = false; break; }
+      } else {
+        pass = false;
+        for (String need : rp.value()) if (owned.contains(need)) { pass = true; break; }
+      }
+      if (!pass) throw BizErrors.bizError("FORBIDDEN");
+    }
+
+    RequiresRoles rr = hm.getMethodAnnotation(RequiresRoles.class);
+    if (rr != null) {
+      Set<String> ownedRoles = user.getRoleKeys() == null ? Set.of() : user.getRoleKeys();
+      for (String need : rr.value()) {
+        if (!ownedRoles.contains(need)) throw BizErrors.bizError("FORBIDDEN");
+      }
+    }
+    return true;
+  }
+
+  public LoginUser authenticate(String token) {
+    // 流式连接每次发送复用相同登录校验，不设置异步线程的请求上下文。
     JwtUtil.Payload p = jwt.verify(token);
     if (p == null || p.userId == null) {
       throw BizErrors.bizError("SESSION_EXPIRED");
@@ -83,40 +117,13 @@ public class AuthInterceptor implements HandlerInterceptor {
     user.setSessionId(p.sid);
     user.setPermissions(readJsonArray(redis.get(SysRedisKeys.adminPermissions(uid))));
     user.setRoleKeys(readJsonArray(redis.get(SysRedisKeys.adminRoleKeys(uid))));
-    AuthHolder.set(user);
+    return user;
+  }
 
-    // 租户上下文：系统租户(0)看全部，其余按租户隔离
-    TenantContext.set(user.getTenantId());
-    if (user.getTenantId() != null && user.getTenantId() == 0) {
-      TenantContext.setIgnore(true);
-    }
-
-    // 6) 权限校验
-    RequiresPermissions rp = hm.getMethodAnnotation(RequiresPermissions.class);
-    if (rp != null && !user.isSuperAdmin()) {
-      Set<String> owned = user.getPermissions() == null ? Set.of() : user.getPermissions();
-      boolean pass;
-      if (rp.logical() == RequiresPermissions.Logical.AND) {
-        pass = true;
-        for (String need : rp.value()) if (!owned.contains(need)) { pass = false; break; }
-      } else {
-        pass = false;
-        for (String need : rp.value()) if (owned.contains(need)) { pass = true; break; }
-      }
-      if (!pass) {
-        throw BizErrors.bizError("FORBIDDEN");
-      }
-    }
-
-    // 7) 角色校验（@RequiresRoles，需拥有全部指定角色 key；DB 行浏览锁 admin 用，对齐 NestJS @RequiresRoles）
-    RequiresRoles rr = hm.getMethodAnnotation(RequiresRoles.class);
-    if (rr != null) {
-      Set<String> ownedRoles = user.getRoleKeys() == null ? Set.of() : user.getRoleKeys();
-      for (String need : rr.value()) {
-        if (!ownedRoles.contains(need)) throw BizErrors.bizError("FORBIDDEN");
-      }
-    }
-    return true;
+  @Override
+  public void afterConcurrentHandlingStarted(HttpServletRequest req, HttpServletResponse resp, Object handler) {
+    AuthHolder.clear();
+    TenantContext.clear();
   }
 
   @Override

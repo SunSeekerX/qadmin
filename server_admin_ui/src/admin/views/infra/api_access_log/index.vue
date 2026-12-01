@@ -1,7 +1,7 @@
 <template>
   <div class="app-container">
     <div class="table-toolbar">
-    <el-form :model="queryParams" ref="queryRef" :inline="true">
+    <el-form v-filter-scope="{ manual: 'auto' }" :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="请求地址" prop="requestUrl">
         <el-input v-model="queryParams.requestUrl" placeholder="请输入请求地址" clearable style="width: calc(220px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
       </el-form-item>
@@ -50,7 +50,7 @@
           <span :class="tag({ type: scope.row.resultCode === 200 ? 'success' : 'danger' })">{{ scope.row.resultCode }}</span>
         </template>
       </VirtualTableColumn>
-      <VirtualTableColumn label="耗时(ms)" align="center" prop="duration" width="90" />
+      <VirtualTableColumn semantic="duration" label="耗时(ms)" align="center" prop="duration" width="90" />
       <VirtualTableColumn label="时间" align="center" prop="createTime" width="210">
         <template #default="scope"><span>{{ formatDateTime(scope.row.createTime) }}</span></template>
       </VirtualTableColumn>

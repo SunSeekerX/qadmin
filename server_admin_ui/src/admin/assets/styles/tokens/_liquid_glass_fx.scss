@@ -1,5 +1,5 @@
-// Liquid Glass FX - 对齐 client 液态玻璃控件观感
-// 厚底色 + 内高光 + 细描边; 只在布局壳和浮层做 blur, 避免每个行内控件独立采样
+// Liquid Glass FX - 柔光雾面玻璃组件覆盖
+// 哑光厚底色 + 克制内高光 + 清晰描边; 只在布局壳和浮层做 blur,避免行内控件独立采样与纯白眩光
 
 // 禁用态覆盖 plain/link 等外观变体, 同时支持 EP 组件与原生按钮.
 [data-admin-theme][data-theme='liquid_glass'] .el-button:is(.is-disabled, :disabled) {
@@ -22,12 +22,12 @@
   // ---------- 布局壳 ----------
   .sidebar-container {
     background: var(--t-sidebar-bg) !important;
-    backdrop-filter: blur(14px) saturate(130%);
-    -webkit-backdrop-filter: blur(14px) saturate(130%);
-    border-right: 1px solid rgba(160, 175, 195, 0.35);
+    backdrop-filter: blur(14px) saturate(125%);
+    -webkit-backdrop-filter: blur(14px) saturate(125%);
+    border-right: 1px solid rgba(116, 136, 162, 0.36);
     box-shadow:
-      0 8px 28px rgba(30, 40, 60, 0.06),
-      inset -1px 0 0 rgba(255, 255, 255, 0.55);
+      0 6px 24px rgba(18, 36, 66, 0.06),
+      inset -1px 0 0 rgba(255, 255, 255, 0.42);
 
     &::before {
       display: none !important;
@@ -36,52 +36,53 @@
 
   .navbar {
     background: var(--t-bg-surface) !important;
-    backdrop-filter: blur(14px) saturate(130%);
-    -webkit-backdrop-filter: blur(14px) saturate(130%);
-    border-bottom: 1px solid rgba(160, 175, 195, 0.28);
-    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.5);
+    backdrop-filter: blur(14px) saturate(125%);
+    -webkit-backdrop-filter: blur(14px) saturate(125%);
+    border-bottom: 1px solid rgba(116, 136, 162, 0.32);
+    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.38);
   }
 
   // 嵌入 navbar 的标签栏沿用 navbar 玻璃底, 不再叠一层
   .tags-view-container:not(.is-inline),
   .tags-view-container:not(.is-inline) .tags-view-wrapper {
     background: var(--t-bg-surface) !important;
-    backdrop-filter: blur(10px) saturate(120%);
-    -webkit-backdrop-filter: blur(10px) saturate(120%);
-    border-bottom: 1px solid rgba(160, 175, 195, 0.25);
+    backdrop-filter: blur(10px) saturate(118%);
+    -webkit-backdrop-filter: blur(10px) saturate(118%);
+    border-bottom: 1px solid rgba(116, 136, 162, 0.3);
   }
 
   .tags-view-wrapper .tags-view-item {
-    background: rgba(255, 255, 255, 0.55);
-    border: 1px solid rgba(160, 175, 195, 0.3);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    background: rgba(232, 238, 246, 0.78);
+    border: 1px solid rgba(116, 136, 162, 0.34);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    color: var(--t-text-secondary);
   }
 
   .tags-view-wrapper .tags-view-item.active {
-    background: rgba(0, 122, 255, 0.12) !important;
-    color: #007aff !important;
-    border-color: rgba(0, 122, 255, 0.35) !important;
+    background: rgba(14, 98, 199, 0.13) !important;
+    color: #0a52aa !important;
+    border-color: rgba(14, 98, 199, 0.38) !important;
     box-shadow:
-      0 4px 16px rgba(0, 122, 255, 0.16),
-      inset 0 1px 0 rgba(255, 255, 255, 0.65);
+      0 3px 12px rgba(14, 98, 199, 0.14),
+      inset 0 1px 0 rgba(255, 255, 255, 0.48);
   }
 
   .app-wrapper,
   .main-container {
     background:
-      radial-gradient(ellipse 90% 70% at 15% 20%, rgba(180, 200, 220, 0.35) 0%, transparent 58%),
-      radial-gradient(ellipse 80% 60% at 85% 15%, rgba(200, 210, 225, 0.28) 0%, transparent 52%),
-      radial-gradient(ellipse 70% 80% at 65% 85%, rgba(170, 190, 210, 0.25) 0%, transparent 55%), var(--t-bg-page);
+      radial-gradient(ellipse 90% 70% at 15% 20%, rgba(164, 184, 210, 0.28) 0%, transparent 58%),
+      radial-gradient(ellipse 80% 60% at 85% 15%, rgba(182, 196, 214, 0.24) 0%, transparent 52%),
+      radial-gradient(ellipse 70% 80% at 65% 85%, rgba(154, 176, 202, 0.22) 0%, transparent 55%), var(--t-bg-page);
   }
 
   // ---------- 卡片 ----------
   .el-card {
-    border: 1px solid rgba(160, 175, 195, 0.35);
+    border: 1px solid rgba(116, 136, 162, 0.34);
     background: var(--t-bg-surface) !important;
     box-shadow:
-      0 10px 32px rgba(30, 40, 60, 0.08),
-      inset 1px 1px 0 rgba(255, 255, 255, 0.85),
-      inset -1px -1px 0 rgba(255, 255, 255, 0.28);
+      0 8px 26px rgba(18, 36, 66, 0.08),
+      inset 1px 1px 0 rgba(255, 255, 255, 0.55),
+      inset -1px -1px 0 rgba(255, 255, 255, 0.2);
     color: var(--t-text-primary);
 
     &::before {
@@ -89,21 +90,21 @@
     }
 
     .el-card__header {
-      border-bottom-color: rgba(160, 175, 195, 0.28);
+      border-bottom-color: rgba(116, 136, 162, 0.28);
       background: transparent;
     }
   }
 
-  // ---------- 弹窗: 加厚 tint 保证表单可读(对齐 client ann-dialog) ----------
+  // ---------- 弹窗: 哑光加厚 tint 保证表单舒适可读 ----------
   .el-dialog {
-    border: 1px solid rgba(255, 255, 255, 0.66);
-    background: rgba(255, 255, 255, 0.98) !important;
-    backdrop-filter: blur(18px) saturate(150%);
-    -webkit-backdrop-filter: blur(18px) saturate(150%);
+    border: 1px solid rgba(116, 136, 162, 0.42);
+    background: rgba(238, 242, 247, 0.97) !important;
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
     box-shadow:
-      0 20px 56px rgba(30, 40, 60, 0.16),
-      inset 1px 1px 0 rgba(255, 255, 255, 0.92),
-      inset -1px -1px 0 rgba(255, 255, 255, 0.3);
+      0 18px 48px rgba(18, 36, 66, 0.16),
+      inset 1px 1px 0 rgba(255, 255, 255, 0.62),
+      inset -1px -1px 0 rgba(255, 255, 255, 0.24);
     border-radius: var(--t-radius-lg);
     color: var(--t-text-primary);
 
@@ -112,7 +113,7 @@
     }
 
     .el-dialog__header {
-      border-bottom: 1px solid rgba(160, 175, 195, 0.28);
+      border-bottom: 1px solid rgba(116, 136, 162, 0.3);
     }
 
     .el-dialog__title,
@@ -126,18 +127,18 @@
     }
 
     .el-dialog__footer {
-      border-top: 1px solid rgba(160, 175, 195, 0.28);
+      border-top: 1px solid rgba(116, 136, 162, 0.3);
     }
   }
 
   .el-message-box {
-    background: rgba(255, 255, 255, 0.98) !important;
-    backdrop-filter: blur(16px) saturate(140%);
-    -webkit-backdrop-filter: blur(16px) saturate(140%);
-    border: 1px solid rgba(160, 175, 195, 0.4);
+    background: rgba(238, 242, 247, 0.97) !important;
+    backdrop-filter: blur(16px) saturate(135%);
+    -webkit-backdrop-filter: blur(16px) saturate(135%);
+    border: 1px solid rgba(116, 136, 162, 0.42);
     box-shadow:
-      0 16px 40px rgba(30, 40, 60, 0.14),
-      inset 1px 1px 0 rgba(255, 255, 255, 0.9);
+      0 14px 36px rgba(18, 36, 66, 0.15),
+      inset 1px 1px 0 rgba(255, 255, 255, 0.6);
   }
 
   .el-overlay,
@@ -146,105 +147,112 @@
   }
 
   .el-drawer {
-    background: rgba(255, 255, 255, 0.98) !important;
+    background: rgba(238, 242, 247, 0.97) !important;
   }
 
-  // ---------- 按钮: 玻璃片 + 描边 + 内高光 ----------
+  // ---------- 按钮: 哑光玻璃片 + 清晰描边 + 轻高光 ----------
   .el-button {
     border: 1px solid var(--t-control-border);
-    background: rgba(255, 255, 255, 0.58);
+    background: rgba(242, 246, 250, 0.86);
     color: var(--t-text-primary);
     box-shadow:
-      0 2px 8px rgba(30, 40, 60, 0.05),
-      inset 0 1px 0 rgba(255, 255, 255, 0.8);
+      0 1px 4px rgba(18, 36, 66, 0.05),
+      inset 0 1px 0 rgba(255, 255, 255, 0.55);
 
     &:hover,
     &:focus {
-      background: rgba(255, 255, 255, 0.78);
+      background: rgba(246, 249, 253, 0.96);
       border-color: var(--t-control-border-hover);
       color: var(--t-text-primary);
       box-shadow:
-        0 4px 14px rgba(30, 40, 60, 0.09),
-        inset 0 1px 0 rgba(255, 255, 255, 0.9);
+        0 3px 10px rgba(18, 36, 66, 0.08),
+        inset 0 1px 0 rgba(255, 255, 255, 0.65);
     }
   }
 
   .el-button--primary {
-    background: linear-gradient(180deg, #1a86ff 0%, #007aff 100%);
-    border-color: rgba(0, 100, 220, 0.4);
+    background: linear-gradient(180deg, #1b70d6 0%, #0e62c7 100%);
+    border-color: rgba(10, 79, 163, 0.55);
     color: #fff;
     box-shadow:
-      0 6px 18px rgba(0, 122, 255, 0.26),
-      inset 0 1px 0 rgba(255, 255, 255, 0.4);
+      0 4px 12px rgba(14, 98, 199, 0.22),
+      inset 0 1px 0 rgba(255, 255, 255, 0.28);
     backdrop-filter: none;
 
     &:hover,
     &:focus {
-      background: linear-gradient(180deg, #2b90ff 0%, #0a82ff 100%);
-      border-color: rgba(0, 100, 220, 0.5);
+      background: linear-gradient(180deg, #247be0 0%, #146cd4 100%);
+      border-color: rgba(10, 79, 163, 0.65);
       color: #fff;
-      filter: brightness(1.04);
     }
 
     &.is-plain {
-      background: rgba(0, 122, 255, 0.1);
-      border-color: rgba(0, 122, 255, 0.35);
-      color: #0066d6;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+      background: rgba(14, 98, 199, 0.1);
+      border-color: rgba(14, 98, 199, 0.38);
+      color: #0a52aa;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
 
       &:hover,
       &:focus {
-        background: rgba(0, 122, 255, 0.16);
-        color: #0066d6;
-        filter: none;
+        background: rgba(14, 98, 199, 0.16);
+        color: #08448e;
       }
     }
   }
 
   .el-button--success {
-    background: linear-gradient(180deg, #3dd868 0%, #34c759 100%);
-    border-color: rgba(40, 160, 70, 0.4);
+    background: linear-gradient(180deg, #248f4e 0%, #1c8044 100%);
+    border-color: rgba(22, 106, 56, 0.5);
     color: #fff;
     box-shadow:
-      0 4px 14px rgba(52, 199, 89, 0.25),
-      inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      0 3px 10px rgba(28, 128, 68, 0.2),
+      inset 0 1px 0 rgba(255, 255, 255, 0.25);
+
+    &.is-plain {
+      background: rgba(28, 128, 68, 0.1);
+      border-color: rgba(28, 128, 68, 0.38);
+      color: #166a38;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
   }
 
   .el-button--warning {
-    background: linear-gradient(180deg, #ffab2e 0%, #ff9500 100%);
-    border-color: rgba(200, 120, 0, 0.4);
+    background: linear-gradient(180deg, #b66f10 0%, #a66208 100%);
+    border-color: rgba(138, 80, 6, 0.5);
     color: #fff;
     box-shadow:
-      0 4px 14px rgba(255, 149, 0, 0.25),
-      inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      0 3px 10px rgba(166, 98, 8, 0.2),
+      inset 0 1px 0 rgba(255, 255, 255, 0.25);
+
+    &.is-plain {
+      background: rgba(166, 98, 8, 0.1);
+      border-color: rgba(166, 98, 8, 0.38);
+      color: #8f5306;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
   }
 
   .el-button--danger {
-    background: rgba(255, 59, 48, 0.12);
-    border-color: rgba(255, 59, 48, 0.32);
-    color: #d70015;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+    background: rgba(200, 53, 45, 0.11);
+    border-color: rgba(200, 53, 45, 0.38);
+    color: #b52821;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
 
     &:hover,
     &:focus {
-      background: rgba(255, 59, 48, 0.18);
-      border-color: rgba(255, 59, 48, 0.42);
-      color: #d70015;
-    }
-
-    &.el-button--primary,
-    &.is-plain {
-      // 实心危险主按钮少见, 保持可读红
+      background: rgba(200, 53, 45, 0.17);
+      border-color: rgba(200, 53, 45, 0.48);
+      color: #9e201a;
     }
   }
 
   .el-button--danger.el-button--primary {
-    background: linear-gradient(180deg, #ff5248 0%, #ff3b30 100%);
-    border-color: rgba(200, 40, 30, 0.45);
+    background: linear-gradient(180deg, #d6453d 0%, #c8352d 100%);
+    border-color: rgba(166, 36, 29, 0.52);
     color: #fff;
     box-shadow:
-      0 4px 14px rgba(255, 59, 48, 0.28),
-      inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      0 3px 10px rgba(200, 53, 45, 0.22),
+      inset 0 1px 0 rgba(255, 255, 255, 0.25);
   }
 
   .el-button.is-link,
@@ -253,12 +261,12 @@
     border-color: transparent;
     box-shadow: none;
     backdrop-filter: none;
-    // primary 实心白字不能继承到 link/text, 否则浅底白字不可辨(随言「编辑」等)
+    // primary 实心白字不能继承到 link/text, 否则浅底白字不可辨
     color: var(--t-text-primary);
 
     &:hover,
     &:focus {
-      background: rgba(0, 122, 255, 0.08);
+      background: rgba(14, 98, 199, 0.08);
       border-color: transparent;
       box-shadow: none;
       color: var(--t-color-primary);
@@ -270,7 +278,7 @@
       &:hover,
       &:focus {
         color: var(--t-color-primary-hover);
-        background: rgba(0, 122, 255, 0.1);
+        background: rgba(14, 98, 199, 0.1);
       }
     }
 
@@ -280,7 +288,7 @@
       &:hover,
       &:focus {
         color: var(--t-color-danger);
-        background: rgba(255, 59, 48, 0.1);
+        background: rgba(200, 53, 45, 0.1);
       }
     }
 
@@ -299,18 +307,18 @@
   .el-textarea__inner,
   .el-select__wrapper,
   .el-date-editor.el-input__wrapper {
-    background: rgba(255, 255, 255, 0.58) !important;
+    background: rgba(243, 246, 250, 0.92) !important;
     border: none;
     box-shadow:
       0 0 0 1px var(--t-control-border),
-      inset 0 1px 0 rgba(255, 255, 255, 0.75);
+      inset 0 1px 0 rgba(255, 255, 255, 0.55);
   }
 
   .el-input__wrapper:hover,
   .el-select__wrapper:hover {
     box-shadow:
       0 0 0 1px var(--t-control-border-hover),
-      inset 0 1px 0 rgba(255, 255, 255, 0.85);
+      inset 0 1px 0 rgba(255, 255, 255, 0.65);
   }
 
   .el-input__wrapper.is-focus,
@@ -319,7 +327,7 @@
     box-shadow:
       0 0 0 1px var(--t-control-focus),
       0 0 0 3px color-mix(in srgb, var(--t-control-focus) 22%, transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.85);
+      inset 0 1px 0 rgba(255, 255, 255, 0.65);
   }
 
   .el-textarea__inner:focus {
@@ -336,7 +344,7 @@
     .el-date-editor.el-input__wrapper {
       box-shadow:
         0 0 0 1px var(--el-color-danger),
-        inset 0 1px 0 rgba(255, 255, 255, 0.5) !important;
+        inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
     }
 
     .el-input__wrapper.is-focus,
@@ -346,7 +354,7 @@
       box-shadow:
         0 0 0 1px var(--el-color-danger),
         0 0 0 3px color-mix(in srgb, var(--el-color-danger) 25%, transparent),
-        inset 0 1px 0 rgba(255, 255, 255, 0.5) !important;
+        inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
     }
   }
 
@@ -355,91 +363,90 @@
   .el-popper.is-light,
   .el-picker__popper.el-popper,
   .el-dropdown-menu {
-    background: rgba(255, 255, 255, 0.98) !important;
-    border: 1px solid rgba(160, 175, 195, 0.4) !important;
-    backdrop-filter: blur(16px) saturate(140%);
-    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    background: rgba(238, 242, 247, 0.97) !important;
+    border: 1px solid rgba(116, 136, 162, 0.42) !important;
+    backdrop-filter: blur(16px) saturate(135%);
+    -webkit-backdrop-filter: blur(16px) saturate(135%);
     box-shadow:
-      0 16px 40px rgba(30, 40, 60, 0.14),
-      inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+      0 14px 36px rgba(18, 36, 66, 0.14),
+      inset 0 1px 0 rgba(255, 255, 255, 0.6) !important;
   }
 
   .el-select-dropdown__item.is-hovering,
   .el-select-dropdown__item.hover,
   .el-dropdown-menu__item:not(.is-disabled):hover {
-    background: rgba(0, 122, 255, 0.1) !important;
+    background: rgba(14, 98, 199, 0.1) !important;
   }
 
   .el-select-dropdown__item.is-selected {
-    color: #0066d6;
+    color: #0a52aa;
     font-weight: 600;
   }
 
-  // ---------- 表格 ----------
+  // ---------- 表格: 柔和哑光实底,无刺眼纯白且固定列不透字 ----------
   .el-table {
-    // 表格使用实底, 普通列和固定列都能挡住下层正文.
-    --el-table-bg-color: #ffffff;
-    --el-table-tr-bg-color: #ffffff;
+    --el-table-bg-color: #eef2f7;
+    --el-table-tr-bg-color: #eef2f7;
     --el-table-header-bg-color: var(--t-table-header-bg);
-    --el-table-row-hover-bg-color: rgba(0, 122, 255, 0.06);
-    --el-table-border-color: rgba(160, 175, 195, 0.28);
+    --el-table-row-hover-bg-color: #dfe8f4;
+    --el-table-border-color: rgba(116, 136, 162, 0.3);
     background: var(--el-table-bg-color) !important;
 
     th.el-table__cell {
       background: var(--t-table-header-bg) !important;
-      border-bottom: 1px solid rgba(160, 175, 195, 0.3) !important;
+      border-bottom: 1px solid rgba(116, 136, 162, 0.36) !important;
       color: var(--t-table-header-text);
     }
 
     td.el-table__cell {
-      border-bottom-color: rgba(160, 175, 195, 0.22) !important;
+      border-bottom-color: rgba(116, 136, 162, 0.24) !important;
       background-color: var(--el-table-tr-bg-color);
     }
 
     // 固定列必须实底, 否则横滚时正文透到操作列下
     .el-table-fixed-column--left,
     .el-table-fixed-column--right {
-      background-color: #ffffff !important;
+      background-color: #eef2f7 !important;
     }
 
     th.el-table-fixed-column--left,
     th.el-table-fixed-column--right {
-      background-color: #f5f7fa !important;
+      background-color: #e2e8f1 !important;
     }
 
     .el-table__body tr:hover > td.el-table-fixed-column--left,
     .el-table__body tr:hover > td.el-table-fixed-column--right,
     .el-table__body tr.hover-row > td.el-table-fixed-column--left,
     .el-table__body tr.hover-row > td.el-table-fixed-column--right {
-      background-color: #f5f9ff !important;
+      background-color: #dfe8f4 !important;
     }
 
-    // 选中行: 必须压过上面的 td 实底, 否则 highlight-current-row 失效
+    // 选中行: 压过上面的 td 实底,保证 highlight-current-row 生效
     .el-table__body tr.current-row > td.el-table__cell {
-      background-color: rgba(0, 122, 255, 0.12) !important;
+      background-color: #d4e4f7 !important;
     }
 
     .el-table__body tr.current-row > td.el-table-fixed-column--left,
     .el-table__body tr.current-row > td.el-table-fixed-column--right {
-      background-color: #e0efff !important;
+      background-color: #d4e4f7 !important;
     }
 
     &.el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
-      background: #f8fafd !important;
+      background: #e8edf5 !important;
     }
 
     &.el-table--striped .el-table__body tr.el-table__row--striped td.el-table-fixed-column--left,
     &.el-table--striped .el-table__body tr.el-table__row--striped td.el-table-fixed-column--right {
-      background-color: #f8fafd !important;
+      background-color: #e8edf5 !important;
     }
 
     &.el-table--striped .el-table__body tr.el-table__row--striped.current-row > td.el-table__cell {
-      background-color: rgba(0, 122, 255, 0.12) !important;
+      background-color: #d4e4f7 !important;
     }
 
     &.el-table--striped .el-table__body tr.el-table__row--striped.current-row > td.el-table-fixed-column--left,
     &.el-table--striped .el-table__body tr.el-table__row--striped.current-row > td.el-table-fixed-column--right {
-      background-color: #e0efff !important;
+      background-color: #d4e4f7 !important;
     }
   }
 
@@ -448,40 +455,42 @@
     .btn-prev,
     .btn-next,
     .el-pager li {
-      background: rgba(255, 255, 255, 0.55) !important;
-      border: 1px solid rgba(160, 175, 195, 0.32);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+      background: rgba(240, 244, 249, 0.85) !important;
+      border: 1px solid rgba(116, 136, 162, 0.36);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
       color: var(--t-text-secondary);
     }
 
     .el-pager li.is-active {
-      background: rgba(0, 122, 255, 0.14) !important;
-      border-color: rgba(0, 122, 255, 0.35);
-      color: #0066d6;
+      background: rgba(14, 98, 199, 0.14) !important;
+      border-color: rgba(14, 98, 199, 0.4);
+      color: #0a52aa;
       box-shadow:
-        0 2px 10px rgba(0, 122, 255, 0.15),
-        inset 0 1px 0 rgba(255, 255, 255, 0.7);
+        0 2px 8px rgba(14, 98, 199, 0.14),
+        inset 0 1px 0 rgba(255, 255, 255, 0.48);
     }
 
     .btn-prev:hover,
     .btn-next:hover,
     .el-pager li:hover {
-      color: #0066d6;
+      color: #0a52aa;
     }
   }
 
   // ---------- Tag / Switch / Tabs ----------
-  .el-tag {
-    border-color: rgba(160, 175, 195, 0.35);
-    background: rgba(255, 255, 255, 0.55);
+  // 仅中性标签使用玻璃底色,保留 success/warning/danger/primary 语义底色
+  .el-tag--info,
+  .el-tag:not(.el-tag--primary):not(.el-tag--success):not(.el-tag--warning):not(.el-tag--danger) {
+    border-color: rgba(116, 136, 162, 0.38);
+    background: rgba(232, 238, 246, 0.72);
   }
 
   .el-tabs__item.is-active {
-    color: #007aff;
+    color: var(--t-color-primary);
   }
 
   .el-tabs__active-bar {
-    background-color: #007aff;
+    background-color: var(--t-color-primary);
   }
 
   // ---------- 菜单侧栏项 ----------
@@ -593,10 +602,10 @@
     isolation: isolate;
     overflow: visible;
     background: var(--t-dock-bg) !important;
-    border: 1px solid rgba(160, 175, 195, 0.4);
+    border: 1px solid rgba(116, 136, 162, 0.42);
     box-shadow:
-      0 12px 36px rgba(30, 40, 60, 0.14),
-      inset 1px 1px 0 rgba(255, 255, 255, 0.8);
+      0 10px 32px rgba(18, 36, 66, 0.14),
+      inset 1px 1px 0 rgba(255, 255, 255, 0.58);
     backdrop-filter: blur(12px) saturate(120%);
     -webkit-backdrop-filter: blur(12px) saturate(120%);
 
@@ -618,12 +627,12 @@
 
   .admin-bottom-dock__panel {
     background: var(--t-dock-panel-bg) !important;
-    border: 1px solid rgba(255, 255, 255, 0.62);
+    border: 1px solid rgba(116, 136, 162, 0.42);
     box-shadow:
-      0 12px 40px rgba(30, 40, 60, 0.14),
-      inset 1px 1px 0 rgba(255, 255, 255, 0.9);
-    backdrop-filter: blur(14px) saturate(150%);
-    -webkit-backdrop-filter: blur(14px) saturate(150%);
+      0 12px 36px rgba(18, 36, 66, 0.15),
+      inset 1px 1px 0 rgba(255, 255, 255, 0.62);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
     color: var(--t-text-primary);
   }
 }
@@ -632,46 +641,46 @@
 [data-admin-theme][data-theme='liquid_glass'].dark {
   .sidebar-container {
     background: var(--t-sidebar-bg) !important;
-    border-right-color: rgba(180, 210, 255, 0.2);
+    border-right-color: rgba(155, 188, 232, 0.22);
     box-shadow:
-      0 10px 36px rgba(0, 0, 0, 0.35),
+      0 10px 32px rgba(0, 0, 0, 0.35),
       inset -1px 0 0 rgba(200, 230, 255, 0.06);
   }
 
   .navbar {
     background: var(--t-bg-surface) !important;
-    border-bottom-color: rgba(180, 210, 255, 0.14);
+    border-bottom-color: rgba(155, 188, 232, 0.18);
     box-shadow: none;
   }
 
   .tags-view-container:not(.is-inline),
   .tags-view-container:not(.is-inline) .tags-view-wrapper {
     background: var(--t-bg-surface) !important;
-    border-bottom-color: rgba(180, 210, 255, 0.12);
+    border-bottom-color: rgba(155, 188, 232, 0.16);
   }
 
   .tags-view-wrapper .tags-view-item {
     background: rgba(255, 255, 255, 0.06);
-    border-color: rgba(180, 210, 255, 0.16);
+    border-color: rgba(155, 188, 232, 0.2);
     box-shadow: none;
     color: var(--t-text-secondary);
   }
 
   .tags-view-wrapper .tags-view-item.active {
-    background: rgba(10, 132, 255, 0.28) !important;
-    color: #64d2ff !important;
-    border-color: rgba(10, 132, 255, 0.4) !important;
+    background: rgba(71, 146, 245, 0.26) !important;
+    color: #7cc4ff !important;
+    border-color: rgba(71, 146, 245, 0.42) !important;
     box-shadow:
-      0 6px 20px rgba(10, 132, 255, 0.25),
-      inset 0 1px 0 rgba(200, 230, 255, 0.12);
+      0 4px 16px rgba(71, 146, 245, 0.2),
+      inset 0 1px 0 rgba(200, 230, 255, 0.1);
   }
 
   .el-card {
-    border: 1px solid rgba(180, 210, 255, 0.22);
+    border: 1px solid rgba(155, 188, 232, 0.22);
     background: var(--t-bg-surface) !important;
     box-shadow:
-      0 12px 36px rgba(0, 0, 0, 0.4),
-      inset 1px 1px 0 rgba(200, 230, 255, 0.1);
+      0 10px 30px rgba(0, 0, 0, 0.38),
+      inset 1px 1px 0 rgba(200, 230, 255, 0.08);
     color: var(--t-text-primary);
 
     &::before {
@@ -679,18 +688,18 @@
     }
 
     .el-card__header {
-      border-bottom-color: rgba(180, 210, 255, 0.14);
+      border-bottom-color: rgba(155, 188, 232, 0.16);
     }
   }
 
   .el-dialog {
-    border: 1px solid rgba(180, 210, 255, 0.28);
-    background: rgba(22, 30, 42, 0.98) !important;
-    backdrop-filter: blur(18px) saturate(150%);
-    -webkit-backdrop-filter: blur(18px) saturate(150%);
+    border: 1px solid rgba(155, 188, 232, 0.26);
+    background: rgba(24, 35, 50, 0.98) !important;
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
     box-shadow:
-      0 20px 56px rgba(0, 0, 0, 0.5),
-      inset 1px 1px 0 rgba(200, 230, 255, 0.14);
+      0 18px 48px rgba(0, 0, 0, 0.5),
+      inset 1px 1px 0 rgba(200, 230, 255, 0.12);
     color: var(--t-text-primary);
 
     &::before {
@@ -698,7 +707,7 @@
     }
 
     .el-dialog__header {
-      border-bottom-color: rgba(180, 210, 255, 0.14);
+      border-bottom-color: rgba(155, 188, 232, 0.16);
     }
 
     .el-dialog__title,
@@ -712,16 +721,16 @@
     }
 
     .el-dialog__footer {
-      border-top-color: rgba(180, 210, 255, 0.14);
+      border-top-color: rgba(155, 188, 232, 0.16);
     }
   }
 
   .el-message-box {
-    background: rgba(22, 32, 48, 0.98) !important;
-    border: 1px solid rgba(180, 210, 255, 0.22);
-    backdrop-filter: blur(16px) saturate(140%);
-    -webkit-backdrop-filter: blur(16px) saturate(140%);
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+    background: rgba(24, 35, 50, 0.98) !important;
+    border: 1px solid rgba(155, 188, 232, 0.24);
+    backdrop-filter: blur(16px) saturate(135%);
+    -webkit-backdrop-filter: blur(16px) saturate(135%);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.48);
   }
 
   .el-overlay,
@@ -730,32 +739,32 @@
   }
 
   .el-drawer {
-    background: rgba(22, 30, 42, 0.98) !important;
+    background: rgba(24, 35, 50, 0.98) !important;
   }
 
   .el-button {
     border: 1px solid var(--t-control-border);
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.08);
     color: var(--t-text-primary);
     box-shadow:
-      0 2px 10px rgba(0, 0, 0, 0.25),
-      inset 0 1px 0 rgba(200, 230, 255, 0.08);
+      0 2px 8px rgba(0, 0, 0, 0.24),
+      inset 0 1px 0 rgba(200, 230, 255, 0.07);
 
     &:hover,
     &:focus {
-      background: rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.14);
       border-color: var(--t-control-border-hover);
       color: var(--t-text-primary);
     }
   }
 
   .el-button--primary {
-    background: linear-gradient(180deg, #1a8fff 0%, #0a84ff 100%);
-    border-color: rgba(10, 132, 255, 0.45);
+    background: linear-gradient(180deg, #549cf7 0%, #3d85ea 100%);
+    border-color: rgba(71, 146, 245, 0.5);
     color: #fff;
     box-shadow:
-      0 6px 18px rgba(10, 132, 255, 0.3),
-      inset 0 1px 0 rgba(200, 230, 255, 0.22);
+      0 5px 16px rgba(61, 133, 234, 0.28),
+      inset 0 1px 0 rgba(200, 230, 255, 0.2);
 
     &:hover,
     &:focus {
@@ -764,35 +773,61 @@
     }
 
     &.is-plain {
-      background: rgba(10, 132, 255, 0.18);
-      border-color: rgba(10, 132, 255, 0.4);
-      color: #7adbff;
+      background: rgba(71, 146, 245, 0.18);
+      border-color: rgba(71, 146, 245, 0.42);
+      color: #82caff;
       box-shadow: none;
 
       &:hover,
       &:focus {
-        background: rgba(10, 132, 255, 0.26);
-        color: #7adbff;
+        background: rgba(71, 146, 245, 0.26);
+        color: #82caff;
         filter: none;
       }
     }
   }
 
+  .el-button--success {
+    background: linear-gradient(180deg, #34b466 0%, #279c56 100%);
+    border-color: rgba(44, 169, 94, 0.5);
+    color: #fff;
+
+    &.is-plain {
+      background: rgba(44, 169, 94, 0.16);
+      border-color: rgba(44, 169, 94, 0.4);
+      color: #6ee7a0;
+      box-shadow: none;
+    }
+  }
+
+  .el-button--warning {
+    background: linear-gradient(180deg, #da9628 0%, #c48016 100%);
+    border-color: rgba(207, 138, 29, 0.5);
+    color: #fff;
+
+    &.is-plain {
+      background: rgba(207, 138, 29, 0.16);
+      border-color: rgba(207, 138, 29, 0.4);
+      color: #f6c465;
+      box-shadow: none;
+    }
+  }
+
   .el-button--danger {
-    background: rgba(255, 69, 58, 0.16);
-    border-color: rgba(255, 69, 58, 0.32);
-    color: #ff8a80;
+    background: rgba(229, 92, 83, 0.16);
+    border-color: rgba(229, 92, 83, 0.36);
+    color: #ff9a92;
 
     &:hover,
     &:focus {
-      background: rgba(255, 69, 58, 0.24);
-      color: #ff8a80;
+      background: rgba(229, 92, 83, 0.24);
+      color: #ff9a92;
     }
   }
 
   .el-button--danger.el-button--primary {
-    background: linear-gradient(180deg, #ff5c52 0%, #ff453a 100%);
-    border-color: rgba(255, 69, 58, 0.45);
+    background: linear-gradient(180deg, #ea6a61 0%, #dc534a 100%);
+    border-color: rgba(229, 92, 83, 0.5);
     color: #fff;
   }
 
@@ -805,7 +840,7 @@
 
     &:hover,
     &:focus {
-      background: rgba(10, 132, 255, 0.14);
+      background: rgba(71, 146, 245, 0.14);
       box-shadow: none;
       color: var(--t-color-primary);
     }
@@ -816,7 +851,7 @@
       &:hover,
       &:focus {
         color: var(--t-color-primary-hover);
-        background: rgba(10, 132, 255, 0.18);
+        background: rgba(71, 146, 245, 0.18);
       }
     }
 
@@ -826,7 +861,7 @@
       &:hover,
       &:focus {
         color: var(--t-color-danger);
-        background: rgba(255, 69, 58, 0.16);
+        background: rgba(229, 92, 83, 0.16);
       }
     }
   }
@@ -835,7 +870,7 @@
   .el-textarea__inner,
   .el-select__wrapper,
   .el-date-editor.el-input__wrapper {
-    background: rgba(255, 255, 255, 0.08) !important;
+    background: rgba(29, 42, 61, 0.92) !important;
     box-shadow:
       0 0 0 1px var(--t-control-border),
       inset 0 1px 0 rgba(200, 230, 255, 0.06);
@@ -875,82 +910,83 @@
   .el-popper.is-light,
   .el-picker__popper.el-popper,
   .el-dropdown-menu {
-    background: rgba(22, 32, 48, 0.98) !important;
-    border: 1px solid rgba(180, 210, 255, 0.22) !important;
-    backdrop-filter: blur(16px) saturate(140%);
-    -webkit-backdrop-filter: blur(16px) saturate(140%);
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5) !important;
+    background: rgba(24, 35, 50, 0.98) !important;
+    border: 1px solid rgba(155, 188, 232, 0.24) !important;
+    backdrop-filter: blur(16px) saturate(135%);
+    -webkit-backdrop-filter: blur(16px) saturate(135%);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.48) !important;
   }
 
   .el-select-dropdown__item.is-hovering,
   .el-select-dropdown__item.hover,
   .el-dropdown-menu__item:not(.is-disabled):hover {
-    background: rgba(10, 132, 255, 0.18) !important;
+    background: rgba(71, 146, 245, 0.18) !important;
   }
 
   .el-select-dropdown__item.is-selected {
-    color: #7adbff;
+    color: #82caff;
   }
 
   .el-table {
-    --el-table-bg-color: #162030;
-    --el-table-tr-bg-color: #162030;
+    --el-table-bg-color: #182332;
+    --el-table-tr-bg-color: #182332;
     --el-table-header-bg-color: var(--t-table-header-bg);
-    --el-table-row-hover-bg-color: rgba(10, 132, 255, 0.1);
-    --el-table-border-color: rgba(180, 210, 255, 0.12);
+    --el-table-row-hover-bg-color: #233349;
+    --el-table-border-color: rgba(155, 188, 232, 0.16);
 
     th.el-table__cell {
       background: var(--t-table-header-bg) !important;
-      border-bottom: 1px solid rgba(180, 210, 255, 0.12) !important;
+      border-bottom: 1px solid rgba(155, 188, 232, 0.2) !important;
+      color: var(--t-table-header-text);
     }
 
     td.el-table__cell {
-      border-bottom-color: rgba(180, 210, 255, 0.1) !important;
+      border-bottom-color: rgba(155, 188, 232, 0.13) !important;
       background-color: var(--el-table-tr-bg-color);
     }
 
     .el-table-fixed-column--left,
     .el-table-fixed-column--right {
-      background-color: #162030 !important;
+      background-color: #182332 !important;
     }
 
     th.el-table-fixed-column--left,
     th.el-table-fixed-column--right {
-      background-color: #162030 !important;
+      background-color: #213044 !important;
     }
 
     .el-table__body tr:hover > td.el-table-fixed-column--left,
     .el-table__body tr:hover > td.el-table-fixed-column--right,
     .el-table__body tr.hover-row > td.el-table-fixed-column--left,
     .el-table__body tr.hover-row > td.el-table-fixed-column--right {
-      background-color: #1c283a !important;
+      background-color: #233349 !important;
     }
 
     .el-table__body tr.current-row > td.el-table__cell {
-      background-color: rgba(10, 132, 255, 0.18) !important;
+      background-color: #1a375b !important;
     }
 
     .el-table__body tr.current-row > td.el-table-fixed-column--left,
     .el-table__body tr.current-row > td.el-table-fixed-column--right {
-      background-color: #143255 !important;
+      background-color: #1a375b !important;
     }
 
     &.el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
-      background: #1a2434 !important;
+      background: #1c293a !important;
     }
 
     &.el-table--striped .el-table__body tr.el-table__row--striped td.el-table-fixed-column--left,
     &.el-table--striped .el-table__body tr.el-table__row--striped td.el-table-fixed-column--right {
-      background-color: #1a2434 !important;
+      background-color: #1c293a !important;
     }
 
     &.el-table--striped .el-table__body tr.el-table__row--striped.current-row > td.el-table__cell {
-      background-color: rgba(10, 132, 255, 0.18) !important;
+      background-color: #1a375b !important;
     }
 
     &.el-table--striped .el-table__body tr.el-table__row--striped.current-row > td.el-table-fixed-column--left,
     &.el-table--striped .el-table__body tr.el-table__row--striped.current-row > td.el-table-fixed-column--right {
-      background-color: #143255 !important;
+      background-color: #1a375b !important;
     }
   }
 
@@ -959,42 +995,43 @@
     .btn-next,
     .el-pager li {
       background: rgba(255, 255, 255, 0.08) !important;
-      border: 1px solid rgba(180, 210, 255, 0.16);
+      border: 1px solid rgba(155, 188, 232, 0.18);
       box-shadow: none;
       color: var(--t-text-secondary);
     }
 
     .el-pager li.is-active {
-      background: rgba(10, 132, 255, 0.28) !important;
-      border-color: rgba(10, 132, 255, 0.4);
-      color: #7adbff;
+      background: rgba(71, 146, 245, 0.26) !important;
+      border-color: rgba(71, 146, 245, 0.42);
+      color: #82caff;
     }
   }
 
-  .el-tag {
-    border-color: rgba(180, 210, 255, 0.2);
+  .el-tag--info,
+  .el-tag:not(.el-tag--primary):not(.el-tag--success):not(.el-tag--warning):not(.el-tag--danger) {
+    border-color: rgba(155, 188, 232, 0.22);
     background: rgba(255, 255, 255, 0.08);
   }
 
   .app-wrapper,
   .main-container {
     background:
-      radial-gradient(ellipse 90% 70% at 15% 20%, rgba(50, 65, 85, 0.45) 0%, transparent 58%),
-      radial-gradient(ellipse 80% 60% at 85% 15%, rgba(40, 55, 75, 0.35) 0%, transparent 52%),
-      radial-gradient(ellipse 70% 80% at 65% 85%, rgba(35, 50, 70, 0.3) 0%, transparent 55%), var(--t-bg-page);
+      radial-gradient(ellipse 90% 70% at 15% 20%, rgba(44, 60, 82, 0.42) 0%, transparent 58%),
+      radial-gradient(ellipse 80% 60% at 85% 15%, rgba(36, 52, 74, 0.34) 0%, transparent 52%),
+      radial-gradient(ellipse 70% 80% at 65% 85%, rgba(32, 46, 66, 0.28) 0%, transparent 55%), var(--t-bg-page);
   }
 
   .admin-bottom-dock {
     background: var(--t-dock-bg) !important;
-    border-color: rgba(180, 210, 255, 0.22);
+    border-color: rgba(155, 188, 232, 0.24);
     box-shadow:
       0 14px 40px rgba(0, 0, 0, 0.45),
-      inset 1px 1px 0 rgba(200, 230, 255, 0.12);
+      inset 1px 1px 0 rgba(200, 230, 255, 0.1);
   }
 
   .admin-bottom-dock__panel {
     background: var(--t-dock-panel-bg) !important;
-    border-color: rgba(180, 210, 255, 0.28);
+    border-color: rgba(155, 188, 232, 0.28);
     color: var(--t-text-primary);
   }
 }

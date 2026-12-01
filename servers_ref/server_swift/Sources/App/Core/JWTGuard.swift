@@ -33,6 +33,11 @@ struct JWTGuard: AsyncMiddleware {
     let jwt: JWTHelper
 
     func respond(to req: Request, chainingTo next: AsyncResponder) async throws -> Response {
+        try await authorize(req)
+        return try await next.respond(to: req)
+    }
+
+    func authorize(_ req: Request) async throws {
         let lang = req.requestLang
         guard let auth = req.headers.first(name: "Authorization"),
               auth.hasPrefix("Bearer ") else {
@@ -63,6 +68,5 @@ struct JWTGuard: AsyncMiddleware {
         if authRow.tenantId != payload.tenantId { throw bizError("TENANT_CHANGED", lang: lang) }
 
         req.authedUser = AuthedUser(userId: userId, tenantId: authRow.tenantId, token: token)
-        return try await next.respond(to: req)
     }
 }

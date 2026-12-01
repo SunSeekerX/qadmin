@@ -11,7 +11,7 @@
   --admin-text-muted: var(--t-text-muted);
   --admin-border: var(--t-border);
   --admin-shadow: var(--t-shadow);
-  --admin-text-shadow: 0px 0px 1px #acacac;
+  --admin-text-shadow: var(--t-text-shadow, 0px 0px 1px #acacac);
   --admin-table-header-bg: var(--t-table-header-bg);
   --admin-table-header-text: var(--t-table-header-text);
   --admin-auth-gradient: var(--t-auth-gradient);

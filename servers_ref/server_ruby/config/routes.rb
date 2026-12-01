@@ -222,6 +222,7 @@ Rails.application.routes.draw do
     # ========== 监控：Worker 集群 ==========
     get    'monitor/worker/list',               to: 'worker#list'
     get    'monitor/worker/metrics',            to: 'worker#metrics'
+    get    'monitor/dashboard/worker-stream',   to: 'worker_stream#show'
     get    'monitor/worker/trends',             to: 'worker#trends'
 
     # ========== 监控：缓存监控 ==========

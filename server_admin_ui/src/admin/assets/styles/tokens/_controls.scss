@@ -11,13 +11,13 @@ html[data-admin-theme][data-theme] {
   --el-select-border-color-hover: var(--t-control-hover-line);
 }
 html[data-admin-theme][data-theme='slate'] { --t-action-bg: #5558d9; }
-html[data-admin-theme][data-theme='azure'] { --t-action-bg: #2563eb; }
-html[data-admin-theme][data-theme='zinc'] { --t-action-bg: #48484f; }
-html[data-admin-theme][data-theme='emerald'] { --t-action-bg: #047857; }
-html[data-admin-theme][data-theme='classic'] { --t-action-bg: #216bc5; }
-html[data-admin-theme][data-theme='muted'] { --t-action-bg: #78716c; }
-html[data-admin-theme][data-theme='macos'],
-html[data-admin-theme][data-theme='liquid_glass'] { --t-action-bg: #0066d6; }
+html[data-admin-theme][data-theme='azure'] { --t-action-bg: #235ec4; }
+html[data-admin-theme][data-theme='zinc'] { --t-action-bg: #32353e; }
+html[data-admin-theme][data-theme='emerald'] { --t-action-bg: #167554; }
+html[data-admin-theme][data-theme='classic'] { --t-action-bg: #1f64ba; }
+html[data-admin-theme][data-theme='muted'] { --t-action-bg: #675e56; }
+html[data-admin-theme][data-theme='macos'] { --t-action-bg: #0b63ce; }
+html[data-admin-theme][data-theme='liquid_glass'] { --t-action-bg: #0e62c7; }
 html[data-admin-theme][data-theme='smartisan'] { --t-action-bg: #b3372b; }
 
 html[data-admin-theme][data-theme] {
@@ -92,4 +92,19 @@ html[data-admin-theme][data-theme] {
 html[data-admin-theme][data-display-motion='reduced'] .el-button { translate: none; }
 @media (prefers-reduced-motion: reduce) {
   html[data-admin-theme][data-theme] :is(.el-button, .el-input__wrapper, .el-select__wrapper, .el-textarea__inner) { transition: none; translate: none; }
+}
+
+// 7 套低眩光优化主题: 亮色语义色已具备白字 AA 对比度,直接复用不二次混黑;暗色按可读比例温和压深(slate/smartisan 保持原规则)
+html[data-admin-theme][data-theme]:not([data-theme='slate']):not([data-theme='smartisan']) {
+  .el-button--success { --t-button-fill: var(--t-color-success); }
+  .el-button--warning { --t-button-fill: var(--t-color-warning); }
+  .el-button--danger { --t-button-fill: var(--t-color-danger); }
+  .el-button--info { --t-button-fill: var(--t-color-info); }
+}
+html.dark[data-admin-theme][data-theme]:not([data-theme='slate']):not([data-theme='smartisan']) {
+  --t-action-bg: color-mix(in srgb, var(--t-color-primary) 78%, #000);
+  .el-button--success { --t-button-fill: color-mix(in srgb, var(--t-color-success) 76%, #000); }
+  .el-button--warning { --t-button-fill: color-mix(in srgb, var(--t-color-warning) 75%, #000); }
+  .el-button--danger { --t-button-fill: color-mix(in srgb, var(--t-color-danger) 80%, #000); }
+  .el-button--info { --t-button-fill: color-mix(in srgb, var(--t-color-info) 70%, #000); }
 }

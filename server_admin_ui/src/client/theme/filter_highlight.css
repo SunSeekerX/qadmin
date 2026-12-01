@@ -1,0 +1,94 @@
+/* client 端筛选高亮、待应用态与框内维度前缀(与管理端同一套视觉语义, 跟随 --accent / 多主题 / 暗色 / 液态玻璃) */
+
+html[data-client-theme] {
+  --client-filter-active-border: color-mix(in srgb, var(--accent) 58%, transparent);
+  --client-filter-active-border-hover: color-mix(in srgb, var(--accent) 80%, transparent);
+  --client-filter-active-bg: color-mix(in srgb, var(--accent) 10%, var(--btn-bg));
+  --client-filter-active-input-bg: color-mix(in srgb, var(--accent) 9%, var(--input-bg, var(--btn-bg)));
+  --client-filter-pending-border: color-mix(in srgb, var(--stat-amber, #f59e0b) 82%, transparent);
+  --client-filter-pending-bg: color-mix(in srgb, var(--stat-amber, #f59e0b) 10%, var(--input-bg, var(--btn-bg)));
+}
+
+html.data-client-dark[data-client-theme] {
+  --client-filter-active-border: color-mix(in srgb, var(--accent) 70%, transparent);
+  --client-filter-active-bg: color-mix(in srgb, var(--accent) 18%, var(--btn-bg));
+  --client-filter-active-input-bg: color-mix(in srgb, var(--accent) 16%, var(--input-bg, var(--btn-bg)));
+  --client-filter-pending-bg: color-mix(in srgb, var(--stat-amber, #f59e0b) 16%, var(--input-bg, var(--btn-bg)));
+}
+
+/* CuteSelect 生效态 */
+html[data-client-theme] .cute-select.is-filter-active:not(.disabled) .cute-select-trigger {
+  background: var(--client-filter-active-bg) !important;
+  border: calc(1px * var(--client-border-scale, 1)) solid var(--client-filter-active-border) !important;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+html[data-client-theme] .cute-select.is-filter-active:not(.disabled) .cute-select-trigger:hover:not(:disabled) {
+  border-color: var(--client-filter-active-border-hover) !important;
+}
+
+/* CuteSelect 框内维度短前缀 */
+html[data-client-theme] .cute-select-prefix {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-weight: 400;
+  font-size: 0.92em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* CuteDateRange 生效态 */
+html[data-client-theme] .cute-dr.is-filter-active .cute-dr-trigger {
+  background: var(--client-filter-active-bg) !important;
+  border: calc(1px * var(--client-border-scale, 1)) solid var(--client-filter-active-border) !important;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+html[data-client-theme] .cute-dr.is-filter-active .cute-dr-cal {
+  color: var(--accent);
+  opacity: 0.95;
+}
+
+/* t-input 生效态 */
+html[data-client-theme] .t-input.is-filter-active:not(:disabled) {
+  background: var(--client-filter-active-input-bg) !important;
+  border-color: var(--client-filter-active-border) !important;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+html[data-client-theme] .t-input.is-filter-active:not(:disabled):hover {
+  border-color: var(--client-filter-active-border-hover) !important;
+}
+
+/* t-input 待应用态("已改未搜"暖色虚线) */
+html[data-client-theme] .t-input.is-filter-pending:not(:disabled),
+html[data-client-theme] .t-input.is-filter-pending:not(:disabled):hover {
+  background: var(--client-filter-pending-bg) !important;
+  border-style: dashed !important;
+  border-color: var(--client-filter-pending-border) !important;
+}
+
+/* 重置/清除按钮有生效筛选时的提醒态 */
+html[data-client-theme] .t-btn.is-filter-has-active:not(:disabled) {
+  background: var(--client-filter-active-bg) !important;
+  border-color: var(--client-filter-active-border) !important;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+/* 搜索按钮存在"已改未搜"修改时的轻环提示 */
+html[data-client-theme] .t-btn.is-filter-has-pending:not(:disabled),
+html[data-client-theme] .t-btn-primary.is-filter-has-pending:not(:disabled) {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--stat-amber, #f59e0b) 42%, transparent);
+}
+
+/* 密集工具栏下的筛选分区容器(与操作按钮视觉分离, 保持紧凑不压缩列表高度) */
+html[data-client-theme] .client-filter-surface {
+  padding: 5px 8px;
+  border-radius: calc(10px * var(--client-radius-scale, 1));
+  background: color-mix(in srgb, var(--accent) 4%, var(--btn-bg));
+  border: calc(1px * var(--client-border-scale, 1)) solid var(--glass-border);
+}

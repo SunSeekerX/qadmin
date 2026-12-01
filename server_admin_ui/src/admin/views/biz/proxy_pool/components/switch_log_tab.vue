@@ -1,14 +1,14 @@
 <template>
   <div>
     <!-- 筛选 -->
-    <div class="mb-4 flex flex-wrap gap-2">
-      <el-select v-model="filterContext" placeholder="Context" clearable style="width: calc(130px * var(--admin-field-scale))">
+    <div v-filter-scope="{ manual: 'auto' }" class="mb-4 flex flex-wrap gap-2">
+      <el-select v-model="filterContext" placeholder="Context" clearable style="--admin-field-w: calc(130px * var(--admin-field-scale)); width: var(--admin-field-w)">
         <el-option v-for="ctx in contextKeys" :key="ctx" :label="ctx" :value="ctx" />
       </el-select>
-      <el-select v-model="filterSource" placeholder="来源" clearable style="width: calc(130px * var(--admin-field-scale))">
+      <el-select v-model="filterSource" placeholder="来源" clearable style="--admin-field-w: calc(130px * var(--admin-field-scale)); width: var(--admin-field-w)">
         <el-option v-for="(val, key) in SwitchSourceMap" :key="key" :label="val.label" :value="key" />
       </el-select>
-      <el-select v-model="filterProxy" placeholder="代理" clearable style="width: calc(160px * var(--admin-field-scale))">
+      <el-select v-model="filterProxy" placeholder="代理" clearable style="--admin-field-w: calc(160px * var(--admin-field-scale)); width: var(--admin-field-w)">
         <el-option v-for="p in store.proxies" :key="p.id" :label="p.name" :value="p.id" />
       </el-select>
       <el-button type="primary" :icon="Search" @click="handleSearch">搜索</el-button>

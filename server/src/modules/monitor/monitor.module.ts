@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common'
 import { TypeOrmModule } from '@nestjs/typeorm'
+import { JwtModule } from '@nestjs/jwt'
 
+import { env } from 'src/common/env'
 import { SystemModule } from 'src/modules/system/system.module'
 import { LogService } from './mon_log.service'
 import { OnlineService } from './mon_online.service'
@@ -40,6 +42,7 @@ import { MonGoMemoryService } from './mon_go_memory.service'
 
 @Module({
   imports: [
+    JwtModule.register({ secret: env.jwtSecret }),
     TypeOrmModule.forFeature([MonJob, MonJobLog, MonLogininfor, MonOperLog, MonTableSizeSnapshot, SysConfig, MonFrontendConfig, MonFrontendAlert]),
     SystemModule,
   ],

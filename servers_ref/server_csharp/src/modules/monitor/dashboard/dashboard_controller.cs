@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using QAdmin.Middleware;
+using QAdmin.Infrastructure.Jwt;
+using QAdmin.Infrastructure.Redis;
+using QAdmin.Common;
 
 namespace QAdmin.Modules.Monitor;
 
@@ -43,6 +46,40 @@ public sealed class DashboardController : ControllerBase
             cluster,
         };
         return new { data = aggregated };
+    }
+
+    [HttpGet("worker-stream")]
+    [RequiresPermissions("monitor:resource:list")]
+    [Keep]
+    public async Task WorkerStream([FromServices] WorkerStreamFeed feed, [FromServices] SessionValidator sessions,
+        [FromServices] AuthCache auth, CancellationToken cancellationToken)
+    {
+        var token = Request.Headers.Authorization.ToString()[7..];
+        using var subscription = feed.Subscribe();
+        Response.ContentType = "text/event-stream";
+        Response.Headers.CacheControl = "no-cache, no-transform";
+        Response.Headers["X-Accel-Buffering"] = "no";
+        string? previous = null;
+        try
+        {
+            await foreach (var payload in subscription.Reader.ReadAllAsync(cancellationToken))
+            {
+                var claims = await sessions.ValidateAsync(token);
+                var permissions = await auth.GetPermissionsAsync(claims.UserId);
+                if (!permissions.Contains("*:*:*") && !permissions.Contains("monitor:resource:list")) break;
+                using var writeTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                writeTimeout.CancelAfter(TimeSpan.FromSeconds(30));
+                await Response.WriteAsync(WorkerStreamFeed.Frame(previous, payload), writeTimeout.Token);
+                await Response.Body.FlushAsync(writeTimeout.Token);
+                previous = payload;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            _logger.LogWarning(error, "Worker 推送连接已关闭");
+            HttpContext.Abort();
+        }
     }
 
     // 单子系统容错：异常返回 fallback 并打全堆栈（_logger.LogError 带异常对象输出完整 stack）

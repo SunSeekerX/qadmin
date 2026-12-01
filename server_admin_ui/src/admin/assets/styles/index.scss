@@ -9,6 +9,7 @@
 @use './table_ctrl'; // 表格多选/展开+ID 统一控件
 @use './table_actions';
 @use './dark'; // token 系统入口
+@use './filter_highlight'; // 筛选生效/待应用态高亮与框内前缀
 
 body {
   height: 100%;
@@ -157,7 +158,7 @@ html[data-admin-theme] aside {
   background: var(--admin-bg-surface-alt);
   color: var(--admin-text-primary);
   font-family: var(--t-font-family);
-  font-size: 16px;
+  font-size: calc(var(--admin-font-reference, 14px) + 2px);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   line-height: 32px;
@@ -209,7 +210,7 @@ html[data-admin-theme] .app-container {
 
   .subtitle {
     color: #fff;
-    font-size: 20px;
+    font-size: calc(var(--admin-font-reference, 14px) + 6px);
   }
 
   &.draft {

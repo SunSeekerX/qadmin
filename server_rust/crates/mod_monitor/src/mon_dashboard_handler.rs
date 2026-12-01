@@ -5,7 +5,9 @@ use qadmin_core::error::AppResult;
 use qadmin_core::response::ApiResponse;
 use qadmin_infra::app_state::AppState;
 
-use crate::mon_dashboard_service::{DashboardService, MysqlStatus, ProcessMetrics, RedisInfo, RedisStatus};
+use crate::mon_dashboard_service::{
+  DashboardService, MysqlStatus, ProcessMetrics, RedisInfo, RedisStatus,
+};
 use crate::mon_server_handler::{ServerInfo, build_server_info};
 use crate::mon_worker_service::WorkerRegistryService;
 
@@ -20,6 +22,10 @@ pub struct DashboardData {
 }
 
 pub async fn index(State(state): State<AppState>) -> AppResult<ApiResponse<DashboardData>> {
+  Ok(ApiResponse::success(snapshot(&state).await))
+}
+
+pub(crate) async fn snapshot(state: &AppState) -> DashboardData {
   // 系统信息（CPU、内存、磁盘、Node）
   let server = build_server_info();
 
@@ -33,7 +39,7 @@ pub async fn index(State(state): State<AppState>) -> AppResult<ApiResponse<Dashb
   // 集群指标
   let cluster = WorkerRegistryService::get_all_worker_metrics(&state.redis).await;
 
-  Ok(ApiResponse::success(DashboardData {
+  DashboardData {
     server,
     mysql: mysql_status.unwrap_or_else(|_| MysqlStatus {
       version: "Unknown".to_string(),
@@ -63,5 +69,5 @@ pub async fn index(State(state): State<AppState>) -> AppResult<ApiResponse<Dashb
     }),
     process,
     cluster: serde_json::to_value(&cluster).unwrap_or_default(),
-  }))
+  }
 }

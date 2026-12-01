@@ -1,7 +1,7 @@
 <template>
   <div class="app-container">
     <div class="table-toolbar">
-    <el-form :model="queryParams" ref="queryRef" :inline="true">
+    <el-form v-filter-scope="{ manual: 'auto' }" :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="表名称" prop="tableName">
         <el-input
           v-model="queryParams.tableName"

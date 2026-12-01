@@ -136,7 +136,7 @@ const menuKey = computed(() => {
 .sidebar-version {
   padding: 8px 12px;
   color: var(--t-sidebar-logo-text, #909399);
-  font-size: 14px;
+  font-size: var(--admin-font-reference, 14px);
   text-align: center;
   opacity: 0.6;
   user-select: none;
@@ -144,7 +144,7 @@ const menuKey = computed(() => {
 }
 .sidebar-build-time {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: calc(var(--admin-font-reference, 14px) - 2px);
   opacity: 0.85;
 }
 </style>

@@ -173,13 +173,13 @@ getList()
 }
 .isay-actions { opacity: 0; transition: opacity 0.2s; }
 :deep(.markdown-body) {
-  font-size: 15px;
+  font-size: calc(var(--admin-font-reference, 14px) + 1px);
   line-height: 1.8;
   color: var(--el-text-color-primary);
   p { margin: 0 0 8px; }
   p:last-child { margin-bottom: 0; }
   blockquote { margin: 8px 0; padding: 8px 16px; border-left: 4px solid var(--el-color-primary-light-5); color: var(--el-text-color-secondary); background: var(--el-fill-color-lighter); border-radius: 0 4px 4px 0; }
-  code { padding: 2px 6px; background: var(--el-fill-color-light); border-radius: 3px; font-size: 14px; }
+  code { padding: 2px 6px; background: var(--el-fill-color-light); border-radius: 3px; font-size: var(--admin-font-reference, 14px); }
   pre { padding: 12px 16px; background: var(--el-fill-color-light); border-radius: 4px; overflow-x: auto; code { padding: 0; background: none; } }
   img { max-width: 100%; border-radius: 4px; }
   a { color: var(--el-color-primary); }

@@ -59,7 +59,7 @@ function back() {
   }
 
   .list-unstyled {
-    font-size: 14px;
+    font-size: var(--admin-font-reference, 14px);
 
     li {
       padding-bottom: 5px;

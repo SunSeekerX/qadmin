@@ -25,14 +25,20 @@ class PermissionAspect(
 ) {
     @Before("@annotation(rp)")
     fun checkPermissions(rp: RequiresPermissions) {
-        val uid = UserContext.require().userId
+        checkPermissions(UserContext.require().userId, rp.value.toList(), rp.logical)
+    }
+
+    fun requirePermission(userId: Int, permission: String) {
+        checkPermissions(userId, listOf(permission), Logical.OR)
+    }
+
+    private fun checkPermissions(uid: Int, required: List<String>, logical: Logical) {
         val roleKeys = readRoleKeys(uid)
         if (roleKeys.contains("admin")) return
         val permsJson = redis.opsForValue().get(RedisKeys.adminPermissions(uid)) ?: throw BizErrors.bizError("SESSION_EXPIRED")
         val perms: List<String> = mapper.readValue(permsJson)
         if (perms.contains("*:*:*")) return
-        val required = rp.value.toList()
-        val ok = if (rp.logical == Logical.AND) required.all { perms.contains(it) } else required.any { perms.contains(it) }
+        val ok = if (logical == Logical.AND) required.all { perms.contains(it) } else required.any { perms.contains(it) }
         if (!ok) throw BizErrors.bizError("FORBIDDEN")
     }
 

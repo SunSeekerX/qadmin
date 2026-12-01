@@ -469,3 +469,16 @@ html[data-admin-theme] {
   will-change: transform, opacity;
   backface-visibility: hidden;
 }
+
+// 空状态统一隐藏占位 SVG 图标，仅保留简洁文字说明
+.el-empty {
+  padding: 20px 0;
+}
+
+.el-empty__image {
+  display: none !important;
+}
+
+.el-empty__description {
+  margin-top: 0 !important;
+}

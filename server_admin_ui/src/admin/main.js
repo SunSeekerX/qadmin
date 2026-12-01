@@ -43,6 +43,7 @@ import store from './store/index.js'
 import useAppStore from './store/modules/app.js'
 import router from './router/index.js'
 import directive from './directive/index.js' // directive
+import { filterScopeDirective } from '@/admin/libs/filter_scope_directive.js'
 // 注册指令
 
 // svg图标
@@ -84,6 +85,7 @@ app.component('menu-icon', MenuIcon)
 app.component('Icon', Icon)
 
 directive(app)
+app.directive('filter-scope', filterScopeDirective)
 
 // 组件尺寸唯一收口: 传 computed 而非普通对象 —— provideGlobalConfig 内部是 unref(config),
 // 所以 app 级 provide 跟着响应式, 切挡位后「组件树」与「函数式服务」一起变。

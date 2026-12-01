@@ -5,6 +5,7 @@
 #include "common/redis.h"
 #include "router.h"
 #include "modules/monitor/frontend_native.h"
+#include "modules/monitor/worker_stream.h"
 #include "worker/worker.h"
 #include "modules/monitor/cron.h"
 #include "handlers.h"
@@ -224,6 +225,7 @@ int main(void) {
   while (g_running) sleep(1);
   fo_stop();
 
+  worker_stream_stop();
   MHD_stop_daemon(daemon);
   log_info("main", "已停止");
   return 0;

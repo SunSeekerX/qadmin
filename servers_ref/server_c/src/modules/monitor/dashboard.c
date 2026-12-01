@@ -8,6 +8,7 @@
 //   cluster: 复用 mon_worker_build_metrics（在线 worker 聚合）
 // 路由经 register_dashboard_routes 统一接入 router.c（内部跑 auth_guard + monitor:dashboard:query）
 #include "handlers.h"
+#include "modules/monitor/worker_stream.h"
 #include "common/authz.h"
 #include "modules/monitor/mon_server.h"
 #include "modules/monitor/mon_worker.h"
@@ -171,7 +172,8 @@ enum MHD_Result register_dashboard_routes(struct MHD_Connection *conn, http_ctx_
   const char *p = ctx->path;
   *matched = false;
 
-  if (strcmp(p, "/monitor/dashboard") != 0) return MHD_NO;
+  const bool worker_stream = strcmp(p, "/monitor/dashboard/worker-stream") == 0;
+  if (strcmp(p, "/monitor/dashboard") != 0 && !worker_stream) return MHD_NO;
 
   *matched = true;
   const char *lang = ctx->accept_language;
@@ -179,6 +181,12 @@ enum MHD_Result register_dashboard_routes(struct MHD_Connection *conn, http_ctx_
   const char *gerr = auth_guard(ctx);
   if (gerr) return http_send_biz_error(conn, lang, gerr);
 
+  if (strcmp(m, "GET") == 0 && worker_stream) {
+    const char *permission = "monitor:resource:list";
+    const char *error = authz_require(ctx, &permission, 1, AUTHZ_OR);
+    if (error) return http_send_biz_error(conn, lang, error);
+    return worker_stream_response(conn, ctx);
+  }
   if (strcmp(m, "GET") == 0) return do_dashboard(conn, ctx);
   return http_send_biz_error(conn, lang, "NOT_FOUND");
 }

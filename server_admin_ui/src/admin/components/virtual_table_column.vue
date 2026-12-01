@@ -28,6 +28,7 @@ export default defineComponent({
     selectable: Function,
     reserveSelection: Boolean,
     formatter: Function,
+    semantic: String,
     index: [Number, Function],
     showOverflowTooltip: [Boolean, Object],
     resizable: { type: Boolean, default: true },

@@ -1,6 +1,6 @@
 <template>
-  <div class="app-container" style="height: calc(100dvh - var(--admin-header-height) - 24px)">
-    <RoleUsersPanel :key="route.params.roleId" :role-id="route.params.roleId" @close="close" />
+  <div class="app-container h-[calc(100dvh_-_var(--admin-header-height))] min-h-0 flex flex-col">
+    <RoleUsersPanel :key="route.params.roleId" :role-id="route.params.roleId" class="flex-1 min-h-0" @close="close" />
   </div>
 </template>
 

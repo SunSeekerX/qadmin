@@ -1,180 +1,186 @@
-// Liquid Glass / Tahoe - 厚玻璃底色保留层次, 密集内容优先可读
+// Liquid Glass / Tahoe - 柔光雾面厚玻璃,低眩光表面 + 密集后台高可读
 
 [data-admin-theme][data-theme='liquid_glass'] {
   // ========== 形态 token ==========
 
-  --t-radius-sm: 14px;
-  --t-radius: 18px;
-  --t-radius-md: 22px;
-  --t-radius-lg: 28px;
+  // 柔和玻璃圆角,避免过大圆角裁切密集表格与工具栏控件
+  --t-radius-sm: 6px;
+  --t-radius: 10px;
+  --t-radius-md: 14px;
+  --t-radius-lg: 18px;
 
-  --t-transition-fast: 180ms;
-  --t-transition: 300ms;
-  --t-transition-slow: 420ms;
+  --t-transition-fast: 160ms;
+  --t-transition: 260ms;
+  --t-transition-slow: 360ms;
 
   --t-font-weight-normal: 500;
   --t-font-weight-medium: 500;
   --t-font-weight-bold: 600;
-  --t-letter-spacing: -0.01em;
+  --t-letter-spacing: -0.005em;
+  --t-text-shadow: none;
 
-  --t-navbar-base-height: 52px;
-  --t-tagsview-base-height: 36px;
+  --t-navbar-base-height: 50px;
+  --t-tagsview-base-height: 34px;
 
-  --t-tag-base-height: 26px;
+  --t-tag-base-height: 24px;
   --t-tag-radius: 9999px;
   --t-tag-font-size: var(--admin-font-tag);
 
-  --t-card-header-padding: 16px 22px 12px;
-  --t-card-body-padding: 20px 24px 24px;
+  --t-card-header-padding: 14px 20px 10px;
+  --t-card-body-padding: 16px 20px 20px;
 
   --t-table-header-height: 40px;
   --t-table-header-font-size: var(--admin-font-table-header);
 
   --t-density-padding: 20px;
-  --t-density-gap: 14px;
+  --t-density-gap: 12px;
 
   // ========== 品牌色 ==========
 
-  --t-color-primary: #007aff;
-  --t-color-primary-hover: #0066d6;
-  --t-color-primary-light: rgba(0, 122, 255, 0.12);
-  --t-color-primary-ring: rgba(0, 122, 255, 0.28);
-  --t-color-success: #34c759;
-  --t-color-warning: #ff9500;
-  --t-color-danger: #ff3b30;
-  --t-color-info: #8e8e93;
+  --t-color-primary: #0e62c7;
+  --t-color-primary-hover: #0a4fa3;
+  --t-color-primary-light: rgba(14, 98, 199, 0.11);
+  --t-color-primary-ring: rgba(14, 98, 199, 0.26);
+  --t-color-success: #1c8044;
+  --t-color-warning: #a66208;
+  --t-color-danger: #c8352d;
+  --t-color-info: #58677a;
 
-  --t-bg-page: #eef2f6;
-  --t-bg-surface: rgba(255, 255, 255, 0.94);
-  --t-bg-surface-alt: rgba(244, 247, 252, 0.96);
-  --t-bg-overlay: rgba(10, 24, 48, 0.35);
-  --t-bg-hover: rgba(0, 122, 255, 0.06);
-  --t-bg-active: rgba(0, 122, 255, 0.1);
+  // 哑光雾蓝玻璃表面,去除纯白刺眼反光
+  --t-bg-page: #dce4ee;
+  --t-bg-surface: rgba(238, 242, 247, 0.94);
+  --t-bg-surface-alt: rgba(227, 233, 242, 0.96);
+  --t-bg-overlay: rgba(12, 24, 44, 0.42);
+  --t-bg-hover: rgba(14, 98, 199, 0.06);
+  --t-bg-active: rgba(14, 98, 199, 0.11);
 
-  --t-text-primary: #0a1628;
-  --t-text-secondary: #3a4a66;
-  --t-text-muted: #6a7a94;
-  --t-text-disabled: #a8b4c8;
+  --t-text-primary: #142032;
+  --t-text-secondary: #3f5069;
+  --t-text-muted: #5a6b84;
+  --t-text-disabled: #9ba8bc;
 
-  --t-border: rgba(255, 255, 255, 0.55);
-  --t-border-light: rgba(120, 160, 220, 0.18);
+  // 可辨认的冷灰边界,避免白底白边融成一片
+  --t-border: #bfc9d8;
+  --t-border-light: #d3dce8;
 
-  // 交互边界独立于装饰高光, 保证浅色表面上的关闭态仍可辨认.
-  --t-control-border: #78889d;
-  --t-control-border-hover: #536a85;
-  --t-control-bg: #ffffff;
-  --t-control-off-bg: #dbe3ee;
+  // 交互边界独立于装饰高光,保证浅色表面上的关闭态仍可辨认.
+  --t-control-border: #78889e;
+  --t-control-border-hover: #4e6480;
+  --t-control-bg: #f3f6fa;
+  --t-control-off-bg: #cfd9e6;
   --t-control-on-mark: #ffffff;
-  --t-control-disabled-bg: #edf0f4;
-  --t-control-disabled-border: #a4afbe;
-  --t-control-disabled-mark: #6e7c8e;
-  --t-control-focus: #0066d6;
+  --t-control-disabled-bg: #e2e8f0;
+  --t-control-disabled-border: #9aa7b8;
+  --t-control-disabled-mark: #617084;
+  --t-control-focus: #0a4fa3;
 
   --t-sidebar-item-radius: clamp(8px, calc(8px * var(--admin-field-scale, 1)), 10px);
   --t-sidebar-item-height: var(--admin-menu-item-height);
 
-  --t-shadow-sm: 0 2px 10px rgba(15, 40, 80, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.55);
-  --t-shadow: 0 8px 32px rgba(15, 40, 80, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.45);
-  --t-shadow-md: 0 12px 40px rgba(15, 40, 80, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.5);
-  --t-shadow-lg: 0 20px 56px rgba(15, 40, 80, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  --t-shadow-sm: 0 2px 8px rgba(18, 36, 66, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  --t-shadow: 0 6px 24px rgba(18, 36, 66, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  --t-shadow-md: 0 10px 32px rgba(18, 36, 66, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  --t-shadow-lg: 0 16px 44px rgba(18, 36, 66, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.5);
 
-  --t-table-header-bg: #f5f7fa;
-  --t-table-header-text: #5b6b86;
+  --t-table-header-bg: #e2e8f1;
+  --t-table-header-text: #2c3d57;
+  --t-table-stripe-bg: #e8edf5;
 
-  --t-auth-gradient: linear-gradient(135deg, #e8f1ff, #f4f7fc, #eef6ff);
+  --t-auth-gradient: linear-gradient(135deg, #d4dfec, #e4ecf5, #d9e4f0);
 
   --t-scrollbar-track: transparent;
-  --t-scrollbar-thumb: rgba(60, 100, 160, 0.28);
-  --t-scrollbar-thumb-hover: rgba(60, 100, 160, 0.45);
+  --t-scrollbar-thumb: rgba(74, 102, 142, 0.34);
+  --t-scrollbar-thumb-hover: rgba(74, 102, 142, 0.52);
 
-  --t-sidebar-bg: rgba(255, 255, 255, 0.94);
+  --t-sidebar-bg: rgba(229, 235, 243, 0.92);
   --t-sidebar-bg-sub: transparent;
-  --t-sidebar-bg-hover: rgba(0, 122, 255, 0.08);
-  --t-sidebar-bg-active: rgba(0, 122, 255, 0.14);
-  --t-sidebar-text: #3c4a63;
-  --t-sidebar-text-active: #075fc6;
-  --t-sidebar-logo-bg: rgba(255, 255, 255, 0.94);
-  --t-sidebar-logo-text: #0b1b33;
-  --t-sidebar-border: rgba(255, 255, 255, 0.5);
-  --t-sidebar-shadow: 0 8px 32px rgba(15, 40, 80, 0.08);
+  --t-sidebar-bg-hover: rgba(14, 98, 199, 0.08);
+  --t-sidebar-bg-active: rgba(14, 98, 199, 0.14);
+  --t-sidebar-text: #2e3e56;
+  --t-sidebar-text-active: #0a52aa;
+  --t-sidebar-logo-bg: rgba(229, 235, 243, 0.92);
+  --t-sidebar-logo-text: #142032;
+  --t-sidebar-border: #bfc9d8;
+  --t-sidebar-shadow: 0 6px 24px rgba(18, 36, 66, 0.07);
 
   // Dock
-  --t-dock-bg: rgba(255, 255, 255, 0.94);
-  --t-dock-border: rgba(120, 160, 220, 0.35);
+  --t-dock-bg: rgba(233, 239, 246, 0.94);
+  --t-dock-border: rgba(116, 138, 168, 0.42);
   --t-dock-shadow:
-    0 12px 40px rgba(20, 60, 120, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.75),
-    inset 0 -1px 0 rgba(120, 160, 220, 0.14);
-  --t-dock-item-hover: rgba(0, 122, 255, 0.1);
-  --t-dock-item-active: rgba(0, 122, 255, 0.16);
-  --t-dock-panel-bg: rgba(255, 255, 255, 0.98);
+    0 12px 36px rgba(18, 42, 78, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -1px 0 rgba(116, 138, 168, 0.16);
+  --t-dock-item-hover: rgba(14, 98, 199, 0.1);
+  --t-dock-item-active: rgba(14, 98, 199, 0.16);
+  --t-dock-panel-bg: rgba(238, 242, 247, 0.97);
 }
 
 [data-admin-theme][data-theme='liquid_glass'].dark {
-  --t-color-primary: #0a84ff;
-  --t-color-primary-hover: #409cff;
-  --t-color-primary-light: rgba(10, 132, 255, 0.18);
-  --t-color-primary-ring: rgba(10, 132, 255, 0.32);
-  --t-color-success: #30d158;
-  --t-color-warning: #ff9f0a;
-  --t-color-danger: #ff453a;
-  --t-color-info: #98989d;
+  --t-color-primary: #4792f5;
+  --t-color-primary-hover: #67a6fa;
+  --t-color-primary-light: rgba(71, 146, 245, 0.18);
+  --t-color-primary-ring: rgba(71, 146, 245, 0.34);
+  --t-color-success: #2ca95e;
+  --t-color-warning: #cf8a1d;
+  --t-color-danger: #e55c53;
+  --t-color-info: #8598b1;
 
-  --t-bg-page: #0c1218;
-  --t-bg-surface: rgba(22, 32, 48, 0.94);
-  --t-bg-surface-alt: rgba(12, 22, 38, 0.96);
-  --t-bg-overlay: rgba(0, 0, 0, 0.55);
-  --t-bg-hover: rgba(255, 255, 255, 0.06);
-  --t-bg-active: rgba(10, 132, 255, 0.18);
+  --t-bg-page: #0f1620;
+  --t-bg-surface: rgba(24, 35, 50, 0.95);
+  --t-bg-surface-alt: rgba(34, 49, 70, 0.96);
+  --t-bg-overlay: rgba(0, 0, 0, 0.58);
+  --t-bg-hover: rgba(180, 210, 255, 0.07);
+  --t-bg-active: rgba(71, 146, 245, 0.18);
 
-  --t-text-primary: #f5f9ff;
-  --t-text-secondary: #c2d0e6;
-  --t-text-muted: #8fa0ba;
-  --t-text-disabled: #5a6a82;
+  --t-text-primary: #e0e9f5;
+  --t-text-secondary: #a7b8d0;
+  --t-text-muted: #8398b3;
+  --t-text-disabled: #55667e;
 
-  --t-border: rgba(180, 210, 255, 0.18);
-  --t-border-light: rgba(180, 210, 255, 0.1);
+  --t-border: #334763;
+  --t-border-light: #26364d;
 
-  --t-control-border: #8292aa;
-  --t-control-border-hover: #b0bfd2;
-  --t-control-bg: #1c283a;
-  --t-control-off-bg: #35445c;
-  --t-control-disabled-bg: #273448;
-  --t-control-disabled-border: #53657e;
-  --t-control-disabled-mark: #a4b2c7;
-  --t-control-focus: #64d2ff;
+  --t-control-border: #7f92ac;
+  --t-control-border-hover: #aebfd4;
+  --t-control-bg: #1d2a3d;
+  --t-control-off-bg: #35465e;
+  --t-control-disabled-bg: #253347;
+  --t-control-disabled-border: #53657f;
+  --t-control-disabled-mark: #a1b0c6;
+  --t-control-focus: #6cc4ff;
 
-  --t-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(200, 230, 255, 0.08);
-  --t-shadow: 0 10px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(200, 230, 255, 0.12);
-  --t-shadow-md: 0 14px 44px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(200, 230, 255, 0.14);
-  --t-shadow-lg: 0 22px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(200, 230, 255, 0.16);
+  --t-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(200, 230, 255, 0.07);
+  --t-shadow: 0 8px 30px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(200, 230, 255, 0.1);
+  --t-shadow-md: 0 12px 38px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(200, 230, 255, 0.12);
+  --t-shadow-lg: 0 18px 50px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(200, 230, 255, 0.14);
 
-  --t-table-header-bg: #162030;
-  --t-table-header-text: #a8b8d0;
+  --t-table-header-bg: #213044;
+  --t-table-header-text: #cbd8ea;
+  --t-table-stripe-bg: #1c293a;
 
-  --t-auth-gradient: linear-gradient(135deg, #07101c, #0c1626, #0a1422);
+  --t-auth-gradient: linear-gradient(135deg, #0b121b, #141f2f, #0d1624);
 
   --t-scrollbar-track: transparent;
-  --t-scrollbar-thumb: rgba(160, 190, 240, 0.35);
-  --t-scrollbar-thumb-hover: rgba(180, 210, 255, 0.55);
+  --t-scrollbar-thumb: rgba(148, 178, 220, 0.38);
+  --t-scrollbar-thumb-hover: rgba(176, 204, 244, 0.56);
 
-  --t-sidebar-bg: rgba(22, 32, 48, 0.94);
+  --t-sidebar-bg: rgba(20, 30, 44, 0.94);
   --t-sidebar-bg-sub: transparent;
   --t-sidebar-bg-hover: rgba(255, 255, 255, 0.06);
-  --t-sidebar-bg-active: rgba(10, 132, 255, 0.22);
-  --t-sidebar-text: #a8b8d0;
-  --t-sidebar-text-active: #64d2ff;
-  --t-sidebar-logo-bg: rgba(22, 32, 48, 0.94);
-  --t-sidebar-logo-text: #f2f7ff;
-  --t-sidebar-border: rgba(180, 210, 255, 0.14);
-  --t-sidebar-shadow: 0 10px 36px rgba(0, 0, 0, 0.4);
+  --t-sidebar-bg-active: rgba(71, 146, 245, 0.22);
+  --t-sidebar-text: #b0c2da;
+  --t-sidebar-text-active: #6cc4ff;
+  --t-sidebar-logo-bg: rgba(20, 30, 44, 0.94);
+  --t-sidebar-logo-text: #e0e9f5;
+  --t-sidebar-border: #2c3e58;
+  --t-sidebar-shadow: 0 10px 32px rgba(0, 0, 0, 0.38);
 
-  --t-dock-bg: rgba(22, 32, 48, 0.94);
-  --t-dock-border: rgba(180, 210, 255, 0.28);
+  --t-dock-bg: rgba(22, 33, 48, 0.94);
+  --t-dock-border: rgba(155, 188, 232, 0.28);
   --t-dock-shadow:
-    0 14px 44px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(200, 230, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+    0 14px 40px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(200, 230, 255, 0.14), inset 0 -1px 0 rgba(0, 0, 0, 0.35);
   --t-dock-item-hover: rgba(255, 255, 255, 0.08);
-  --t-dock-item-active: rgba(10, 132, 255, 0.28);
-  --t-dock-panel-bg: rgba(22, 32, 48, 0.98);
+  --t-dock-item-active: rgba(71, 146, 245, 0.26);
+  --t-dock-panel-bg: rgba(24, 35, 50, 0.98);
 }
 
 [data-admin-theme][data-theme='liquid_glass'][data-display-contrast='enhanced'] {

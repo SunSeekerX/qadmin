@@ -22,7 +22,7 @@ if (!process.argv.includes('--managed')) {
   const report = { passed: false, mode: 'production', scope: 'production-built real SDK/shared integration/HTTP/VueRouter; local collector only, not deployed or Go/Nest/CH', checks: [], errors: [], console: [], cases: [], inputs: {}, builds: [] }
   const describe = state => '# Production frontend observability browser verification\n\nDate: ' + new Date().toISOString() + '\n\nRun: node tests/scripts/frontend_observability_browser.mjs (automatically Job Object supervised).\n\nPurpose: actual production-built integration sends background telemetry only; collector failures are silent; no development UI in DOM or assets. Local fixture collectors, no existing databases/production writes.\n\nResult: ' + state + '\n\nEvidence: report.json, browser.log, enabled/disabled artifact manifests. Browser cleanup evidence belongs to parent supervisor state.json.\n'
   await writeFile(path.join(output, 'README.md'), describe('running'))
-  const ui = path.join(root, 'server_admin_ui'), sdk = path.join(root, 'packages/frontend-observability'), fixtureRoot = path.join(root, 'tests/fixtures/frontend_observability/production')
+  const ui = path.join(root, 'server_admin_ui'), sdk = path.join(root, 'packages/frontend_observability'), fixtureRoot = path.join(root, 'tests/fixtures/frontend_observability/production')
   const require = createRequire(path.join(ui, 'package.json')), sdkRequire = createRequire(require.resolve('@llysc/frontend-observability'))
   report.project = config.project
   report.sdkSourceHashes = {}

@@ -50,7 +50,7 @@
   border-radius: 8px;
   outline: none;
   color: #fff;
-  font-size: 14px;
+  font-size: var(--admin-font-reference, 14px);
 
   &:hover {
     background: #fff;
@@ -90,7 +90,7 @@
   outline: 0;
   background: #fff;
   color: #fff;
-  font-size: 14px;
+  font-size: var(--admin-font-reference, 14px);
   line-height: 1;
   text-align: center;
   white-space: nowrap;

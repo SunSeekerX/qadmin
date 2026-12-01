@@ -334,7 +334,7 @@ function handleScroll() {
   background: var(--t-bg-surface);
   box-shadow: var(--t-shadow-md);
   color: var(--t-text-primary);
-  font-size: 14px;
+  font-size: var(--admin-font-reference, 14px);
   font-weight: 500;
 
   li {

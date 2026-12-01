@@ -1,7 +1,7 @@
 <template>
   <div class="app-container">
     <div class="table-toolbar">
-    <el-form :model="queryParams" ref="queryRef" :inline="true">
+    <el-form v-filter-scope="{ manual: 'auto' }" :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="配置名" prop="name">
         <el-input v-model="queryParams.name" placeholder="请输入配置名" clearable style="width: calc(220px * var(--admin-field-scale))" @keyup.enter="handleQuery" />
       </el-form-item>

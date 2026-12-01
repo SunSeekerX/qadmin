@@ -12,6 +12,12 @@ use app\common\attributes\RequiresPermissions;
 // Go response.Ok(c,data) -> Result::data（{code,msg,data}）
 class WorkerController
 {
+    // WorkerStream 在响应头前及每次发送重验 monitor:resource:list，撤权返回真实 403。
+    public function stream(Request $request): Response
+    {
+        return WorkerStream::response($request);
+    }
+
     // GET /monitor/worker/list：在线 worker 列表 [{id,lang,pid,hostname,startedAt,lastHeartbeat,isOnline}]
     #[RequiresPermissions('monitor:resource:list')]
     public function list(Request $request): Response

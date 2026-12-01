@@ -32,6 +32,7 @@ base64 = { workspace = true }
 http-body-util = { workspace = true }
 http-body = "1"
 futures-util = { workspace = true }
+jsonwebtoken = { workspace = true }
 
 [dev-dependencies]
 tower = { workspace = true, features = ["util"] }

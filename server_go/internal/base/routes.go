@@ -262,6 +262,7 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 		auth.GET("/monitor/go_memory/config", diagAdmin, goMemoryH.GetConfig)
 		auth.PUT("/monitor/go_memory/config", diagAdmin, opLog("Go 内存软上限", "3"), goMemoryH.SaveConfig)
 		auth.GET("/monitor/dashboard", perm("monitor:dashboard:query"), monitorH.Dashboard)
+		auth.GET("/monitor/dashboard/stream", perm("monitor:dashboard:query"), monitorH.DashboardStream)
 		auth.GET("/monitor/server", perm("monitor:server:query"), monitorH.Server)
 		auth.GET("/monitor/diagnostics/workers", perm("monitor:diagnostics:list"), diagAdmin, diagH.Workers)
 		auth.GET("/monitor/diagnostics/report", perm("monitor:diagnostics:list"), diagAdmin, diagH.Report)
@@ -299,6 +300,7 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 		auth.GET("/monitor/resource/redis-memory/history", perm("monitor:resource:list"), monitorH.GetRedisMemoryHistory)
 		auth.GET("/monitor/worker/list", perm("monitor:resource:list"), monitorH.GetWorkerList)
 		auth.GET("/monitor/worker/metrics", perm("monitor:resource:list"), monitorH.GetWorkerMetrics)
+		auth.GET("/monitor/dashboard/worker-stream", perm("monitor:resource:list"), monitorH.WorkerStream)
 		auth.GET("/monitor/worker/trends", perm("monitor:resource:list"), monitorH.GetWorkerTrends)
 		auth.GET("/monitor/online/list", perm("monitor:online:query"), monitorH.ListOnline)
 		auth.DELETE("/monitor/online/:tokenKey", perm("monitor:online:forceLogout"), opLog("在线用户", "8"), monitorH.ForceLogout)
@@ -381,6 +383,7 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 	}
 
 	shutdown := func() {
+		monitorH.StopDashboardStream()
 		for _, stop := range stops {
 			stop()
 		}

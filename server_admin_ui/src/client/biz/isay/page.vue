@@ -17,12 +17,13 @@
           <input
             v-model="keyword"
             class="t-input t-control w-full py-2 pl-3.5 pr-8 text-sm rounded-lg"
+            :class="keywordPending ? 'is-filter-pending' : appliedKeyword ? 'is-filter-active' : ''"
             :placeholder="t('t_isay_search_placeholder')"
             @keyup.enter="handleSearch"
           />
           <button v-if="keyword" class="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center text-sm t-text-muted hover:t-text-secondary cursor-pointer bg-transparent border-none" @click="keyword = ''; handleSearch()">x</button>
         </div>
-        <button class="isay-icon-btn" :title="t('t_isay_search')" @click="handleSearch">
+        <button class="isay-icon-btn" :class="{ 'is-filter-has-pending': keywordPending }" :title="t('t_isay_search')" @click="handleSearch">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4.5 h-4.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span>{{ t('t_isay_search') }}</span>
         </button>
         <button class="isay-icon-btn" :class="{ 'isay-spinning': refreshing }" :title="t('t_isay_refresh')" @click="handleRefresh">
@@ -93,12 +94,16 @@ const total = ref(0)
 const pageNum = ref(1)
 const pageSize = 20
 const keyword = ref('')
+const appliedKeyword = ref('')
+const keywordPending = computed(() => keyword.value.trim() !== appliedKeyword.value)
 
 const hasMore = computed(() => list.value.length < total.value)
 
 const fetchList = async (append = false) => {
+  const kw = keyword.value.trim()
+  appliedKeyword.value = kw
   const params = { pageNum: pageNum.value, pageSize }
-  if (keyword.value.trim()) params.keyword = keyword.value.trim()
+  if (kw) params.keyword = kw
   const res = await request({ url: '/isay/public', method: 'GET', params })
   if (res.code === 200 && res.data) {
     if (append) {
@@ -126,7 +131,7 @@ const handleRefresh = async () => {
 const loadMore = async () => {
   loadingMore.value = true
   const nextPage = pageNum.value + 1
-  const params = { pageNum: nextPage, pageSize, ...(keyword.value.trim() ? { keyword: keyword.value.trim() } : {}) }
+  const params = { pageNum: nextPage, pageSize, ...(appliedKeyword.value ? { keyword: appliedKeyword.value } : {}) }
   const res = await request({ url: '/isay/public', method: 'GET', params })
   if (res.code === 200 && res.data) {
     list.value.push(...res.data.rows)
@@ -163,6 +168,7 @@ onBackendRecovered(clientBackendUnavailable, handleSearch)
   backdrop-filter: var(--glass-blur);
 }
 .isay-icon-btn:hover { color: var(--text-primary); filter: brightness(1.05); }
+.isay-icon-btn.is-filter-has-pending { box-shadow: 0 0 0 2px color-mix(in srgb, var(--stat-amber, #f59e0b) 42%, transparent); }
 .isay-spinning svg { animation: spin 0.6s linear; }
 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 

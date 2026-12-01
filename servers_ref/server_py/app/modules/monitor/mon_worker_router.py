@@ -6,9 +6,10 @@ from fastapi import APIRouter, Depends, Query
 
 from app.common.deps import require_perm
 from app.core.response import ok_data
-from app.modules.monitor import mon_worker_service
+from app.modules.monitor import mon_worker_service, mon_worker_stream
 
 router = APIRouter()
+router.add_api_route("/monitor/dashboard/worker-stream", mon_worker_stream.worker_stream, methods=["GET"])
 
 
 # GET /monitor/worker/list —— 在线 worker 列表

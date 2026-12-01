@@ -231,7 +231,7 @@ const copySettings = async () => {
   border-radius: 999px;
   background: var(--el-color-primary);
   color: #fff;
-  font-size: 12px;
+  font-size: calc(var(--admin-font-reference, 14px) - 2px);
   line-height: 20px;
 }
 .display-settings-segments :deep(.el-segmented__item) {

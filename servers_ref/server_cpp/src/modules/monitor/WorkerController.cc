@@ -1,4 +1,5 @@
 #include "modules/monitor/WorkerController.h"
+#include "modules/monitor/worker_stream.h"
 
 #include <algorithm>
 
@@ -10,6 +11,22 @@
 #include "worker/WorkerRegistry.h"
 
 using namespace drogon;
+
+void WorkerController::stream(const HttpRequestPtr& request, std::function<void(const HttpResponsePtr&)>&& callback) {
+  try {
+    Authz::checkPermission(request, "monitor:resource:list", Common::reqLang(request));
+    auto response = HttpResponse::newAsyncStreamResponse([request](ResponseStreamPtr stream) { workerStreamFeed().add(request, std::move(stream)); }, true);
+    response->setContentTypeString("text/event-stream");
+    response->addHeader("Cache-Control", "no-cache, no-transform");
+    response->addHeader("X-Accel-Buffering", "no");
+    response->setCloseConnection(true);
+    callback(response);
+  } catch (const ApiException& error) {
+    auto response = Common::fail(error);
+    response->setStatusCode(error.code == 401 ? k401Unauthorized : k403Forbidden);
+    callback(response);
+  }
+}
 
 namespace {
 WorkerQueryService workerQueryService;

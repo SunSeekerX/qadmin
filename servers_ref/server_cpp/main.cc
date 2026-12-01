@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "common/Env.h"
+#include "modules/monitor/worker_stream.h"
 #include "common/NestLog.h"
 #include "common/CronUtil.h"
 #include "common/RedisKeys.h"
@@ -277,6 +278,7 @@ int main() {
 
   // 优雅关停：停 cron 调度 + 注销 worker
   drogon::app().setTermSignalHandler([] {
+    workerStreamFeed().stop();
     g_cronStop.store(true);
     WorkerRegistry::instance().deregister();
     drogon::app().quit();
@@ -312,7 +314,9 @@ int main() {
             << "\n";
 
   frontendMonitorStart();
+  drogon::app().setIntSignalHandler([] { workerStreamFeed().stop(); drogon::app().quit(); });
   drogon::app().run();
+  workerStreamFeed().stop();
   frontendMonitorStop();
   return 0;
 }

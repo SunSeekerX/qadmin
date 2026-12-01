@@ -41,25 +41,23 @@
         <i v-else class="i-lucide-moon" />
       </div>
 
-      <el-popover v-if="appStore.device !== 'mobile'" placement="bottom" :width="320" trigger="click" @show="loadRecent">
-        <template #reference>
-          <div class="right-menu-item hover-effect flex items-center leading-none" style="cursor: pointer">
+      <button v-if="appStore.device !== 'mobile'" type="button" class="right-menu-item hover-effect flex items-center leading-none border-0 bg-transparent cursor-pointer" title="站内信" @click="notifyVisible = true">
             <el-badge :value="unreadCount" :hidden="unreadCount === 0" :max="99">
               <el-icon :style="{ fontSize: 'var(--admin-navbar-icon-size)' }"><Bell /></el-icon>
             </el-badge>
-          </div>
-        </template>
+      </button>
+      <el-dialog v-model="notifyVisible" title="站内信" width="min(720px, calc(100vw - 32px))" align-center append-to-body @open="loadRecent">
         <div class="flex items-center justify-between mb-2">
           <span class="text-sm font-medium">站内信</span>
           <el-button v-if="unreadCount > 0" link type="primary" @click="handleReadAll">全部已读</el-button>
         </div>
-        <el-empty v-if="!recentList.length" description="暂无消息" :image-size="50" />
-        <div v-else class="max-h-72 overflow-auto">
+        <div v-if="!recentList.length" class="py-5 text-center text-sm text-t-muted select-none">暂无消息</div>
+        <div v-else class="max-h-[60dvh] overflow-auto">
           <div
             v-for="m in recentList"
             :key="m.id"
             class="py-2 border-b text-sm leading-5"
-            :class="m.readStatus === '0' ? 'text-gray-800' : 'text-gray-400'"
+            :class="m.readStatus === '0' ? 'text-t' : 'text-t-muted'"
           >
             {{ m.templateContent }}
           </div>
@@ -67,7 +65,7 @@
         <div class="mt-2 text-center">
           <el-button link type="primary" @click="goNotify">查看全部</el-button>
         </div>
-      </el-popover>
+      </el-dialog>
       <!-- 桌面端：租户下拉选择 -->
       <div class="flex items-center mx-2" v-if="tenantEnable && isSuperAdmin && appStore.device !== 'mobile'">
         <el-select v-model="currentTenantId" class="field-w-[130px]" placeholder="切换租户" @change="handleTenantSwitch">
@@ -191,6 +189,7 @@ const tagsInline = computed(() => settingsStore.tagsViewPlacement === 'inline')
 
 // 站内信未读提醒：未读数轮询 + 下拉看最近 5 条
 const unreadCount = ref(0)
+const notifyVisible = ref(false)
 const recentList = ref([])
 let notifyTimer = null
 const updateUnread = createRealtimeUpdater()
@@ -215,6 +214,7 @@ function handleReadAll() {
 }
 
 function goNotify() {
+  notifyVisible.value = false
   router.push('/admin/system/notify-message')
 }
 
@@ -287,7 +287,7 @@ function handleCommand(command) {
       toggleFullscreen()
       break
     case 'notify':
-      goNotify()
+      notifyVisible.value = true
       break
     default:
       break

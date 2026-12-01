@@ -26,16 +26,16 @@ html[data-admin-size='large'] { --admin-field-scale: 1.35; --admin-tab-height: 4
 :root {
   --admin-font-reference: 14px;
   --admin-font-fixed-base: var(--admin-font-reference);
-  --admin-font-control-small: calc(var(--admin-font-reference) - 2px);
+  --admin-font-control-small: max(14px, calc(var(--admin-font-reference) - 2px));
   --admin-font-control-default: var(--admin-font-reference);
   --admin-font-control-large: calc(var(--admin-font-reference) + 2px);
   --admin-font-base: var(--admin-font-reference);
-  --admin-font-xs: max(10px, calc(var(--admin-font-reference) - 4px));
-  --admin-font-sm: max(11px, calc(var(--admin-font-reference) - 2px));
+  --admin-font-xs: max(14px, calc(var(--admin-font-reference) - 4px));
+  --admin-font-sm: max(14px, calc(var(--admin-font-reference) - 2px));
   --admin-font-lg: calc(var(--admin-font-reference) + 2px);
   --admin-font-xl: calc(var(--admin-font-reference) + 4px);
-  --admin-font-tag: calc(var(--admin-font-reference) - 2px);
-  --admin-font-table-header: calc(var(--admin-font-reference) - 1px);
+  --admin-font-tag: max(14px, calc(var(--admin-font-reference) - 2px));
+  --admin-font-table-header: max(14px, calc(var(--admin-font-reference) - 1px));
   --admin-line-height-base: 14px;
   --admin-density-scale: 1;
   --admin-sidebar-width: 176px;
@@ -60,8 +60,8 @@ html[data-admin-size='large'] { --admin-field-scale: 1.35; --admin-tab-height: 4
 
 html[data-admin-size='small'] {
   --admin-font-base: var(--admin-font-reference);
-  --admin-font-tag: calc(var(--admin-font-reference) - 2px);
-  --admin-font-table-header: calc(var(--admin-font-reference) - 1px);
+  --admin-font-tag: max(14px, calc(var(--admin-font-reference) - 2px));
+  --admin-font-table-header: max(14px, calc(var(--admin-font-reference) - 1px));
   --admin-line-height-base: 14px;
   --admin-header-scale: 0.8;
   --admin-navbar-item-padding: 4px;
@@ -79,7 +79,7 @@ html[data-admin-size='small'] {
 
 html[data-admin-size='default'] {
   --admin-font-base: calc(var(--admin-font-reference) + 1px);
-  --admin-font-tag: calc(var(--admin-font-reference) - 1px);
+  --admin-font-tag: max(14px, calc(var(--admin-font-reference) - 1px));
   --admin-font-table-header: var(--admin-font-reference);
   --admin-line-height-base: 15px;
   --admin-density-scale: 1.08;
@@ -159,8 +159,8 @@ html.dark[data-admin-theme] {
 
   // 字体
   --el-font-family: var(--t-font-family);
-  --el-font-size-extra-small: calc(var(--admin-font-reference) - 2px);
-  --el-font-size-small: calc(var(--admin-font-reference) - 1px);
+  --el-font-size-extra-small: max(14px, calc(var(--admin-font-reference) - 2px));
+  --el-font-size-small: max(14px, calc(var(--admin-font-reference) - 1px));
   --el-font-size-base: var(--admin-font-base);
   --el-font-size-medium: calc(var(--admin-font-reference) + 2px);
   --el-font-size-large: calc(var(--admin-font-reference) + 4px);
@@ -176,4 +176,40 @@ html.dark[data-admin-theme] {
 
   // 遮罩
   --el-mask-color: var(--t-bg-overlay, rgba(0, 0, 0, 0.5));
+}
+
+// 低眩光亮色主题使用深色数值文字,与柔和表面保持对比度;默认主题、暗色及用户端沿用原色.
+html[data-admin-theme]:not(.dark):is([data-theme='azure'], [data-theme='zinc'], [data-theme='emerald'], [data-theme='classic'], [data-theme='muted'], [data-theme='macos'], [data-theme='liquid_glass']) {
+  --table-value-success: #116b35;
+  --table-value-count: #1d4ed8;
+  --table-value-duration: #0b637b;
+  --table-value-warning: #854d0e;
+  --table-value-danger: #b91c1c;
+}
+
+// 增强对比度模式下,表格斑马纹回落到高对比度色板,保持无障碍对比度
+html[data-admin-theme][data-display-contrast='enhanced'] {
+  --t-table-stripe-bg: var(--display-stripe) !important;
+}
+
+// 标准对比度下,声明了 --t-table-stripe-bg 的主题使用与当前色系协调的柔和斑马纹
+html[data-admin-theme][data-display-scope='admin'][data-display-contrast='standard'][data-display-table-style='striped'][data-theme]:not(
+    [data-theme='smartisan']
+  ) {
+  table:not(.virtual-table *) tbody tr:nth-child(even) > td {
+    background: var(--t-table-stripe-bg, var(--display-stripe)) !important;
+  }
+
+  .el-table__body tr:nth-child(even):not(.current-row) > td.el-table__cell {
+    background: var(--t-table-stripe-bg, var(--display-stripe)) !important;
+  }
+}
+
+html[data-admin-theme][data-display-scope='admin'][data-display-contrast='standard'][data-display-table-style='striped']:not(
+    [data-display-table-hover='strong']
+  )[data-theme]:not([data-theme='smartisan']) {
+  .el-table__body tr:hover:not(.current-row) > td.el-table__cell,
+  .el-table__body tr.hover-row:not(.current-row) > td.el-table__cell {
+    background: var(--el-table-row-hover-bg-color, var(--t-bg-surface-alt)) !important;
+  }
 }

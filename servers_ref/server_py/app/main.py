@@ -35,6 +35,7 @@ from app.modules.monitor import (
     mon_resource_router,
     mon_server_router,
     mon_worker_router,
+    mon_worker_stream,
 )
 from app.modules.system import (
     config_router,
@@ -94,6 +95,7 @@ async def lifespan(app: FastAPI):
     _print_banner()
     yield
     # 关闭：停清理、停调度器、注销 worker、释放连接
+    await mon_worker_stream.feed.stop()
     # flush 循环先停再同步 drain（不受 disable_cron 控制，与启动对称）
     await proxy_stats_buffer.stop()
     await proxy_stats_buffer.drain()

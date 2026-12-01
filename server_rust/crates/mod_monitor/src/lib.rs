@@ -14,6 +14,7 @@ pub mod mon_job_scheduler;
 pub mod mon_job_service;
 
 pub mod mon_dashboard_handler;
+pub mod mon_dashboard_stream;
 pub mod mon_dashboard_service;
 pub mod mon_server_handler;
 
@@ -302,8 +303,11 @@ pub fn routes(state: AppState) -> Router {
     }));
 
   // 仪表板：返回运维监控聚合(server/mysql/redis/进程)，属敏感面，需 monitor:dashboard:query（对齐 NestJS/Go）
+  let dashboard_feed = mon_dashboard_stream::DashboardFeed::default();
   let dashboard_routes = Router::new()
     .route("/monitor/dashboard", get(mon_dashboard_handler::index))
+    .route("/monitor/dashboard/stream", get(mon_dashboard_stream::stream))
+    .layer(Extension(dashboard_feed.clone()))
 
     .route_layer(Extension(RouteMetadata {
       required_perms: Some(perm("monitor:dashboard:query")),
@@ -325,6 +329,7 @@ pub fn routes(state: AppState) -> Router {
 
   // Worker 监控
   let worker_routes = Router::new()
+    .route("/monitor/dashboard/worker-stream", get(mon_dashboard_stream::worker_stream))
     .route("/monitor/worker/list", get(mon_worker_handler::worker_list))
     .route(
       "/monitor/worker/metrics",
@@ -335,6 +340,7 @@ pub fn routes(state: AppState) -> Router {
       get(mon_worker_handler::worker_trends),
     )
 
+    .layer(Extension(dashboard_feed))
     .route_layer(Extension(RouteMetadata {
       required_perms: Some(perm("monitor:resource:list")),
       ..Default::default()

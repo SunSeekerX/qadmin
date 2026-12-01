@@ -311,7 +311,7 @@ onBeforeUnmount(() => {
 
 .login-tip {
   color: #bfbfbf;
-  font-size: 14px;
+  font-size: var(--admin-font-reference, 14px);
   text-align: center;
 }
 
@@ -333,7 +333,7 @@ onBeforeUnmount(() => {
   height: 40px;
   color: #fff;
   font-family: var(--t-font-family);
-  font-size: 14px;
+  font-size: var(--admin-font-reference, 14px);
   letter-spacing: 1px;
   line-height: 40px;
   text-align: center;

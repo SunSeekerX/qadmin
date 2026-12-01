@@ -9,7 +9,7 @@
       </div>
     </div>
 
-    <VirtualTable ref="tableRef" :data="store.groups" v-loading="store.initLoading" border :height="tableMaxHeight" @selection-change="handleSelectionChange">
+    <VirtualTable row-key="id" ref="tableRef" :data="store.groups" v-loading="store.initLoading" border :height="tableMaxHeight" @selection-change="handleSelectionChange">
       <VirtualTableColumn type="selection" width="40" />
       <VirtualTableColumn prop="id" label="ID" width="80" show-overflow-tooltip>
         <template #default="{ row }"><span class="cursor-pointer" @click="copy(row.id)">{{ row.id }}</span></template>
@@ -24,7 +24,7 @@
           <span :class="tag({ type: row.status === 1 ? 'success' : 'info' })">{{ row.status === 1 ? '启用' : '禁用' }}</span>
         </template>
       </VirtualTableColumn>
-      <VirtualTableColumn prop="sort" label="排序" width="80"  show-overflow-tooltip/>
+      <VirtualTableColumn prop="sort" label="排序" width="120" sortable><template #default="{ row }"><InlineNumber :row="row" field="sort" :min="0" :disabled="!(hasPermiOr(['biz:proxy:edit']))" :save="value => httpApis.updateProxyGroupApi(row.id, { sort: value })" /></template></VirtualTableColumn>
       <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js -->
       <VirtualTableColumn align="left" class-name="table-action-cell" label="操作" width="150" :fixed="isMobile ? false : 'right'">
         <template #default="{ row }">
@@ -77,6 +77,7 @@ import { ElMessage } from 'element-plus'
 
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import InlineNumber from '@/admin/components/inline_number.vue'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'

@@ -1,6 +1,6 @@
 pipeline {
     agent any
-    tools { nodejs 'v24' }
+    tools { nodejs 'v26' }
     options {
         disableConcurrentBuilds()
         timestamps()

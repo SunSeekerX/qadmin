@@ -49,7 +49,7 @@
             </tbody>
           </template>
           <tbody v-if="endGap > 0" class="virtual-table-spacer" aria-hidden="true"><tr><td :colspan="columns.length" :style="{ height: `${endGap}px` }" /></tr></tbody>
-          <tbody v-if="!visibleRows.length" class="virtual-table-empty"><tr><td :colspan="Math.max(1, columns.length)"><slot name="empty"><el-empty :description="emptyText" /></slot></td></tr></tbody>
+          <tbody v-if="!visibleRows.length" class="virtual-table-empty"><tr><td :colspan="Math.max(1, columns.length)"><slot name="empty"><div class="py-6 text-center text-sm text-[var(--el-text-color-secondary)] select-none">{{ emptyText }}</div></slot></td></tr></tbody>
           <tbody v-if="slots.append"><tr><td :colspan="columns.length"><slot name="append" /></td></tr></tbody>
         </table>
       </div>
@@ -120,6 +120,7 @@ const viewportWidth = ref(window.innerWidth)
 const isMobile = computed(() => viewportWidth.value < MOBILE_WIDTH)
 const scrollbarWidth = ref(0)
 const scrollbarHeight = ref(0)
+const rootBorderHeight = ref(0)
 const currentKey = ref(props.currentRowKey)
 const selected = shallowReactive(new Map())
 const expanded = shallowReactive(new Set(props.expandRowKeys ?? []))
@@ -234,7 +235,7 @@ const { virtualRows, endGap, totalSize, measureElement, rowAttrs, scrollToIndex,
   rows: visibleRows, scroller, root, getRowKey: record => record.key, headerHeight, estimateSize: () => props.estimateRowHeight,
 })
 const cssDimension = value => typeof value === 'number' || /^\d+(\.\d+)?$/.test(value) ? `${value}px` : value
-const naturalHeight = computed(() => rows.value.length ? totalSize.value + headerHeight.value + scrollbarHeight.value + 1 : 180)
+const naturalHeight = computed(() => rows.value.length ? Math.ceil(totalSize.value + headerHeight.value + scrollbarHeight.value + rootBorderHeight.value + 2) : 180)
 const rootStyle = computed(() => {
   const cap = isMobile.value ? Math.round(viewportHeight.value * .8) : availableHeight.value
   const height = props.height != null ? cssDimension(props.height) : props.maxHeight != null ? `min(${Math.ceil(naturalHeight.value)}px, ${cssDimension(props.maxHeight)})` : `${Math.min(Math.ceil(naturalHeight.value), cap)}px`
@@ -322,17 +323,35 @@ const summaryValues = computed(() => {
   })
 })
 let observer, renderMeasurement, layoutFrame
+let sbGeomSig = '', sbXFlips = 0, sbYFlips = 0, sbXLocked = 0, sbYLocked = 0
+let skipNextUpdatedLayout = false
 const measureLayout = () => {
-  if (!root.value || !scroller.value) return
+  if (!root.value || !scroller.value || !header.value) return
   viewportWidth.value = window.innerWidth
   viewportHeight.value = window.innerHeight
   const parent = root.value.parentElement
+  if (!parent) return
   const style = getComputedStyle(parent)
+  const rootStyleComputed = getComputedStyle(root.value)
+  rootBorderHeight.value = Math.ceil((parseFloat(rootStyleComputed.borderTopWidth) || 0) + (parseFloat(rootStyleComputed.borderBottomWidth) || 0))
   availableWidth.value = Math.floor(parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
-  availableHeight.value = measureTableAvailableHeight(root.value, 8)
-  scrollbarWidth.value = scroller.value.offsetWidth - scroller.value.clientWidth
-  scrollbarHeight.value = scroller.value.offsetHeight - scroller.value.clientHeight
-  headerHeight.value = header.value.getBoundingClientRect().height
+  const nextAvailHeight = measureTableAvailableHeight(root.value, 8)
+  if (Math.abs(nextAvailHeight - availableHeight.value) > 1) availableHeight.value = nextAvailHeight
+  const rawSbW = Math.max(0, scroller.value.offsetWidth - scroller.value.clientWidth)
+  const rawSbH = Math.max(0, scroller.value.offsetHeight - scroller.value.clientHeight)
+  const geomSig = `${availableWidth.value}:${rows.value.length}:${columns.value.length}`
+  if (geomSig !== sbGeomSig) { sbGeomSig = geomSig; sbXFlips = 0; sbYFlips = 0; sbXLocked = 0; sbYLocked = 0 }
+  let nextSbW = rawSbW
+  if (sbXLocked) nextSbW = Math.max(sbXLocked, rawSbW)
+  else if (rawSbW === 0 && scrollbarWidth.value > 0) { sbXFlips++; if (sbXFlips >= 2) { sbXLocked = scrollbarWidth.value; nextSbW = sbXLocked } }
+  let nextSbH = rawSbH
+  if (sbYLocked) nextSbH = Math.max(sbYLocked, rawSbH)
+  else if (rawSbH === 0 && scrollbarHeight.value > 0) { sbYFlips++; if (sbYFlips >= 2) { sbYLocked = scrollbarHeight.value; nextSbH = sbYLocked } }
+  scrollbarWidth.value = nextSbW
+  scrollbarHeight.value = nextSbH
+  const nextHeaderHeight = Math.ceil(header.value.getBoundingClientRect().height)
+  if (nextHeaderHeight && nextHeaderHeight !== headerHeight.value) headerHeight.value = nextHeaderHeight
+  skipNextUpdatedLayout = true
   const widths = new Map(measuredWidths.value)
   const textMeasure = document.createElement('canvas').getContext('2d')
   let changed = false
@@ -419,7 +438,10 @@ onMounted(() => {
   document.fonts.addEventListener('loadingdone', scheduleLayout)
   measureLayout()
 })
-onUpdated(scheduleLayout)
+onUpdated(() => {
+  if (skipNextUpdatedLayout) { skipNextUpdatedLayout = false; return }
+  scheduleLayout()
+})
 onBeforeUnmount(() => {
   observer?.disconnect()
   renderMeasurement?.cancel()

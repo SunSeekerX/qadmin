@@ -1,264 +1,311 @@
 <template>
-  <div class="app-container">
-    <div class="table-toolbar">
-    <el-form :model="queryParams" ref="queryRef" :inline="true">
-      <el-form-item label="系统模块" prop="title">
-        <el-input
-          v-model="queryParams.title"
-          placeholder="请输入系统模块"
-          clearable
-          style="width: calc(240px * var(--admin-field-scale))"
-          @keyup.enter="handleQuery"
-        />
-      </el-form-item>
-      <el-form-item label="操作人员" prop="operName">
-        <el-input
-          v-model="queryParams.operName"
-          placeholder="请输入操作人员"
-          clearable
-          style="width: calc(240px * var(--admin-field-scale))"
-          @keyup.enter="handleQuery"
-        />
-      </el-form-item>
-      <el-form-item label="类型" prop="businessType">
-        <el-select v-model="queryParams.businessType" placeholder="操作类型" clearable style="width: calc(240px * var(--admin-field-scale))">
-          <el-option v-for="dict in sys_oper_type" :key="dict.value" :label="dict.label" :value="dict.value" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="状态" prop="status">
-        <el-select v-model="queryParams.status" placeholder="操作状态" clearable style="width: calc(240px * var(--admin-field-scale))">
-          <el-option v-for="dict in sys_common_status" :key="dict.value" :label="dict.label" :value="dict.value" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="操作时间" style="width: 308px">
-        <el-date-picker
-          v-model="dateRange"
-          value-format="YYYY-MM-DD HH:mm:ss"
-          type="daterange"
-          range-separator="-"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
-          :default-time="[new Date(2000, 1, 1, 0, 0, 0), new Date(2000, 1, 1, 23, 59, 59)]"
-        ></el-date-picker>
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" icon="Search" @click="handleQuery">搜索</el-button>
-        <el-button icon="Refresh" @click="resetQuery">重置</el-button>
-      </el-form-item>
-    </el-form>
+  <div class="app-container relative flex flex-col gap-2 min-h-0" :class="isMobile ? 'h-auto' : 'md:h-full'">
+    <TimeColumnProbe v-model="timeWidth" />
 
-    <el-row :gutter="10" class="mb8">
-      <el-col :span="1.5">
-        <el-popconfirm v-if="hasPermiOr(['monitor:operlog:remove'])" :title="`是否确认删除日志编号为&quot;${ids}&quot;的数据项?`" width="320" @confirm="handleDelete()">
-          <template #reference>
-            <el-button type="danger" plain icon="Delete" :disabled="multiple">删除</el-button>
-          </template>
-        </el-popconfirm>
-      </el-col>
-      <el-col :span="1.5">
-        <el-popconfirm v-if="hasPermiOr(['monitor:operlog:remove'])" title="是否确认清空所有操作日志数据项?" width="280" @confirm="handleClean">
+    <AdminFilterBar
+      :quick-options="statusQuickOptions"
+      :quick-value="queryParams.status ?? ''"
+      quick-label="状态"
+      @quick-change="onStatusQuickChange"
+      @submit="handleQuery"
+    >
+      <el-input
+        v-model="queryParams.title"
+        placeholder="系统模块"
+        aria-label="系统模块"
+        clearable
+        class="!field-w-36"
+        @clear="handleQuery"
+      />
+      <el-input
+        v-model="queryParams.operName"
+        placeholder="操作人员"
+        aria-label="操作人员"
+        clearable
+        class="!field-w-32"
+        @clear="handleQuery"
+      />
+      <el-select
+        v-model="queryParams.businessType"
+        filterable
+        clearable
+        placeholder="操作类型"
+        aria-label="操作类型"
+        class="!field-w-32"
+        @change="handleQuery"
+      >
+        <el-option v-for="dict in sys_oper_type" :key="dict.value" :label="dict.label" :value="dict.value" />
+      </el-select>
+      <el-date-picker
+        v-model="dateRange"
+        value-format="YYYY-MM-DD HH:mm:ss"
+        type="daterange"
+        range-separator="-"
+        start-placeholder="开始日期"
+        end-placeholder="结束日期"
+        aria-label="操作时间"
+        class="!grow-0 max-w-full"
+        :default-time="[new Date(2000, 1, 1, 0, 0, 0), new Date(2000, 1, 1, 23, 59, 59)]"
+        @change="handleQuery"
+      />
+
+      <template #actions>
+        <el-button type="primary" icon="Search" native-type="submit" :loading="loading">搜索</el-button>
+        <el-button @click="resetQuery">重置</el-button>
+        <el-button icon="Refresh" :loading="loading" @click="getList">刷新</el-button>
+        <span class="h-4 w-px bg-[var(--el-border-color)] mx-0.5" aria-hidden="true" />
+        <el-button
+          v-if="hasPermiOr(['monitor:operlog:export'])"
+          type="warning"
+          plain
+          icon="Download"
+          :loading="exportLoading"
+          @click="handleExport"
+        >导出</el-button>
+        <el-popconfirm
+          v-if="hasPermiOr(['monitor:operlog:remove'])"
+          title="是否确认清空所有操作日志数据项?"
+          width="280"
+          @confirm="handleClean"
+        >
           <template #reference>
             <el-button type="danger" plain icon="Delete">清空</el-button>
           </template>
         </el-popconfirm>
-      </el-col>
-      <el-col :span="1.5">
-        <el-button type="warning" plain icon="Download" :loading="exportLoading" @click="handleExport" v-if="hasPermiOr(['monitor:operlog:export'])"
-          >导出</el-button
-        >
-      </el-col>
-      <column-setting v-model="visibleColumns" :columns="COLUMN_DEFS" storage-key="monitor:operlog" />
-      <right-toolbar @queryTable="getList"></right-toolbar>
-    </el-row>
+        <ColumnSetting v-model="visibleColumns" :columns="COLUMN_DEFS" storage-key="monitor:operlog_v2" />
+      </template>
+    </AdminFilterBar>
+
+    <div
+      v-if="hasPermiOr(['monitor:operlog:remove'])"
+      class="shrink-0 rounded-lg border border-solid border-[var(--el-border-color-lighter)] bg-[var(--el-fill-color-blank)] px-3 py-1.5 flex flex-wrap items-center gap-2 [&_.el-button+_.el-button]:!ml-0"
+    >
+      <span class="text-[var(--el-text-color-secondary)] tabular-nums">已选 {{ ids.length }} 项</span>
+      <el-popconfirm
+        :title="`是否确认删除日志编号为&quot;${ids}&quot;的数据项?`"
+        width="320"
+        @confirm="handleDelete()"
+      >
+        <template #reference>
+          <el-button type="danger" plain icon="Delete" :disabled="multiple">删除</el-button>
+        </template>
+      </el-popconfirm>
     </div>
 
     <pagination
       v-show="total > 0"
+      class="shrink-0"
       :total="total"
       v-model:page="queryParams.pageNum"
       v-model:limit="queryParams.pageSize"
       storage-key="monitor:operlog"
       @pagination="getList"
     />
-    <VirtualTable
-      ref="operlogRef"
-      v-loading="loading"
-      :data="operlogList"
-      :height="tableMaxHeight"
-      @selection-change="handleSelectionChange"
-      :default-sort="defaultSort"
-      @sort-change="handleSortChange"
+
+    <div class="md:flex-1 md:min-h-0">
+      <VirtualTable
+        ref="operlogRef"
+        v-loading="loading"
+        :data="operlogList"
+        :height="isMobile ? '80dvh' : '100%'"
+        row-key="operId"
+        :default-sort="defaultSort"
+        @selection-change="handleSelectionChange"
+        @sort-change="handleSortChange"
+      >
+        <VirtualTableColumn type="selection" width="48" align="center" />
+        <VirtualTableColumn v-if="showCol('operId')" width="80" label="编号" align="center" prop="operId">
+          <template #default="{ row }">
+            <CopyText :value="row.operId" class="font-mono tabular-nums" nowrap />
+          </template>
+        </VirtualTableColumn>
+        <VirtualTableColumn v-if="showCol('module')" min-width="145" label="操作模块 / 类型" prop="title">
+          <template #default="{ row }">
+            <div class="flex flex-col items-start gap-0.5 min-w-0 py-0.5">
+              <CopyText :value="row.title" class="font-medium text-[var(--el-text-color-primary)]" nowrap />
+              <dict-tag :options="sys_oper_type" :value="row.businessType" />
+            </div>
+          </template>
+        </VirtualTableColumn>
+        <VirtualTableColumn v-if="showCol('request')" min-width="180" label="请求方式 / 地址" prop="operUrl">
+          <template #default="{ row }">
+            <div class="flex flex-col items-start gap-0.5 min-w-0 py-0.5">
+              <div class="flex items-center gap-1.5 min-w-0 max-w-full">
+                <span
+                  v-if="row.requestMethod"
+                  :class="tag({ type: methodTagType(row.requestMethod), effect: 'plain' })"
+                  class="shrink-0 font-mono"
+                >{{ row.requestMethod }}</span>
+                <CopyText :value="row.operUrl" class="font-mono min-w-0" nowrap />
+              </div>
+              <CopyText v-if="row.method" :value="row.method" class="font-mono text-[var(--el-text-color-secondary)] max-w-full" nowrap />
+            </div>
+          </template>
+        </VirtualTableColumn>
+        <VirtualTableColumn
+          v-if="showCol('operator')"
+          label="操作人员 / IP / 地点"
+          min-width="165"
+          prop="operName"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending', null]"
+        >
+          <template #default="{ row }">
+            <div class="flex flex-col items-start gap-0.5 min-w-0 py-0.5">
+              <CopyText :value="row.operName" class="font-medium text-[var(--el-text-color-primary)]" nowrap />
+              <div class="flex items-center gap-1.5 min-w-0 max-w-full text-[var(--el-text-color-secondary)]">
+                <CopyText :value="row.operIp" class="font-mono shrink-0" nowrap />
+                <CopyText v-if="row.operLocation" :value="row.operLocation" class="min-w-0" nowrap />
+              </div>
+            </div>
+          </template>
+        </VirtualTableColumn>
+        <VirtualTableColumn v-if="showCol('status')" width="88" label="状态" align="center" prop="status">
+          <template #default="{ row }">
+            <AdminStatusDot :type="isStatusSuccess(row.status) ? 'success' : 'danger'" :label="statusLabel(row.status)" />
+          </template>
+        </VirtualTableColumn>
+        <VirtualTableColumn
+          v-if="showCol('costTime')"
+          semantic="duration"
+          label="消耗时间"
+          align="right"
+          prop="costTime"
+          width="100"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending', null]"
+        >
+          <template #default="{ row }">
+            <span class="tabular-nums whitespace-nowrap">{{ row.costTime }}毫秒</span>
+          </template>
+        </VirtualTableColumn>
+        <VirtualTableColumn
+          v-if="showCol('operTime')"
+          label="操作时间"
+          align="center"
+          prop="operTime"
+          :width="timeWidth"
+          sortable="custom"
+          :sort-orders="['descending', 'ascending', null]"
+        >
+          <template #default="{ row }">
+            <CopyText :value="row.operTime ? formatDateTime(row.operTime) : ''" class="font-mono tabular-nums" nowrap />
+          </template>
+        </VirtualTableColumn>
+        <!-- 操作列纯 HTML button + 整格事件委托，机制见 libs/table_popper.js -->
+        <VirtualTableColumn
+          width="92"
+          label="操作"
+          align="left"
+          class-name="small-padding fixed-width table-action-cell"
+          :fixed="isMobile ? false : 'right'"
+        >
+          <template #default="{ row }">
+            <div class="table-action-row" @click="onActionClick($event, row)">
+              <button
+                v-if="hasPermiOr(['monitor:operlog:query'])"
+                type="button"
+                :class="btn({ plain: true, type: 'info' })"
+                data-act="view"
+              >
+                <el-icon><View /></el-icon><span>详细</span>
+              </button>
+            </div>
+          </template>
+        </VirtualTableColumn>
+      </VirtualTable>
+    </div>
+
+    <AdminDetailDrawer
+      :model-value="open"
+      title="操作日志详情"
+      :subtitle="form.operId !== undefined ? `#${form.operId} · ${form.title || '未命名模块'} · ${formatDateTime(form.operTime)}` : ''"
+      :mono-subtitle="false"
+      size="780px"
+      :items="operlogList"
+      :current-item="form"
+      row-key="operId"
+      @update:model-value="onDrawerVisibleChange"
+      @navigate="onDrawerNavigate"
     >
-      <VirtualTableColumn type="selection" width="50" align="center" />
-      <VirtualTableColumn v-if="showCol('operId')" width="110" label="日志编号" align="center" prop="operId" />
-      <VirtualTableColumn v-if="showCol('title')" width="180" label="系统模块" align="center" prop="title" :show-overflow-tooltip="true" />
-      <VirtualTableColumn v-if="showCol('businessType')" width="130" label="操作类型" align="center" prop="businessType">
-        <template #default="scope">
-          <dict-tag :options="sys_oper_type" :value="scope.row.businessType" />
-        </template>
-      </VirtualTableColumn>
-      <VirtualTableColumn
-        v-if="showCol('operName')"
-        label="操作人员"
-        align="center"
-        width="150"
-        prop="operName"
-        :show-overflow-tooltip="true"
-        sortable="custom"
-        :sort-orders="['descending', 'ascending', null]"
-      />
-      <VirtualTableColumn v-if="showCol('operIp')" label="主机" align="center" prop="operIp" width="150" :show-overflow-tooltip="true" />
-      <VirtualTableColumn v-if="showCol('status')" width="110" label="操作状态" align="center" prop="status">
-        <template #default="scope">
-          <dict-tag :options="sys_common_status" :value="scope.row.status" />
-        </template>
-      </VirtualTableColumn>
-      <VirtualTableColumn
-        v-if="showCol('operTime')"
-        label="操作日期"
-        align="center"
-        prop="operTime"
-        width="210"
-        sortable="custom"
-        :sort-orders="['descending', 'ascending', null]"
-      >
-        <template #default="scope">
-          <span>{{ formatDateTime(scope.row.operTime) }}</span>
-        </template>
-      </VirtualTableColumn>
-      <VirtualTableColumn
-        v-if="showCol('costTime')"
-        label="消耗时间"
-        align="center"
-        prop="costTime"
-        width="110"
-        :show-overflow-tooltip="true"
-        sortable="custom"
-        :sort-orders="['descending', 'ascending', null]"
-      >
-        <template #default="scope">
-          <span>{{ scope.row.costTime }}毫秒</span>
-        </template>
-      </VirtualTableColumn>
-      <!-- 操作列纯 HTML button + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js -->
-      <VirtualTableColumn width="150" label="操作" align="left" class-name="small-padding fixed-width table-action-cell" :fixed="isMobile ? false : 'right'">
-        <template #default="scope">
-          <div class="table-action-row" @click="onActionClick($event, scope.row)">
-            <button v-if="hasPermiOr(['monitor:operlog:query'])" type="button" :class="btn({ link: true, type: 'info' })" data-act="view"><el-icon><View /></el-icon><span>详细</span></button>
-          </div>
-        </template>
-      </VirtualTableColumn>
-    </VirtualTable>
-
-
-    <!-- 操作日志详细 -->
-    <el-dialog title="操作日志详细" v-model="open" :width="isMobile ? '95%' : '700px'" append-to-body>
-      <el-form :model="form" label-width="auto" :label-position="isMobile ? 'top' : 'right'">
-        <el-row>
-          <el-col :span="12" :xs="24">
-            <el-form-item label="操作模块：">{{ form.title }} / {{ typeFormat(form) }}</el-form-item>
-            <el-form-item label="登录信息："
-              >{{ form.operName }} / {{ form.operIp }} / {{ form.operLocation }}</el-form-item
-            >
-          </el-col>
-          <el-col :span="12" :xs="24">
-            <el-form-item label="请求地址：">{{ form.operUrl }}</el-form-item>
-            <el-form-item label="请求方式：">{{ form.requestMethod }}</el-form-item>
-          </el-col>
-          <el-col :span="24">
-            <el-form-item label="操作方法：">{{ form.method }}</el-form-item>
-          </el-col>
-          <el-col :span="24">
-            <el-form-item label="请求参数：">{{ form.operParam }}</el-form-item>
-          </el-col>
-          <el-col :span="24">
-            <el-form-item label="返回参数：">{{ form.jsonResult }}</el-form-item>
-          </el-col>
-          <el-col :span="6" :xs="24">
-            <el-form-item label="操作状态：">
-              <div v-if="form.status === 0">正常</div>
-              <div v-else-if="form.status === 1">失败</div>
-            </el-form-item>
-          </el-col>
-          <el-col :span="8" :xs="24">
-            <el-form-item label="消耗时间：">{{ form.costTime }}毫秒</el-form-item>
-          </el-col>
-          <el-col :span="10" :xs="24">
-            <el-form-item label="操作时间：">{{ formatDateTime(form.operTime) }}</el-form-item>
-          </el-col>
-          <el-col :span="24">
-            <el-form-item label="异常信息：" v-if="form.status === 1">{{ form.errorMsg }}</el-form-item>
-          </el-col>
-        </el-row>
-      </el-form>
-      <template #footer>
-        <div class="dialog-footer">
-          <el-button @click="open = false">关 闭</el-button>
-        </div>
+      <template v-if="form.operId !== undefined" #badge>
+        <AdminStatusDot :type="isStatusSuccess(form.status) ? 'success' : 'danger'" :label="statusLabel(form.status)" />
+        <el-tag v-if="form.requestMethod" :type="methodTagType(form.requestMethod)" effect="plain" class="font-mono">{{ form.requestMethod }}</el-tag>
       </template>
-    </el-dialog>
+
+      <template v-if="form.operId !== undefined">
+        <AdminKvGrid title="请求与操作信息" :items="detailItems" />
+        <AdminCodeViewer
+          v-if="!isStatusSuccess(form.status) || form.errorMsg"
+          title="异常信息"
+          :value="form.errorMsg"
+          placeholder="无异常信息"
+          max-height="260px"
+        />
+        <AdminCodeViewer title="请求参数" :value="form.operParam" placeholder="无请求参数" default-tree max-height="320px" />
+        <AdminCodeViewer title="返回结果" :value="form.jsonResult" placeholder="无返回结果" default-tree max-height="320px" />
+      </template>
+
+      <template #footer-left>
+        <el-button v-if="form.operId !== undefined" plain icon="CopyDocument" @click="copyDetail">复制完整 JSON</el-button>
+      </template>
+      <template #footer>
+        <el-button @click="open = false">关闭</el-button>
+      </template>
+    </AdminDetailDrawer>
   </div>
 </template>
 
 <script setup name="Operlog">
+import { computed, getCurrentInstance, reactive, ref, toRefs } from 'vue'
+
+import AdminCodeViewer from '@/admin/components/admin_code_viewer.vue'
+import AdminDetailDrawer from '@/admin/components/admin_detail_drawer.vue'
+import AdminFilterBar from '@/admin/components/admin_filter_bar.vue'
+import AdminKvGrid from '@/admin/components/admin_kv_grid.vue'
+import AdminStatusDot from '@/admin/components/admin_status_dot.vue'
+import ColumnSetting from '@/admin/components/ColumnSetting/index.vue'
+import CopyText from '@/admin/components/CopyText/index.vue'
+import TimeColumnProbe from '@/admin/components/time_column_probe.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
-import { hasPermiOr } from '@/admin/libs/permission.js'
-import { listOperlog as list, delOperlog, cleanOperlog } from '@/admin/libs/http_api.js'
-import * as pagePref from '@/admin/libs/page_pref.js'
+import { cleanOperlog, delOperlog, listOperlog as list } from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
-import useAppStore from '@/admin/store/modules/app.js'
-import { useTableMaxHeight } from '@/admin/libs/composables.js'
+import * as pagePref from '@/admin/libs/page_pref.js'
+import { hasPermiOr } from '@/admin/libs/permission.js'
 import { useTablePopper } from '@/admin/libs/table_popper.js'
-import ColumnSetting from '@/admin/components/ColumnSetting/index.vue'
+import useAppStore from '@/admin/store/modules/app.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
 
 const { proxy } = getCurrentInstance()
 const { sys_oper_type, sys_common_status } = proxy.useDict('sys_oper_type', 'sys_common_status')
 const operlogRef = ref(null)
-const tableMaxHeight = useTableMaxHeight(operlogRef)
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
+const timeWidth = ref(230)
 
-// 纯 HTML 按钮的 class + 整格事件委托 [人工决策-2026-08-08 12:54:53]，机制见 libs/table_popper.js
-// btn 尺寸档位从 appStore.size 派生（与 main.js 的 app.use(ElementPlus, computed(...)) 同源），不写死
-// 本表无 tooltip / 行级二次确认（删除与清空的 popconfirm 在工具栏），故不挂 TablePopperHost
-const { btn } = useTablePopper(computed(() => appStore.size))
+// 纯 HTML 按钮与标签的 class + 整格事件委托，尺寸档位从 appStore.size 派生。
+const { btn, tag } = useTablePopper(computed(() => appStore.size))
 
-const actionHandlers = {
-  view: (row) => handleView(row),
-}
-
-const onActionClick = (event, row) => {
-  const actEl = event.target.closest('[data-act]')
-  if (!actEl) return
-  if (actEl.classList.contains('is-disabled')) return
-  actionHandlers[actEl.dataset.act]?.(row, actEl)
-}
-
-// 列设置：密集日志表列多，让用户自己收敛（选择列与操作列不可隐藏，故不进清单）。
-// storage-key 用 <域>:<位置> 风格，与分页器「按位置记忆」同口径
 const COLUMN_DEFS = [
   { key: 'operId', label: '日志编号' },
-  { key: 'title', label: '系统模块' },
-  { key: 'businessType', label: '操作类型' },
-  { key: 'operName', label: '操作人员' },
-  { key: 'operIp', label: '主机' },
+  { key: 'module', label: '操作模块 / 类型' },
+  { key: 'request', label: '请求方式 / 地址' },
+  { key: 'operator', label: '操作人员 / IP / 地点' },
   { key: 'status', label: '操作状态' },
-  { key: 'operTime', label: '操作日期' },
   { key: 'costTime', label: '消耗时间' },
+  { key: 'operTime', label: '操作时间' },
 ]
-const visibleColumns = ref([])
+const visibleColumns = ref(COLUMN_DEFS.map((column) => column.key))
 const showCol = (key) => visibleColumns.value.includes(key)
 
 const operlogList = ref([])
 const open = ref(false)
 const loading = ref(true)
+const exportLoading = ref(false)
 const ids = ref([])
-const single = ref(true)
 const multiple = ref(true)
 const total = ref(0)
-const title = ref('')
 const dateRange = ref([])
 const defaultSort = ref({ prop: 'operTime', order: 'descending' })
 
@@ -271,71 +318,133 @@ const data = reactive({
     operName: undefined,
     businessType: undefined,
     status: undefined,
+    orderByColumn: undefined,
+    isAsc: undefined,
   },
 })
 
 const { queryParams, form } = toRefs(data)
 
-/** 查询登录日志 */
+const isStatusSuccess = (value) => String(value) === '0'
+const typeFormat = (row) => proxy.selectDictLabel(sys_oper_type.value, row.businessType)
+const statusLabel = (value) => {
+  const label = proxy.selectDictLabel(sys_common_status.value, value)
+  if (label && label !== String(value)) return label
+  return isStatusSuccess(value) ? '正常' : '失败'
+}
+const methodTagType = (method) => ({ GET: 'info', POST: 'primary', PUT: 'warning', PATCH: 'warning', DELETE: 'danger' })[String(method || '').toUpperCase()] ?? 'info'
+
+const statusQuickOptions = computed(() => [
+  { label: '全部状态', value: '' },
+  ...(sys_common_status.value || []).map((dict) => ({
+    label: dict.label,
+    value: dict.value,
+    dot: String(dict.value) === '0' ? 'success' : String(dict.value) === '1' ? 'danger' : 'info',
+  })),
+])
+
+const detailItems = computed(() => {
+  const row = form.value
+  if (row.operId === undefined) return []
+  return [
+    { label: '日志编号', value: row.operId, valueClass: 'font-mono tabular-nums' },
+    { label: '操作状态', value: statusLabel(row.status), dot: true, tagType: isStatusSuccess(row.status) ? 'success' : 'danger' },
+    { label: '操作模块', value: row.title },
+    { label: '操作类型', value: typeFormat(row) },
+    { label: '请求方式', value: row.requestMethod, tag: Boolean(row.requestMethod), tagType: methodTagType(row.requestMethod), valueClass: 'font-mono' },
+    { label: '消耗时间', value: `${row.costTime ?? 0} 毫秒`, valueClass: 'font-mono tabular-nums' },
+    { label: '请求地址', value: row.operUrl, valueClass: 'font-mono', span: 2 },
+    { label: '操作方法', value: row.method, valueClass: 'font-mono', span: 2 },
+    { label: '操作人员', value: row.operName },
+    { label: '操作时间', value: row.operTime ? formatDateTime(row.operTime) : '', valueClass: 'font-mono tabular-nums', nowrap: true },
+    { label: '主机 IP', value: row.operIp, valueClass: 'font-mono' },
+    { label: '操作地点', value: row.operLocation },
+  ]
+})
+
 const getList = async () => {
   loading.value = true
   const response = await list(proxy.addDateRange(queryParams.value, dateRange.value))
   loading.value = false
-  if (!response) return
-  operlogList.value = response.data.rows
-  total.value = response.data.total
+  if (!response?.data) return
+  operlogList.value = response.data.rows ?? []
+  total.value = response.data.total ?? 0
 }
-/** 操作日志类型字典翻译 */
-function typeFormat(row, column) {
-  return proxy.selectDictLabel(sys_oper_type.value, row.businessType)
-}
-/** 搜索按钮操作 */
-function handleQuery() {
+
+const handleQuery = () => {
   queryParams.value.pageNum = 1
-  getList()
+  void getList()
 }
-/** 重置按钮操作 */
-function resetQuery() {
+
+const onStatusQuickChange = (value) => {
+  queryParams.value.status = value === '' ? undefined : value
+  handleQuery()
+}
+
+const resetQuery = () => {
   dateRange.value = []
-  proxy.resetForm('queryRef')
+  queryParams.value.title = undefined
+  queryParams.value.operName = undefined
+  queryParams.value.businessType = undefined
+  queryParams.value.status = undefined
   queryParams.value.pageNum = 1
-  proxy.$refs['operlogRef'].sort(defaultSort.value.prop, defaultSort.value.order)
+  operlogRef.value?.sort(defaultSort.value.prop, defaultSort.value.order)
 }
-/** 多选框选中数据 */
-function handleSelectionChange(selection) {
+
+const handleSelectionChange = (selection) => {
   ids.value = selection.map((item) => item.operId)
   multiple.value = !selection.length
 }
-/** 排序触发事件 */
-function handleSortChange({ prop, order }) {
+
+const handleSortChange = ({ prop, order }) => {
   queryParams.value.orderByColumn = order ? prop : undefined
   queryParams.value.isAsc = order || undefined
   queryParams.value.pageNum = 1
   return getList()
 }
-/** 详细按钮操作 */
-function handleView(row) {
+
+const handleView = (row) => {
+  form.value = row
   open.value = true
+}
+
+const onDrawerVisibleChange = (visible) => {
+  open.value = visible
+  if (!visible) form.value = {}
+}
+
+const onDrawerNavigate = (row) => {
   form.value = row
 }
-/** 删除按钮操作 */
+
+const copyDetail = () => modal.copyToClipboard(JSON.stringify(form.value, null, 2), { silent: true })
+
+const actionHandlers = {
+  view: (row) => handleView(row),
+}
+
+const onActionClick = (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl || actEl.classList.contains('is-disabled')) return
+  actionHandlers[actEl.dataset.act]?.(row, actEl)
+}
+
 // 行级传 row、批量不传参(取选中的 ids)；二次确认在模板 popconfirm 上
 const handleDelete = async (row) => {
   const res = await delOperlog(row?.operId ?? ids.value)
   if (!res) return
-  getList()
+  void getList()
   modal.msgSuccess('删除成功')
 }
-/** 清空按钮操作 */
+
 const handleClean = async () => {
   const res = await cleanOperlog()
   if (!res) return
-  getList()
+  void getList()
   modal.msgSuccess('清空成功')
 }
-const exportLoading = ref(false)
-/** 导出按钮操作 */
-function handleExport() {
+
+const handleExport = () => {
   exportLoading.value = true
   proxy
     .download(
@@ -350,5 +459,5 @@ function handleExport() {
     })
 }
 
-getList()
+void getList()
 </script>

@@ -97,7 +97,7 @@
                   :value="dict.dictType"
                 >
                   <span style="float: left">{{ dict.dictName }}</span>
-                  <span style="float: right; color: #8492a6; font-size: 14px">{{ dict.dictType }}</span>
+                  <span style="float: right; color: #8492a6; font-size: var(--admin-font-reference, 14px)">{{ dict.dictType }}</span>
                 </el-option>
               </el-select>
             </template>

@@ -3200,6 +3200,7 @@ dependencies = [
  "futures-util",
  "http-body",
  "http-body-util",
+ "jsonwebtoken",
  "qadmin_core",
  "qadmin_infra",
  "qadmin_middleware",

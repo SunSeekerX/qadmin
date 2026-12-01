@@ -1,12 +1,8 @@
 <template>
   <div class="top-right-btn">
-    <div class="flex items-center gap-1">
-      <el-tooltip class="item" effect="dark" content="刷新" placement="top">
-        <el-button circle icon="Refresh" aria-label="刷新列表" @click="refresh()" />
-      </el-tooltip>
-      <el-tooltip class="item" effect="dark" content="显隐列" placement="top" v-if="columns">
-        <el-button circle icon="Menu" class="!ml-0" aria-label="显示或隐藏列" @click="showColumn()" />
-      </el-tooltip>
+    <div class="flex flex-wrap items-center gap-1">
+      <el-button type="primary" plain icon="Refresh" @click="refresh()">刷新</el-button>
+      <el-button v-if="columns" icon="Menu" class="!ml-0" @click="showColumn()">显隐列</el-button>
     </div>
     <el-dialog :title="title" v-model="open" width="min(680px, 95vw)" append-to-body>
       <el-transfer :titles="['显示', '隐藏']" v-model="value" :data="columns" @change="dataChange"></el-transfer>

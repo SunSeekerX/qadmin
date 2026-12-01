@@ -17,33 +17,40 @@ import (
 
 // MonitorHandler 系统监控 Handler
 type MonitorHandler struct {
-	MonitorSvc  *svc.MonitorService
-	DatabaseSvc *svc.DatabaseService
-	OnlineSvc   *svc.OnlineService
+	MonitorSvc    *svc.MonitorService
+	DatabaseSvc   *svc.DatabaseService
+	OnlineSvc     *svc.OnlineService
+	dashboardFeed *dashboardFeed
 }
 
 func NewMonitorHandler(monSvc *svc.MonitorService, dbSvc *svc.DatabaseService, onlineSvc *svc.OnlineService) *MonitorHandler {
-	return &MonitorHandler{
+	h := &MonitorHandler{
 		MonitorSvc:  monSvc,
 		DatabaseSvc: dbSvc,
 		OnlineSvc:   onlineSvc,
 	}
+	h.dashboardFeed = newDashboardFeed(h.dashboardSnapshot)
+	return h
 }
 
 // ========== Dashboard / Server ==========
 
 // Dashboard GET /monitor/dashboard — 仪表盘聚合数据
 func (h *MonitorHandler) Dashboard(c *gin.Context) {
+	response.Ok(c, h.dashboardSnapshot(c.Request.Context()))
+}
+
+func (h *MonitorHandler) dashboardSnapshot(_ context.Context) map[string]interface{} {
 	data := h.MonitorSvc.GetDashboard()
 	cluster := h.MonitorSvc.GetAllWorkerMetrics()
-	response.Ok(c, map[string]interface{}{
+	return map[string]interface{}{
 		"server":     data.Server,
 		"mysql":      data.Mysql,
 		"redis":      data.Redis,
 		"clickhouse": data.Clickhouse,
 		"process":    data.Process,
 		"cluster":    cluster,
-	})
+	}
 }
 
 // ========== Cache ==========

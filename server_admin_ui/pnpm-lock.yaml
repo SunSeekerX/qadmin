@@ -21,8 +21,8 @@ importers:
         specifier: ^5.0.1
         version: 5.0.1(vue@3.5.38(typescript@6.0.3))
       '@llysc/frontend-observability':
-        specifier: file:../packages/frontend-observability
-        version: file:../packages/frontend-observability
+        specifier: file:../packages/frontend_observability
+        version: file:../packages/frontend_observability
       '@nuxtjs/sitemap':
         specifier: ^8.2.1
         version: 8.2.1(78970cf42077e669f0093f076d6c9548)
@@ -911,8 +911,8 @@ packages:
   '@kwsites/promise-deferred@1.1.1':
     resolution: {integrity: sha512-GaHYm+c0O9MjZRu0ongGBRbinu8gVAMd2UZjji6jVmqKtZluZnptXGWhz1E8j8D2HJ3f/yMxKAUC0b+57wncIw==}
 
-  '@llysc/frontend-observability@file:../packages/frontend-observability':
-    resolution: {directory: ../packages/frontend-observability, type: directory}
+  '@llysc/frontend-observability@file:../packages/frontend_observability':
+    resolution: {directory: ../packages/frontend_observability, type: directory}
     engines: {node: '>=22'}
 
   '@mapbox/node-pre-gyp@2.0.3':
@@ -7875,7 +7875,7 @@ snapshots:
 
   '@kwsites/promise-deferred@1.1.1': {}
 
-  '@llysc/frontend-observability@file:../packages/frontend-observability':
+  '@llysc/frontend-observability@file:../packages/frontend_observability':
     dependencies:
       web-vitals: 5.3.0
 

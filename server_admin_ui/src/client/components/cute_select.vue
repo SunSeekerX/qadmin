@@ -1,6 +1,7 @@
 <template>
-  <div class="cute-select" :class="[sizeClass, { disabled }]" ref="containerRef">
+  <div class="cute-select" :class="[sizeClass, { disabled, 'is-filter-active': isFilterActive }]" ref="containerRef">
     <button type="button" class="cute-select-trigger" :disabled="disabled" :aria-label="label" @click="toggle">
+      <span v-if="isFilterActive && filterPrefix" class="cute-select-prefix">{{ filterPrefix }}:</span>
       <!-- 选中项可选 icon/color 标记(如协议下拉):有 icon 出图标, 否则有 color 出色点; 面板 Teleport 到 body 用行内色值不依赖主题类 -->
       <span v-if="selectedOption?.chipBg" class="cute-select-chip" :style="{ background: selectedOption.chipBg }">
         <Icon
@@ -106,6 +107,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 
+import { isFilterFieldActive } from '@/shared/libs/filter_state.js'
 import { useDisplaySettings } from '@/client/theme/display.js'
 
 const props = defineProps({
@@ -124,10 +126,25 @@ const props = defineProps({
   emptyText: { type: String, default: '' },
   // multiple: 多选模式, modelValue 为数组; 点选 toggle 加入/移除且不收起面板, 触发器显示已选 label 逗号拼接
   multiple: { type: Boolean, default: false },
+  // 筛选高亮 opt-in: 传入 filterActive 或 filterDefault 时生效态自动高亮, 不影响编辑表单下拉
+  filterActive: { type: Boolean, default: undefined },
+  filterDefault: { default: undefined },
+  filterPrefix: { type: String, default: '' },
+  emptyEqualsDefault: { type: Boolean, default: false },
 })
 
 const { t } = useI18n()
 const { displayRevision } = useDisplaySettings()
+
+const isFilterActive = computed(() => {
+  if (props.filterActive !== undefined) return props.filterActive
+  if (props.filterDefault !== undefined) {
+    return isFilterFieldActive(props.modelValue, props.filterDefault, {
+      emptyEqualsDefault: props.emptyEqualsDefault,
+    })
+  }
+  return false
+})
 
 // search: searchable 下用户键入时按防抖 emit 搜索词(含清空时的空串), 供调用方做服务端筛选.
 // DEC_20260726_161233 本地过滤只能过滤"已经拉下来的那批": 精简下拉类接口后端都有条数硬上限

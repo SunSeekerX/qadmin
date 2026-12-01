@@ -35,7 +35,6 @@ export const SysKeys = {
   baseFontSize: { name: 'sys:base_font_size', version: 1 },
   displayPreferences: { name: 'sys:display_preferences', version: 1 },
   // string: dashboard worker tab(dashboard.vue)
-  dashboardWorkerTab: { name: 'sys:dashboard_worker_tab' },
   // string|number: 多租户当前 tenantId
   tenantId: { name: 'sys:tenant_id' },
   // string: admin 后台当前选择的后端(BACKEND_OPTIONS 的 id), backend_config.js 多后端切换

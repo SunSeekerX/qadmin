@@ -141,7 +141,7 @@ $tbl-ctrl-check-h: 8px;
 .tbl-expand-id-label {
   display: block;
   font-family: var(--t-font-family);
-  font-size: 11px;
+  font-size: calc(var(--admin-font-reference, 14px) - 3px);
   line-height: 1.2;
   color: var(--admin-text-muted, var(--t-text-muted));
   cursor: pointer;

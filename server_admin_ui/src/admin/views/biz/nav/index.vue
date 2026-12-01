@@ -1,7 +1,7 @@
 <template>
   <div class="app-container">
     <div class="table-toolbar">
-    <el-form :model="queryParams" ref="queryRef" :inline="true">
+    <el-form v-filter-scope="{ manual: 'auto' }" :model="queryParams" ref="queryRef" :inline="true">
       <el-form-item label="字典名称" prop="dictName">
         <el-input
           v-model="queryParams.dictName"
@@ -80,11 +80,11 @@
       storage-key="biz:nav"
       @pagination="getList"
     />
-    <VirtualTable ref="tableRef" v-loading="loading" :data="dataList" :height="tableMaxHeight" @selection-change="handleSelectionChange">
+    <VirtualTable row-key="id" ref="tableRef" v-loading="loading" :data="dataList" :height="tableMaxHeight" @selection-change="handleSelectionChange">
       <VirtualTableColumn type="selection" width="55" align="center" />
       <VirtualTableColumn width="100" label="id" align="center" prop="id" :show-overflow-tooltip="true" />
       <VirtualTableColumn width="160" label="分类名称" align="center" prop="name" :show-overflow-tooltip="true" />
-      <VirtualTableColumn prop="sort" label="排序" width="200" show-overflow-tooltip></VirtualTableColumn>
+      <VirtualTableColumn prop="sort" label="排序" width="120"><template #default="{ row }"><InlineNumber :row="row" field="sort" :min="0" :disabled="!(hasPermiOr(['biz:nav:edit']))" :save="value => saveSort(row, value)" /></template></VirtualTableColumn>
       <VirtualTableColumn width="200" label="备注" align="center" prop="remark" :show-overflow-tooltip="true" />
       <VirtualTableColumn label="创建时间" align="center" prop="createTime" width="210" show-overflow-tooltip>
         <template #default="scope">
@@ -138,6 +138,7 @@
 <script setup name="Dict">
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import InlineNumber from '@/admin/components/inline_number.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import useDictStore from '@/admin/store/modules/dict.js'
@@ -150,6 +151,12 @@ import { useTablePopper } from '@/admin/libs/table_popper.js'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
 import * as api from './http_api.js'
+
+const saveSort = async (row, sort) => {
+  const detail = await api.getNavCategory(row.id)
+  if (detail?.code !== 200) return detail
+  return api.updateNavCategory(row.id, { ...detail.data, sort })
+}
 
 const { proxy } = getCurrentInstance()
 const { sys_normal_disable } = proxy.useDict('sys_normal_disable')

@@ -19,7 +19,7 @@ const route = useRoute()
   bottom: 10px;
   padding: 2px 8px;
   color: var(--t-text-muted, #909399);
-  font-size: 14px;
+  font-size: var(--admin-font-reference, 14px);
   opacity: 0.55;
   user-select: none;
   pointer-events: none;

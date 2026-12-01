@@ -2,16 +2,7 @@
   <div class="app-container space-y-2">
     <!-- 首页仪表盘=运维监控数据，需 monitor:dashboard:query；无权限只显示欢迎态，不拉取不暴露 -->
     <template v-if="hasDashboardPerm">
-      <!-- Worker 切换 -->
-      <div class="flex flex-wrap items-center gap-2">
-        <el-radio-group v-model="activeWorkerTab" class="flex-wrap">
-          <el-radio-button value="cluster">集群 ({{ onlineWorkers.length }})</el-radio-button>
-          <el-radio-button v-for="w in onlineWorkers" :key="w.id" :value="w.id">
-            {{ workerTabLabel(w) }}
-          </el-radio-button>
-        </el-radio-group>
-        <span class="ml-auto text-sm text-t-muted">每 5 秒自动刷新</span>
-      </div>
+
 
       <!-- 主机: 资源指标 + 磁盘 -->
       <section :class="panelClass">
@@ -35,6 +26,7 @@
             系统
             <span class="ml-1 text-t">{{ server.sys?.osName ?? '-' }} / {{ server.sys?.osArch ?? '-' }}</span>
           </span>
+          <span class="ml-auto flex items-center gap-1.5 text-sm" :class="streamingBackend && streamState === 'live' ? 'text-green-600' : streamState === 'partial' ? 'text-orange-500' : streamState === 'error' ? 'text-red-500' : 'text-t-muted'"><span class="h-2 w-2 rounded-full bg-current" />{{ streamingBackend ? streamLabel : '定时更新' }}</span>
         </header>
         <div class="space-y-2 p-2">
           <div class="grid grid-cols-[repeat(auto-fit,minmax(min(180px,100%),1fr))] gap-2">
@@ -225,67 +217,27 @@
               <span class="i-lucide-activity" />
               运行状态
             </span>
-            <span v-if="activeWorkerTab === 'cluster'" class="text-sm text-t-muted">
-              {{ onlineWorkers.length }} 个实例, 点击行查看单实例
-            </span>
-            <span v-else class="font-mono text-sm text-t-muted">{{ currentWorkerLabel }}</span>
+            <span v-if="server.node?.version" class="text-sm text-t-muted">运行时 <span class="font-mono text-t">{{ server.node.version }}</span></span>
           </header>
 
-          <!-- 集群: 每实例一行 -->
-          <div v-if="activeWorkerTab === 'cluster'" class="p-2">
-            <VirtualNativeTable :data="onlineWorkers" row-key="id" :widths="[160, 130, 90, 110, 110, 100, 100]" :max-height="240" label="运行实例" class="whitespace-nowrap text-sm">
-              <template #header><tr class="text-left text-t-muted">
-                  <th class="px-1 py-1 font-normal">实例</th>
-                  <th class="px-1 py-1 text-right font-normal">运行时长</th>
-                  <th class="px-1 py-1 text-right font-normal">CPU</th>
-                  <th class="px-1 py-1 text-right font-normal">RSS</th>
-                  <th class="px-1 py-1 text-right font-normal">Heap</th>
-                  <th class="px-1 py-1 text-right font-normal">EL P99</th>
-                  <th class="px-1 py-1 text-right font-normal">GC Max</th>
-                </tr></template>
-              <template #default="{ row: w }"><tr
-                  :key="w.id"
-                  tabindex="0"
-                  class="cursor-pointer hover:bg-t-hover"
-                  @click="selectWorker(w.id)"
-                  @keydown.enter="selectWorker(w.id)"
-                >
-                  <td class="px-1 py-1">
-                    <span class="mr-1.5 inline-block h-2 w-2 rounded-full bg-green-500" />
-                    <span class="font-mono">{{ workerTabLabel(w) }}</span>
-                  </td>
-                  <td class="px-1 py-1 text-right text-t-secondary">
-                    {{ getWorkerMetric(w, (m) => formatUptime(m.uptime)) }}
-                  </td>
-                  <td class="px-1 py-1 text-right font-mono">{{ getWorkerMetric(w, (m) => m.cpu.percent + '%') }}</td>
-                  <td class="px-1 py-1 text-right font-mono">
-                    {{ getWorkerMetric(w, (m) => formatBytes(m.memory?.rss)) }}
-                  </td>
-                  <td class="px-1 py-1 text-right font-mono">
-                    {{ w.lang === 'nestjs' ? getWorkerMetric(w, (m) => formatBytes(m.memory?.heapUsed)) : '-' }}
-                  </td>
-                  <td
-                    class="px-1 py-1 text-right font-mono"
-                    :class="getWorkerMetricVal(w, (m) => m.eventLoop?.p99) > 50 ? 'text-red-500' : ''"
-                  >
-                    {{ w.lang === 'nestjs' ? getWorkerMetric(w, (m) => (m.eventLoop?.p99 ?? 0) + 'ms') : '-' }}
-                  </td>
-                  <td class="px-1 py-1 text-right font-mono">
-                    {{ w.lang === 'nestjs' ? getWorkerMetric(w, (m) => (m.gc?.maxPauseMs ?? 0) + 'ms') : '-' }}
-                  </td>
-                </tr></template>
-            </VirtualNativeTable>
-          </div>
-
-          <!-- 单实例: 详细指标 -->
-          <div v-else :class="tileGridClass">
-            <div v-for="item in filteredRuntimeItems" :key="item.label" :class="tileClass">
-              <div :class="tileLabelClass">{{ item.label }}</div>
-              <div :class="[tileValueClass, item.valueClass]">
-                {{ item.value }}
-                <span v-if="item.unit" class="text-sm font-normal text-t-muted">{{ item.unit }}</span>
+          <div class="grid grid-cols-[repeat(auto-fit,minmax(min(260px,100%),1fr))] gap-2 p-2">
+            <article v-for="worker in runtimeCards" :key="worker.id" class="runtime-instance min-w-0 rounded-md bg-t-surface-alt p-2">
+              <div class="mb-2 flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                <span class="inline-block h-2 w-2 rounded-full" :class="worker.hasMetrics ? 'bg-t-success' : 'bg-t-warning'" />
+                <span class="font-mono">{{ workerTabLabel(worker) }}</span>
+                <span v-if="!worker.hasMetrics" class="text-sm font-normal text-t-muted">暂无指标</span>
               </div>
-            </div>
+              <div v-if="worker.hasMetrics" class="grid grid-cols-[repeat(auto-fit,minmax(min(104px,100%),1fr))] gap-x-2 gap-y-1.5">
+                <div v-for="item in worker.items" :key="item.label" class="min-w-0">
+                  <div :class="tileLabelClass">{{ item.label }}</div>
+                  <div :class="[tileValueClass, item.valueClass]">
+                    {{ item.value }}
+                    <span v-if="item.unit" class="text-sm font-normal text-t-muted">{{ item.unit }}</span>
+                  </div>
+                </div>
+              </div>
+            </article>
+            <div v-if="!runtimeCards.length" class="text-sm text-t-muted">暂无实例运行指标</div>
           </div>
         </section>
 
@@ -418,17 +370,20 @@
         </section>
       </div>
     </template>
-    <el-empty v-else :image-size="120" description="欢迎使用，当前账号无监控查看权限" />
+    <div v-else class="py-12 text-center text-sm text-t-muted select-none">欢迎使用，当前账号无监控查看权限</div>
   </div>
 </template>
 
 <script setup name="Dashboard">
 import { ref, watch, onMounted, computed, onUnmounted, onActivated, onDeactivated } from 'vue'
 
-import VirtualNativeTable from '@/shared/components/virtual_native_table.vue'
+
 import { getDashboardApi } from '@/admin/libs/http_api.js'
-import { storage, SysKeys } from '@/shared/libs/storage/index.js'
-import { createRealtimeUpdater } from '@/shared/libs/realtime_flash.js'
+import { useDashboardStream } from '@/admin/libs/use_dashboard_stream.js'
+import useDashboardUserStore from '@/admin/store/modules/user.js'
+import { backendId, getBaseApi } from '@/shared/libs/backend_config.js'
+
+
 import { hasPermiOr } from '@/admin/libs/permission.js'
 
 // 首页仪表盘暴露运维监控数据（server/mysql/redis/host/进程），需 monitor:dashboard:query；无权限则不拉取、显示欢迎态
@@ -452,7 +407,6 @@ const tileValueClass = 'break-words font-mono text-base font-semibold leading-sn
 
 // ========== Worker 切换 ==========
 
-const activeWorkerTab = ref(storage.get(SysKeys.dashboardWorkerTab, 'cluster'))
 const clusterData = ref({ workers: [], metrics: {}, slots: {} })
 
 const onlineWorkers = computed(() => (clusterData.value.workers ?? []).filter((w) => w.hasMetrics))
@@ -462,52 +416,12 @@ const workerTabLabel = (w) => {
   return `${w.lang}${pidStr}`
 }
 
-const selectWorker = (id) => {
-  activeWorkerTab.value = id
-}
-
-const currentWorkerLabel = computed(() => {
-  const w = onlineWorkers.value.find((w) => w.id === activeWorkerTab.value)
-  return w ? workerTabLabel(w) : ''
-})
-
-const selectedWorkerLang = computed(() => {
-  if (activeWorkerTab.value === 'cluster') return 'cluster'
-  const w = onlineWorkers.value.find((w) => w.id === activeWorkerTab.value)
-  return w?.lang ?? 'unknown'
-})
-
 const nestjsWorkerCount = computed(() => onlineWorkers.value.filter((w) => w.lang === 'nestjs').length)
 
-const showNodeCard = computed(() => {
-  if (activeWorkerTab.value === 'cluster') return nestjsWorkerCount.value > 0
-  return selectedWorkerLang.value === 'nestjs'
-})
+const showNodeCard = computed(() => nestjsWorkerCount.value > 0)
 
 // Heap/EL 指标块的统计范围说明
-const nodeScopeLabel = computed(() =>
-  activeWorkerTab.value === 'cluster' ? `NestJS ${nestjsWorkerCount.value} workers` : currentWorkerLabel.value,
-)
-
-const getWorkerMetric = (w, fn, fallback = '-') => {
-  const m = clusterData.value.metrics?.[w.id]
-  if (!m) return fallback
-  try {
-    return fn(m)
-  } catch {
-    return fallback
-  }
-}
-
-const getWorkerMetricVal = (w, fn, fallback = 0) => {
-  const m = clusterData.value.metrics?.[w.id]
-  if (!m) return fallback
-  try {
-    return fn(m) ?? fallback
-  } catch {
-    return fallback
-  }
-}
+const nodeScopeLabel = computed(() => `NestJS ${nestjsWorkerCount.value} workers`)
 
 // 聚合多 worker 指标
 const aggregateMetrics = (workers, allMetrics) => {
@@ -569,11 +483,6 @@ const pm = computed(() => {
   const workers = onlineWorkers.value
 
   if (workers.length === 0) return rawPm.value
-
-  if (activeWorkerTab.value !== 'cluster') {
-    const m = cd.metrics?.[activeWorkerTab.value]
-    if (m) return m
-  }
 
   const nestjsOnly = workers.filter((w) => w.lang === 'nestjs')
   return aggregateMetrics(nestjsOnly.length > 0 ? nestjsOnly : workers, cd.metrics ?? {})
@@ -654,13 +563,17 @@ const hitRate = computed(() => {
 })
 
 // 单实例运行状态
-const runtimeItems = computed(() => {
-  const p = pm.value
-  return [
+const runtimeItems = (worker, p) => {
+  const common = [
     { label: '进程CPU', value: p.cpu?.percent ?? '-', unit: '%', valueClass: 'text-blue-500' },
     { label: 'RSS', value: formatBytes(p.memory?.rss), valueClass: 'text-t' },
-    { label: 'Node', value: server.value.node?.version ?? '-', valueClass: 'text-green-500' },
-    { label: '运行时长', value: formatUptime(p.uptime), valueClass: 'text-blue-500' },
+    { label: '运行时长', value: formatUptime(p.uptime), valueClass: 'text-cyan-500' },
+  ]
+  if (worker.lang !== 'nestjs') return common
+  return [
+    ...common,
+    { label: 'Heap', value: formatBytes(p.memory?.heapUsed), valueClass: 'text-t' },
+    { label: 'EL P99', value: p.eventLoop?.p99 ?? 0, unit: 'ms', valueClass: p.eventLoop?.p99 > 50 ? 'text-red-500' : 'text-cyan-500' },
     { label: 'GC Major', value: p.gc?.majorCount ?? 0, valueClass: 'text-t' },
     { label: 'GC Minor', value: p.gc?.minorCount ?? 0, valueClass: 'text-t' },
     {
@@ -678,13 +591,11 @@ const runtimeItems = computed(() => {
     },
     { label: 'Handles', value: p.handles ?? '-', valueClass: 'text-t' },
   ]
-})
-
-const nodeOnlyLabels = new Set(['Node', 'GC Major', 'GC Minor', 'GC最大暂停', 'GC总暂停', 'EL Max', 'Handles'])
-const filteredRuntimeItems = computed(() => {
-  if (selectedWorkerLang.value === 'nestjs') return runtimeItems.value
-  return runtimeItems.value.filter((item) => !nodeOnlyLabels.has(item.label))
-})
+}
+const runtimeCards = computed(() => (clusterData.value.workers ?? []).map(worker => ({
+  ...worker,
+  items: worker.hasMetrics ? runtimeItems(worker, clusterData.value.metrics[worker.id]) : [],
+})))
 
 // MySQL 指标(版本/运行时间在面板头)
 const mysqlItems = computed(() => {
@@ -818,57 +729,47 @@ const getHitRateClass = (rate) => {
 
 // ========== 数据加载 ==========
 
-const updateDashboard = createRealtimeUpdater()
-const loadData = async () => {
-  const res = await getDashboardApi()
-  if (!res) return
-  updateDashboard(() => {
-    server.value = res.data.server ?? {}
-    mysql.value = res.data.mysql ?? {}
-    redis.value = res.data.redis ?? {}
-    clickhouse.value = res.data.clickhouse ?? {}
-    rawPm.value = res.data.process ?? {}
-    if (res.data.cluster) clusterData.value = res.data.cluster
-  })
-
-  // 选中的 worker 已下线 → 回退集群
-  if (activeWorkerTab.value !== 'cluster') {
-    const stillOnline = onlineWorkers.value.some((w) => w.id === activeWorkerTab.value)
-    if (!stillOnline) activeWorkerTab.value = 'cluster'
+const dashboardUser = useDashboardUserStore()
+const streamingBackend = computed(() => ['go', 'nest', 'rust'].includes(backendId.value))
+const applyDashboard = (data, event) => {
+  if (event === 'snapshot') {
+    server.value = {}; mysql.value = {}; redis.value = {}; clickhouse.value = {}; rawPm.value = {}
+    clusterData.value = { workers: [], metrics: {}, slots: {} }
   }
+  if ('server' in data) server.value = data.server
+  if ('mysql' in data) mysql.value = data.mysql
+  if ('redis' in data) redis.value = data.redis
+  if ('clickhouse' in data) clickhouse.value = data.clickhouse
+  if ('process' in data) rawPm.value = data.process
+  if ('cluster' in data) clusterData.value = data.cluster
 }
-
-// ========== 生命周期 ==========
-
-watch(activeWorkerTab, () => storage.set(SysKeys.dashboardWorkerTab, activeWorkerTab.value))
-
-let refreshTimer = null
-// [人工决策-2026-08-06 22:30:09] 3s → 5s：本接口单次聚合 10 个子系统（server/mysql/redis/clickhouse/process/cluster），
-// 多后端共库时每端各刷一份，负载按后端数放大。5s 对运维看板的观感差异可忽略，省掉 40% 轮询量。
-const REFRESH_INTERVAL_MS = 5000
-const startRefresh = () => {
-  if (!refreshTimer) refreshTimer = setInterval(() => loadData().catch((e) => console.error(e)), REFRESH_INTERVAL_MS)
-}
-const stopRefresh = () => {
-  if (refreshTimer) {
-    clearInterval(refreshTimer)
-    refreshTimer = null
-  }
-}
-
-onMounted(() => {
-  // 无 monitor:dashboard:query 权限：不拉取也不轮询运维数据（后端同样已挂守卫，前端这里避免无谓 403 + 显示欢迎态）
-  if (hasDashboardPerm) {
-    loadData()
-    startRefresh()
-  }
+const { state: streamState, label: streamLabel } = useDashboardStream(applyDashboard, {
+  token: () => dashboardUser.token, source: getBaseApi, enabled: () => hasDashboardPerm && streamingBackend.value,
 })
 
-onUnmounted(() => stopRefresh())
-
-// 无 monitor:dashboard:query 权限：keep-alive 重新激活也不轮询（与 onMounted 同门控，避免切回首页后持续 403）
-onActivated(() => {
-  if (hasDashboardPerm) startRefresh()
-})
-onDeactivated(() => stopRefresh())
+// 参考后端沿用既有 5 秒读取契约;主线 Go/Nest/Rust 只使用 SSE。
+let referenceTimer, referenceActive = true, referenceController
+const loadReference = async () => {
+  if (referenceController) return
+  const current = new AbortController()
+  referenceController = current
+  try {
+    const res = await getDashboardApi({ signal: current.signal })
+    if (res && !current.signal.aborted) applyDashboard(res.data, 'snapshot')
+  } finally {
+    if (referenceController === current) referenceController = undefined
+  }
+}
+const stopReference = () => { clearInterval(referenceTimer); referenceTimer = undefined; referenceController?.abort(); referenceController = undefined }
+const startReference = () => {
+  if (!hasDashboardPerm || streamingBackend.value || !referenceActive || document.hidden || !dashboardUser.token || referenceTimer) return
+  void loadReference()
+  referenceTimer = setInterval(() => void loadReference(), 5000)
+}
+const referenceVisibility = () => { if (document.hidden) stopReference(); else startReference() }
+watch([backendId, getBaseApi, () => dashboardUser.token], () => { stopReference(); startReference() })
+onMounted(() => { document.addEventListener('visibilitychange', referenceVisibility); startReference() })
+onActivated(() => { referenceActive = true; startReference() })
+onDeactivated(() => { referenceActive = false; stopReference() })
+onUnmounted(() => { referenceActive = false; stopReference(); document.removeEventListener('visibilitychange', referenceVisibility) })
 </script>

@@ -5,6 +5,7 @@ namespace app\modules\login;
 use support\Db;
 use support\Redis;
 use app\common\RedisKeys;
+use app\common\SessionCache;
 use app\common\ApiException;
 use app\common\Jwt;
 use app\common\Crypto;
@@ -73,28 +74,22 @@ class LoginService
         return $user;
     }
 
-    private static function issueToken(object $user, string $ip, string $ua): string
+    public static function issueToken(object $user, string $ip, string $ua): string
     {
         $userId = (int) $user->user_id;
         $sid = substr(bin2hex(random_bytes(8)), 0, 12);
         // [人工决策-2026-06-29 14:45:33] 多租户全端移植：登录按用户真实 tenant_id 签发（原写死 0），与 NestJS 一致；否则非系统租户用户跨端 token 互验被拒
         $tenantId = (int) ($user->tenant_id ?? 0);
         $version = (int) Redis::eval(self::VERSION_LUA, 1, RedisKeys::adminVersion($userId), '1');
-        $jwt = Jwt::generate($userId, $version, $sid, $tenantId);
-        $ttl = RedisKeys::TTL_ADMIN_TOKEN;
-
-        $userInfo = UserService::findById($userId);
-        $multi = !empty($userInfo->allow_multi_session) || Env::isDemo();
-        if ($multi) {
-            Redis::del(RedisKeys::adminOnline($userId));
-            Redis::del(RedisKeys::adminToken($userId));
-            Redis::sadd(RedisKeys::adminTokens($userId), $jwt);
-            Redis::expire(RedisKeys::adminTokens($userId), $ttl);
-        } else {
-            self::clearUserOnlineSessions($userId);
-            Redis::setex(RedisKeys::adminToken($userId), $ttl, $jwt);
-        }
         self::getInfo($userId);
+        if (!empty($user->allow_multi_session) || Env::isDemo()) {
+            $key = RedisKeys::adminSessionToken($userId, $sid);
+        } else {
+            SessionCache::clearUserSessions($userId);
+            $key = RedisKeys::adminToken($userId);
+        }
+        $jwt = Jwt::generate($userId, $version, $sid, $tenantId);
+        Redis::setex($key, Env::sessionIdleSeconds(), $jwt);
         self::addLogininfor($ip, $ua, '登录成功', $userId, $user->user_name, $user->dept_id ?? null, $sid, $jwt, '0');
         return $jwt;
     }
@@ -116,14 +111,19 @@ class LoginService
         } else {
             $permissions = MenuService::getAllPermissionsByRoles(array_map(fn ($r) => $r['roleId'], $user['roles']));
         }
-        $ttl = RedisKeys::TTL_ADMIN_TOKEN;
-        Redis::setex(RedisKeys::adminName($userId), $ttl, (string) $user['userName']);
-        Redis::setex(RedisKeys::adminNickName($userId), $ttl, (string) $user['nickName']);
-        Redis::setex(RedisKeys::adminDeptId($userId), $ttl, (string) $deptId);
-        Redis::setex(RedisKeys::adminDeptName($userId), $ttl, (string) $deptName);
-        Redis::setex(RedisKeys::adminPermissions($userId), $ttl, json_encode($permissions, JSON_UNESCAPED_UNICODE));
-        Redis::setex(RedisKeys::adminRoleKeys($userId), $ttl, json_encode($roleKeys, JSON_UNESCAPED_UNICODE));
-        Redis::setex(RedisKeys::adminRoles($userId), $ttl, json_encode($user['roles'], JSON_UNESCAPED_UNICODE));
+        $keys = RedisKeys::adminProfile($userId);
+        $script = <<<'LUA'
+local ttl = tonumber(ARGV[1])
+for i = 1, #KEYS do
+  redis.call('SET', KEYS[i], ARGV[i+1], 'EX', math.max(ttl, redis.call('TTL', KEYS[i])))
+end
+return 1
+LUA;
+        Redis::eval($script, count($keys), ...[
+            ...$keys, Env::sessionIdleSeconds(), (string) $user['userName'], (string) $user['nickName'],
+            (string) $deptId, (string) $deptName, json_encode($permissions, JSON_UNESCAPED_UNICODE),
+            json_encode($roleKeys, JSON_UNESCAPED_UNICODE), json_encode($user['roles'], JSON_UNESCAPED_UNICODE),
+        ]);
         return ['permissions' => $permissions, 'roles' => $roleKeys, 'user' => $user];
     }
 
@@ -149,35 +149,7 @@ class LoginService
         if (!$payload) {
             return;
         }
-        $userId = (int) $payload['userId'];
-        $sid = $payload['sid'] ?? null;
-        $removed = Redis::srem(RedisKeys::adminTokens($userId), $token);
-        if (!$removed) {
-            if (Redis::get(RedisKeys::adminToken($userId)) === $token) {
-                Redis::del(RedisKeys::adminToken($userId));
-            }
-        }
-        if ($sid) {
-            Redis::del(RedisKeys::adminOnlineSession($userId, $sid));
-        }
-        Redis::del(RedisKeys::adminOnline($userId));
-    }
-
-    private static function clearUserOnlineSessions(int $userId): void
-    {
-        Redis::del(RedisKeys::adminOnline($userId));
-        self::scanDel(RedisKeys::adminOnlinePattern($userId));
-    }
-
-    private static function scanDel(string $pattern): void
-    {
-        $cursor = '0';
-        do {
-            [$cursor, $keys] = Redis::scan($cursor, ['MATCH' => $pattern, 'COUNT' => 50]);
-            if ($keys) {
-                Redis::del(...$keys);
-            }
-        } while ((string) $cursor !== '0');
+        SessionCache::revoke($payload['userId'], $payload['sid'] ?? '', $token);
     }
 
     // 写登录日志 + 在线会话（成功才写在线）
@@ -206,7 +178,7 @@ class LoginService
             'status' => $status, 'msg' => $msg, 'loginTime' => $loginTimeStr, 'tokenId' => $onlineKey, 'deptName' => $deptName,
             'sessionId' => $sid, 'jwtToken' => $jwt,
         ];
-        Redis::setex($onlineKey, RedisKeys::TTL_ADMIN_ONLINE, json_encode($online, JSON_UNESCAPED_UNICODE));
+        Redis::setex($onlineKey, Env::sessionIdleSeconds(), json_encode($online, JSON_UNESCAPED_UNICODE));
     }
 
     private static function parseUa(string $ua): array

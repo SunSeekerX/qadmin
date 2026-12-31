@@ -6,7 +6,7 @@
 #   目标机小配置上要好几分钟；对齐 server_rust/Dockerfile 的既有做法）
 # 构建需 BuildKit：DOCKER_BUILDKIT=1 docker build ...（Jenkins/新版 docker 默认开）
 # ============================================================
-FROM golang:1.26-alpine AS builder
+FROM golang:1.27.5-alpine AS builder
 
 WORKDIR /app
 

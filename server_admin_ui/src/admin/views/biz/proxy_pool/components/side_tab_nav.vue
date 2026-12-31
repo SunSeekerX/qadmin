@@ -21,8 +21,8 @@
       </div>
       <!-- 分组折叠开关: 默认锁定, 点开才允许折叠分组; 轻量文本按钮, 不与左侧定位 chip 争视觉重量 -->
       <!-- bg-transparent border-none: 原生 button 的 UA 底色/边框会盖过主题色, 必须显式清掉 -->
-      <button class="shrink-0 flex items-center gap-0.5 px-1 py-0.5 text-xs rounded cursor-pointer select-none bg-transparent border-none text-[var(--t-color-primary)] transition-opacity"
-              :class="configMode ? 'font-medium' : 'opacity-65 hover:opacity-100'"
+      <button class="shrink-0 flex items-center gap-0.5 px-1 py-0.5 text-xs font-medium rounded cursor-pointer select-none bg-transparent border-none text-[var(--t-color-primary)] transition-opacity"
+              :class="configMode ? '' : 'opacity-65 hover:opacity-100'"
               :title="configMode ? '退出配置: 分组头恢复锁定' : '配置: 允许点击分组头折叠/展开'" @click="configMode = !configMode">
         <Icon icon="lucide:settings-2" class="w-3 h-3 shrink-0 transition-transform duration-300" :class="configMode ? 'rotate-90' : ''" />
         <span>配置</span>
@@ -50,7 +50,10 @@
                  ? 'nav-item-active text-[var(--t-color-primary)] font-medium bg-t-surface shadow-sm ring-1 ring-[var(--t-border)]'
                  : 'text-t-secondary hover:text-t hover:bg-t-surface/60'"
                @click="onSwitch(item.name)" @keydown.enter="onSwitch(item.name)" @keydown.space.prevent="onSwitch(item.name)">
-            <span class="flex min-w-0 items-center gap-2"><MenuIcon v-if="item.icon" :icon-class="item.icon" class="w-4 h-4 shrink-0" /><span class="truncate" :title="item.label">{{ item.label }}</span></span>
+            <span class="flex items-start gap-2 min-w-0">
+              <MenuIcon v-if="item.icon" :icon-class="item.icon" class="w-4 h-4 shrink-0 mt-0.5" />
+              <span class="min-w-0 flex-1 whitespace-normal break-words leading-snug" :title="item.label">{{ item.label }}</span>
+            </span>
           </div>
         </div>
       </div>

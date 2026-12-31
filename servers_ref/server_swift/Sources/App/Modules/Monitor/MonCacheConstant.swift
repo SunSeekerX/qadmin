@@ -17,6 +17,7 @@ enum MonCacheConstant {
         .init(cacheName: RedisKeys.captchaPrefix, remark: "验证码"),
         .init(cacheName: RedisKeys.adminTokenPrefix, remark: "用户Token"),
         .init(cacheName: RedisKeys.adminTokensPrefix, remark: "用户多会话Token"),
+        .init(cacheName: RedisKeys.adminSessionTokenPrefix, remark: "用户独立会话Token"),
         .init(cacheName: RedisKeys.adminVersionPrefix, remark: "Token版本号"),
         .init(cacheName: RedisKeys.adminNamePrefix, remark: "用户名缓存"),
         .init(cacheName: RedisKeys.adminNickNamePrefix, remark: "昵称缓存"),

@@ -5,6 +5,10 @@ pipeline {
         disableConcurrentBuilds()
         timestamps()
         timeout(time: 90, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '10'))
+    }
+    environment {
+        TZ = 'Asia/Shanghai'
     }
     stages {
         stage('确定本次构建') {

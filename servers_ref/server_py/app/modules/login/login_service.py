@@ -8,8 +8,8 @@ from app.common.captcha import create_math_captcha
 from app.common.error_code import biz_error
 from app.core import tenant_context
 from app.core.config import settings
-from app.core.redis_keys import AdminKeys, CaptchaKeys, SysRedisKeyTTL
-from app.core.security import generate_token, parse_token
+from app.core.redis_keys import AdminKeys, CaptchaKeys, SysRedisKeyTTL, clear_user_sessions, revoke_admin_session
+from app.core.security import generate_token, parse_token_ignore_expiry
 from app.infra.redis import redis
 from app.libs import utc_now
 from app.log import get_logger
@@ -38,25 +38,26 @@ async def issue_token(db, user, req_info: dict) -> dict:
     tenant_id = tenant_context.get_required_tenant_id()
 
     current_version = int(await redis.eval(_VERSION_LUA, 1, AdminKeys.version(user.user_id), "1"))
-    jwt_sign = generate_token(user.user_id, current_version, session_id, tenant_id)
-    ttl = SysRedisKeyTTL.ADMIN_TOKEN
-
-    user_info = await user_service.find_by_id(db, user.user_id)
-    multi = bool(user_info and user_info.allow_multi_session) or settings.is_demo_env
-    if multi:
-        await redis.delete(AdminKeys.online(user.user_id))
-        await redis.delete(AdminKeys.token(user.user_id))
-        tokens_key = AdminKeys.tokens(user.user_id)
-        await redis.sadd(tokens_key, jwt_sign)
-        await redis.expire(tokens_key, ttl)
-    else:
-        await clear_user_online_sessions(user.user_id)
-        await redis.set(AdminKeys.token(user.user_id), jwt_sign, ex=ttl)
-
-    # token 存好后再加载权限缓存
+    multi = bool(user.allow_multi_session) or settings.is_demo_env
     await get_info(db, user.user_id)
+    if multi:
+        key = AdminKeys.session_token(user.user_id, session_id)
+    else:
+        await clear_user_sessions(user.user_id)
+        key = AdminKeys.token(user.user_id)
+    jwt_sign = generate_token(user.user_id, current_version, session_id, tenant_id)
+    await redis.set(key, jwt_sign, ex=settings.session_idle_seconds)
     await add_logininfor(db, req_info, "登录成功", user.user_id, user.user_name, user.dept_id, session_id, jwt_sign, "0")
     return {"token": jwt_sign}
+
+
+_CACHE_PROFILE = """
+local ttl = tonumber(ARGV[1])
+for i = 1, #KEYS do
+  redis.call('SET', KEYS[i], ARGV[i+1], 'EX', math.max(ttl, redis.call('TTL', KEYS[i])))
+end
+return 1
+"""
 
 
 # 获取用户信息 + 写权限缓存（按 userId 忽略租户读本人）
@@ -75,16 +76,12 @@ async def get_info(db, user_id: int) -> dict:
     else:
         permissions = await menu_service.get_all_permissions_by_roles(db, [r["roleId"] for r in user["roles"]])
 
-    ttl = SysRedisKeyTTL.ADMIN_TOKEN
-    pipe = redis.pipeline()
-    pipe.set(AdminKeys.name(user_id), user["userName"], ex=ttl)
-    pipe.set(AdminKeys.nick_name(user_id), user["nickName"], ex=ttl)
-    pipe.set(AdminKeys.dept_id(user_id), str(dept_id), ex=ttl)
-    pipe.set(AdminKeys.dept_name(user_id), dept_name, ex=ttl)
-    pipe.set(AdminKeys.permissions(user_id), json.dumps(permissions), ex=ttl)
-    pipe.set(AdminKeys.role_keys(user_id), json.dumps(role_keys), ex=ttl)
-    pipe.set(AdminKeys.roles(user_id), json.dumps(user["roles"]), ex=ttl)
-    await pipe.execute()
+    keys = AdminKeys.profile(user_id)
+    await redis.eval(
+        _CACHE_PROFILE, len(keys), *keys, settings.session_idle_seconds,
+        user["userName"], user["nickName"], str(dept_id), dept_name,
+        json.dumps(permissions), json.dumps(role_keys), json.dumps(user["roles"]),
+    )
     return {"permissions": permissions, "roles": role_keys, "user": user}
 
 
@@ -105,33 +102,11 @@ async def get_router_by_user(db, user_id: int) -> list[dict]:
 # 退出登录：移除 token（单/多会话）+ 清当前 token 对应在线会话
 async def logout(token: str) -> None:
     try:
-        payload = parse_token(token)
+        payload = parse_token_ignore_expiry(token)
     except Exception:
         logger.warning("登出时解析 token 失败，忽略")
         return
-    user_id = payload["userId"]
-    removed = await redis.srem(AdminKeys.tokens(user_id), token)
-    if not removed:
-        stored = await redis.get(AdminKeys.token(user_id))
-        if stored == token:
-            await redis.delete(AdminKeys.token(user_id))
-    async for key in redis.scan_iter(match=AdminKeys.online_pattern(user_id), count=50):
-        val = await redis.get(key)
-        if not val:
-            continue
-        try:
-            if json.loads(val).get("jwtToken") == token:
-                await redis.delete(key)
-                break
-        except Exception:
-            logger.exception("解析在线会话失败")
-    await redis.delete(AdminKeys.online(user_id))
-
-
-async def clear_user_online_sessions(user_id: int) -> None:
-    await redis.delete(AdminKeys.online(user_id))
-    async for key in redis.scan_iter(match=AdminKeys.online_pattern(user_id), count=50):
-        await redis.delete(key)
+    await revoke_admin_session(payload["userId"], payload.get("sid", ""), token)
 
 
 # 写登录日志 + 在线会话（成功才写在线）
@@ -161,7 +136,7 @@ async def add_logininfor(db, req_info, msg, user_id, user_name, dept_id, session
         "status": status, "msg": msg, "loginTime": login_time_str, "tokenId": online_key, "deptName": dept_name,
         "sessionId": session_id, "jwtToken": jwt_token,
     }
-    await redis.set(online_key, json.dumps(online, ensure_ascii=False), ex=SysRedisKeyTTL.ADMIN_ONLINE)
+    await redis.set(online_key, json.dumps(online, ensure_ascii=False), ex=settings.session_idle_seconds)
 
 
 def _parse_ua(ua: str) -> tuple[str, str]:

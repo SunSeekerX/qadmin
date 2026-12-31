@@ -16,7 +16,7 @@
 #include <string.h>
 #include <time.h>
 
-#define ADMIN_TOKEN_TTL (g_env.token_period)
+#define ADMIN_TOKEN_TTL (g_env.session_idle)
 
 // 强随机 hex 串：优先读 /dev/urandom，失败回退 rand（一次性播种）。out 至少 size 字节
 static void rand_hex(char *out, int size) {
@@ -105,15 +105,15 @@ static void cache_user_info(long user_id, const char *jwt_unused) {
   snprintf(dept_id_str, sizeof(dept_id_str), "%s", info.dept_id ? "" : "");
   if (info.dept_id) snprintf(dept_id_str, sizeof(dept_id_str), "%ld", info.dept_id);
 
-  redis_set_ex(rk_admin_name(keybuf, sizeof(keybuf), user_id), info.user_name, ttl);
-  redis_set_ex(rk_admin_nick_name(keybuf, sizeof(keybuf), user_id), info.nick_name, ttl);
-  redis_set_ex(rk_admin_dept_id(keybuf, sizeof(keybuf), user_id), dept_id_str, ttl);
-  redis_set_ex(rk_admin_dept_name(keybuf, sizeof(keybuf), user_id), info.dept_name, ttl);
-  redis_set_ex(rk_admin_permissions(keybuf, sizeof(keybuf), user_id), perms_json, ttl);
-  redis_set_ex(rk_admin_role_keys(keybuf, sizeof(keybuf), user_id), rk_json, ttl);
+  redis_set_admin_cache(rk_admin_name(keybuf, sizeof(keybuf), user_id), info.user_name, ttl);
+  redis_set_admin_cache(rk_admin_nick_name(keybuf, sizeof(keybuf), user_id), info.nick_name, ttl);
+  redis_set_admin_cache(rk_admin_dept_id(keybuf, sizeof(keybuf), user_id), dept_id_str, ttl);
+  redis_set_admin_cache(rk_admin_dept_name(keybuf, sizeof(keybuf), user_id), info.dept_name, ttl);
+  redis_set_admin_cache(rk_admin_permissions(keybuf, sizeof(keybuf), user_id), perms_json, ttl);
+  redis_set_admin_cache(rk_admin_role_keys(keybuf, sizeof(keybuf), user_id), rk_json, ttl);
   // roles 缓存存完整角色对象数组 {roleId, roleKey, dataScope}（对齐 NestJS user.roles，供 DataScope 用）
   char *roles_json = db_find_role_objs_json(user_id);
-  redis_set_ex(rk_admin_roles(keybuf, sizeof(keybuf), user_id), roles_json, ttl);
+  redis_set_admin_cache(rk_admin_roles(keybuf, sizeof(keybuf), user_id), roles_json, ttl);
   free(roles_json);
 
   free(perms_json);
@@ -122,7 +122,7 @@ static void cache_user_info(long user_id, const char *jwt_unused) {
 
 // 发放令牌（账号密码登录后）。返回 malloc 的 JWT 串（调用方 free），失败 NULL。
 // 成功时把 sid 通过 out_sid 回传给调用方写 online 会话
-static char *issue_token(long user_id, long tenant_id, char *out_sid, int sid_size) {
+static char *issue_token(long user_id, long tenant_id, char *out_sid, int sid_size, char *token_key, int key_size) {
   char keybuf[128];
 
   // 原子版本号（首登 SET NX 写 1，已存在读回）
@@ -136,18 +136,15 @@ static char *issue_token(long user_id, long tenant_id, char *out_sid, int sid_si
   char *jwt = jwt_sign(user_id, (int)version, sid, tenant_id);
   if (!jwt) return NULL;
 
-  int ttl = ADMIN_TOKEN_TTL;
-  if (db_user_allow_multi_session(user_id)) {
-    // 多会话：清旧单键 + online，用 Set
-    redis_del(rk_admin_online(keybuf, sizeof(keybuf), user_id));
-    redis_del(rk_admin_token(keybuf, sizeof(keybuf), user_id));
-    rk_admin_tokens(keybuf, sizeof(keybuf), user_id);
-    redis_sadd(keybuf, jwt);
-    redis_expire(keybuf, ttl);
+  if (g_env.is_demo_env || db_user_allow_multi_session(user_id)) {
+    rk_admin_session_token(token_key, key_size, user_id, sid);
   } else {
-    // 单会话：覆盖旧 token（online 会话清理见 knownGaps，骨架删旧单键）
-    redis_del(rk_admin_online(keybuf, sizeof(keybuf), user_id));
-    redis_set_ex(rk_admin_token(keybuf, sizeof(keybuf), user_id), jwt, ttl);
+    redis_clear_admin_sessions(user_id);
+    rk_admin_token(token_key, key_size, user_id);
+  }
+  if (!redis_set_ex(token_key, jwt, ADMIN_TOKEN_TTL)) {
+    free(jwt);
+    return NULL;
   }
 
   // 回填权限缓存
@@ -156,10 +153,9 @@ static char *issue_token(long user_id, long tenant_id, char *out_sid, int sid_si
 }
 
 // 写 online 会话键 qadmin:admin:online:{userId}:{sessionId}（对齐 NestJS addLogininfor 成功分支）
-static void write_online_session(long user_id, const char *sid, const char *jwt, http_ctx_t *ctx,
+static void write_online_session(long user_id, const char *sid, const char *jwt, const char *token_key,
                                  const char *user_name, const char *ipaddr, const char *location,
                                  const char *browser, const char *os, const char *dept_name) {
-  (void)ctx;
   char keybuf[160];
   rk_admin_online_session(keybuf, sizeof(keybuf), user_id, sid);
   // loginTime：UTC now，yyyy-MM-dd'T'HH:mm:ss（对齐 NestJS DateTime.now().toFormat，进程恒 UTC）
@@ -181,7 +177,7 @@ static void write_online_session(long user_id, const char *sid, const char *jwt,
   cJSON_AddStringToObject(o, "sessionId", sid);
   cJSON_AddStringToObject(o, "jwtToken", jwt ? jwt : "");
   char *json = cJSON_PrintUnformatted(o);
-  if (json) { redis_set_ex(keybuf, json, ADMIN_TOKEN_TTL); free(json); }
+  if (json) { redis_set_admin_online(token_key, keybuf, jwt, json); free(json); }
   cJSON_Delete(o);
 }
 
@@ -254,7 +250,8 @@ enum MHD_Result handle_login(struct MHD_Connection *conn, http_ctx_t *ctx) {
   auth_reset_login_attempts(ctx->client_ip);
   long tenant_id = g_env.tenant_enable ? user.tenant_id : 0;
   char sid[16] = { 0 };
-  char *jwt = issue_token(user.user_id, tenant_id, sid, sizeof(sid));
+  char token_key[128];
+  char *jwt = issue_token(user.user_id, tenant_id, sid, sizeof(sid), token_key, sizeof(token_key));
   if (!jwt) {
     if (body) cJSON_Delete(body);
     return http_send_error(conn, lang, 500, "token 签发失败");
@@ -263,7 +260,7 @@ enum MHD_Result handle_login(struct MHD_Connection *conn, http_ctx_t *ctx) {
   // 成功登录：落 mon_logininfor(status='0') + 写 online 会话键（监控「在线用户」「登录日志」数据源）
   db_user_info_t uinfo = db_find_user_info(user.user_id);
   db_logininfor_insert(username, ctx->client_ip, location, browser, os, "登录成功", true);
-  write_online_session(user.user_id, sid, jwt, ctx,
+  write_online_session(user.user_id, sid, jwt, token_key,
                        uinfo.found ? uinfo.user_name : username,
                        ctx->client_ip, location, browser, os,
                        uinfo.found ? uinfo.dept_name : "");
@@ -286,23 +283,7 @@ enum MHD_Result handle_logout(struct MHD_Connection *conn, http_ctx_t *ctx) {
     const char *token = ctx->authorization + 7;
     jwt_payload_t payload;
     if (jwt_parse_ignore_expiry(token, &payload)) {
-      long user_id = payload.user_id;
-      char keybuf[128];
-      // 先尝试从 Set 移除（多会话）
-      long removed = redis_srem(rk_admin_tokens(keybuf, sizeof(keybuf), user_id), token);
-      if (removed == 0) {
-        // 单会话：值相等才删
-        char *stored = redis_get(rk_admin_token(keybuf, sizeof(keybuf), user_id));
-        if (stored && strcmp(stored, token) == 0) {
-          redis_del(rk_admin_token(keybuf, sizeof(keybuf), user_id));
-        }
-        if (stored) free(stored);
-      }
-      // 清当前会话 online key
-      if (payload.sid[0]) {
-        redis_del(rk_admin_online_session(keybuf, sizeof(keybuf), user_id, payload.sid));
-      }
-      redis_del(rk_admin_online(keybuf, sizeof(keybuf), user_id));
+      redis_revoke_admin_session(payload.user_id, payload.sid, token);
     }
   }
   return http_send_ok(conn, lang, NULL);

@@ -89,7 +89,7 @@ impl LoginLogService {
     }
 
     if let Err(e) = db
-      .execute(Statement::from_sql_and_values(
+      .execute_raw(Statement::from_sql_and_values(
         sea_orm::DatabaseBackend::MySql,
         r#"INSERT INTO mon_logininfor
           (user_name, ipaddr, browser, os, status, msg, login_time, risk_score, risk_detail)
@@ -125,7 +125,7 @@ async fn query_known_ip(
   ip: &str,
 ) -> Result<bool, sea_orm::DbErr> {
   let rows = db
-    .query_all(Statement::from_sql_and_values(
+    .query_all_raw(Statement::from_sql_and_values(
       sea_orm::DatabaseBackend::MySql,
       r#"SELECT 1 FROM mon_logininfor
          WHERE user_name = ? AND status = '0' AND ipaddr = ?

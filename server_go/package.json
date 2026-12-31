@@ -1,0 +1,10 @@
+{
+  "name": "qadmin-server-go",
+  "private": true,
+  "scripts": {
+    "dev": "node scripts/dev_manual.cjs",
+    "dev:log": "node scripts/dev_manual.cjs --dev-log",
+    "dev:watch": "air",
+    "dev:watch:log": "air -- --dev-log"
+  }
+}

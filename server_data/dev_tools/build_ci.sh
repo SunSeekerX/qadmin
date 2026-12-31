@@ -31,7 +31,11 @@ run_step artifact_contract node --test server_data/dev_tools/ci_artifact.test.mj
 if [[ $component == server_admin_ui ]]; then
     run_step frontend build_frontend
     for file in index.html admin.html build-info.txt; do [[ -s server_admin_ui/dist/$file ]] || { echo "缺少前端产物 $file"; exit 1; }; done
-    run_step frontend_archive tar -czf "$work/payload/dist.tar.gz" -C server_admin_ui/dist .
+    if command -v pigz >/dev/null 2>&1; then
+        run_step frontend_archive tar --use-compress-program='pigz -1' -cf "$work/payload/dist.tar.gz" -C server_admin_ui/dist .
+    else
+        run_step frontend_archive env GZIP=-1 tar -czf "$work/payload/dist.tar.gz" -C server_admin_ui/dist .
+    fi
     cp server_data/dev_tools/deploy_admin_ci.sh "$work/payload/deploy.sh"
 else
     command -v docker >/dev/null
@@ -53,7 +57,16 @@ else
         run_step image env DOCKER_BUILDKIT=1 docker build --platform linux/amd64 -f "$component/Dockerfile_ci" -t "$image:$tag" "$component"
     fi
     run_step image_save bash -o pipefail -c 'docker save "$1" | zstd -3 -T0 > "$2"' _ "$image:$tag" "$work/payload/$image.tar.zst"
+    docker image rm -f "$image:$tag" >/dev/null 2>&1 || true
     cp "$component/deploy.sh" "$work/payload/deploy.sh"
 fi
 node server_data/dev_tools/ci_artifact.mjs pack "$component" "$out" "$work/payload"
+# 仅保留最近 5 批组件 CI 暂存目录，防止 workspace .agent_tmp 无限膨胀。
+kept=0
+while IFS= read -r dir; do
+    [[ -d "$dir" ]] || continue
+    if [[ "$dir" = "$work" ]]; then kept=$((kept + 1)); continue; fi
+    if (( kept < 5 )); then kept=$((kept + 1)); continue; fi
+    rm -rf -- "$dir"
+done < <(ls -1dt "$root/.agent_tmp/ci_${component}_"* 2>/dev/null || true)
 echo "[$component] CI 完成：ci_artifacts；尚未部署"

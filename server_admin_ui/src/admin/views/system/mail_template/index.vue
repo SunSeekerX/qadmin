@@ -100,28 +100,28 @@
       :close-on-press-escape="!submitting"
       :show-close="!submitting"
     >
-      <el-form ref="templateRef" :model="form" :rules="rules" :disabled="submitting" label-position="top" class="admin-form-grid">
+      <el-form ref="templateRef" v-config-diff="formDiff" :model="form" :rules="rules" :disabled="submitting" label-position="top" class="admin-form-grid">
         <el-form-item label="编码" prop="code">
           <el-input v-model="form.code" placeholder="业务发送时按此编码查找" />
         </el-form-item>
         <el-form-item label="名称" prop="name">
           <el-input v-model="form.name" placeholder="请输入模板名称" />
         </el-form-item>
-        <el-form-item label="发件账号" prop="accountId">
+        <el-form-item label="发件账号" prop="accountId" data-config-key="accountId">
           <el-select v-model="form.accountId" filterable class="w-full" placeholder="搜索并选择发件账号">
             <el-option v-for="account in accountOptions" :key="account.id" :label="account.name ? `${account.name}（${account.mail}）` : account.mail" :value="account.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="发件昵称" prop="nickname">
+        <el-form-item label="发件昵称" prop="nickname" data-config-key="nickname">
           <el-input v-model="form.nickname" placeholder="可选" />
         </el-form-item>
-        <el-form-item label="主题" prop="title" class="admin-form-span-2">
+        <el-form-item label="主题" prop="title" class="admin-form-span-2" data-config-key="title">
           <el-input v-model="form.title" placeholder="支持 {param}" />
         </el-form-item>
-        <el-form-item label="正文" prop="content" class="admin-form-span-2">
+        <el-form-item label="正文" prop="content" class="admin-form-span-2" data-config-key="content">
           <el-input v-model="form.content" type="textarea" :rows="5" placeholder="HTML，支持 {param}" />
         </el-form-item>
-        <el-form-item label="状态" class="admin-form-span-2">
+        <el-form-item label="状态" class="admin-form-span-2" data-config-key="status">
           <el-switch v-model="form.status" active-value="0" inactive-value="1" active-text="正常" inactive-text="停用" />
         </el-form-item>
       </el-form>
@@ -133,7 +133,17 @@
       </template>
     </el-dialog>
 
-    <el-dialog title="发送测试邮件" v-model="testOpen" width="min(480px, calc(100vw - 24px))" append-to-body align-center destroy-on-close>
+    <el-dialog
+      title="发送测试邮件"
+      v-model="testOpen"
+      width="min(480px, calc(100vw - 24px))"
+      append-to-body
+      align-center
+      destroy-on-close
+      :close-on-click-modal="false"
+      :close-on-press-escape="!sending"
+      :show-close="!sending"
+    >
       <el-form label-position="top">
         <el-form-item label="模板编码">
           <el-input :model-value="testForm.templateCode" disabled />
@@ -174,6 +184,7 @@ import CopyText from '@/admin/components/CopyText/index.vue'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import * as mailApi from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
@@ -244,6 +255,20 @@ const data = reactive({
   },
 })
 const { queryParams, form, rules } = toRefs(data)
+const defaultMailTemplateForm = () => ({
+  id: undefined,
+  code: undefined,
+  name: undefined,
+  accountId: undefined,
+  nickname: undefined,
+  title: undefined,
+  content: undefined,
+  status: '0',
+})
+const formDiff = useConfigDiff(form, defaultMailTemplateForm(), {
+  ignore: ['id', 'code', 'name'],
+  enabled: open,
+})
 
 const getList = async () => {
   loading.value = true

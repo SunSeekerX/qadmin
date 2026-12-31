@@ -41,8 +41,8 @@ export class WebsocketService implements OnApplicationShutdown {
 
   private async authenticate(token: string): Promise<Payload> {
     const payload = this.jwtService.verify<Payload>(token)
-    await this.authService.validateToken(payload.userId, payload.pv, token, payload.tenantId)
     if (env.tenantEnable) await this.tenantService.validTenant(payload.tenantId)
+    await this.authService.validateToken(payload, token)
     return payload
   }
 
@@ -59,7 +59,22 @@ export class WebsocketService implements OnApplicationShutdown {
       this.socketTokens.set(socket, token)
       if (!this.userSockets.has(userId)) this.userSockets.set(userId, new Set())
       this.userSockets.get(userId).add(socket)
+      // 仅在对端确实响应心跳时续期，断网或已撤销的设备不再延长。
+      const interval = payload.idle ? Math.max(15, Math.min(900, Math.floor(payload.idle / 3))) : 900
+      let awaitingPong = false
+      const heartbeat = setInterval(() => {
+        if (socket.readyState !== 1) return
+        if (awaitingPong) return socket.terminate()
+        awaitingPong = true
+        socket.ping()
+      }, interval * 1000)
+      socket.on('pong', () => {
+        if (!awaitingPong) return
+        awaitingPong = false
+        this.authenticate(token).catch(() => socket.close(1008, 'Session expired'))
+      })
       socket.on('close', () => {
+        clearInterval(heartbeat)
         const set = this.userSockets.get(userId)
         if (set) {
           set.delete(socket)

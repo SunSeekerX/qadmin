@@ -181,7 +181,7 @@
       :close-on-press-escape="!submitting"
       :show-close="!submitting"
     >
-      <el-form ref="roleRef" :model="form" :rules="rules" :disabled="submitting" label-position="top">
+      <el-form ref="roleRef" v-config-diff="roleFormDiff" :model="form" :rules="rules" :disabled="submitting" label-position="top">
         <div class="admin-form-grid">
           <el-form-item label="角色名称" prop="roleName">
             <el-input v-model="form.roleName" placeholder="请输入角色名称" />
@@ -197,10 +197,10 @@
             </template>
             <el-input v-model="form.roleKey" placeholder="请输入权限字符" />
           </el-form-item>
-          <el-form-item label="角色顺序" prop="roleSort">
+          <el-form-item label="角色顺序" prop="roleSort" data-config-key="roleSort">
             <el-input-number v-model="form.roleSort" controls-position="right" :min="0" class="!w-[180px]" />
           </el-form-item>
-          <el-form-item label="状态">
+          <el-form-item label="状态" data-config-key="status">
             <el-switch v-model="form.status" active-value="0" inactive-value="1" active-text="正常" inactive-text="停用" />
           </el-form-item>
           <el-form-item label="菜单权限" class="admin-form-span-2">
@@ -208,7 +208,7 @@
               <div class="mb-1.5 flex flex-wrap items-center gap-3">
                 <el-checkbox v-model="menuExpand" @change="handleCheckedTreeExpand($event, 'menu')">展开/折叠</el-checkbox>
                 <el-checkbox v-model="menuNodeAll" @change="handleCheckedTreeNodeAll($event, 'menu')">全选/全不选</el-checkbox>
-                <el-checkbox v-model="form.menuCheckStrictly" @change="handleCheckedTreeConnect($event, 'menu')">父子联动</el-checkbox>
+                <el-checkbox v-model="form.menuCheckStrictly" data-config-key="menuCheckStrictly" @change="handleCheckedTreeConnect($event, 'menu')">父子联动</el-checkbox>
               </div>
               <div class="tree-border max-h-[260px] overflow-auto p-1">
                 <el-tree
@@ -247,14 +247,14 @@
       :close-on-press-escape="!submittingScope"
       :show-close="!submittingScope"
     >
-      <el-form :model="form" :disabled="submittingScope" label-position="top">
+      <el-form v-config-diff="dataScopeDiff" :model="form" :disabled="submittingScope" label-position="top">
         <el-form-item label="角色名称">
           <el-input v-model="form.roleName" :disabled="true" />
         </el-form-item>
         <el-form-item label="权限字符">
           <el-input v-model="form.roleKey" :disabled="true" />
         </el-form-item>
-        <el-form-item label="权限范围">
+        <el-form-item label="权限范围" data-config-key="dataScope">
           <el-select v-model="form.dataScope" filterable class="w-full" @change="dataScopeSelectChange">
             <el-option
               v-for="item in dataScopeOptions"
@@ -269,7 +269,7 @@
             <div class="mb-1.5 flex flex-wrap items-center gap-3">
               <el-checkbox v-model="deptExpand" @change="handleCheckedTreeExpand($event, 'dept')">展开/折叠</el-checkbox>
               <el-checkbox v-model="deptNodeAll" @change="handleCheckedTreeNodeAll($event, 'dept')">全选/全不选</el-checkbox>
-              <el-checkbox v-model="form.deptCheckStrictly" @change="handleCheckedTreeConnect($event, 'dept')">父子联动</el-checkbox>
+              <el-checkbox v-model="form.deptCheckStrictly" data-config-key="deptCheckStrictly" @change="handleCheckedTreeConnect($event, 'dept')">父子联动</el-checkbox>
             </div>
             <div class="tree-border max-h-[260px] overflow-auto p-1">
               <el-tree
@@ -327,6 +327,7 @@ import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import TimeColumnProbe from '@/admin/components/time_column_probe.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import * as role from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
@@ -427,6 +428,27 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+const defaultRoleForm = () => ({
+  roleId: undefined,
+  roleName: undefined,
+  roleKey: undefined,
+  roleSort: 0,
+  status: '0',
+  menuIds: [],
+  deptIds: [],
+  menuCheckStrictly: true,
+  deptCheckStrictly: true,
+  remark: undefined,
+})
+const roleFormDiff = useConfigDiff(form, defaultRoleForm(), {
+  ignore: ['id', 'roleId', 'roleName', 'roleKey', 'remark', 'menuIds', 'deptIds', 'deptCheckStrictly'],
+  enabled: open,
+})
+const dataScopeDiff = useConfigDiff(
+  form,
+  { dataScope: '1', deptCheckStrictly: true },
+  { enabled: openDataScope },
+)
 
 const getList = async () => {
   loading.value = true

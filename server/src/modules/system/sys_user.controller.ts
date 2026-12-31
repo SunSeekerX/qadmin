@@ -29,11 +29,10 @@ import { env } from 'src/common/env'
 import * as tenantContext from 'src/common/tenant_context'
 import { ReqSysPostListDto, ResSysAuthRoleDto, ResSysUserDto, ResSysUserInfoDto } from './system.dto'
 import { PostService } from './sys_post.service'
-import { SysConfigService } from './sys_config.service'
 import { DictService } from './sys_dict.service'
 import * as dtos from './system.dto'
 import { SysUser } from './system.entities'
-import { SysUiPrefService, parsePageSizes } from './sys_ui_pref.service'
+import { SysUiPrefService } from './sys_ui_pref.service'
 import { UserService } from './sys_user.service'
 
 @ApiTags('用户管理')
@@ -43,7 +42,6 @@ export class UserController {
     private readonly userService: UserService,
     private readonly postService: PostService,
     private readonly excelService: ExcelService,
-    private readonly sysConfigService: SysConfigService,
     private readonly dictService: DictService,
     private readonly uiPrefService: SysUiPrefService,
   ) {}
@@ -130,11 +128,7 @@ export class UserController {
   /* 个人分页偏好（挡位配置 + 各位置选择的 pageSize），登录即可访问；须声明在 :userId 通配路由之前 */
   @Get('pref/pagination')
   async paginationPref(@decorators.User(decorators.UserEnum.userId) userId: number) {
-    const configValue = await this.sysConfigService.lazyFindByConfigKey('pagination_page_sizes_admin')
-    return {
-      pageSizes: parsePageSizes(configValue),
-      pagination: await this.uiPrefService.getPagination(userId),
-    }
+    return this.uiPrefService.getPagination(userId)
   }
 
   /* 保存个人某位置选择的 pageSize */

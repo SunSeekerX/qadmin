@@ -1,4 +1,7 @@
 <script setup>
+import { getToken } from '@/admin/libs/auth.js'
+import { sessionHeartbeat } from '@/admin/libs/http_api.js'
+import { startSessionKeepalive } from '@/admin/libs/session_keepalive.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import useSettingsStore from '@/admin/store/modules/settings.js'
 import { isDark } from '@/admin/libs/dark_mode.js'
@@ -12,7 +15,23 @@ import VersionBadge from '@/admin/components/VersionBadge/index.vue'
 // 这里只负责 CSS 侧: 把挡位写到 html 属性上驱动控件宽度缩放
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
-useDisplayRoot('admin', useAdminDisplay(), isDark)
+const adminDisplay = useAdminDisplay()
+useDisplayRoot('admin', adminDisplay, isDark)
+watch(
+  [
+    () => settingsStore.dataTheme,
+    isDark,
+    adminDisplay.brightness,
+    adminDisplay.contrastLevel,
+    adminDisplay.contrastEnhanced,
+    adminDisplay.transparency,
+  ],
+  ([themeName, dark, brightness, contrastLevel, contrastEnhanced]) => {
+    if (!document.documentElement.hasAttribute('data-admin-theme')) return
+    applyTheme(themeName, dark, { brightness, contrastLevel, contrastEnhanced })
+  },
+  { immediate: true, flush: 'post' },
+)
 watch(
   () => settingsStore.menuItemHeight,
   (height) => document.documentElement.style.setProperty('--admin-menu-item-height', `${height}px`),
@@ -29,13 +48,21 @@ watch(
   { immediate: true },
 )
 
+let stopKeepalive
 onMounted(() => {
+  stopKeepalive = startSessionKeepalive(getToken, sessionHeartbeat)
   nextTick(() => {
     if (document.documentElement.hasAttribute('data-admin-theme')) {
-      applyTheme(settingsStore.dataTheme, isDark.value)
+      applyTheme(settingsStore.dataTheme, isDark.value, {
+        brightness: adminDisplay.brightness.value,
+        contrastLevel: adminDisplay.contrastLevel.value,
+        contrastEnhanced: adminDisplay.contrastEnhanced.value,
+      })
     }
   })
 })
+
+onUnmounted(() => stopKeepalive?.())
 </script>
 
 <template>
@@ -61,10 +88,16 @@ html[data-admin-theme] #app {
   font-weight: var(--display-font-weight, 500);
 }
 
-// 默认字重保持 500, 但把规则降为零优先级, 让 font-bold/font-semibold 以及组件自身字重生效
-:where(html[data-admin-theme] *) {
+// 默认字重保持 500, 但把规则降为零优先级, 让 font-bold/font-semibold 以及组件自身字重生效; 护眼冷雾跟随主题原生字重层级
+:where(html[data-admin-theme]:not([data-theme='eye_care'][data-display-font-weight='theme']) *) {
   font-family: inherit;
   font-weight: var(--display-font-weight, 500);
+  font-feature-settings: 'tnum';
+  text-shadow: var(--admin-text-shadow);
+  box-sizing: border-box;
+}
+:where(html[data-admin-theme][data-theme='eye_care'][data-display-font-weight='theme'] *) {
+  font-family: inherit;
   font-feature-settings: 'tnum';
   text-shadow: var(--admin-text-shadow);
   box-sizing: border-box;

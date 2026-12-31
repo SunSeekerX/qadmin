@@ -15,6 +15,7 @@ dotenv.config({ path: envFile })
 
 import { env, formatBizTime } from 'src/common/env'
 import { CustomLogger } from 'src/common/custom_logger'
+import { getLogModeSummary } from 'src/common/http_logger'
 import { getLocalIpAddresses } from 'src/common/utils'
 import * as express from 'express'
 import { ApiAccessService } from 'src/modules/monitor/api_observability/api_access.service'
@@ -195,6 +196,7 @@ async function bootstrap() {
      - APP_ENV:  ${kleur.green(env.appEnv || '')}
      - Locale:   ${kleur.green(new Date().toString())}
      - 业务时区: ${kleur.yellow(formatBizTime())}
+     - 日志模式: ${kleur.cyan(getLogModeSummary())}
      - Local:    ${kleur.green(`http://localhost:${port}${globalPrefix}/`)}
      - Network:  ${kleur.green(`http://${primaryLocalIp}:${port}${globalPrefix}/`)}
      ${docTips}

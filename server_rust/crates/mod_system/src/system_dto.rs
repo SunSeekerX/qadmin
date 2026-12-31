@@ -642,11 +642,14 @@ pub struct UserChangeStatusBody {
   pub status: String,
 }
 
+const MIN_PAGE_SIZE_I32: i32 = qadmin_core::pagination::MIN_PAGE_SIZE as i32;
+const MAX_PAGE_SIZE_I32: i32 = qadmin_core::pagination::MAX_PAGE_SIZE as i32;
+
 // 保存分页偏好（某位置选择的 pageSize）
 #[derive(Debug, Deserialize, Validate)]
 pub struct UpdatePaginationPrefBody {
   #[validate(length(min = 1, max = 100, message = "key长度应为1-100"))]
   pub key: String,
-  #[validate(range(min = 1, max = 1000, message = "size应为1-1000"))]
+  #[validate(range(min = MIN_PAGE_SIZE_I32, max = MAX_PAGE_SIZE_I32, message = "size应为1-1000"))]
   pub size: i32,
 }

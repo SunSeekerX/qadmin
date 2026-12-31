@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from 'node:util'
 import { ConsoleLogger, LogLevel } from '@nestjs/common'
 
 import { env } from './env'
@@ -11,6 +12,11 @@ const bizTimeFormatter = new Intl.DateTimeFormat('sv-SE', {
 })
 
 export class CustomLogger extends ConsoleLogger {
+  messageColumns(context: string, columns: number): number {
+    const prefix = this.formatMessage('debug', '', this.formatPid(process.pid), 'DEBUG'.padStart(7, ' '), this.formatContext(context), '')
+    return columns - stripVTControlCharacters(prefix).replace(/\r?\n$/, '').length
+  }
+
   protected getTimestamp(): string {
     return bizTimeFormatter.format(Date.now())
   }
@@ -20,3 +26,6 @@ export class CustomLogger extends ConsoleLogger {
     super.printMessages(messages, context, logLevel, stream, errorStack)
   }
 }
+
+const layoutLogger = new CustomLogger()
+export const logMessageColumns = (context: string, columns: number): number => layoutLogger.messageColumns(context, columns)

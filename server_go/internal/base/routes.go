@@ -128,6 +128,7 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 	// Legacy log queries remain available; new collection writes only the monitor tables.
 	{
 		auth.GET("/getInfo", authH.GetInfo)
+		auth.POST("/session/heartbeat", authH.SessionHeartbeat)
 		auth.GET("/getRouters", authH.GetRouters)
 
 		// ========== 用户管理 ==========

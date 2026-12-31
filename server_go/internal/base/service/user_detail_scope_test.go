@@ -4,11 +4,77 @@ import (
 	"errors"
 	"regexp"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/alicebob/miniredis/v2"
+	"github.com/go-redis/redis/v8"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
+
+	"server_go/config"
+	"server_go/internal/base/model"
+	"server_go/internal/base/rediskey"
+	"server_go/pkg/jwt"
+	"server_go/pkg/logger"
+	rds "server_go/pkg/redis"
 )
+
+func TestAdminSessionCreationAndPolicy(t *testing.T) {
+	logger.Init("error", "development")
+	store := miniredis.RunT(t)
+	prev, app := rds.Client, config.C.App
+	rds.Client = redis.NewClient(&redis.Options{Addr: store.Addr()})
+	config.C.App = config.AppConfig{IsDemoEnv: true}
+	t.Cleanup(func() {
+		rds.Client.Close()
+		rds.Client, config.C.App = prev, app
+	})
+	conn, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	db, err := gorm.Open(mysql.New(mysql.Config{Conn: conn, SkipInitializeWithVersion: true}), &gorm.Config{DisableAutomaticPing: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwt.Init("local-test-only")
+	store.SAdd(rediskey.AdminTokens(7), "legacy")
+	store.Set(rediskey.AdminPermissions(7), "[]")
+	for _, key := range []string{rediskey.AdminTokens(7), rediskey.AdminPermissions(7)} {
+		store.SetTTL(key, 30*24*time.Hour)
+	}
+	auth := NewAuthService(db)
+	login := func() (string, string) {
+		t.Helper()
+		mock.ExpectQuery("SELECT DISTINCT r.role_key").WillReturnRows(sqlmock.NewRows([]string{"role_key"}))
+		mock.ExpectQuery("SELECT r.role_id, r.role_key").WillReturnRows(sqlmock.NewRows([]string{"role_id"}))
+		mock.ExpectQuery("SELECT DISTINCT m.perms").WillReturnRows(sqlmock.NewRows([]string{"perms"}))
+		token, err := auth.createAdminSession(t.Context(), &basemodel.SysUser{UserID: 7, TenantID: 4}, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := jwt.ParseToken(token)
+		if err != nil || c.TenantID != 4 || store.TTL(rediskey.AdminOnlineSession(7, c.SID)) != 7*24*time.Hour {
+			t.Fatalf("wrong session or online ttl: %v", err)
+		}
+		return token, c.SID
+	}
+	token, sid := login()
+	if store.TTL(rediskey.AdminSessionToken(7, sid)) != 7*24*time.Hour || store.TTL(rediskey.AdminTokens(7)) != 30*24*time.Hour ||
+		store.TTL(rediskey.AdminPermissions(7)) != 30*24*time.Hour {
+		t.Fatal("demo login must be independent of legacy set and permissions")
+	}
+	config.C.App.IsDemoEnv = false
+	next, _ := login()
+	if err := auth.Logout(7, sid, token); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := store.Get(rediskey.AdminToken(7)); v != next || store.Exists(rediskey.AdminSessionToken(7, sid)) || store.Exists(rediskey.AdminTokens(7)) {
+		t.Fatal("single session replacement or stale logout failed")
+	}
+}
 
 func TestUserDetailTenantScopeAndOptions(t *testing.T) {
 	for _, example := range []struct {

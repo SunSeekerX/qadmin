@@ -3,10 +3,35 @@ import Redis from 'ioredis'
 import { InjectRedis } from '@nestjs-modules/ioredis'
 import { Injectable } from '@nestjs/common'
 
-import { AdminKeys, CaptchaKeys, SysRedisKeyTTL } from 'src/modules/sys_redis_keys'
+import type { Payload } from '../login/login.interface'
+import { adminCacheKeys, AdminKeys, CaptchaKeys, SysRedisKeyTTL } from 'src/modules/sys_redis_keys'
 import { bizError } from 'src/common/i18n/error_code'
 import { SharedService } from 'src/shared/shared.service'
 import { UserService } from './sys_user.service'
+
+// 检查固定凭据与密码版本后才续期。未到刷新步长只读取，不重写在线及权限缓存。
+const touchSessionLua = `
+  local key = KEYS[1]
+  if redis.call('GET', key) ~= ARGV[1] then
+    key = KEYS[2]
+    if redis.call('GET', key) ~= ARGV[1] then return -2 end
+  end
+  if redis.call('GET', KEYS[3]) ~= ARGV[2] then return -3 end
+  local ttl = redis.call('TTL', key)
+  local idle = tonumber(ARGV[3])
+  local target = math.min(idle, tonumber(ARGV[4]))
+  local step = idle <= 60 and math.max(1, math.floor(idle/4)) or math.min(3600, math.max(30, math.floor(idle/24)))
+  if ttl > 0 and ttl < target and ttl <= idle - step then
+    redis.call('EXPIRE', key, target)
+    redis.call('EXPIRE', KEYS[4], target)
+    for i = 5, #KEYS do
+      local cur = redis.call('TTL', KEYS[i])
+      if cur > 0 and cur < target then redis.call('EXPIRE', KEYS[i], target) end
+    end
+    ttl = target
+  end
+  return ttl
+`
 
 @Injectable()
 export class AuthService {
@@ -52,25 +77,38 @@ export class AuthService {
   }
 
   /* 判断token 是否过期 或者被重置（兼容单会话 + 多会话）；并以 DB 真实租户号重新绑定，防伪造/旧令牌 */
-  async validateToken(userId: number, pv: number, restoken: string, tokenTenantId: number) {
-    // 先查单会话 key
-    const singleToken = await this.redis.get(AdminKeys.token(userId))
-    if (singleToken === restoken) {
-      // 单会话命中，继续检查密码版本
-    } else {
-      // 再查多会话 Set
-      const isInSet = await this.redis.sismember(AdminKeys.tokens(userId), restoken)
-      if (!isInSet) throw bizError('SESSION_EXPIRED')
-    }
-    const passwordVersion = parseInt(await this.redis.get(AdminKeys.version(userId)))
-    if (pv !== passwordVersion) throw bizError('USER_INFO_CHANGED')
+  async validateToken(payload: Payload, token: string) {
+    const { userId, pv, tenantId, sid, idle, exp } = payload
     // 回源校验用户鉴权行：
     // 1. 用户存在、未删除、未停用（防被禁用/删除用户的旧 token 继续访问）
     // 2. JWT 里的租户号与真实租户一致（防漏洞期 tenantId=0 旧令牌、用户迁移租户后的旧令牌）
     const authRow = await this.userService.findAuthRow(userId)
     if (!authRow || authRow.delFlag !== '0') throw bizError('USER_NOT_EXIST')
     if (authRow.status !== '0') throw bizError('USER_DISABLED')
-    if (authRow.tenantId !== tokenTenantId) throw bizError('TENANT_CHANGED')
-    return authRow.tenantId
+    if (authRow.tenantId !== tenantId) throw bizError('TENANT_CHANGED')
+
+    const maxExpireAt = exp * 1000
+    let idleExpireAt = maxExpireAt
+    if (idle > 0) {
+      if (!sid || !exp) throw bizError('SESSION_EXPIRED')
+      const keys = [
+        AdminKeys.token(userId), AdminKeys.sessionToken(userId, sid), AdminKeys.version(userId),
+        AdminKeys.onlineSession(userId, sid), ...adminCacheKeys(userId),
+      ]
+      const ttl = Number(await this.redis.eval(touchSessionLua, keys.length, ...keys, token, pv, idle, exp - Math.floor(Date.now() / 1000)))
+      if (ttl === -3) throw bizError('USER_INFO_CHANGED')
+      if (ttl < 0) throw bizError('SESSION_EXPIRED')
+      idleExpireAt = Math.min(maxExpireAt, Date.now() + ttl * 1000)
+    } else {
+      // 升级前的凭据保持原寿命，不将新凭据回退到旧集合。
+      const [single, version] = await this.redis.mget(AdminKeys.token(userId), AdminKeys.version(userId))
+      const key = single === token ? AdminKeys.token(userId) : AdminKeys.tokens(userId)
+      if (single !== token && !(await this.redis.sismember(key, token))) throw bizError('SESSION_EXPIRED')
+      if (version !== String(pv)) throw bizError('USER_INFO_CHANGED')
+      const ttl = await this.redis.ttl(key)
+      if (ttl === -2) throw bizError('SESSION_EXPIRED')
+      if (ttl >= 0) idleExpireAt = Math.min(maxExpireAt, Date.now() + ttl * 1000)
+    }
+    return { userId, tenantId: authRow.tenantId, session: { idleExpireAt, maxExpireAt } }
   }
 }

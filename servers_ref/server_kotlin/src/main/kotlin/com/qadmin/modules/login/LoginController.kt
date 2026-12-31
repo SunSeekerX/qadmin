@@ -56,6 +56,12 @@ class LoginController(private val authService: AuthService) {
         return com.qadmin.common.Ok.success()
     }
 
+    @PostMapping("/session/heartbeat")
+    fun heartbeat(): Any {
+        val user = UserContext.require()
+        return DataObj.create(mapOf("idleExpireAt" to user.idleExpireAt, "maxExpireAt" to user.maxExpireAt))
+    }
+
     @GetMapping("/getInfo")
     fun getInfo(): Any = authService.getInfo(UserContext.require().userId)
 

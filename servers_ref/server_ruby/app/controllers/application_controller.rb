@@ -126,9 +126,11 @@ class ApplicationController < ActionController::API
       raise ApiException.new(I18nCatalog.t('common.unauthorized', lang: req_lang), 401)
     end
 
-    real_tenant = AuthService.validate_token(
-      payload['userId'].to_i, payload['pv'].to_i, token, payload['tenantId'].to_i, lang: req_lang
-    )
+    # 普通请求首次鉴权可续期，SSE 复用同一控制器时逐帧验权、按空闲窗口保活。
+    now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    due = !@next_session_touch || now >= @next_session_touch
+    real_tenant, @session_times = AuthService.validate_token(payload, token, allow_slide: due, lang: req_lang)
+    @next_session_touch = now + (payload['idle'].to_i / 3).clamp(15, 900) if due
     @current_user_id = payload['userId'].to_i
     @tenant_id = real_tenant
     # 租户安全校验（对齐 NestJS TenantSecurityGuard）：多租户开启时按请求头 tenant-id 校验

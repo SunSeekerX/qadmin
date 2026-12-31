@@ -82,6 +82,11 @@ async def logout(request: Request):
     return ok()
 
 
+@router.post("/session/heartbeat")
+async def session_heartbeat(request: Request, user: dict = Depends(get_current_user)):
+    return ok_data(request.state.session)
+
+
 @router.get("/getInfo")
 async def get_info(user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     return ok(await login_service.get_info(db, user["userId"]))

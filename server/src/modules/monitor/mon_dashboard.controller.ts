@@ -61,11 +61,13 @@ export class MonDashboardController implements OnModuleDestroy {
     const controller = new AbortController()
     const close = () => controller.abort()
     const token = request.headers.authorization.slice(7)
-    const payload = this.jwtService.verify<Payload & { exp?: number }>(token)
+    const payload = this.jwtService.verify<Payload>(token)
     this.streams.add(controller)
     response.once('close', close)
     request.once('aborted', close)
-    const expiry = payload.exp === undefined ? undefined : setTimeout(close, Math.min(2_147_483_647, Math.max(0, payload.exp * 1000 - Date.now())))
+    const remaining = payload.exp * 1000 - Date.now()
+    // 超长会话仍在每次推送和 15 秒心跳时验签，避免长定时器提前截断连接。
+    const expiry = remaining <= 2_147_483_647 ? setTimeout(close, Math.max(0, remaining)) : undefined
     response.setHeader('Content-Type', 'text/event-stream')
     response.setHeader('Cache-Control', 'no-cache, no-transform')
     response.setHeader('X-Accel-Buffering', 'no')
@@ -92,8 +94,8 @@ export class MonDashboardController implements OnModuleDestroy {
             frame = ': heartbeat\n\n'
           }
           this.jwtService.verify(token)
-          await this.authService.validateToken(payload.userId, payload.pv, token, payload.tenantId)
           if (env.tenantEnable) await this.tenantService.validTenant(payload.tenantId)
+          await this.authService.validateToken(payload, token)
           const permissions: string[] = JSON.parse(await this.redis.get(AdminKeys.permissions(payload.userId)) ?? '[]')
           if (!permissions.includes('*:*:*') && !permissions.includes(workerOnly ? 'monitor:resource:list' : 'monitor:dashboard:query')) { close(); break }
           if (controller.signal.aborted) break

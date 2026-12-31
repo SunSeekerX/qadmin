@@ -64,6 +64,7 @@ pub fn routes(state: AppState) -> Router {
   // 认证路由（需要登录，无需特定权限）
   let auth_routes = Router::new()
     .route("/getInfo", get(login_handler::get_info))
+    .route("/session/heartbeat", post(login_handler::session_heartbeat))
     .route("/getRouters", get(login_handler::get_routers));
 
   // 用户管���

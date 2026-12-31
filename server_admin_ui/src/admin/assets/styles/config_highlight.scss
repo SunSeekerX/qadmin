@@ -1,0 +1,291 @@
+// 管理后台配置表单「非默认值高亮」统一样式
+// 放在 filter_highlight.scss 之后加载, 复用同源主题变量, 自动适配全部明暗与 Liquid Glass 主题.
+
+html[data-admin-theme] {
+  --config-diff-border: var(--filter-active-border);
+  --config-diff-border-hover: var(--filter-active-border-hover);
+  --config-diff-bg: var(--filter-active-bg);
+  --config-diff-text: var(--filter-active-text);
+  --config-diff-dot: var(--el-color-primary);
+  --config-diff-ring: color-mix(in srgb, var(--el-color-primary) 24%, transparent);
+}
+
+html.dark[data-admin-theme] {
+  --config-diff-ring: color-mix(in srgb, var(--el-color-primary) 34%, transparent);
+}
+
+html[data-admin-theme] {
+  // ---------- 1. 表单项标签提示(非默认小圆点 + 主色微提亮; 用 ::after 避开必选红星 ::before) ----------
+  .el-form-item.is-config-non-default:not(.is-error) > .el-form-item__label,
+  .el-form-item.is-config-non-default:not(.is-error) > .el-form-item__label-wrap > .el-form-item__label,
+  .config-field.is-config-non-default > .config-field-label {
+    color: var(--config-diff-text);
+
+    &::after {
+      content: '';
+      display: inline-block;
+      width: 5px;
+      height: 5px;
+      margin-left: 4px;
+      border-radius: 9999px;
+      background: var(--config-diff-dot);
+      vertical-align: middle;
+      flex-shrink: 0;
+    }
+  }
+
+  // ---------- 2. 文本 / 下拉 / 数字 / 文本域 / 日期 / 级联控件(支持容器级和控件级两种挂法) ----------
+  .el-form-item.is-config-non-default:not(.is-error) .el-select:not(.is-disabled) > .el-select__wrapper:not(.is-disabled),
+  .el-form-item.is-config-non-default:not(.is-error) .el-select-v2:not(.is-disabled) > .el-select__wrapper:not(.is-disabled),
+  .el-form-item.is-config-non-default:not(.is-error) .el-input:not(.is-disabled) > .el-input__wrapper,
+  .el-form-item.is-config-non-default:not(.is-error) .el-textarea:not(.is-disabled) > .el-textarea__inner,
+  .el-form-item.is-config-non-default:not(.is-error) .el-date-editor:not(.is-disabled).el-input__wrapper,
+  .el-form-item.is-config-non-default:not(.is-error) .el-date-editor:not(.is-disabled) > .el-input__wrapper,
+  .el-form-item.is-config-non-default:not(.is-error) .el-input-number:not(.is-disabled) .el-input__wrapper,
+  .el-form-item.is-config-non-default:not(.is-error) .el-cascader:not(.is-disabled) .el-input__wrapper,
+  .config-field.is-config-non-default .el-select:not(.is-disabled) > .el-select__wrapper:not(.is-disabled),
+  .config-field.is-config-non-default .el-select-v2:not(.is-disabled) > .el-select__wrapper:not(.is-disabled),
+  .config-field.is-config-non-default .el-input:not(.is-disabled) > .el-input__wrapper,
+  .config-field.is-config-non-default .el-textarea:not(.is-disabled) > .el-textarea__inner,
+  .config-field.is-config-non-default .el-date-editor:not(.is-disabled).el-input__wrapper,
+  .config-field.is-config-non-default .el-date-editor:not(.is-disabled) > .el-input__wrapper,
+  .config-field.is-config-non-default .el-input-number:not(.is-disabled) .el-input__wrapper,
+  .config-field.is-config-non-default .el-cascader:not(.is-disabled) .el-input__wrapper,
+  .el-select.is-config-non-default:not(.is-disabled) > .el-select__wrapper:not(.is-disabled),
+  .el-select-v2.is-config-non-default:not(.is-disabled) > .el-select__wrapper:not(.is-disabled),
+  .el-input.is-config-non-default:not(.is-disabled) > .el-input__wrapper,
+  .el-textarea.is-config-non-default:not(.is-disabled) > .el-textarea__inner,
+  .el-date-editor.is-config-non-default:not(.is-disabled).el-input__wrapper,
+  .el-date-editor.is-config-non-default:not(.is-disabled) > .el-input__wrapper,
+  .el-input-number.is-config-non-default:not(.is-disabled) .el-input__wrapper,
+  .el-cascader.is-config-non-default:not(.is-disabled) .el-input__wrapper {
+    background: var(--config-diff-bg) !important;
+    box-shadow: 0 0 0 1px var(--config-diff-border) inset !important;
+    transition:
+      background-color 0.16s ease,
+      box-shadow 0.16s ease;
+  }
+
+  .el-form-item.is-config-non-default:not(.is-error) .el-select:not(.is-disabled) > .el-select__wrapper:not(.is-disabled):hover,
+  .el-form-item.is-config-non-default:not(.is-error) .el-input:not(.is-disabled) > .el-input__wrapper:hover,
+  .el-form-item.is-config-non-default:not(.is-error) .el-textarea:not(.is-disabled) > .el-textarea__inner:hover,
+  .el-form-item.is-config-non-default:not(.is-error) .el-input-number:not(.is-disabled) .el-input__wrapper:hover,
+  .config-field.is-config-non-default .el-select:not(.is-disabled) > .el-select__wrapper:not(.is-disabled):hover,
+  .config-field.is-config-non-default .el-input:not(.is-disabled) > .el-input__wrapper:hover,
+  .config-field.is-config-non-default .el-textarea:not(.is-disabled) > .el-textarea__inner:hover,
+  .config-field.is-config-non-default .el-input-number:not(.is-disabled) .el-input__wrapper:hover,
+  .el-select.is-config-non-default:not(.is-disabled) > .el-select__wrapper:not(.is-disabled):hover,
+  .el-input.is-config-non-default:not(.is-disabled) > .el-input__wrapper:hover,
+  .el-textarea.is-config-non-default:not(.is-disabled) > .el-textarea__inner:hover,
+  .el-input-number.is-config-non-default:not(.is-disabled) .el-input__wrapper:hover {
+    box-shadow: 0 0 0 1px var(--config-diff-border-hover) inset !important;
+  }
+
+  .el-form-item.is-config-non-default:not(.is-error) .el-select:not(.is-disabled) > .el-select__wrapper.is-focused,
+  .el-form-item.is-config-non-default:not(.is-error) .el-input:not(.is-disabled) > .el-input__wrapper.is-focus,
+  .el-form-item.is-config-non-default:not(.is-error) .el-input:not(.is-disabled) > .el-input__wrapper:focus-within,
+  .el-form-item.is-config-non-default:not(.is-error) .el-textarea:not(.is-disabled) > .el-textarea__inner:focus,
+  .el-form-item.is-config-non-default:not(.is-error) .el-input-number:not(.is-disabled) .el-input__wrapper:focus-within,
+  .config-field.is-config-non-default .el-select:not(.is-disabled) > .el-select__wrapper.is-focused,
+  .config-field.is-config-non-default .el-input:not(.is-disabled) > .el-input__wrapper:focus-within,
+  .config-field.is-config-non-default .el-textarea:not(.is-disabled) > .el-textarea__inner:focus,
+  .config-field.is-config-non-default .el-input-number:not(.is-disabled) .el-input__wrapper:focus-within,
+  .el-select.is-config-non-default:not(.is-disabled) > .el-select__wrapper.is-focused,
+  .el-input.is-config-non-default:not(.is-disabled) > .el-input__wrapper:focus-within,
+  .el-textarea.is-config-non-default:not(.is-disabled) > .el-textarea__inner:focus,
+  .el-input-number.is-config-non-default:not(.is-disabled) .el-input__wrapper:focus-within {
+    box-shadow:
+      0 0 0 1px var(--el-color-primary) inset,
+      0 0 0 2px color-mix(in srgb, var(--el-color-primary) 18%, transparent) !important;
+  }
+
+  .el-form-item.is-config-non-default:not(.is-error) .el-select:not(.is-disabled) > .el-select__wrapper .el-select__selected-item.el-select__placeholder:not(.is-transparent),
+  .el-form-item.is-config-non-default:not(.is-error) .el-input:not(.is-disabled) > .el-input__wrapper .el-input__inner,
+  .el-form-item.is-config-non-default:not(.is-error) .el-textarea:not(.is-disabled) > .el-textarea__inner,
+  .el-form-item.is-config-non-default:not(.is-error) .el-input-number:not(.is-disabled) .el-input__inner,
+  .config-field.is-config-non-default .el-select:not(.is-disabled) > .el-select__wrapper .el-select__selected-item.el-select__placeholder:not(.is-transparent),
+  .config-field.is-config-non-default .el-input:not(.is-disabled) > .el-input__wrapper .el-input__inner,
+  .config-field.is-config-non-default .el-textarea:not(.is-disabled) > .el-textarea__inner,
+  .config-field.is-config-non-default .el-input-number:not(.is-disabled) .el-input__inner,
+  .el-select.is-config-non-default:not(.is-disabled) > .el-select__wrapper .el-select__selected-item.el-select__placeholder:not(.is-transparent),
+  .el-input.is-config-non-default:not(.is-disabled) > .el-input__wrapper .el-input__inner,
+  .el-textarea.is-config-non-default:not(.is-disabled) > .el-textarea__inner,
+  .el-input-number.is-config-non-default:not(.is-disabled) .el-input__inner {
+    color: var(--config-diff-text);
+    font-weight: 500;
+  }
+
+  // ---------- 3. 开关 (.el-switch) ----------
+  .el-form-item.is-config-non-default:not(.is-error) .el-switch:not(.is-disabled),
+  .config-field.is-config-non-default .el-switch:not(.is-disabled),
+  .el-switch.is-config-non-default:not(.is-disabled) {
+    .el-switch__core {
+      box-shadow: 0 0 0 2px var(--config-diff-ring);
+    }
+
+    .el-switch__label.is-active {
+      color: var(--config-diff-text);
+      font-weight: 500;
+    }
+  }
+
+  // ---------- 4. 单选组 / 复选框 / 滑块 ----------
+  .el-form-item.is-config-non-default:not(.is-error) .el-radio-group:not(.is-disabled),
+  .config-field.is-config-non-default .el-radio-group:not(.is-disabled),
+  .el-radio-group.is-config-non-default:not(.is-disabled) {
+    border-radius: var(--el-border-radius-base);
+    box-shadow: 0 0 0 2px var(--config-diff-ring);
+  }
+
+  .el-form-item.is-config-non-default:not(.is-error) .el-checkbox:not(.is-disabled),
+  .config-field.is-config-non-default .el-checkbox:not(.is-disabled),
+  .el-checkbox.is-config-non-default:not(.is-disabled) {
+    padding: 0 8px;
+    border-radius: var(--el-border-radius-base);
+    background: var(--config-diff-bg);
+    box-shadow: 0 0 0 1px var(--config-diff-border) inset;
+
+    .el-checkbox__label {
+      color: var(--config-diff-text);
+      font-weight: 500;
+    }
+  }
+
+  .el-form-item.is-config-non-default:not(.is-error) .el-slider:not(.is-disabled) .el-slider__button,
+  .config-field.is-config-non-default .el-slider:not(.is-disabled) .el-slider__button,
+  .el-slider.is-config-non-default:not(.is-disabled) .el-slider__button {
+    box-shadow: 0 0 0 3px var(--config-diff-ring);
+  }
+
+  // ---------- 5. 表单行与通用行外壳 3px 左侧能量竖条(同时覆盖 .el-form-item 与 .config-field 宿主) ----------
+  .el-form-item.is-config-non-default:not(.is-error):not(.is-config-pending):not(.is-config-error),
+  .config-field.is-config-non-default:not(.is-config-pending):not(.is-config-error) {
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--el-color-primary) 6%, transparent);
+    box-shadow: inset 3px 0 0 var(--config-diff-dot);
+    padding-left: 10px;
+    padding-right: 6px;
+  }
+
+  // ---------- 6. 排除嵌套数据表格与分页控件(避免外层容器高亮误伤内嵌表格) ----------
+  .is-config-non-default .vt-root,
+  .is-config-non-default .el-table,
+  .is-config-non-default .el-pagination {
+    .el-select > .el-select__wrapper,
+    .el-input > .el-input__wrapper,
+    .el-input-number .el-input__wrapper {
+      background: initial !important;
+      box-shadow: initial !important;
+    }
+  }
+
+  // 校验出错时恢复危险红边
+  .el-form-item.is-error {
+    .is-config-non-default > .el-select__wrapper,
+    .is-config-non-default > .el-input__wrapper,
+    .is-config-non-default > .el-textarea__inner {
+      box-shadow: 0 0 0 1px var(--el-color-danger) inset !important;
+    }
+  }
+
+  // ---------- 7. 分区/侧栏/页签「非默认项数量」紧凑徽标 ----------
+  .config-diff-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9999px;
+    font-size: 11px;
+    line-height: 1;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--config-diff-text);
+    background: var(--config-diff-bg);
+    box-shadow: 0 0 0 1px var(--config-diff-border) inset;
+    flex-shrink: 0;
+  }
+
+  .config-diff-badge--inverse {
+    color: #fff;
+    background: rgb(255 255 255 / 0.24);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.4) inset;
+  }
+
+  // ---------- 8. 待保存 (Pending / Dirty) 琥珀态、单行还原胶囊与异常态 ----------
+  .config-field.is-config-pending:not(.is-config-error),
+  .el-form-item.is-config-pending:not(.is-error):not(.is-config-error),
+  [data-config-key].is-config-pending:not(.is-error):not(.is-config-error) {
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--el-color-warning) 10%, transparent);
+    box-shadow: inset 3px 0 0 var(--el-color-warning);
+    padding-left: 10px;
+    padding-right: 6px;
+  }
+
+  .config-field.is-config-error,
+  .el-form-item.is-config-error,
+  .el-form-item[data-config-key].is-error,
+  [data-config-key].is-config-error {
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--el-color-danger) 10%, transparent);
+    box-shadow: inset 3px 0 0 var(--el-color-danger);
+    padding-left: 10px;
+    padding-right: 6px;
+  }
+
+  .config-error-note {
+    flex-basis: 100%;
+    overflow-wrap: anywhere;
+    color: var(--el-color-danger);
+  }
+  .config-revert-pill:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .config-revert-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 6px;
+    padding: 2px 8px;
+    border-radius: 9999px;
+    font-size: 11px;
+    line-height: 1.25;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+    color: var(--el-color-warning);
+    background: color-mix(in srgb, var(--el-color-warning) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--el-color-warning) 48%, transparent);
+    cursor: pointer;
+
+    &:hover {
+      background: color-mix(in srgb, var(--el-color-warning) 20%, transparent);
+    }
+  }
+
+  // ---------- 9. 大卡片配置分区(边框为主: 启用态仅左竖条+细边框,不染整块底色; 待保存/异常态仅极淡 5%~6% 提示底) ----------
+  .config-section-card--active {
+    background: var(--t-bg-surface-alt);
+    box-shadow:
+      inset 3px 0 0 var(--el-color-primary),
+      inset 0 0 0 1px color-mix(in srgb, var(--el-color-primary) 28%, var(--t-border-light));
+  }
+
+  .config-section-card--pending {
+    background: color-mix(in srgb, var(--el-color-warning) 5%, var(--t-bg-surface-alt));
+    box-shadow:
+      inset 3px 0 0 var(--el-color-warning),
+      inset 0 0 0 1px color-mix(in srgb, var(--el-color-warning) 36%, var(--t-border-light));
+  }
+
+  .config-section-card--error {
+    background: color-mix(in srgb, var(--el-color-danger) 6%, var(--t-bg-surface-alt));
+    box-shadow:
+      inset 3px 0 0 var(--el-color-danger),
+      inset 0 0 0 1px color-mix(in srgb, var(--el-color-danger) 38%, var(--t-border-light));
+  }
+}

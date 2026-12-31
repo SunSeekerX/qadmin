@@ -19,7 +19,15 @@ class RedisKeys
 
     // ========== 管理员（qadmin: 前缀，逐字对齐 NestJS）==========
     public static function adminToken($uid): string { return "qadmin:admin:token:$uid"; }          // String: JWT
-    public static function adminTokens($uid): string { return "qadmin:admin:tokens:$uid"; }         // Set: 多会话 token
+    public static function adminTokens($uid): string { return "qadmin:admin:tokens:$uid"; }         // Set: 旧多会话 token
+    public static function adminSessionToken($uid, string $sid): string { return "qadmin:admin:session_token:$uid:$sid"; }
+    public static function adminProfile($uid): array
+    {
+        return [
+            self::adminName($uid), self::adminNickName($uid), self::adminDeptId($uid), self::adminDeptName($uid),
+            self::adminPermissions($uid), self::adminRoleKeys($uid), self::adminRoles($uid),
+        ];
+    }
     public static function adminVersion($uid): string { return "qadmin:admin:version:$uid"; }       // String: 密码版本
     public static function adminName($uid): string { return "qadmin:admin:name:$uid"; }
     public static function adminNickName($uid): string { return "qadmin:admin:nick_name:$uid"; }
@@ -119,8 +127,6 @@ class RedisKeys
 
     // ========== TTL（秒，除标注 MS）==========
     const TTL_CAPTCHA = 300;
-    const TTL_ADMIN_TOKEN = 86400;
-    const TTL_ADMIN_ONLINE = 86400;
     const TTL_LOGIN_ATTEMPTS = 3600;
     const TTL_DICT_CACHE = 86400;
     const TTL_CONFIG_CACHE = 86400;

@@ -13,6 +13,7 @@
 #include "common/RedisKeys.h"
 #include "common/RedisUtil.h"
 #include "modules/login/RouterTree.h"
+#include "modules/login/SessionCache.h"
 #include "modules/monitor/LogService.h"
 #include "modules/system/TenantService.h"
 
@@ -237,19 +238,14 @@ Json::Value AuthService::issueToken(const drogon::HttpRequestPtr& req, const Use
 
   int version = initOrGetVersion(user.userId);
   std::string token = JwtUtil::generate(user.userId, version, sessionId, tenantId);
-  int ttl = Env::get().tokenPeriod;
-
-  if (user.allowMultiSession == 1) {
-    // 多会话：Set 存多 token，清旧单会话残留
-    RedisUtil::del(RedisKeys::adminOnline(user.userId));
-    RedisUtil::del(RedisKeys::adminToken(user.userId));
-    RedisUtil::sadd(RedisKeys::adminTokens(user.userId), token);
-    RedisUtil::expire(RedisKeys::adminTokens(user.userId), ttl);
+  int ttl = Env::get().sessionIdle;
+  auto tokenKey = RedisKeys::adminToken(user.userId);
+  if (user.allowMultiSession == 1 || Env::get().isDemoEnv) {
+    tokenKey = RedisKeys::adminSessionToken(user.userId, sessionId);
   } else {
-    // 单会话：覆盖旧 token
-    RedisUtil::del(RedisKeys::adminOnline(user.userId));
-    RedisUtil::setEx(RedisKeys::adminToken(user.userId), token, ttl);
+    SessionCache::clearSessions(user.userId);
   }
+  RedisUtil::setEx(tokenKey, token, ttl);
 
   // 写在线 session 记录（AdminOnlineFields 子集，对齐 C# WriteLoginLogAndOnline）
   Json::Value online(Json::objectValue);
@@ -269,7 +265,7 @@ Json::Value AuthService::issueToken(const drogon::HttpRequestPtr& req, const Use
   Json::FastWriter writer;
   std::string onlineJson = writer.write(online);
   if (!onlineJson.empty() && onlineJson.back() == '\n') onlineJson.pop_back();
-  RedisUtil::setEx(onlineKey, onlineJson, ttl);
+  SessionCache::setOnline(tokenKey, onlineKey, token, onlineJson);
 
   // 回填权限缓存
   getInfo(user.userId);
@@ -326,15 +322,15 @@ Json::Value AuthService::getInfo(long userId) {
     return s;
   };
 
-  int ttl = Env::get().tokenPeriod;
-  RedisUtil::setEx(RedisKeys::adminName(userId), user->userName, ttl);
-  RedisUtil::setEx(RedisKeys::adminNickName(userId), user->nickName, ttl);
-  RedisUtil::setEx(RedisKeys::adminDeptId(userId), deptIdStr, ttl);
-  RedisUtil::setEx(RedisKeys::adminDeptName(userId), dName, ttl);
-  RedisUtil::setEx(RedisKeys::adminPermissions(userId), trim(writer.write(permsArr)), ttl);
-  RedisUtil::setEx(RedisKeys::adminRoleKeys(userId), trim(writer.write(roleKeysArr)), ttl);
+  int ttl = Env::get().sessionIdle;
+  SessionCache::setCache(RedisKeys::adminName(userId), user->userName, ttl);
+  SessionCache::setCache(RedisKeys::adminNickName(userId), user->nickName, ttl);
+  SessionCache::setCache(RedisKeys::adminDeptId(userId), deptIdStr, ttl);
+  SessionCache::setCache(RedisKeys::adminDeptName(userId), dName, ttl);
+  SessionCache::setCache(RedisKeys::adminPermissions(userId), trim(writer.write(permsArr)), ttl);
+  SessionCache::setCache(RedisKeys::adminRoleKeys(userId), trim(writer.write(roleKeysArr)), ttl);
   // roles 对象列表：缓存完整角色对象数组 JSON（对齐 NestJS p.set(roles, JSON.stringify(user.roles))）
-  RedisUtil::setEx(RedisKeys::adminRoles(userId), trim(writer.write(loadRoleObjects(userId))), ttl);
+  SessionCache::setCache(RedisKeys::adminRoles(userId), trim(writer.write(loadRoleObjects(userId))), ttl);
 
   Json::Value userVo(Json::objectValue);
   userVo["userId"] = static_cast<Json::Int64>(user->userId);
@@ -398,13 +394,5 @@ Json::Value AuthService::getRouters(long userId) {
 void AuthService::logout(const std::string& token) {
   auto claims = JwtUtil::parseNoExpiry(token);
   if (!claims) return;
-  long userId = claims->userId;
-  // 先尝试 Set 移除（多会话），未命中再删单 token 键
-  long removed = RedisUtil::srem(RedisKeys::adminTokens(userId), token);
-  if (removed == 0) {
-    auto single = RedisUtil::get(RedisKeys::adminToken(userId));
-    if (single && *single == token) RedisUtil::del(RedisKeys::adminToken(userId));
-  }
-  if (!claims->sid.empty()) RedisUtil::del(RedisKeys::adminOnlineSession(userId, claims->sid));
-  RedisUtil::del(RedisKeys::adminOnline(userId));
+  SessionCache::revoke(claims->userId, claims->sid, token);
 }

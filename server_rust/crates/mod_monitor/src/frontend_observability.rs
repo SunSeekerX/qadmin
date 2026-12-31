@@ -65,7 +65,7 @@ fn iso(ms: i64) -> String {
     .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 fn digest(s: &str) -> String {
-  format!("{:x}", Sha256::digest(s.as_bytes()))
+  hex::encode(Sha256::digest(s.as_bytes()))
 }
 static RUNTIME: OnceLock<Arc<Runtime>> = OnceLock::new();
 fn runtime() -> AppResult<&'static Arc<Runtime>> {

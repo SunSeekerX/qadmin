@@ -4,9 +4,9 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper
 import com.qadmin.common.ApiException
 import com.qadmin.common.UserContext
 import com.qadmin.security.DataScopeContext
+import com.qadmin.security.AdminSessions
 import com.qadmin.shared.RedisKeys
 import org.slf4j.LoggerFactory
-import org.springframework.data.redis.core.ScanOptions
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -133,27 +133,8 @@ class DeptService(
 
     // 清单个用户全部 admin 缓存 + 在线会话（对齐 Go clearAllUserCache + clearAdminOnlineSessions）
     private fun clearUserCache(uid: Int) {
-        redis.delete(
-            listOf(
-                RedisKeys.adminToken(uid),
-                RedisKeys.adminTokens(uid),
-                RedisKeys.adminName(uid),
-                RedisKeys.adminNickName(uid),
-                RedisKeys.adminDeptId(uid),
-                RedisKeys.adminDeptName(uid),
-                RedisKeys.adminPermissions(uid),
-                RedisKeys.adminRoleKeys(uid),
-                RedisKeys.adminRoles(uid),
-                "${RedisKeys.ADMIN_ONLINE_PREFIX}:$uid",
-            ),
-        )
-        // SCAN 删多会话在线 key（禁用 KEYS，对齐 UserService.clearOnlineSessions）
-        val options = ScanOptions.scanOptions().match(RedisKeys.adminOnlinePattern(uid)).count(50).build()
-        redis.scan(options).use { cursor ->
-            val keys = mutableListOf<String>()
-            while (cursor.hasNext()) keys.add(cursor.next())
-            if (keys.isNotEmpty()) redis.delete(keys)
-        }
+        AdminSessions.clear(redis, uid)
+        redis.delete(RedisKeys.adminCacheKeys(uid))
     }
 
     // ===== 树构建 =====

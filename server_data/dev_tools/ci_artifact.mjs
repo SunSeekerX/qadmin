@@ -6,6 +6,23 @@ import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
+const DEFAULT_CACHE_KEEP = 5
+const detectTool = (cmd, args, matcher) => {
+  const res = spawnSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  return !res.error && res.status === 0 && (!matcher || matcher(res.stdout))
+}
+const isGnuTar = detectTool('tar', ['--version'], out => out.includes('GNU tar'))
+const hasPigz = detectTool('pigz', ['--version'])
+const compressArgs = (archive, payload, expected) => (
+  isGnuTar
+    ? [`--use-compress-program=${hasPigz ? 'pigz -1' : 'gzip -1'}`, '-cf', archive, '-C', payload, ...expected]
+    : ['-czf', archive, '-C', payload, ...expected]
+)
+const decompressArgs = (flag, archive, extra = []) => (
+  isGnuTar && hasPigz
+    ? ['--use-compress-program=pigz -d', flag, archive, ...extra]
+    : [flag.replace('-', '-z'), archive, ...extra]
+)
 const components = new Map([
   ['server_go', ['qadmin_go.tar.zst', 'deploy.sh']],
   ['server', ['qadmin_nest.tar.zst', 'deploy.sh']],
@@ -22,8 +39,8 @@ const regular = async file => {
   if (!info.isFile() || info.isSymbolicLink()) throw new Error(`不是普通制品文件：${path.basename(file)}`)
   return info
 }
-const run = (args, cwd) => {
-  const result = spawnSync('tar', args, { cwd, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
+const run = (args, cwd, env = process.env) => {
+  const result = spawnSync('tar', args, { cwd, env, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
   if (result.error || result.status !== 0) throw new Error(`归档处理失败：${result.error?.message || result.stderr || result.status}`)
   return result.stdout
 }
@@ -51,7 +68,7 @@ export const packArtifact = async (component, directory, payload, environment = 
   const payloadFiles = await Promise.all(expected.map(name => metadata(payload, name)))
   await fs.mkdir(directory, { recursive: true })
   const archive = path.join(directory, 'release.tar.gz')
-  run(['-czf', archive, '-C', payload, ...expected], root)
+  run(compressArgs(archive, payload, expected), root, isGnuTar ? process.env : { ...process.env, GZIP: '-1' })
   const files = [await metadata(directory, 'release.tar.gz')]
   const manifest = { schema_version: 1, project: 'qadmin', component, commit, ci_job: job, ci_build: build,
     checks_passed: true, files, payload_files: payloadFiles,
@@ -76,8 +93,8 @@ export const verifyArtifact = async (component, directory, job, build) => {
   if (!Array.isArray(manifest.payload_files) || manifest.payload_files.length !== names.length ||
       new Set(manifest.payload_files.map(file => file.path)).size !== names.length || manifest.payload_files.some(file => !names.includes(file.path))) throw new Error('组件内容清单不匹配')
   if (component !== 'server_admin_ui' && manifest.image_tag !== `ci_${build}_${manifest.commit.slice(0, 12)}`) throw new Error('镜像身份不匹配')
-  assertMembers(run(['-tzf', path.join(directory, actual.path)], root), names)
-  const kinds = run(['-tvzf', path.join(directory, actual.path)], root).trim().split(/\r?\n/)
+  assertMembers(run(decompressArgs('-tf', path.join(directory, actual.path)), root), names)
+  const kinds = run(decompressArgs('-tvf', path.join(directory, actual.path)), root).trim().split(/\r?\n/)
   if (kinds.length !== names.length || kinds.some(line => !line.startsWith('-'))) throw new Error('发布归档只允许普通文件，不接受链接或特殊条目')
   return manifest
 }
@@ -86,9 +103,9 @@ export const prepareArtifact = async (component, directory, job, build) => {
   const manifest = await verifyArtifact(component, directory, job, build)
   const prepared = path.join(directory, 'prepared')
   await fs.mkdir(prepared)
-  run(['-xzf', path.join(directory, 'release.tar.gz'), '-C', prepared], root)
-  for (const expected of manifest.payload_files) {
-    const actual = await metadata(prepared, expected.path)
+  run(decompressArgs('-xf', path.join(directory, 'release.tar.gz'), ['-C', prepared]), root)
+  const verified = await Promise.all(manifest.payload_files.map(async expected => ({ expected, actual: await metadata(prepared, expected.path) })))
+  for (const { expected, actual } of verified) {
     if (actual.bytes !== expected.bytes || actual.sha256 !== expected.sha256) throw new Error('解压后的组件文件校验失败')
   }
   await fs.writeFile(path.join(prepared, 'SHA256SUMS'), manifest.payload_files.map(file => `${file.sha256}  ${file.path}\n`).join(''))
@@ -124,6 +141,21 @@ export const ensureCachedArtifact = async (component, cacheRoot, environment = p
     const manifest = await verifyArtifact(component, temporary, environment.JOB_NAME, environment.BUILD_NUMBER)
     if (manifest.commit !== commit) throw new Error('新制品与本次提交不匹配，未封存')
     await fs.rename(temporary, destination)
+    const configured = Number.parseInt(environment.CI_CACHE_KEEP_COUNT || '', 10)
+    const keepCount = Number.isInteger(configured) && configured >= 1 ? configured : DEFAULT_CACHE_KEEP
+    const entries = await fs.readdir(parent, { withFileTypes: true }).catch(() => [])
+    const cachedCommits = []
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !/^[a-f0-9]{40}$/.test(entry.name)) continue
+      const full = path.join(parent, entry.name)
+      try { cachedCommits.push({ name: entry.name, path: full, mtimeMs: (await fs.stat(full)).mtimeMs }) } catch { /* ignore */ }
+    }
+    cachedCommits.sort((a, b) => b.mtimeMs - a.mtimeMs)
+    let kept = 0
+    for (const item of cachedCommits) {
+      if (item.name === commit || kept < keepCount) { kept++; continue }
+      await fs.rm(item.path, { recursive: true, force: true })
+    }
     console.log(`[ci_artifact] 当前提交已验证并原子封存 | ${component} | ${commit.slice(0, 12)}`)
     return { directory: destination, manifest, reused: false }
   } catch (error) {

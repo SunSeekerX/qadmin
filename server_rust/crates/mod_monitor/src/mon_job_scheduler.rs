@@ -222,7 +222,7 @@ async fn due_minute_buckets(
   let stored: Option<String> = state.redis.get(last_tick_key(job_id)).await.unwrap_or(None);
   let last_tick = stored.as_deref().and_then(|s| s.parse::<i64>().ok());
   let start_minute = match last_tick {
-    Some(lt) => (lt + 1).max(0),
+    Some(lt) => std::cmp::max(lt + 1, 0),
     None => current_minute,
   };
   let mut missed = Vec::new();

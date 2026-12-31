@@ -32,17 +32,21 @@ const props = defineProps({
 const scroller = ref(null)
 const header = ref(null)
 const headerHeight = ref(32)
+const scrollbarWidth = ref(0)
 const availableHeight = ref(props.maxHeight)
 const rows = computed(() => props.data)
 const getRowKey = (row, index) => typeof props.rowKey === 'function' ? props.rowKey(row, index) : row[props.rowKey]
 const { virtualRows, endGap, totalSize, measureElement, rowAttrs } = useVirtualRows({ rows, scroller, getRowKey, headerHeight, estimateSize: () => props.estimateRowHeight })
 const tableWidth = computed(() => props.widths.reduce((sum, width) => sum + width, 0))
-const scrollStyle = computed(() => ({ width: `${tableWidth.value}px`, height: `${Math.min(props.maxHeight, availableHeight.value, totalSize.value + headerHeight.value + 16)}px` }))
+const scrollStyle = computed(() => ({ width: `${tableWidth.value + scrollbarWidth.value}px`, height: `${Math.min(props.maxHeight, availableHeight.value, totalSize.value + headerHeight.value + 16)}px` }))
 let observer, frame
 const measureLayout = () => {
   frame = null
+  if (!scroller.value || !header.value) return
   headerHeight.value = header.value.getBoundingClientRect().height
   availableHeight.value = measureTableAvailableHeight(scroller.value, 0)
+  const nextSbW = Math.max(0, scroller.value.offsetWidth - scroller.value.clientWidth)
+  if (nextSbW !== scrollbarWidth.value) scrollbarWidth.value = nextSbW
 }
 const scheduleLayout = () => { if (frame == null) frame = requestAnimationFrame(measureLayout) }
 onMounted(() => {

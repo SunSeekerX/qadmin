@@ -1,6 +1,8 @@
 #include "modules/login/JwtAuthFilter.h"
 
 #include <drogon/drogon.h>
+#include <algorithm>
+#include <ctime>
 
 #include "common/Common.h"
 #include "common/Env.h"
@@ -8,6 +10,7 @@
 #include "common/JwtUtil.h"
 #include "common/RedisKeys.h"
 #include "common/RedisUtil.h"
+#include "modules/login/SessionCache.h"
 #include "modules/system/TenantService.h"
 
 using namespace drogon;
@@ -32,10 +35,18 @@ void JwtAuthFilter::doFilter(const HttpRequestPtr& req, FilterCallback&& fcb, Fi
   }
   long userId = claims->userId;
 
-  // Redis token 在场：单会话 GET 比对，否则多会话 Set 成员
-  auto single = RedisUtil::get(RedisKeys::adminToken(userId));
+  // 新多设备凭据独立过期，只有不带 idle 的存量会话可以走 Set。
+  auto key = RedisKeys::adminToken(userId);
+  auto single = RedisUtil::get(key);
   bool present = single && *single == token;
-  if (!present) present = RedisUtil::sismember(RedisKeys::adminTokens(userId), token);
+  if (!present && claims->idle > 0) {
+    key = RedisKeys::adminSessionToken(userId, claims->sid);
+    auto device = RedisUtil::get(key);
+    present = device && *device == token;
+  } else if (!present) {
+    key = RedisKeys::adminTokens(userId);
+    present = RedisUtil::sismember(key, token);
+  }
   if (!present) {
     reject("SESSION_EXPIRED");
     return;
@@ -118,6 +129,25 @@ void JwtAuthFilter::doFilter(const HttpRequestPtr& req, FilterCallback&& fcb, Fi
     }
   }
 
+  // worker SSE 重用同一请求，每帧仍验权，只按窗口节拍检查续期。
+  const long now = static_cast<long>(std::time(nullptr));
+  if (now >= claims->exp) {
+    reject("SESSION_EXPIRED");
+    return;
+  }
+  if (now >= req->attributes()->get<long>("nextSessionTouch")) {
+    long ttl = claims->idle > 0
+        ? SessionCache::slide(userId, claims->sid, key, token, pv, claims->idle, claims->exp - now)
+        : RedisUtil::ttl(key);
+    if (ttl == -2) {
+      reject("SESSION_EXPIRED");
+      return;
+    }
+    long interval = claims->idle > 0 ? std::clamp(claims->idle / 3, 15L, 900L) : 900L;
+    req->attributes()->insert("nextSessionTouch", now + interval);
+    req->attributes()->insert("idleExpireAt", ttl < 0 || ttl >= claims->exp - now ? claims->exp : now + ttl);
+    req->attributes()->insert("maxExpireAt", claims->exp);
+  }
   // 注入上下文供 controller 读取
   req->attributes()->insert("userId", userId);
   req->attributes()->insert("tenantId", static_cast<int>(effectiveTenantId));

@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using QAdmin.Config;
+using QAdmin.Infrastructure.Jwt;
 using System.Text.Json;
 
 namespace QAdmin.Modules.Monitor;
@@ -7,6 +9,20 @@ internal static class WorkerStreamChecks
 {
     public static async Task RunAsync()
     {
+        var config = new AppConfig();
+        config.App.JwtSecret = "session-check";
+        var jwt = new JwtService(config);
+        var started = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var token = jwt.Generate(7, 3, "device", 2);
+        var claims = jwt.Parse(token)!.Value;
+        Check(claims.IdleSeconds == 604800 && claims.MaxExpireAt / 1000 - started is >= 2592000 and <= 2592001, "JWT session limits");
+        Check(claims.UserId == 7 && claims.Sid == "device" && claims.Pv == 3 && claims.TenantId == 2, "JWT session identity");
+        config.App.TokenPeriod = 120;
+        config.App.AdminSessionIdlePeriod = 600;
+        Check(config.App.SessionIdleSeconds == 120, "idle bound");
+        config.App.AdminSessionMaxPeriod = 10;
+        Check(config.App.SessionIdleSeconds == 60 && config.App.SessionMaxSeconds == 60, "explicit maximum and floor");
+
         var samples = 0;
         var cpu = 1;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -42,7 +58,7 @@ internal static class WorkerStreamChecks
         Check(action.IsDefined(typeof(QAdmin.Common.KeepAttribute), true), "SSE bypasses JSON envelope and response buffering");
         var permission = action.GetCustomAttributes(typeof(Middleware.RequiresPermissionsAttribute), true).Cast<Middleware.RequiresPermissionsAttribute>().Single();
         Check(permission.Perms.SequenceEqual(new[] { "monitor:resource:list" }), "resource permission is independent from dashboard permission");
-        Console.WriteLine("worker stream checks passed: shared sampling, bounded queue, snapshot/patch/heartbeat, unsubscribe, reconnect, shutdown, resource permission");
+        Console.WriteLine("worker stream checks passed: JWT session limits, shared sampling, bounded queue, snapshot/patch/heartbeat, unsubscribe, reconnect, shutdown, resource permission");
     }
 
     private static void Check(bool condition, string message)

@@ -15,6 +15,17 @@ import { nodePolyfills } from 'vite-plugin-node-polyfills'
 
 const frontendRoot = fileURLToPath(new URL('./', import.meta.url))
 
+function registerPageFallback(server) {
+  server.middlewares.use((req, res, next) => {
+    const pathname = (req.url || '').split('?')[0]
+    if (!req.headers.accept?.includes('text/html')) return next()
+    if (/^\/(?:dev-api|api(?:-[^/]+)?|ws(?:-[^/]+)?|upload|swagger-ui|src|node_modules)(?:\/|$)/.test(pathname)) return next()
+    if (pathname.startsWith('/@') || pathname.includes('.')) return next()
+    req.url = /^\/admin(\/|$)/.test(pathname) ? '/admin.html' : '/index.html'
+    next()
+  })
+}
+
 // https://vitejs.dev/config/
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, frontendRoot)
@@ -47,9 +58,9 @@ export default defineConfig(({ mode, command }) => {
       imports: ['vue', 'vue-router', 'pinia'],
       defaultExportByFilename: false,
       dirs: [],
-      dts: path.resolve(frontendRoot, 'src/auto-imports.d.ts'),
+      dts: isBuild ? false : path.resolve(frontendRoot, 'src/auto-imports.d.ts'),
       eslintrc: {
-        enabled: true,
+        enabled: !isBuild,
         filepath: path.resolve(frontendRoot, '.eslintrc-auto-import.json'),
         globalsPropValue: true,
       },
@@ -84,19 +95,11 @@ export default defineConfig(({ mode, command }) => {
       },
     },
     {
-      // dev 多入口 history fallback: /admin* → admin.html, 其余 → index.html
+      // dev 与手动快照共用多入口路由，API、上传目录和 Swagger 交给原有代理。
       name: 'mpa-dev-fallback',
       apply: 'serve',
-      configureServer(server) {
-        server.middlewares.use((req, res, next) => {
-          const u = (req.url || '').split('?')[0]
-          // 只对页面导航(Accept: text/html)做 history fallback; API 代理(/dev-api 等)、静态、源码、vite 内部请求一律放行
-          if (!req.headers.accept || !req.headers.accept.includes('text/html')) return next()
-          if (u.startsWith('/@') || u.startsWith('/src/') || u.startsWith('/node_modules/') || u.includes('.')) return next()
-          req.url = /^\/admin(\/|$)/.test(u) ? '/admin.html' : '/index.html'
-          next()
-        })
-      },
+      configureServer: registerPageFallback,
+      configurePreviewServer: registerPageFallback,
     },
   ]
   if (isBuild && VITE_BUILD_COMPRESS) {
@@ -105,6 +108,8 @@ export default defineConfig(({ mode, command }) => {
       plugins.push(
         compression({
           ext: '.gz',
+          // 跳过 .map(会被 privateSourceMapsPlugin 移出并删除),避免白压缩再删
+          filter: /\.(js|mjs|json|css|html|svg)$/i,
           deleteOriginFile: false,
         }),
       )
@@ -114,6 +119,7 @@ export default defineConfig(({ mode, command }) => {
         compression({
           ext: '.br',
           algorithm: 'brotliCompress',
+          filter: /\.(js|mjs|json|css|html|svg)$/i,
           deleteOriginFile: false,
         }),
       )
@@ -214,6 +220,7 @@ export default defineConfig(({ mode, command }) => {
       port: 80,
       host: true,
       open: false,
+      ...(process.env.VITE_DISABLE_HMR === '1' ? { hmr: false } : {}),
       proxy: {
         '/dev-api/monitor/frontend/events': { target: 'http://localhost:3000/api', changeOrigin: false, rewrite: p => p.replace(/^\/dev-api/, '') },
         '/api-go/monitor/frontend/events': { target: 'http://localhost:9721', changeOrigin: false },

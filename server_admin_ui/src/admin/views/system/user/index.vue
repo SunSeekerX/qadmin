@@ -3,7 +3,7 @@
     <TimeColumnProbe v-model="timeColumnWidth" />
 
     <!-- 左侧部门树 -->
-    <section class="w-full md:w-[216px] shrink-0 rounded-lg border border-solid border-[var(--el-border-color-lighter)] bg-[var(--el-fill-color-blank)] p-2.5 flex flex-col gap-2 md:h-full md:min-h-0">
+    <section class="w-full md:w-fit md:min-w-[200px] md:max-w-[300px] shrink-0 rounded-lg border border-solid border-[var(--el-border-color-lighter)] bg-[var(--el-fill-color-blank)] p-2.5 flex flex-col gap-2 md:h-full md:min-h-0">
       <div class="flex items-center justify-between gap-2">
         <span class="font-medium text-[var(--el-text-color-primary)]">部门筛选</span>
         <el-button v-if="queryParams.deptId != null" link type="primary" @click="clearDeptFilter">全部部门</el-button>
@@ -100,6 +100,14 @@
           </template>
         </el-popconfirm>
       </div>
+
+      <el-alert v-if="listError" :title="listError" type="error" :closable="false" class="shrink-0">
+        <template #default>
+          <div class="mt-1">
+            <el-button type="primary" link :disabled="loading" @click="getList">重新加载</el-button>
+          </div>
+        </template>
+      </el-alert>
 
       <pagination
         v-show="total > 0"
@@ -315,7 +323,7 @@
     </el-dialog>
 
     <!-- 用户导入对话框 -->
-    <el-dialog :title="upload.title" v-model="upload.open" width="min(480px, calc(100vw - 24px))" align-center append-to-body>
+    <el-dialog :title="upload.title" v-model="upload.open" width="min(480px, calc(100vw - 24px))" align-center append-to-body :close-on-click-modal="false" :close-on-press-escape="!upload.isUploading" :show-close="!upload.isUploading">
       <el-upload
         ref="uploadRef"
         :limit="1"
@@ -377,6 +385,7 @@ import CopyText from '@/admin/components/CopyText/index.vue'
 import InlineSelect from '@/admin/components/inline_select.vue'
 import InlineText from '@/admin/components/inline_text.vue'
 import { queueEntitySave } from '@/admin/libs/entity_save_queue.js'
+import { createLatestRequestRunner } from '@/admin/libs/latest_request.js'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import TimeColumnProbe from '@/admin/components/time_column_probe.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
@@ -431,6 +440,8 @@ const onActionClick = (event, row) => {
 const userList = ref([])
 const open = ref(false)
 const loading = ref(true)
+const listError = ref('')
+const listRunner = createLatestRequestRunner()
 const submitting = ref(false)
 const ids = ref([])
 const single = ref(true)
@@ -502,22 +513,40 @@ const getDeptTree = async () => {
   deptOptions.value = response.data
 }
 
-const getList = async () => {
-  loading.value = true
-  const res = await user.listUser(proxy.addDateRange(queryParams.value, dateRange.value))
-  loading.value = false
-  if (!res) return
-  resetConfirm()
-  userList.value = res.data.rows
-  total.value = res.data.total
-}
+const getList = () =>
+  listRunner.run(
+    (signal) => user.listUser(proxy.addDateRange(queryParams.value, dateRange.value), { signal }),
+    {
+      onStart: () => {
+        loading.value = true
+        listError.value = ''
+      },
+      onSuccess: (res) => {
+        resetConfirm()
+        userList.value = res.data.rows
+        total.value = res.data.total
+      },
+      onError: () => {
+        resetConfirm()
+        clearSelection()
+        userList.value = []
+        total.value = 0
+        listError.value = '用户列表加载失败，未展示当前条件结果，请重试'
+      },
+      onFinish: () => {
+        loading.value = false
+      },
+    },
+  )
 
 const handleNodeClick = (nodeData) => {
+  clearSelection()
   queryParams.value.deptId = nodeData.id
   handleQuery()
 }
 
 const clearDeptFilter = () => {
+  clearSelection()
   queryParams.value.deptId = undefined
   proxy.$refs.deptTreeRef?.setCurrentKey(null)
   handleQuery()
@@ -803,7 +832,10 @@ const submitForm = () => {
   })
 }
 
-onBeforeUnmount(resetConfirm)
+onBeforeUnmount(() => {
+  listRunner.cancel()
+  resetConfirm()
+})
 getDeptTree()
 getList()
 </script>

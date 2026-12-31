@@ -1,5 +1,5 @@
 // JWT HS256（对齐 NestJS @nestjs/jwt）。payload 字段逐字：
-//   { userId:int, pv:int, sid:string, tenantId:int }
+//   { userId:int, pv:int, sid:string, tenantId:int, sat, idle }
 //   exp = iat + token_period 秒；secret = g_env.jwt_secret
 // 校验链的 Redis/DB 部分在 handler 层，本模块只做验签+过期+取字段
 
@@ -17,6 +17,8 @@ typedef struct {
   int pv;
   char sid[64];
   long tenant_id;
+  long idle;
+  long exp;
 } jwt_payload_t;
 
 // 验签 + 过期校验，成功填充 out 返回 true；失败返回 false

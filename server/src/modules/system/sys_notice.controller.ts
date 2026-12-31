@@ -25,7 +25,7 @@ export class NoticeController {
   })
   async add(@Body() reqAddNoticeDto: ReqAddSysNoticeDto, @decorators.User(decorators.UserEnum.userName, UserInfoPipe) userName: string) {
     reqAddNoticeDto.createBy = reqAddNoticeDto.updateBy = userName
-    await this.noticeService.addOrUpdate(reqAddNoticeDto)
+    await this.noticeService.create(reqAddNoticeDto)
   }
 
   /* 分页查询公告 */
@@ -55,7 +55,7 @@ export class NoticeController {
   })
   async update(@Body() notice: SysNotice, @decorators.User(decorators.UserEnum.userName, UserInfoPipe) userName: string) {
     notice.updateBy = userName
-    await this.noticeService.addOrUpdate(notice)
+    await this.noticeService.update(notice)
   }
 
   /* 删除公告 */

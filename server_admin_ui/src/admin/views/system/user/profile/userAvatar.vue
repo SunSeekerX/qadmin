@@ -7,6 +7,9 @@
       width="min(760px, calc(100vw - 24px))"
       align-center
       append-to-body
+      :close-on-click-modal="false"
+      :close-on-press-escape="!uploading"
+      :show-close="!uploading"
       @opened="modalOpened"
       @close="closeDialog"
     >

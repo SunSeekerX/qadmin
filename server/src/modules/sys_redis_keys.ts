@@ -51,6 +51,7 @@ export const CaptchaKeys = {
 export const AdminKeyPrefix = {
   token: 'qadmin:admin:token',
   tokens: 'qadmin:admin:tokens',
+  sessionToken: 'qadmin:admin:session_token',
   version: 'qadmin:admin:version',
   userinfo: 'qadmin:admin:userinfo',
   name: 'qadmin:admin:name',
@@ -69,7 +70,9 @@ export const AdminKeyPrefix = {
 export const AdminKeys = {
   // String: JWT token
   token: (userId: number | string) => `${AdminKeyPrefix.token}:${userId}`,
-  // Set: member = token string（多会话）
+  // 独立设备凭据，TTL 按该设备的活跃时间滑动
+  sessionToken: (userId: number | string, sid: string) => `${AdminKeyPrefix.sessionToken}:${userId}:${sid}`,
+  // 兼容存量多会话 Set
   tokens: (userId: number | string) => `${AdminKeyPrefix.tokens}:${userId}`,
   // String: 版本号（密码变更强制重登）
   version: (userId: number | string) => `${AdminKeyPrefix.version}:${userId}`,
@@ -127,9 +130,10 @@ export const SysKeys = {
   // SCAN 模式：全部配置缓存 key
   configPattern: `${SysKeyPrefix.config}:*`,
   // String: JSON 数组 — 字典数据
-  dict: (dictType: string) => `${SysKeyPrefix.dict}:${dictType}`,
+  dict: (dictType: string) => `${SysKeyPrefix.dict}:${dictType.replace(/ +$/, '').toLowerCase()}`,
   // SCAN 模式：全部字典缓存 key
   dictPattern: `${SysKeyPrefix.dict}:*`,
+  dictVersion: `${SysKeyPrefix.dict}_version`,
   // String: JSON — Web 用户配置
   webConfig: (userId: number | string) => `${SysKeyPrefix.webConfig}:${userId}`,
   // String: JSON — 表格列配置
@@ -219,8 +223,8 @@ export const ConfigSyncKeys = {
 
 export const SysRedisKeyTTL = {
   CAPTCHA: 300,                    // 5分钟
-  ADMIN_TOKEN: env.tokenPeriod,    // 与 JWT expiresIn 对齐（默认 86400，prod 通常 2592000）
-  ADMIN_ONLINE: env.tokenPeriod,   // 与 token 生命周期对齐
+  ADMIN_TOKEN: env.adminSessionIdlePeriod,
+  ADMIN_ONLINE: env.adminSessionIdlePeriod,
   LOGIN_ATTEMPTS: 3600,            // 1小时
   REPEAT_SUBMIT: 5,               // 5秒
   THROTTLE: 60,                    // 60秒
@@ -232,18 +236,46 @@ export const SysRedisKeyTTL = {
 
 import Redis from 'ioredis'
 
-// 统一清理某用户所有 online session key（兼容旧单键 + 新 session 粒度）
 export const clearUserOnlineSessions = async (redis: Redis, userId: number | string): Promise<void> => {
-  // 兼容旧格式：先删单键
-  await redis.del(AdminKeys.online(userId))
-  // 再 SCAN 删 session 粒度 key
-  let cursor = '0'
-  do {
-    const [next, keys] = await redis.scan(cursor, 'MATCH', AdminKeys.onlinePattern(userId), 'COUNT', 50)
-    cursor = next
-    if (keys.length) await redis.del(...keys)
-  } while (cursor !== '0')
+  await redis.del(AdminKeys.online(userId), AdminKeys.tokens(userId))
+  for (const pattern of [AdminKeys.sessionToken(userId, '*'), AdminKeys.onlinePattern(userId)]) {
+    let cursor = '0'
+    do {
+      const [next, keys] = await redis.scan(cursor, 'MATCH', pattern, 'COUNT', 50)
+      cursor = next
+      if (keys.length) await redis.del(...keys)
+    } while (cursor !== '0')
+  }
 }
+
+// 单会话退出只删除匹配的凭据，避免延迟到达的退出请求误删下一次登录。
+export const revokeAdminSession = async (redis: Redis, userId: number | string, sid: string | undefined, token: string) => {
+  const online = sid ? AdminKeys.onlineSession(userId, sid) : AdminKeys.online(userId)
+  const keys = [AdminKeys.token(userId), AdminKeys.tokens(userId), online]
+  if (sid) keys.push(AdminKeys.sessionToken(userId, sid))
+  await redis.eval(`
+    local single = redis.call('GET', KEYS[1]) == ARGV[1]
+    if single then redis.call('DEL', KEYS[1]) end
+    redis.call('SREM', KEYS[2], ARGV[1])
+    if KEYS[4] and redis.call('GET', KEYS[4]) == ARGV[1] then redis.call('DEL', KEYS[4]) end
+    if KEYS[4] or single then redis.call('DEL', KEYS[3]) end
+    return 1
+  `, keys.length, ...keys, token)
+}
+
+export const adminCacheKeys = (uid: number) => [
+  AdminKeys.name(uid), AdminKeys.nickName(uid), AdminKeys.deptId(uid), AdminKeys.deptName(uid),
+  AdminKeys.permissions(uid), AdminKeys.roleKeys(uid), AdminKeys.roles(uid),
+]
+
+// 多个设备共享权限。新登录和 getInfo 不能缩短存量会话的权限缓存。
+export const setAdminCacheLua = `
+  local ttl = tonumber(ARGV[1])
+  for i = 1, #KEYS do
+    redis.call('SET', KEYS[i], ARGV[i+1], 'EX', math.max(ttl, redis.call('TTL', KEYS[i])))
+  end
+  return 1
+`
 
 // 失效某用户全部登录态缓存(token/权限/角色/资料/在线态)并自增版本号，使存量 JWT 在 validateToken 处失效，强制重新登录
 // 角色/菜单/数据权限/用户角色变更后调用，防旧权限随会话 TTL 继续生效（对齐 Go ClearAllUserCache / Rust clear_all_user_cache）

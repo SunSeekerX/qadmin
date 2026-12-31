@@ -14,7 +14,7 @@ import com.qadmin.config.AppProperties;
 import org.springframework.stereotype.Component;
 
 // HS256 JWT（手写实现）：兼容任意长度 secret，与 NestJS(jsonwebtoken)/Go(golang-jwt) 互验
-// claims 对齐 NestJS Payload：{userId, pv, sid, tenantId} + iat/exp（秒）
+// claims 对齐 NestJS Payload：{userId, pv, sid, tenantId, sat, idle} + iat/exp（秒）
 @Component
 public class JwtUtil {
 
@@ -23,6 +23,7 @@ public class JwtUtil {
   private static final String HEADER_JSON = "{\"alg\":\"HS256\",\"typ\":\"JWT\"}";
 
   private final byte[] secret;
+  private final long idleSeconds;
   private final ObjectMapper mapper = new ObjectMapper();
 
   public JwtUtil(AppProperties props) {
@@ -31,6 +32,7 @@ public class JwtUtil {
       throw new IllegalStateException("jwt-secret 未配置：必须设置非空 JWT_SECRET（禁止回退默认值）");
     }
     this.secret = s.getBytes(StandardCharsets.UTF_8);
+    this.idleSeconds = props.getAdminSessionIdlePeriod();
   }
 
   public static class Payload {
@@ -40,6 +42,8 @@ public class JwtUtil {
     public Integer tenantId;
     public Long exp;
     public Long iat;
+    public Long sat;
+    public Long idle;
   }
 
   // 签发
@@ -51,6 +55,8 @@ public class JwtUtil {
     if (sid != null) claims.put("sid", sid);
     if (tenantId != null) claims.put("tenantId", tenantId);
     claims.put("iat", now);
+    claims.put("sat", now);
+    claims.put("idle", Math.min(idleSeconds, ttlSeconds));
     claims.put("exp", now + ttlSeconds);
     try {
       String header = B64.encodeToString(HEADER_JSON.getBytes(StandardCharsets.UTF_8));
@@ -65,11 +71,7 @@ public class JwtUtil {
 
   // 校验签名 + 过期，返回 payload；失败返回 null
   public Payload verify(String token) {
-    Payload p = parse(token, false);
-    if (p == null) return null;
-    long now = System.currentTimeMillis() / 1000;
-    if (p.exp != null && p.exp < now) return null;
-    return p;
+    return parse(token, false);
   }
 
   // 解析（ignoreExpiry=true 容忍过期，用于 logout 清理过期 token 的服务端状态）
@@ -90,9 +92,9 @@ public class JwtUtil {
       if (node.hasNonNull("tenantId")) p.tenantId = node.get("tenantId").asInt();
       if (node.hasNonNull("exp")) p.exp = node.get("exp").asLong();
       if (node.hasNonNull("iat")) p.iat = node.get("iat").asLong();
-      if (!ignoreExpiry && p.exp != null && p.exp < System.currentTimeMillis() / 1000) {
-        // 过期但签名有效：parse 仍返回（verify 才拒绝），这里 ignoreExpiry=false 时也返回，由调用方判断
-      }
+      if (node.hasNonNull("sat")) p.sat = node.get("sat").asLong();
+      if (node.hasNonNull("idle")) p.idle = node.get("idle").asLong();
+      if (!ignoreExpiry && (p.exp == null || p.exp <= System.currentTimeMillis() / 1000)) return null;
       return p;
     } catch (Exception e) {
       return null;

@@ -1,9 +1,10 @@
+use fred::interfaces::LuaInterface;
 use fred::prelude::*;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use tokio_stream::StreamExt;
 
 use crate::entities::{sys_dept, sys_menu, sys_user};
-use qadmin_middleware::auth_cache::load_admin_permission_cache;
+use qadmin_middleware::auth_cache::{cache_admin_fields, load_admin_permission_cache};
 use qadmin_core::auth::AdminClaims;
 use qadmin_core::crypto::check_bcrypt;
 use qadmin_core::error::{AppError, AppResult, IntoCacheError, IntoDatabaseError};
@@ -67,15 +68,19 @@ impl LoginService {
 
   // 生成 JWT token
   pub fn generate_token(state: &AppState, user_id: i64, pv: i32, session_id: &str, tenant_id: i32) -> AppResult<String> {
-    let exp = jsonwebtoken::get_current_timestamp() + state.config.jwt.token_period;
+    let sat = jsonwebtoken::get_current_timestamp();
     let claims = AdminClaims {
       user_id,
       pv,
-      exp,
+      iat: sat,
+      sat,
+      idle: state.config.jwt.idle_period,
+      exp: sat + state.config.jwt.token_period,
       sid: Some(session_id.to_string()),
       tenant_id,
     };
-    let key = jsonwebtoken::EncodingKey::from_secret(state.config.jwt.secret.as_bytes());
+    let key = jsonwebtoken::EncodingKey::from_secret(state.config.jwt.secret.as_bytes())
+      .map_err(|e| AppError::Internal(format!("JWT 密钥无效: {e}")))?;
     jsonwebtoken::encode(&jsonwebtoken::Header::default(), &claims, &key)
       .map_err(|e| AppError::Internal(format!("JWT 编码失败: {e}")))
   }
@@ -97,8 +102,6 @@ impl LoginService {
       qadmin_mod_base_tenant::tenant_service::TenantService::valid_tenant(state, user.tenant_id).await?;
     }
     let pv = Self::get_or_init_password_version(state, user_id).await?;
-    let session_id = &uuid::Uuid::new_v4().simple().to_string()[..12];
-    let token = Self::generate_token(state, user_id, pv, session_id, user.tenant_id)?;
     // 写成功登录日志（对齐 NestJS issueTokenForSocial 复用 issueToken 的副作用）
     let log_result = crate::login_log_service::LoginLogService::record_login_log(
       &state.db_admin,
@@ -112,7 +115,7 @@ impl LoginService {
       },
     )
     .await;
-    Self::cache_user_session(state, &user, &token, session_id, ip, user_agent, &log_result).await?;
+    let token = Self::cache_user_session(state, &user, pv, ip, user_agent, &log_result).await?;
     // 清除同 IP 登录失败计数（对齐 NestJS issueToken → resetLoginAttempts）
     let _: () = state.redis.del(&redis_keys::admin_login_attempts(ip)).await.unwrap_or(());
     // 更新最后登录信息（login_ip / login_date）
@@ -130,56 +133,16 @@ impl LoginService {
   pub async fn cache_user_session(
     state: &AppState,
     user: &sys_user::Model,
-    token: &str,
-    session_id: &str,
+    pv: i32,
     ip: &str,
     user_agent: &str,
     log_result: &LoginLogResult,
-  ) -> AppResult<()> {
+  ) -> AppResult<String> {
     let user_id = user.user_id;
-    let ttl = state.config.jwt.token_period;
-    let expiration = Some(Expiration::EX(ttl as i64));
-
-    if user.allow_multi_session == Some(1) {
-      // 多会话模式：用 Set 存储多个 token
-      let tokens_key = redis_keys::admin_tokens(user_id);
-      state.redis.sadd::<(), _, _>(&tokens_key, token).await.cache_err()?;
-      state.redis.expire::<(), _>(&tokens_key, ttl as i64, None).await.cache_err()?;
-    } else {
-      // 单会话模式：清旧 online session + 覆盖旧 token
-      Self::clear_user_online_sessions(state, user_id).await;
-      let token_key = redis_keys::admin_token(user_id);
-      state
-        .redis
-        .set::<(), _, _>(&token_key, token, expiration.clone(), None, false)
-        .await
-        .cache_err()?;
-    }
-
-    // 存密码版本
-    let pv_key = redis_keys::admin_version(user_id);
-    let pv = Self::get_or_init_password_version(state, user_id).await?;
-    state
-      .redis
-      .set::<(), _, _>(&pv_key, pv, None, None, false)
-      .await
-      .cache_err()?;
-
-    // 存用户名
-    let name_key = redis_keys::admin_name(user_id);
-    state
-      .redis
-      .set::<(), _, _>(&name_key, &user.user_name, expiration.clone(), None, false)
-      .await
-      .cache_err()?;
-
-    // 存昵称
-    let nick_key = redis_keys::admin_nick_name(user_id);
-    state
-      .redis
-      .set::<(), _, _>(&nick_key, &user.nick_name, expiration.clone(), None, false)
-      .await
-      .cache_err()?;
+    let mut fields = vec![
+      (redis_keys::admin_name(user_id), user.user_name.clone()),
+      (redis_keys::admin_nick_name(user_id), user.nick_name.clone()),
+    ];
 
     // 查询并缓存部门信息
     let mut dept_name = String::new();
@@ -191,21 +154,20 @@ impl LoginService {
       if let Some(dept) = dept {
         dept_name = dept.dept_name.clone();
       }
-      let dept_id_key = redis_keys::admin_dept_id(user_id);
-      state
-        .redis
-        .set::<(), _, _>(&dept_id_key, dept_id, expiration.clone(), None, false)
-        .await
-        .cache_err()?;
-      let dept_name_key = redis_keys::admin_dept_name(user_id);
-      state
-        .redis
-        .set::<(), _, _>(&dept_name_key, &dept_name, expiration.clone(), None, false)
-        .await
-        .cache_err()?;
+      fields.push((redis_keys::admin_dept_id(user_id), dept_id.to_string()));
+      fields.push((redis_keys::admin_dept_name(user_id), dept_name.clone()));
     }
-
+    cache_admin_fields(state, fields).await?;
     load_admin_permission_cache(state, user_id).await?;
+
+    let session_id = &uuid::Uuid::new_v4().simple().to_string()[..12];
+    let token_key = if state.config.app.is_demo_env || user.allow_multi_session == Some(1) {
+      redis_keys::admin_session_token(user_id, session_id)
+    } else {
+      Self::clear_sessions(state, user_id).await?;
+      redis_keys::admin_token(user_id)
+    };
+    let token = Self::generate_token(state, user_id, pv, session_id, user.tenant_id)?;
 
     // 写在线 session
     let (browser, os) = parse_user_agent(user_agent);
@@ -226,19 +188,22 @@ impl LoginService {
       "riskScore": log_result.risk_score,
       "riskDetail": log_result.risk_detail,
     });
-    state
-      .redis
-      .set::<(), _, _>(
-        &online_key,
-        online_data.to_string(),
-        expiration,
-        None,
-        false,
-      )
-      .await
-      .cache_err()?;
-
-    Ok(())
+    // 只在密码版本仍匹配时一起写入凭据和在线记录，两个键共享空闲截止时间。
+    const ISSUE_SESSION: &str = r#"
+      if redis.call('GET', KEYS[3]) ~= ARGV[3] then return 0 end
+      redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[4])
+      redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[4])
+      return 1
+    "#;
+    let issued: i64 = state.redis.eval(
+      ISSUE_SESSION,
+      vec![token_key, online_key, redis_keys::admin_version(user_id)],
+      vec![token.clone(), online_data.to_string(), pv.to_string(), state.config.jwt.idle_period.to_string()],
+    ).await.cache_err()?;
+    if issued == 0 {
+      return Err(AppError::Unauthorized("用户信息已被修改，请重新登录".into()));
+    }
+    Ok(token)
   }
 
   // 缓存用户权限和角色
@@ -399,50 +364,53 @@ impl LoginService {
     Ok(count >= 3)
   }
 
-  // 清除用户会话
-  pub async fn clear_session(state: &AppState, user_id: i64) -> AppResult<()> {
-    let keys = [
-      redis_keys::admin_token(user_id),
-      redis_keys::admin_tokens(user_id),
-      redis_keys::admin_version(user_id),
-      redis_keys::admin_name(user_id),
-      redis_keys::admin_nick_name(user_id),
-      redis_keys::admin_permissions(user_id),
-      redis_keys::admin_role_keys(user_id),
-      redis_keys::admin_roles(user_id),
-      redis_keys::admin_dept_id(user_id),
-      redis_keys::admin_dept_name(user_id),
-    ];
-    for key in &keys {
-      let _: () = state.redis.del(key).await.cache_err()?;
+  // 按原凭据撤销该设备，迟到的退出请求不能删除随后登录的新凭据。
+  pub async fn revoke_session(
+    state: &AppState, user_id: i64, session_id: Option<&str>, token: &str,
+  ) -> AppResult<()> {
+    const REVOKE_SESSION: &str = r#"
+      local removed = redis.call('SREM', KEYS[1], ARGV[1])
+      if redis.call('GET', KEYS[2]) == ARGV[1] then removed = redis.call('DEL', KEYS[2]) end
+      if KEYS[4] and redis.call('GET', KEYS[4]) == ARGV[1] then removed = redis.call('DEL', KEYS[4]) end
+      if removed > 0 or KEYS[4] then redis.call('DEL', KEYS[3]) end
+      return removed
+    "#;
+    let mut keys = vec![redis_keys::admin_tokens(user_id), redis_keys::admin_token(user_id)];
+    if let Some(sid) = session_id {
+      keys.push(redis_keys::admin_online_session(user_id, sid));
+      keys.push(redis_keys::admin_session_token(user_id, sid));
+    } else {
+      keys.push(redis_keys::admin_online(user_id));
     }
-    // 清理所有 online session key
-    Self::clear_user_online_sessions(state, user_id).await;
+    let _: i64 = state.redis.eval(REVOKE_SESSION, keys, vec![token]).await.cache_err()?;
     Ok(())
   }
 
-  // 清除用户所有 online session key（兼容旧单键 + 新 session 粒度）
-  pub async fn clear_user_online_sessions(state: &AppState, user_id: i64) {
-    // 兼容旧格式：先删单键
-    let _ = state.redis.del::<(), _>(&redis_keys::admin_online(user_id)).await;
-    // SCAN 删 session 粒度 key
-    let pattern = redis_keys::admin_online_scan_pattern(user_id);
-    let mut stream = state.redis.next().scan_buffered(&pattern, Some(100), None);
-    let mut keys_to_delete: Vec<String> = Vec::new();
-    while let Some(result) = stream.next().await {
-      if let Ok(key) = result {
-        let key_str: String = key.as_str_lossy().to_string();
-        keys_to_delete.push(key_str);
+  // 全设备强退及切换单设备时，旧 Set 和独立凭据都必须撤销，不能只清在线列表。
+  pub async fn clear_sessions(state: &AppState, user_id: i64) -> AppResult<()> {
+    let mut keys = vec![
+      redis_keys::admin_token(user_id), redis_keys::admin_tokens(user_id), redis_keys::admin_online(user_id),
+    ];
+    for pattern in [
+      redis_keys::admin_session_token_scan_pattern(user_id), redis_keys::admin_online_scan_pattern(user_id),
+    ] {
+      let mut stream = state.redis.next().scan_buffered(pattern, Some(200), None);
+      while let Some(result) = stream.next().await {
+        keys.push(result.cache_err()?.as_str_lossy().to_string());
+        if keys.len() == 200 {
+          state.redis.del::<(), _>(std::mem::take(&mut keys)).await.cache_err()?;
+        }
       }
     }
-    for key in &keys_to_delete {
-      let _ = state.redis.del::<(), _>(key).await;
+    if !keys.is_empty() {
+      state.redis.del::<(), _>(keys).await.cache_err()?;
     }
+    Ok(())
   }
 
   // 生成简易验证码（数字运算）
   pub fn generate_captcha() -> (String, String) {
-    use rand::Rng;
+    use rand::RngExt;
     let mut rng = rand::rng();
     let a: u32 = rng.random_range(1..=20);
     let b: u32 = rng.random_range(1..=20);
@@ -457,7 +425,7 @@ async fn load_user_enabled_role_menu_ids(state: &AppState, user_id: i64) -> AppR
 
   let rows = state
     .db_admin
-    .query_all(Statement::from_sql_and_values(
+    .query_all_raw(Statement::from_sql_and_values(
       DatabaseBackend::MySql,
       "SELECT DISTINCT rm.menu_id \
          FROM sys_role_menu rm \

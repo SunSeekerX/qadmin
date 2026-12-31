@@ -22,12 +22,12 @@ pub struct DashboardData {
 }
 
 pub async fn index(State(state): State<AppState>) -> AppResult<ApiResponse<DashboardData>> {
-  Ok(ApiResponse::success(snapshot(&state).await))
+  Ok(ApiResponse::success(snapshot(&state).await?))
 }
 
-pub(crate) async fn snapshot(state: &AppState) -> DashboardData {
+pub(crate) async fn snapshot(state: &AppState) -> AppResult<DashboardData> {
   // 系统信息（CPU、内存、磁盘、Node）
-  let server = build_server_info();
+  let server = build_server_info()?;
 
   // MySQL + Redis 状态 + 进程指标（并行）
   let (mysql_status, redis_info, process) = tokio::join!(
@@ -39,7 +39,7 @@ pub(crate) async fn snapshot(state: &AppState) -> DashboardData {
   // 集群指标
   let cluster = WorkerRegistryService::get_all_worker_metrics(&state.redis).await;
 
-  DashboardData {
+  Ok(DashboardData {
     server,
     mysql: mysql_status.unwrap_or_else(|_| MysqlStatus {
       version: "Unknown".to_string(),
@@ -69,5 +69,5 @@ pub(crate) async fn snapshot(state: &AppState) -> DashboardData {
     }),
     process,
     cluster: serde_json::to_value(&cluster).unwrap_or_default(),
-  }
+  })
 }

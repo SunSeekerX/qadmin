@@ -203,14 +203,14 @@ export class ServerService implements OnModuleInit {
         // 没有可用 IPv4 也是一次「查询成功」：此时应清空缓存并进入 TTL，避免每轮 dashboard 都重跑子进程查询
         this.defaultIpCache = preferred?.ip4 ?? null
         this.defaultIpCacheAt = Date.now()
-      } else if (shouldRefreshIp) {
+      } else if (netsResult.status === 'rejected') {
         this.logger.warn(`[server] 查询网卡失败，沿用兜底 IP: ${netsResult.reason instanceof Error ? (netsResult.reason.stack || netsResult.reason.message) : String(netsResult.reason)}`)
       }
 
       if (shouldRefreshOs && infoResult.status === 'fulfilled') {
         this.osNameCache = infoResult.value?.platform || formatPlatformName(os.platform())
         this.osNameCacheAt = Date.now()
-      } else if (shouldRefreshOs) {
+      } else if (infoResult.status === 'rejected') {
         this.logger.warn(`[server] 查询系统信息失败，沿用兜底系统名: ${infoResult.reason instanceof Error ? (infoResult.reason.stack || infoResult.reason.message) : String(infoResult.reason)}`)
       }
     } finally {

@@ -35,9 +35,7 @@ impl From<JsonText> for serde_json::Value {
 
 impl From<JsonText> for sea_orm::Value {
   fn from(jt: JsonText) -> Self {
-    sea_orm::Value::String(Some(Box::new(
-      serde_json::to_string(&jt.0).unwrap_or_default(),
-    )))
+    sea_orm::Value::String(Some(serde_json::to_string(&jt.0).unwrap_or_default()))
   }
 }
 

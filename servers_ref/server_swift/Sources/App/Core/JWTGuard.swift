@@ -1,10 +1,17 @@
 import Vapor
 
+struct SessionTimes: Content {
+    let idleExpireAt: Int
+    let maxExpireAt: Int
+}
+
 // 当前登录用户上下文（JWT 守卫注入到 req.storage，受保护端点从此取 userId）
 struct AuthedUser {
     let userId: Int
     let tenantId: Int
     let token: String
+    var sessionTimes: SessionTimes?
+    var nextTouchAt = 0
 }
 
 extension Request {
@@ -50,13 +57,15 @@ struct JWTGuard: AsyncMiddleware {
         }
         let userId = payload.userId
 
-        // Redis token 在场（单键 == 或 Set 成员）
-        let present = try await RedisService.tokenPresent(req.application.redis, userId: userId, token: token)
-        if !present { throw bizError("SESSION_EXPIRED", lang: lang) }
-
-        // 密码版本号比对
-        guard let version = try await RedisService.version(req.application.redis, userId: userId),
-              version == payload.pv else {
+        let idle = payload.idle ?? 0
+        let sid = payload.sid ?? ""
+        guard idle == 0 || !sid.isEmpty,
+              let credential = try await RedisService.sessionCredential(
+                req.application.redis, userId: userId, token: token, sid: sid, sliding: idle > 0
+              ) else {
+            throw bizError("SESSION_EXPIRED", lang: lang)
+        }
+        guard credential.version == payload.pv else {
             throw bizError("USER_INFO_CHANGED", lang: lang)
         }
 
@@ -67,6 +76,29 @@ struct JWTGuard: AsyncMiddleware {
         if authRow.status != "0" { throw bizError("USER_DISABLED", lang: lang) }
         if authRow.tenantId != payload.tenantId { throw bizError("TENANT_CHANGED", lang: lang) }
 
-        req.authedUser = AuthedUser(userId: userId, tenantId: authRow.tenantId, token: token)
+        // HTTP 首次鉴权可续期，worker SSE 逐帧重验时按空闲窗口决定是否保活。
+        let now = Int(Date().timeIntervalSince1970)
+        let maximum = Int(payload.exp.value.timeIntervalSince1970)
+        guard maximum > now else { throw bizError("SESSION_EXPIRED", lang: lang) }
+        var ttl = credential.ttl
+        var nextTouch = req.authedUser?.nextTouchAt ?? 0
+        if idle > 0 && now >= nextTouch {
+            nextTouch = now + min(900, max(15, idle / 3))
+            let target = min(idle, maximum - now)
+            let step = idle <= 60 ? max(1, idle / 4) : min(3600, max(30, idle / 24))
+            if ttl > 0 && target > ttl && idle - ttl >= step {
+                guard let updated = try await RedisService.slideSession(
+                    req.application.redis, key: credential.key, userId: userId, sid: sid,
+                    token: token, pv: payload.pv, target: target
+                ), updated >= 0 else {
+                    throw bizError("SESSION_EXPIRED", lang: lang)
+                }
+                ttl = updated
+            }
+        }
+        let expires = ttl < 0 ? maximum : min(maximum, now + ttl)
+        let times = SessionTimes(idleExpireAt: expires * 1000, maxExpireAt: maximum * 1000)
+        req.authedUser = AuthedUser(userId: userId, tenantId: authRow.tenantId, token: token,
+                                   sessionTimes: times, nextTouchAt: nextTouch)
     }
 }

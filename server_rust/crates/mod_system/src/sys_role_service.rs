@@ -271,7 +271,7 @@ impl RoleService {
       }
     }
     for user_id in affected_user_ids {
-      UserService::clear_all_user_cache(state, user_id).await;
+      UserService::clear_all_user_cache(state, user_id).await?;
     }
     Ok(())
   }
@@ -485,7 +485,7 @@ impl RoleService {
       .await
       .db_err()?;
     for user_id in user_ids {
-      UserService::clear_all_user_cache(state, user_id).await;
+      UserService::clear_all_user_cache(state, user_id).await?;
     }
 
     Ok(())
@@ -544,7 +544,7 @@ impl RoleService {
       }
     }
     for user_id in unique_user_ids {
-      UserService::clear_all_user_cache(state, user_id).await;
+      UserService::clear_all_user_cache(state, user_id).await?;
     }
 
     Ok(())
@@ -553,7 +553,7 @@ impl RoleService {
   async fn clear_affected_user_cache(state: &AppState, role_id: i64) -> AppResult<()> {
     let user_ids = Self::find_user_ids_by_role_ids(state, &[role_id]).await?;
     for user_id in user_ids {
-      UserService::clear_all_user_cache(state, user_id).await;
+      UserService::clear_all_user_cache(state, user_id).await?;
     }
     Ok(())
   }
@@ -569,7 +569,7 @@ impl RoleService {
     let placeholders = role_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
     let rows = state
       .db_admin
-      .query_all(Statement::from_sql_and_values(
+      .query_all_raw(Statement::from_sql_and_values(
         DatabaseBackend::MySql,
         &format!(
           "SELECT DISTINCT ur.user_id FROM sys_user_role ur \

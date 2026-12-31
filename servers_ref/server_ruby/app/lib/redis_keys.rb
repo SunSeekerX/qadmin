@@ -12,6 +12,7 @@ module RedisKeys
   # ========== 管理员（与 NestJS 逐字一致）==========
   def admin_token(uid) = "qadmin:admin:token:#{uid}"            # String: JWT
   def admin_tokens(uid) = "qadmin:admin:tokens:#{uid}"          # Set: 多会话 token
+  def admin_session_token(uid, sid) = "qadmin:admin:session_token:#{uid}:#{sid}"
   def admin_version(uid) = "qadmin:admin:version:#{uid}"        # String: 密码版本号
   def admin_name(uid) = "qadmin:admin:name:#{uid}"
   def admin_nick_name(uid) = "qadmin:admin:nick_name:#{uid}"
@@ -23,6 +24,10 @@ module RedisKeys
   def admin_online(uid) = "qadmin:admin:online:#{uid}"           # 旧格式单键（兼容）
   def admin_online_session(uid, sid) = "qadmin:admin:online:#{uid}:#{sid}"
   def admin_online_pattern(uid) = "qadmin:admin:online:#{uid}:*"
+  def admin_cache_keys(uid)
+    [admin_name(uid), admin_nick_name(uid), admin_dept_id(uid), admin_dept_name(uid),
+     admin_permissions(uid), admin_role_keys(uid), admin_roles(uid)]
+  end
   ADMIN_ONLINE_ALL_PATTERN = 'qadmin:admin:online:*'.freeze       # SCAN 模式：全部用户在线 key（在线列表聚合）
   ADMIN_ONLINE_PREFIX = 'qadmin:admin:online'.freeze              # 强退时从 tokenKey 反解 userId
   def admin_login_attempts(ip) = "qadmin:admin:login_attempts:#{ip}"
@@ -70,8 +75,6 @@ module RedisKeys
 
   # ========== TTL（秒，除标注 MS）==========
   TTL_CAPTCHA = 300
-  TTL_ADMIN_TOKEN = 86_400
-  TTL_ADMIN_ONLINE = 86_400
   TTL_LOGIN_ATTEMPTS = 3600
   TTL_HEARTBEAT_MS = 30_000     # worker 心跳 TTL
   HEARTBEAT_RENEW_SEC = 10      # 心跳续期间隔

@@ -113,12 +113,12 @@
       :close-on-press-escape="!submitting"
       :show-close="!submitting"
     >
-      <el-form ref="tenantRef" :model="form" :rules="rules" :disabled="submitting" label-position="top">
+      <el-form ref="tenantRef" v-config-diff="formDiff" :model="form" :rules="rules" :disabled="submitting" label-position="top">
         <div class="admin-form-grid">
           <el-form-item label="租户名" prop="name">
             <el-input v-model="form.name" placeholder="请输入租户名" />
           </el-form-item>
-          <el-form-item label="套餐" prop="packageId">
+          <el-form-item label="套餐" prop="packageId" data-config-key="packageId">
             <el-select v-model="form.packageId" filterable placeholder="搜索并选择套餐" class="!w-full">
               <el-option v-for="item in packageOptions" :key="item.packageId" :label="item.name" :value="item.packageId" />
             </el-select>
@@ -137,16 +137,16 @@
           <el-form-item label="联系手机" prop="contactMobile">
             <el-input v-model="form.contactMobile" placeholder="请输入联系手机" />
           </el-form-item>
-          <el-form-item label="绑定域名" prop="website" class="admin-form-span-2">
+          <el-form-item label="绑定域名" prop="website" class="admin-form-span-2" data-config-key="website">
             <el-input v-model="form.website" placeholder="可选，按访问域名自动定位租户（如 t1.example.com）" />
           </el-form-item>
-          <el-form-item label="账号数量" prop="accountCount">
+          <el-form-item label="账号数量" prop="accountCount" data-config-key="accountCount">
             <el-input-number v-model="form.accountCount" :min="0" controls-position="right" class="!w-full" />
           </el-form-item>
-          <el-form-item label="过期时间" prop="expireTime">
+          <el-form-item label="过期时间" prop="expireTime" data-config-key="expireTime">
             <el-date-picker v-model="form.expireTime" type="date" value-format="YYYY-MM-DD" placeholder="请选择过期时间" class="!w-full" />
           </el-form-item>
-          <el-form-item label="状态" class="admin-form-span-2">
+          <el-form-item label="状态" class="admin-form-span-2" data-config-key="status">
             <el-switch v-model="form.status" active-value="0" inactive-value="1" active-text="正常" inactive-text="停用" />
           </el-form-item>
           <el-form-item label="备注" prop="remark" class="admin-form-span-2">
@@ -175,6 +175,7 @@ import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import TimeColumnProbe from '@/admin/components/time_column_probe.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import * as tenantApi from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
@@ -235,6 +236,24 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+const defaultTenantForm = () => ({
+  tenantId: undefined,
+  name: undefined,
+  packageId: undefined,
+  username: undefined,
+  password: undefined,
+  contactName: undefined,
+  contactMobile: undefined,
+  website: undefined,
+  accountCount: 0,
+  expireTime: undefined,
+  status: '0',
+  remark: undefined,
+})
+const formDiff = useConfigDiff(form, defaultTenantForm(), {
+  ignore: ['id', 'tenantId', 'name', 'username', 'password', 'contactName', 'contactMobile', 'remark'],
+  enabled: open,
+})
 
 const getList = async () => {
   loading.value = true

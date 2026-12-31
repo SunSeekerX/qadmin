@@ -28,14 +28,15 @@
     "test:coverage-audit": "node --experimental-strip-types compare/api_coverage_audit.ts"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "cross-env": "^10.1.0",
-    "dotenv": "^17.4.2",
-    "ioredis": "^5.11.1",
-    "mysql2": "^3.22.5",
-    "tsx": "^4.22.4",
-    "typescript": "^6.0.3",
-    "undici": "^8.5.0",
-    "vitest": "^4.1.9",
-    "zod": "^4.4.3"
+    "dotenv": "^18.0.10",
+    "ioredis": "^6.2.0",
+    "mysql2": "^3.27.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "undici": "^8.14.1",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
   }
 }

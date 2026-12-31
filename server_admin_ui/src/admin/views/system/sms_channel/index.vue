@@ -99,8 +99,8 @@
       :close-on-press-escape="!submitting"
       :show-close="!submitting"
     >
-      <el-form ref="channelRef" :model="form" :rules="rules" :disabled="submitting" label-position="top" class="admin-form-grid">
-        <el-form-item label="渠道编码" prop="code">
+      <el-form ref="channelRef" v-config-diff="formDiff" :model="form" :rules="rules" :disabled="submitting" label-position="top" class="admin-form-grid">
+        <el-form-item label="渠道编码" prop="code" data-config-key="code">
           <el-select v-model="form.code" class="w-full" allow-create filterable default-first-option>
             <el-option label="调试(debug)" value="debug" />
             <el-option label="HTTP网关(http)" value="http" />
@@ -108,19 +108,19 @@
             <el-option label="腾讯云(tencent)" value="tencent" />
           </el-select>
         </el-form-item>
-        <el-form-item label="签名" prop="signature">
+        <el-form-item label="签名" prop="signature" data-config-key="signature">
           <el-input v-model="form.signature" placeholder="短信签名" />
         </el-form-item>
-        <el-form-item label="网关地址" prop="apiUrl" class="admin-form-span-2">
+        <el-form-item label="网关地址" prop="apiUrl" class="admin-form-span-2" data-config-key="apiUrl">
           <el-input v-model="form.apiUrl" placeholder="http 渠道的网关地址" />
         </el-form-item>
-        <el-form-item label="accessKey" prop="apiKey">
+        <el-form-item label="accessKey" prop="apiKey" data-config-key="apiKey">
           <el-input v-model="form.apiKey" placeholder="编辑时留空则保持原值" />
         </el-form-item>
-        <el-form-item label="accessSecret" prop="apiSecret">
+        <el-form-item label="accessSecret" prop="apiSecret" data-config-key="apiSecret">
           <el-input v-model="form.apiSecret" type="password" show-password placeholder="编辑时留空则保持原值" />
         </el-form-item>
-        <el-form-item label="状态" class="admin-form-span-2">
+        <el-form-item label="状态" class="admin-form-span-2" data-config-key="status">
           <el-switch v-model="form.status" active-value="0" inactive-value="1" active-text="正常" inactive-text="停用" />
         </el-form-item>
       </el-form>
@@ -144,6 +144,7 @@ import CopyText from '@/admin/components/CopyText/index.vue'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import * as smsApi from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
@@ -199,6 +200,19 @@ const data = reactive({
   },
 })
 const { queryParams, form, rules } = toRefs(data)
+const defaultSmsChannelForm = () => ({
+  id: undefined,
+  code: 'debug',
+  signature: undefined,
+  apiUrl: undefined,
+  apiKey: undefined,
+  apiSecret: undefined,
+  status: '0',
+})
+const formDiff = useConfigDiff(form, defaultSmsChannelForm(), {
+  ignore: ['id'],
+  enabled: open,
+})
 
 const getList = async () => {
   loading.value = true

@@ -1,22 +1,24 @@
 # 鉴权原语：JWT(HS256) 与密码校验，与 Nest/Go/Rust 互通
-from datetime import timedelta
+import time
 
 from app.core.config import settings
-from app.libs import bcrypt, jwt, utc_now
+from app.libs import bcrypt, jwt
 
 # JWT payload 与 NestJS Payload 一致：{userId, pv, sid?, tenantId}
 ALGORITHM = "HS256"
 
 
 def generate_token(user_id: int, pv: int, session_id: str, tenant_id: int) -> str:
-    now = utc_now()
+    now = int(time.time())
     payload = {
         "userId": user_id,
         "pv": pv,
         "sid": session_id,
         "tenantId": tenant_id,
         "iat": now,
-        "exp": now + timedelta(seconds=settings.token_period),
+        "sat": now,
+        "idle": settings.session_idle_seconds,
+        "exp": now + settings.session_max_seconds,
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm=ALGORITHM)
 

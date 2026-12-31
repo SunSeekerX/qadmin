@@ -1,30 +1,26 @@
 # ============================================================
 # Stage 1: install deps + build
 # ============================================================
-# bun 装依赖（与 Dockerfile.bun 一致）；构建用 tsc + tsc-alias，运行时为 node + PM2
-FROM oven/bun:1.3.14-alpine AS builder
+# 构建用 tsc + tsc-alias，运行时为 node + PM2
+FROM node:24.16.0-alpine AS builder
 
-RUN apk add --no-cache python3 make g++ nodejs npm
+RUN apk add --no-cache python3 make g++ \
+    && npm install -g pnpm@12.18.0
 
 WORKDIR /app
 
-# bun.lock 由开发者本地 bun install 生成并提交到仓库
-COPY package.json bun.lock ./
-RUN bun install --frozen-lockfile
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
 
 COPY tsconfig.json tsconfig.build.json nest-cli.json ./
 COPY src/ src/
 
 # nest-cli 默认 builder 是 swc，node 镜像必须显式 -b tsc；
 # tsc-alias 解析 src/* 路径别名为相对路径，绝不能漏
-RUN bunx nest build -b tsc && bunx tsc-alias
+RUN pnpm exec nest build -b tsc && pnpm exec tsc-alias
+RUN pnpm prune --prod
 
-# 重装仅生产依赖（替代 pnpm prune --prod）
-# 必须先删 node_modules：bun install --production 只是不装 dev 依赖，不会删除已存在的
-# --omit=peer：不自动装传递 peerDependencies（typescript 等纯类型 peer），运行时需要的 peer 都已显式声明
-RUN rm -rf node_modules && bun install --omit=dev --omit=peer --frozen-lockfile
-
-# --omit 钻不动 optional-peer 链的残留（typeorm 可选 peer ts-node → peer @swc/core），纯构建期工具，显式删除
+# 构建期 optional-peer 不进入运行镜像。
 RUN rm -rf node_modules/ts-node node_modules/@swc/core node_modules/@swc/core-linux-x64-musl node_modules/@swc/core-linux-x64-gnu node_modules/@swc/cli
 RUN find node_modules \( \
         -name "*.md" -o -name "*.ts" ! -name "*.d.ts" \

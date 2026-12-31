@@ -50,8 +50,8 @@ func TestRevokedSessionRejectsHandshakeAndConnectedPush(t *testing.T) {
 		mock.ExpectQuery("SELECT tenant_id, status, del_flag FROM `sys_user`").WithArgs(7, 1).
 			WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "status", "del_flag"}).AddRow(0, "0", "0"))
 	}
-	hub := newHub(func(value string) (*jwt.Claims, error) {
-		return middleware.ValidateSession(context.Background(), db, value)
+	hub := newHub(func(value string, touch bool) (*middleware.AdminSession, error) {
+		return middleware.ValidateSession(context.Background(), db, value, touch)
 	})
 	router := gin.New()
 	router.GET("/ws", hub.handle)

@@ -44,7 +44,7 @@ onMounted(() => startVersionCheck())
 @import url('@/shared/fonts/inter/inter_local.css');
 
 :root {
-  --t-font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  --t-font-family: 'Nunito', 'Yuanti SC', '圆体-简', 'STYuanti-SC', 'GenSenRounded2 TW', 'GenSenRounded2 JP', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --t-font-mono: 'JetBrains Mono', 'Fira Code', monospace;
   --admin-text-shadow: 0px 0px 1px #acacac;
 }

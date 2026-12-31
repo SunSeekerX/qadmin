@@ -8,6 +8,9 @@ data class LoginUser(
     val sessionId: String?,
     val token: String,
     val userName: String = "",
+    val idleExpireAt: Long = 0,
+    val maxExpireAt: Long = 0,
+    val idleSeconds: Long = 0,
 )
 
 object UserContext {

@@ -43,8 +43,7 @@
         <VirtualTableColumn
           prop="menuName"
           label="菜单名称"
-          min-width="240"
-          class-name="[&>.cell]:flex [&>.cell]:items-center [&>.cell>span]:shrink-0 [&>.cell>button]:shrink-0"
+          min-width="180"
         >
           <template #default="{ row }">
             <div class="flex flex-1 min-w-0 items-center gap-1.5">
@@ -76,7 +75,7 @@
             />
           </template>
         </VirtualTableColumn>
-        <VirtualTableColumn prop="path" label="路由地址 / 参数" min-width="175">
+        <VirtualTableColumn prop="path" label="路由地址 / 参数" min-width="120" class-name="table-single-line">
           <template #default="{ row }">
             <div class="flex flex-col items-start gap-0.5 py-0.5 min-w-0">
               <InlineText
@@ -96,7 +95,7 @@
             </div>
           </template>
         </VirtualTableColumn>
-        <VirtualTableColumn prop="component" label="组件路径 / 权限标识" min-width="195">
+        <VirtualTableColumn prop="component" label="组件路径 / 权限标识" min-width="150" class-name="table-single-line">
           <template #default="{ row }">
             <div v-if="row.component || row.menuType === 'C' || row.perms || row.menuType !== 'M'" class="flex flex-col items-start gap-0.5 py-0.5 min-w-0">
               <div v-if="row.component || row.menuType === 'C'" class="flex items-center gap-1 max-w-full">
@@ -121,7 +120,7 @@
             <span v-else class="text-t-muted">-</span>
           </template>
         </VirtualTableColumn>
-        <VirtualTableColumn prop="status" label="状态 / 属性" min-width="128">
+        <VirtualTableColumn prop="status" label="状态 / 属性" width="132" class-name="table-single-line">
           <template #default="{ row }">
             <div class="flex flex-col items-start gap-1 py-0.5">
               <div class="flex flex-wrap items-center gap-1">
@@ -169,9 +168,9 @@
       :close-on-press-escape="!submitting"
       :show-close="!submitting"
     >
-      <el-form ref="menuRef" :model="form" :rules="rules" :disabled="submitting" label-position="top">
+      <el-form ref="menuRef" v-config-diff="menuFormDiff" :model="form" :rules="rules" :disabled="submitting" label-position="top">
         <div class="admin-form-grid">
-          <el-form-item label="上级菜单" class="admin-form-span-2">
+          <el-form-item label="上级菜单" class="admin-form-span-2" data-config-key="parentId">
             <el-tree-select
               v-model="form.parentId"
               class="!w-full"
@@ -183,14 +182,14 @@
               check-strictly
             />
           </el-form-item>
-          <el-form-item label="菜单类型" prop="menuType" class="admin-form-span-2">
+          <el-form-item label="菜单类型" prop="menuType" class="admin-form-span-2" data-config-key="menuType">
             <el-radio-group v-model="form.menuType">
               <el-radio value="M">目录</el-radio>
               <el-radio value="C">菜单</el-radio>
               <el-radio value="F">按钮</el-radio>
             </el-radio-group>
           </el-form-item>
-          <el-form-item v-if="form.menuType != 'F'" label="菜单图标" prop="icon" class="admin-form-span-2">
+          <el-form-item v-if="form.menuType != 'F'" label="菜单图标" prop="icon" class="admin-form-span-2" data-config-key="icon">
             <el-input v-model="form.icon" placeholder="点击选择图标" readonly @click="openIconSelect">
               <template #prefix>
                 <span v-if="form.icon" class="el-input__icon inline-flex items-center text-[16px] w-4 h-8">
@@ -204,10 +203,10 @@
           <el-form-item label="菜单名称" prop="menuName">
             <el-input v-model="form.menuName" placeholder="请输入菜单名称" />
           </el-form-item>
-          <el-form-item label="显示排序" prop="orderNum">
+          <el-form-item label="显示排序" prop="orderNum" data-config-key="orderNum">
             <el-input-number v-model="form.orderNum" controls-position="right" :min="0" class="!w-full" />
           </el-form-item>
-          <el-form-item v-if="form.menuType != 'F'" prop="path">
+          <el-form-item v-if="form.menuType != 'F'" prop="path" data-config-key="path">
             <template #label>
               <span class="inline-flex items-center gap-1">
                 <el-tooltip content="访问的路由地址，如：`user`，如外网地址需内链访问则以`http(s)://`开头" placement="top">
@@ -218,7 +217,7 @@
             </template>
             <el-input v-model="form.path" placeholder="请输入路由地址" />
           </el-form-item>
-          <el-form-item v-if="form.menuType != 'F'">
+          <el-form-item v-if="form.menuType != 'F'" data-config-key="isFrame">
             <template #label>
               <span class="inline-flex items-center gap-1">
                 <el-tooltip content="选择是外链则路由地址需要以`http(s)://`开头" placement="top">
@@ -229,7 +228,7 @@
             </template>
             <el-switch v-model="form.isFrame" active-value="0" inactive-value="1" active-text="是" inactive-text="否" />
           </el-form-item>
-          <el-form-item v-if="form.menuType == 'C'" prop="component">
+          <el-form-item v-if="form.menuType == 'C'" prop="component" data-config-key="component">
             <template #label>
               <span class="inline-flex items-center gap-1">
                 <el-tooltip content="访问的组件路径，如：`system/user/index`，默认在`views`目录下" placement="top">
@@ -240,7 +239,7 @@
             </template>
             <el-input v-model="form.component" placeholder="请输入组件路径" />
           </el-form-item>
-          <el-form-item v-if="form.menuType != 'M'">
+          <el-form-item v-if="form.menuType != 'M'" data-config-key="perms">
             <template #label>
               <span class="inline-flex items-center gap-1">
                 <el-tooltip content="控制器中定义的权限字符，如：@PreAuthorize(`@ss.hasPermi('system:user:list')`)" placement="top">
@@ -251,7 +250,7 @@
             </template>
             <el-input v-model="form.perms" placeholder="请输入权限标识" maxlength="100" />
           </el-form-item>
-          <el-form-item v-if="form.menuType == 'C'">
+          <el-form-item v-if="form.menuType == 'C'" data-config-key="query">
             <template #label>
               <span class="inline-flex items-center gap-1">
                 <el-tooltip content='访问路由的默认传递参数，如：`{"id": 1, "name": "ry"}`' placement="top">
@@ -262,7 +261,7 @@
             </template>
             <el-input v-model="form.query" placeholder="请输入路由参数" maxlength="255" />
           </el-form-item>
-          <el-form-item v-if="form.menuType == 'C'">
+          <el-form-item v-if="form.menuType == 'C'" data-config-key="isCache">
             <template #label>
               <span class="inline-flex items-center gap-1">
                 <el-tooltip content="选择是则会被`keep-alive`缓存，需要匹配组件的`name`和地址保持一致" placement="top">
@@ -273,7 +272,7 @@
             </template>
             <el-switch v-model="form.isCache" active-value="0" inactive-value="1" active-text="缓存" inactive-text="不缓存" />
           </el-form-item>
-          <el-form-item v-if="form.menuType != 'F'">
+          <el-form-item v-if="form.menuType != 'F'" data-config-key="visible">
             <template #label>
               <span class="inline-flex items-center gap-1">
                 <el-tooltip content="选择隐藏则路由将不会出现在侧边栏，但仍然可以访问" placement="top">
@@ -284,7 +283,7 @@
             </template>
             <el-switch v-model="form.visible" active-value="0" inactive-value="1" active-text="显示" inactive-text="隐藏" />
           </el-form-item>
-          <el-form-item v-if="form.menuType != 'F'">
+          <el-form-item v-if="form.menuType != 'F'" data-config-key="status">
             <template #label>
               <span class="inline-flex items-center gap-1">
                 <el-tooltip content="选择停用则路由将不会出现在侧边栏，也不能被访问" placement="top">
@@ -325,6 +324,7 @@ import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import TimeColumnProbe from '@/admin/components/time_column_probe.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import * as systemMenu from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
@@ -388,6 +388,27 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+const menuFormDefaults = {
+  parentId: 0,
+  icon: undefined,
+  menuType: 'M',
+  orderNum: undefined,
+  path: undefined,
+  component: undefined,
+  perms: undefined,
+  query: undefined,
+  isFrame: '1',
+  isCache: '0',
+  visible: '0',
+  status: '0',
+}
+const menuFormDiff = useConfigDiff(form, menuFormDefaults, {
+  ignore: ['id', 'menuId', 'menuName', 'remark'],
+  enabled: open,
+  isModifiedByKey: {
+    orderNum: (cur) => cur !== undefined && cur !== null && cur !== '' && Number(cur) !== 0,
+  },
+})
 
 const saveMenuField = (row, patch) => queueEntitySave(`system:menu:${row.menuId}`, async (assertContext) => {
   const res = await systemMenu.getMenu(row.menuId)

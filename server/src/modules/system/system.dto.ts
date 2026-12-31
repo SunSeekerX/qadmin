@@ -6,6 +6,7 @@ import { Transform, Type } from 'class-transformer'
 import { IsArray, IsInt, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator'
 
 import { PaginationDto, ParamsDto, TreeDataDto } from 'src/common/base_dto'
+import { MAX_PAGE_SIZE, MIN_PAGE_SIZE } from 'src/common/pipes'
 import { PositiveIntQuery } from 'src/common/req_utils'
 import * as entities from './system.entities'
 
@@ -205,7 +206,7 @@ export class ReqSysUpdateSelfPwd {
 // ========== ResSysUserDto ==========
 
 export class ResSysUserDto extends entities.SysUser {
-  @ApiProperty({ description: '部门Id' }) deptId: number
+  @ApiProperty({ description: '部门Id' }) declare deptId: number
 }
 
 // ========== ResSysUserInfoDto ==========
@@ -236,7 +237,7 @@ export class ResSysAuthRoleDto {
 /* 保存个人分页偏好 */
 export class ReqUpdatePaginationPrefDto {
   @ApiProperty({ description: '分页位置key' }) @IsNotEmpty() @IsString() @MaxLength(100) key: string
-  @ApiProperty({ description: '每页条数' }) @Type(() => Number) @IsInt() @Min(1) @Max(1000) size: number
+  @ApiProperty({ description: '每页条数' }) @Type(() => Number) @IsInt() @Min(MIN_PAGE_SIZE) @Max(MAX_PAGE_SIZE) size: number
 }
 
 // ========== ReqAddSysRoleDto ==========

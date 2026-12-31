@@ -63,7 +63,7 @@ impl SmsService {
     let content = render(&tpl.content, params);
     let clean_params = strip_order_meta(params);
     let result = sender::send(&channel, mobile, &content, &tpl.api_template_id, params).await;
-    let params_str = if clean_params.is_null() { None } else { Some(clean_params.to_string()) };
+    let params_str = if Value::is_null(&clean_params) { None } else { Some(clean_params.to_string()) };
     let mut err_msg = result.error.clone().unwrap_or_default();
     if err_msg.len() > 512 {
       err_msg.truncate(512);

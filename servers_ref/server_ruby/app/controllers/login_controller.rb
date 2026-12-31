@@ -2,7 +2,7 @@
 # 端点对齐 NestJS LoginController / PHP LoginController
 class LoginController < ApplicationController
   # 鉴权端点先过守卫
-  before_action :authenticate!, only: %i[get_info get_routers]
+  before_action :authenticate!, only: %i[get_info get_routers session_heartbeat]
 
   # GET captchaImage —— SVG 数学验证码（仅当该 IP 失败达阈值；scene=register 强制下发）
   def captcha_image
@@ -38,6 +38,10 @@ class LoginController < ApplicationController
     auth = request.headers['Authorization']
     LoginService.logout(auth[7..]) if auth && auth.start_with?('Bearer ')
     render_ok
+  end
+
+  def session_heartbeat
+    render_data(@session_times)
   end
 
   # GET getInfo —— { user, roles, permissions }

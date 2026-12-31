@@ -100,25 +100,25 @@
       :close-on-press-escape="!submitting"
       :show-close="!submitting"
     >
-      <el-form ref="templateRef" :model="form" :rules="rules" :disabled="submitting" label-position="top" class="admin-form-grid">
+      <el-form ref="templateRef" v-config-diff="formDiff" :model="form" :rules="rules" :disabled="submitting" label-position="top" class="admin-form-grid">
         <el-form-item label="编码" prop="code">
           <el-input v-model="form.code" placeholder="业务发送时按此查找" />
         </el-form-item>
         <el-form-item label="名称" prop="name">
           <el-input v-model="form.name" placeholder="请输入模板名称" />
         </el-form-item>
-        <el-form-item label="渠道" prop="channelId">
+        <el-form-item label="渠道" prop="channelId" data-config-key="channelId">
           <el-select v-model="form.channelId" filterable class="w-full" placeholder="搜索并选择渠道">
             <el-option v-for="channel in channelOptions" :key="channel.id" :label="channel.signature ? `${channel.signature}（${channel.code}）` : channel.code" :value="channel.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="渠道模板ID" prop="apiTemplateId">
+        <el-form-item label="渠道模板ID" prop="apiTemplateId" data-config-key="apiTemplateId">
           <el-input v-model="form.apiTemplateId" placeholder="云厂商侧模板ID，可选" />
         </el-form-item>
-        <el-form-item label="内容" prop="content" class="admin-form-span-2">
+        <el-form-item label="内容" prop="content" class="admin-form-span-2" data-config-key="content">
           <el-input v-model="form.content" type="textarea" :rows="3" placeholder="支持 {param} 占位符" />
         </el-form-item>
-        <el-form-item label="状态" class="admin-form-span-2">
+        <el-form-item label="状态" class="admin-form-span-2" data-config-key="status">
           <el-switch v-model="form.status" active-value="0" inactive-value="1" active-text="正常" inactive-text="停用" />
         </el-form-item>
       </el-form>
@@ -130,7 +130,17 @@
       </template>
     </el-dialog>
 
-    <el-dialog title="发送测试短信" v-model="testOpen" width="min(480px, calc(100vw - 24px))" append-to-body align-center destroy-on-close>
+    <el-dialog
+      title="发送测试短信"
+      v-model="testOpen"
+      width="min(480px, calc(100vw - 24px))"
+      append-to-body
+      align-center
+      destroy-on-close
+      :close-on-click-modal="false"
+      :close-on-press-escape="!sending"
+      :show-close="!sending"
+    >
       <el-form label-position="top">
         <el-form-item label="模板编码">
           <el-input :model-value="testForm.templateCode" disabled />
@@ -171,6 +181,7 @@ import CopyText from '@/admin/components/CopyText/index.vue'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import * as smsApi from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
@@ -240,6 +251,19 @@ const data = reactive({
   },
 })
 const { queryParams, form, rules } = toRefs(data)
+const defaultSmsTemplateForm = () => ({
+  id: undefined,
+  code: undefined,
+  name: undefined,
+  channelId: undefined,
+  apiTemplateId: undefined,
+  content: undefined,
+  status: '0',
+})
+const formDiff = useConfigDiff(form, defaultSmsTemplateForm(), {
+  ignore: ['id', 'code', 'name'],
+  enabled: open,
+})
 
 const getList = async () => {
   loading.value = true

@@ -10,6 +10,7 @@ import java.util.Map;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qadmin.common.PageTable;
 import com.qadmin.modules.monitor.online.dto.OnlineDto;
+import com.qadmin.shared.AdminSessions;
 import com.qadmin.shared.RedisService;
 import com.qadmin.shared.SysRedisKeys;
 import org.slf4j.Logger;
@@ -70,25 +71,18 @@ public class OnlineService {
   // 单条强退：只踢指定 session，不影响同用户其他会话（对齐 deletOnline）
   // tokenKey 形如 qadmin:admin:online:{uid}:{sid}
   public void forceLogout(String tokenKey) {
+    if (!tokenKey.startsWith(SysRedisKeys.ADMIN_ONLINE_PREFIX)) return;
+    String[] parts = tokenKey.substring(SysRedisKeys.ADMIN_ONLINE_PREFIX.length()).split(":", 2);
     String raw = redis.get(tokenKey);
     if (raw == null) return;
     try {
       Map<String, Object> data = mapper.readValue(raw, Map.class);
       Object jwtToken = data.get("jwtToken");
       if (jwtToken instanceof String jwt && !jwt.isEmpty()) {
-        String rest = tokenKey.replace("qadmin:admin:online:", "");
-        String userIdStr = rest.split(":")[0];
-        int userId = Integer.parseInt(userIdStr);
-        // 从单会话 token key 移除（仅匹配时）
-        String singleToken = redis.get(SysRedisKeys.adminToken(userId));
-        if (jwt.equals(singleToken)) redis.delete(SysRedisKeys.adminToken(userId));
-        // 从多会话 Set 移除该条 token
-        redis.sRem(SysRedisKeys.adminTokens(userId), jwt);
+        AdminSessions.revoke(redis, Integer.parseInt(parts[0]), parts.length == 2 ? parts[1] : null, jwt);
       }
     } catch (Exception e) {
       log.error("[online] 强退解析 session 失败 tokenKey={}", tokenKey, e);
     }
-    // 只删这条 online key
-    redis.delete(tokenKey);
   }
 }

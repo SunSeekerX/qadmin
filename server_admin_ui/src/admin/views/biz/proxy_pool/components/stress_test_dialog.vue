@@ -1,5 +1,5 @@
 <template>
-  <el-dialog v-model="visible" :title="`压测 - ${proxyName}`" width="min(960px, 95vw)" destroy-on-close @close="handleClose">
+  <el-dialog v-model="visible" :title="`压测 - ${proxyName}`" width="min(960px, 95vw)" destroy-on-close :close-on-click-modal="false" @close="handleClose">
     <!-- 活跃任务 -->
     <div v-if="phase === 'config' && activeTasks.length" class="mb-4">
       <div class="text-sm font-medium mb-2">运行中任务 ({{ activeTasks.length }})</div>
@@ -16,9 +16,9 @@
 
     <!-- 配置表单 -->
     <div v-if="phase === 'config'">
-      <el-form :model="form" label-width="auto">
+      <el-form v-config-diff="formDiff" :model="form" label-width="auto">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-x-4">
-          <el-form-item label="测试模式">
+          <el-form-item label="测试模式" data-config-key="mode">
             <el-select v-model="form.mode" style="width: 100%">
               <el-option label="定量模式" value="count" />
               <el-option label="定时模式" value="duration" />
@@ -28,52 +28,52 @@
               <el-option label="SOCKS 诊断" value="socks_diag" />
             </el-select>
           </el-form-item>
-          <el-form-item label="目标">
+          <el-form-item label="目标" data-config-key="targetUrl">
             <el-select v-model="form.targetUrl" filterable allow-create default-first-option placeholder="默认 Google，可输入自定义 URL" style="width: 100%">
               <el-option v-for="t in presetTargets" :key="t.id" :label="t.label" :value="t.url" />
             </el-select>
           </el-form-item>
-          <el-form-item v-if="!['bandwidth','socks_diag'].includes(form.mode)" label="并发数">
+          <el-form-item v-if="!['bandwidth','socks_diag'].includes(form.mode)" label="并发数" data-config-key="concurrency">
             <el-input-number v-model="form.concurrency" :min="1" />
           </el-form-item>
-          <el-form-item v-if="form.mode === 'count'" label="请求总数">
+          <el-form-item v-if="form.mode === 'count'" label="请求总数" data-config-key="totalCount">
             <el-input-number v-model="form.totalCount" :min="1" :step="100" />
           </el-form-item>
-          <el-form-item v-if="form.mode === 'duration'" label="持续秒数">
+          <el-form-item v-if="form.mode === 'duration'" label="持续秒数" data-config-key="durationSec">
             <el-input-number v-model="form.durationSec" :min="1" />
           </el-form-item>
-          <el-form-item v-if="form.mode === 'step'" label="阶梯并发">
+          <el-form-item v-if="form.mode === 'step'" label="阶梯并发" data-config-key="stepsText">
             <el-input v-model="form.stepsText" placeholder="10,50,100,200" />
           </el-form-item>
-          <el-form-item v-if="['step','explore'].includes(form.mode)" label="每级秒数">
+          <el-form-item v-if="['step','explore'].includes(form.mode)" label="每级秒数" data-config-key="stepSeconds">
             <el-input-number v-model="form.stepSeconds" :min="1" />
           </el-form-item>
-          <el-form-item v-if="form.mode === 'explore'" label="错误率阈值%">
+          <el-form-item v-if="form.mode === 'explore'" label="错误率阈值%" data-config-key="errorThreshold">
             <el-input-number v-model="form.errorThreshold" :min="1" />
           </el-form-item>
-          <el-form-item v-if="form.mode === 'explore'" label="P95阈值ms">
+          <el-form-item v-if="form.mode === 'explore'" label="P95阈值ms" data-config-key="latencyThreshold">
             <el-input-number v-model="form.latencyThreshold" :min="100" :step="500" />
           </el-form-item>
-          <el-form-item v-if="form.mode === 'explore'" label="总时长(秒)">
+          <el-form-item v-if="form.mode === 'explore'" label="总时长(秒)" data-config-key="exploreDurationSec">
             <el-input-number v-model="form.exploreDurationSec" :min="10" />
             <div class="text-sm text-t-muted mt-1">探索模式总运行时长上限</div>
           </el-form-item>
-          <el-form-item v-if="form.mode === 'bandwidth'" label="测试次数">
+          <el-form-item v-if="form.mode === 'bandwidth'" label="测试次数" data-config-key="bandwidthSamples">
             <el-input-number v-model="form.bandwidthSamples" :min="1" />
           </el-form-item>
-          <el-form-item v-if="form.mode === 'bandwidth'" label="下载 URL">
+          <el-form-item v-if="form.mode === 'bandwidth'" label="下载 URL" data-config-key="bandwidthUrl">
             <el-input v-model="form.bandwidthUrl" placeholder="默认 Cloudflare 10MB" />
           </el-form-item>
-          <el-form-item v-if="form.mode === 'socks_diag'" label="采样次数">
+          <el-form-item v-if="form.mode === 'socks_diag'" label="采样次数" data-config-key="socksSamples">
             <el-input-number v-model="form.socksSamples" :min="1" />
           </el-form-item>
-          <el-form-item v-if="form.mode === 'socks_diag'" label="长连接秒数">
+          <el-form-item v-if="form.mode === 'socks_diag'" label="长连接秒数" data-config-key="keepAliveSec">
             <el-input-number v-model="form.keepAliveSec" :min="1" />
           </el-form-item>
-          <el-form-item label="超时(秒)">
+          <el-form-item label="超时(秒)" data-config-key="timeoutSec">
             <el-input-number v-model="form.timeoutSec" :min="1" />
           </el-form-item>
-          <el-form-item v-if="!['bandwidth','socks_diag'].includes(form.mode)" label="请求方法">
+          <el-form-item v-if="!['bandwidth','socks_diag'].includes(form.mode)" label="请求方法" data-config-key="method">
             <el-select v-model="form.method" style="width: 100%">
               <el-option label="HEAD" value="HEAD" />
               <el-option label="GET" value="GET" />
@@ -272,6 +272,7 @@ import { echarts, getChartColors } from '@/shared/libs/echarts.js'
 import { createRealtimeUpdater } from '@/shared/libs/realtime_flash.js'
 import { formatUtc } from '@/shared/libs/lib.js'
 import { getBaseApi } from '@/shared/libs/backend_config.js'
+import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import * as httpApis from '../http_api.js'
 import { useProxyPoolStore } from '../store.js'
 
@@ -352,6 +353,22 @@ const errorTypeLabels = {
 }
 
 const form = ref(getDefaultForm())
+
+const formDiff = useConfigDiff(form, getDefaultForm, {
+  enabled: () => visible.value && phase.value === 'config',
+  skipWhen: (path, cur) => {
+    const mode = cur?.mode
+    if (['concurrency', 'method'].includes(path) && ['bandwidth', 'socks_diag'].includes(mode)) return true
+    if (path === 'totalCount' && mode !== 'count') return true
+    if (path === 'durationSec' && mode !== 'duration') return true
+    if (path === 'stepsText' && mode !== 'step') return true
+    if (path === 'stepSeconds' && !['step', 'explore'].includes(mode)) return true
+    if (['errorThreshold', 'latencyThreshold', 'exploreDurationSec'].includes(path) && mode !== 'explore') return true
+    if (['bandwidthSamples', 'bandwidthUrl'].includes(path) && mode !== 'bandwidth') return true
+    if (['socksSamples', 'keepAliveSec'].includes(path) && mode !== 'socks_diag') return true
+    return false
+  },
+})
 
 function getDefaultForm() {
   return {

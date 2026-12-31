@@ -310,7 +310,7 @@ fn get_local_ip() -> String {
 async fn check_db_pool_budget(db: &sea_orm::DatabaseConnection, db_cfg: &qadmin_core::config::DbConfig) {
   use sea_orm::{ConnectionTrait, DbBackend, Statement};
   let row = match db
-    .query_one(Statement::from_string(
+    .query_one_raw(Statement::from_string(
       DbBackend::MySql,
       "SHOW VARIABLES LIKE 'max_connections'".to_string(),
     ))

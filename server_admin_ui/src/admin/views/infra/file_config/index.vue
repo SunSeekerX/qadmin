@@ -62,12 +62,12 @@
     <TablePopperHost />
 
 
-    <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '600px'" append-to-body>
-      <el-form ref="configRef" :model="form" :rules="rules" label-width="auto" :label-position="isMobile ? 'top' : 'right'">
+    <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '600px'" append-to-body :close-on-click-modal="false">
+      <el-form ref="configRef" v-config-diff="formDiff" :model="form" :rules="rules" label-width="auto" :label-position="isMobile ? 'top' : 'right'">
         <el-form-item label="配置名" prop="name">
           <el-input v-model="form.name" placeholder="请输入配置名" />
         </el-form-item>
-        <el-form-item label="存储类型" prop="storage">
+        <el-form-item label="存储类型" prop="storage" data-config-key="storage">
           <el-select v-model="form.storage" class="w-full" @change="onStorageChange">
             <el-option label="本地" value="local" />
             <el-option label="S3 兼容(MinIO/OSS)" value="s3" />
@@ -76,60 +76,60 @@
           </el-select>
         </el-form-item>
         <template v-if="form.storage === 'local'">
-          <el-form-item label="存储根目录">
+          <el-form-item label="存储根目录" data-config-key="config.basePath">
             <el-input v-model="form.config.basePath" placeholder="如 /data/upload" />
           </el-form-item>
-          <el-form-item label="访问域名前缀">
+          <el-form-item label="访问域名前缀" data-config-key="config.domain">
             <el-input v-model="form.config.domain" placeholder="如 http://host/upload" />
           </el-form-item>
         </template>
         <template v-else-if="form.storage === 's3'">
-          <el-form-item label="endpoint">
+          <el-form-item label="endpoint" data-config-key="config.endpoint">
             <el-input v-model="form.config.endpoint" placeholder="如 https://oss-cn.aliyuncs.com" />
           </el-form-item>
-          <el-form-item label="region">
+          <el-form-item label="region" data-config-key="config.region">
             <el-input v-model="form.config.region" placeholder="如 us-east-1" />
           </el-form-item>
-          <el-form-item label="bucket">
+          <el-form-item label="bucket" data-config-key="config.bucket">
             <el-input v-model="form.config.bucket" />
           </el-form-item>
-          <el-form-item label="accessKey">
+          <el-form-item label="accessKey" data-config-key="config.accessKey">
             <el-input v-model="form.config.accessKey" />
           </el-form-item>
-          <el-form-item label="secretKey">
+          <el-form-item label="secretKey" data-config-key="config.secretKey">
             <el-input v-model="form.config.secretKey" type="password" show-password />
           </el-form-item>
-          <el-form-item label="访问域名前缀">
+          <el-form-item label="访问域名前缀" data-config-key="config.domain">
             <el-input v-model="form.config.domain" placeholder="可选，CDN/自定义域名" />
           </el-form-item>
         </template>
         <template v-else-if="form.storage === 'ftp' || form.storage === 'sftp'">
-          <el-form-item label="主机">
+          <el-form-item label="主机" data-config-key="config.host">
             <el-input v-model="form.config.host" placeholder="如 ftp.example.com 或 IP" />
           </el-form-item>
-          <el-form-item label="端口">
+          <el-form-item label="端口" data-config-key="config.port">
             <el-input-number v-model="form.config.port" :min="1" :max="65535" controls-position="right" class="w-full" />
           </el-form-item>
-          <el-form-item label="用户名">
+          <el-form-item label="用户名" data-config-key="config.username">
             <el-input v-model="form.config.username" />
           </el-form-item>
-          <el-form-item label="密码">
+          <el-form-item label="密码" data-config-key="config.password">
             <el-input v-model="form.config.password" type="password" show-password />
           </el-form-item>
-          <el-form-item label="远程根目录">
+          <el-form-item label="远程根目录" data-config-key="config.basePath">
             <el-input v-model="form.config.basePath" placeholder="如 /upload" />
           </el-form-item>
-          <el-form-item label="访问域名前缀">
+          <el-form-item label="访问域名前缀" data-config-key="config.domain">
             <el-input v-model="form.config.domain" placeholder="如 http://host/upload" />
           </el-form-item>
-          <el-form-item v-if="form.storage === 'ftp'" label="允许跨主机传输">
+          <el-form-item v-if="form.storage === 'ftp'" label="允许跨主机传输" data-config-key="config.allowSeparateTransferHost">
             <div class="flex flex-col">
               <el-switch v-model="form.config.allowSeparateTransferHost" />
               <span class="text-sm text-[var(--el-text-color-secondary)] mt-1">开启后信任 FTP 服务器返回的不同数据连接主机（NAT/负载均衡/CDN 后的 PASV 需要）；有 SSRF 风险，仅对可信 FTP 开启，默认关闭</span>
             </div>
           </el-form-item>
         </template>
-        <el-form-item label="设为主配置">
+        <el-form-item label="设为主配置" data-config-key="master">
           <el-switch v-model="form.master" active-value="1" inactive-value="0" />
         </el-form-item>
       </el-form>
@@ -147,6 +147,7 @@ import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import { listFileConfig, addFileConfig, updateFileConfig, setFileConfigMaster, delFileConfig } from '@/admin/libs/http_api.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
+import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import * as modal from '@/admin/libs/modal.js'
 import useAppStore from '@/admin/store/modules/app.js'
@@ -200,6 +201,39 @@ const data = reactive({
   },
 })
 const { queryParams, form, rules } = toRefs(data)
+const defaultFileConfigForm = () => ({
+  storage: 'local',
+  master: '0',
+  config: {
+    basePath: '',
+    domain: '',
+    endpoint: '',
+    region: '',
+    bucket: '',
+    accessKey: '',
+    secretKey: '',
+    host: '',
+    port: form.value.storage === 'ftp' ? 21 : form.value.storage === 'sftp' ? 22 : null,
+    username: '',
+    password: '',
+    allowSeparateTransferHost: false,
+  },
+})
+const formDiff = useConfigDiff(form, defaultFileConfigForm, {
+  ignore: ['id', 'name'],
+  enabled: open,
+  isModifiedByKey: {
+    'config.port': (cur, def) => cur !== undefined && cur !== null && cur !== '' && Number(cur) !== def,
+  },
+  skipWhen: (path, cur) => {
+    const s = cur?.storage
+    if (['config.endpoint', 'config.region', 'config.bucket', 'config.accessKey', 'config.secretKey'].includes(path) && s !== 's3') return true
+    if (['config.host', 'config.port', 'config.username', 'config.password'].includes(path) && s !== 'ftp' && s !== 'sftp') return true
+    if (path === 'config.basePath' && s === 's3') return true
+    if (path === 'config.allowSeparateTransferHost' && s !== 'ftp') return true
+    return false
+  },
+})
 
 async function getList() {
   loading.value = true

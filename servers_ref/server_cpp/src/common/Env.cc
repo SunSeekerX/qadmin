@@ -44,7 +44,14 @@ Env Env::load() {
   e.isDev = e.appEnv == "development";
   e.serverPort = envInt("SERVER_PORT", 9611);
   e.apiGlobalPrefix = envStr("API_GLOBAL_PREFIX");
-  e.tokenPeriod = envInt("TOKEN_PERIOD", 86400);
+  e.tokenPeriod = envInt("ADMIN_SESSION_MAX_PERIOD", 0);
+  if (e.tokenPeriod <= 0) e.tokenPeriod = envInt("TOKEN_PERIOD", 2592000);
+  if (e.tokenPeriod <= 0) e.tokenPeriod = 2592000;
+  if (e.tokenPeriod < 60) e.tokenPeriod = 60;
+  e.sessionIdle = envInt("ADMIN_SESSION_IDLE_PERIOD", 604800);
+  if (e.sessionIdle <= 0) e.sessionIdle = 604800;
+  if (e.sessionIdle > e.tokenPeriod) e.sessionIdle = e.tokenPeriod;
+  e.isDemoEnv = envBoolDefaultFalse("IS_DEMO_ENV");
   e.bizTimezone = envStr("BIZ_TIMEZONE", "Asia/Shanghai");
   e.tenantEnable = envBoolDefaultTrue("TENANT_ENABLE");
 

@@ -138,6 +138,12 @@ public class LoginController {
     return DataObj.create(loginService.getRouterByUser(userId));
   }
 
+  @PostMapping("/session/heartbeat")
+  public DataObj<Map<String, Long>> heartbeat() {
+    var user = AuthHolder.get();
+    return DataObj.create(Map.of("idleExpireAt", user.getIdleExpireAt(), "maxExpireAt", user.getMaxExpireAt()));
+  }
+
   // 退出登录（对齐 logout）：有 token 就删，没 token 也返回成功
   @Public
   @PostMapping("/logout")

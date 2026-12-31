@@ -66,8 +66,14 @@ func (s *UserService) List(req dto.UserListReq, dataScope string) ([]basemodel.S
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
+	if req.PageNum < 1 {
+		req.PageNum = 1
+	}
+	if req.PageSize < MinPageSize {
+		req.PageSize = DefaultPageSize
+	}
 	offset := (req.PageNum - 1) * req.PageSize
-	err := q.Select("user.*, dept.dept_name AS dept_dept_name").Offset(offset).Limit(req.PageSize).Order("user.create_time ASC").Find(&users).Error
+	err := q.Select("user.*, dept.dept_name AS dept_dept_name").Offset(offset).Limit(req.PageSize).Order("user.create_time ASC, user.user_id ASC").Find(&users).Error
 	for i := range users {
 		// deptId 为 0 时对齐 NestJS 返回 null
 		if users[i].DeptID != nil && *users[i].DeptID == 0 {
@@ -929,8 +935,6 @@ func joinStrings(ss []string, sep string) string {
 func (s *UserService) clearAllUserCache(userID int) error {
 	ctx := context.Background()
 	pipe := rds.Client.Pipeline()
-	pipe.Del(ctx, rediskey.AdminToken(userID))
-	pipe.Del(ctx, rediskey.AdminTokens(userID))
 	pipe.Del(ctx, rediskey.AdminName(userID))
 	pipe.Del(ctx, rediskey.AdminNickName(userID))
 	pipe.Del(ctx, rediskey.AdminDeptID(userID))
@@ -941,21 +945,12 @@ func (s *UserService) clearAllUserCache(userID int) error {
 	if _, err := pipe.Exec(ctx); err != nil {
 		return err
 	}
-	if err := clearAdminOnlineSessions(ctx, userID); err != nil {
-		return err
-	}
-	return nil
+	return clearAdminSessions(ctx, rds.Client, userID)
 }
 
 func (s *UserService) invalidateUserSessions(userID int, bumpVersion bool) error {
 	ctx := context.Background()
-	pipe := rds.Client.Pipeline()
-	pipe.Del(ctx, rediskey.AdminToken(userID))
-	pipe.Del(ctx, rediskey.AdminTokens(userID))
-	if _, err := pipe.Exec(ctx); err != nil {
-		return err
-	}
-	if err := clearAdminOnlineSessions(ctx, userID); err != nil {
+	if err := clearAdminSessions(ctx, rds.Client, userID); err != nil {
 		return err
 	}
 	if bumpVersion {

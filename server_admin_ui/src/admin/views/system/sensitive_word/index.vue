@@ -121,7 +121,7 @@
     </el-dialog>
 
     <!-- 检测文本 -->
-    <el-dialog title="敏感词检测" v-model="testOpen" width="min(480px, calc(100vw - 24px))" append-to-body align-center>
+    <el-dialog title="敏感词检测" v-model="testOpen" width="min(480px, calc(100vw - 24px))" append-to-body align-center :close-on-click-modal="false">
       <div class="flex flex-col gap-3">
         <el-input v-model="testText" type="textarea" :rows="4" placeholder="输入待检测文本" />
         <div v-if="testResult" class="rounded-lg border border-solid border-[var(--el-border-color-lighter)] bg-[var(--el-fill-color-lighter)] p-3 flex flex-col gap-2">

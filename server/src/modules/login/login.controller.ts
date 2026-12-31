@@ -36,6 +36,11 @@ export class LoginController {
     return await this.loginService.login(req)
   }
 
+  @Post('session/heartbeat')
+  sessionHeartbeat(@Req() req: Request & { user: { session: { idleExpireAt: number; maxExpireAt: number } } }) {
+    return req.user.session
+  }
+
   /* 获取用户信息 */
   @Get('getInfo')
   async getInfo(@decorators.User(decorators.UserEnum.userId) userId: number) {

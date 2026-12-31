@@ -24,10 +24,7 @@ async def get_current_user(request: Request, db: AsyncSession = Depends(get_db))
     except Exception:
         raise ApiException("登录状态已过期", 401)
     user_id = payload["userId"]
-    pv = payload["pv"]
-    token_tenant_id = payload.get("tenantId", 0)
-    # validateToken 内以 DB 真实租户号重新绑定，不信任 payload 里的 tenantId
-    real_tenant_id = await auth_service.validate_token(db, user_id, pv, token, token_tenant_id)
+    real_tenant_id, request.state.session = await auth_service.validate_token(db, payload, token)
     # 租户安全校验（对齐 NestJS TenantSecurityGuard，多租户开启时生效；关闭时中间件已设 ignore，跳过）
     await _enforce_tenant_security(db, real_tenant_id)
     # 暂存到 request.state，供 RequestLogMiddleware 记录操作人(中间件读不到 contextvar)

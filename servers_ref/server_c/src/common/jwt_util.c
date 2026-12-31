@@ -18,6 +18,8 @@ char *jwt_sign(long user_id, int pv, const char *sid, long tenant_id) {
   jwt_add_grant(jwt, "sid", sid);
   jwt_add_grant_int(jwt, "tenantId", tenant_id);
   jwt_add_grant_int(jwt, "iat", (long)now);
+  jwt_add_grant_int(jwt, "sat", (long)now);
+  jwt_add_grant_int(jwt, "idle", g_env.session_idle);
   jwt_add_grant_int(jwt, "exp", (long)now + g_env.token_period);
 
   jwt_set_alg(jwt, JWT_ALG_HS256, (const unsigned char *)g_env.jwt_secret, (int)strlen(g_env.jwt_secret));
@@ -32,6 +34,8 @@ static void fill_payload(jwt_t *jwt, jwt_payload_t *out) {
   out->user_id = jwt_get_grant_int(jwt, "userId");
   out->pv = (int)jwt_get_grant_int(jwt, "pv");
   out->tenant_id = jwt_get_grant_int(jwt, "tenantId");
+  out->idle = jwt_get_grant_int(jwt, "idle");
+  out->exp = jwt_get_grant_int(jwt, "exp");
   const char *sid = jwt_get_grant(jwt, "sid");
   if (sid) {
     strncpy(out->sid, sid, sizeof(out->sid) - 1);
@@ -53,7 +57,7 @@ bool jwt_verify(const char *token, jwt_payload_t *out) {
     return false;
   }
   long exp = jwt_get_grant_int(jwt, "exp");
-  if (exp > 0 && (long)time(NULL) >= exp) {
+  if ((long)time(NULL) >= exp) {
     jwt_free(jwt);
     return false; // 已过期
   }

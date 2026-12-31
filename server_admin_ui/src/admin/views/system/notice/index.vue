@@ -397,6 +397,11 @@ const handleUpdate = async (row) => {
   if (noticeId == null) return
   const response = await notice.getNotice(noticeId)
   if (!response) return
+  if (!response.data) {
+    modal.msgError('公告不存在或已被删除')
+    getList()
+    return
+  }
   form.value = response.data
   open.value = true
   title.value = '修改公告'

@@ -17,7 +17,9 @@ class Jwt
             'sid' => $sessionId,
             'tenantId' => $tenantId,
             'iat' => $now,
-            'exp' => $now + Env::tokenPeriod(),
+            'sat' => $now,
+            'idle' => Env::sessionIdleSeconds(),
+            'exp' => $now + Env::sessionMaxSeconds(),
         ];
         $header = ['alg' => 'HS256', 'typ' => 'JWT'];
         $segments = self::base64UrlEncode(json_encode($header, JSON_UNESCAPED_SLASHES))

@@ -150,10 +150,18 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 		tokenStr := auth[7:]
 		claims, err := jwt.ParseTokenIgnoreExpiry(tokenStr)
 		if err == nil && claims.UserID > 0 {
-			h.AuthSvc.Logout(claims.UserID, tokenStr)
+			if err := h.AuthSvc.Logout(claims.UserID, claims.SID, tokenStr); err != nil {
+				response.Fail(c, "退出登录失败")
+				return
+			}
 		}
 	}
 	response.Created(c)
+}
+
+func (h *AuthHandler) SessionHeartbeat(c *gin.Context) {
+	session := c.MustGet(middleware.CtxSession).(*middleware.AdminSession)
+	response.Ok(c, gin.H{"idleExpireAt": session.IdleExpireAt, "maxExpireAt": session.ExpiresAt.UnixMilli()})
 }
 
 // GetInfo GET /getInfo

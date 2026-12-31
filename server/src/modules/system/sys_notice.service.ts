@@ -19,19 +19,24 @@ export class NoticeService {
     @InjectRepository(SysNotice)
     private readonly noticeRepository: Repository<SysNotice>,
   ) {}
-  /* 新增或编辑 */
-  async addOrUpdate(reqAddNoticeDto: ReqAddSysNoticeDto) {
-    const noticeId = (reqAddNoticeDto as any).noticeId
-    if (noticeId) {
-      const exist = await this.findById(noticeId)
-      if (!exist) throw new ApiException('公告不存在或不属于当前租户')
-      ;(reqAddNoticeDto as any).tenantId = exist.tenantId
-    } else {
-      // 明文 dto 非实体实例，Subscriber 拦不到，手动设租户号
-      ;(reqAddNoticeDto as any).tenantId = tenantContext.getRequiredTenantId()
+  private fields({ noticeTitle, noticeType, noticeContent, status, remark, updateBy }: ReqAddSysNoticeDto) {
+    return { noticeTitle, noticeType, noticeContent, status, remark, updateBy, updateTime: new Date() }
+  }
+
+  async create(notice: ReqAddSysNoticeDto) {
+    const fields = this.fields(notice)
+    await this.noticeRepository.insert({
+      ...fields, tenantId: tenantContext.getRequiredTenantId(), createBy: notice.createBy, createTime: fields.updateTime,
+    })
+  }
+
+  async update(notice: SysNotice) {
+    if (!Number.isSafeInteger(notice.noticeId) || notice.noticeId <= 0) throw new ApiException('公告不存在或不属于当前租户')
+    const where = { noticeId: notice.noticeId, tenantId: tenantContext.getRequiredTenantId() }
+    const result = await this.noticeRepository.update(where, this.fields(notice))
+    if (!result.affected && !(await this.noticeRepository.existsBy(where))) {
+      throw new ApiException('公告不存在或不属于当前租户')
     }
-    const __t = new Date(); (reqAddNoticeDto as any).noticeId ? ((reqAddNoticeDto as any).updateTime = __t) : ((reqAddNoticeDto as any).createTime = (reqAddNoticeDto as any).updateTime = __t)
-    return await this.noticeRepository.save(reqAddNoticeDto)
   }
 
   /* 分页查询 */

@@ -99,41 +99,28 @@ func (s *OnlineService) ListOnline(ipaddr, userName string) (*dto.OnlineListResu
 func (s *OnlineService) ForceLogout(tokenKey string) error {
 	ctx := context.Background()
 
-	if strings.HasPrefix(tokenKey, rediskey.AdminOnlinePrefix) {
-		parts := strings.Split(tokenKey, ":")
-		if len(parts) < 5 {
-			return nil
-		}
-		uid, err := strconv.Atoi(parts[len(parts)-2])
+	if key, ok := strings.CutPrefix(tokenKey, rediskey.AdminOnlinePrefix); ok {
+		userID, sid, _ := strings.Cut(key, ":")
+		uid, err := strconv.Atoi(userID)
 		if err != nil {
 			onlineLog.Warnw("ForceLogout 解析 userId 失败", "tokenKey", tokenKey, "error", err)
 			return nil
 		}
 		val, err := s.Redis.Get(ctx, tokenKey).Result()
-		if err != nil && err != redis.Nil {
+		if err == redis.Nil && sid != "" {
+			return s.Redis.Del(ctx, rediskey.AdminSessionToken(uid, sid)).Err()
+		}
+		if err == redis.Nil {
+			return nil
+		}
+		if err != nil {
 			return err
 		}
-		if val != "" {
-			var online map[string]interface{}
-			if err := json.Unmarshal([]byte(val), &online); err != nil {
-				return err
-			}
-			if jwtToken, ok := online["jwtToken"].(string); ok && jwtToken != "" {
-				if err := s.Redis.SRem(ctx, rediskey.AdminTokens(uid), jwtToken).Err(); err != nil {
-					return err
-				}
-				storedToken, err := s.Redis.Get(ctx, rediskey.AdminToken(uid)).Result()
-				if err != nil && err != redis.Nil {
-					return err
-				}
-				if storedToken == jwtToken {
-					if err := s.Redis.Del(ctx, rediskey.AdminToken(uid)).Err(); err != nil {
-						return err
-					}
-				}
-			}
+		var online dto.OnlineInfo
+		if err := json.Unmarshal([]byte(val), &online); err != nil {
+			return err
 		}
-		return s.Redis.Del(ctx, tokenKey).Err()
+		return revokeAdminSession(ctx, s.Redis, uid, sid, online.JWTToken)
 	}
 
 	userIDStr := tokenKey
@@ -147,13 +134,7 @@ func (s *OnlineService) ForceLogout(tokenKey string) error {
 		return nil
 	}
 
-	if err := s.Redis.Del(ctx, rediskey.AdminToken(uid)).Err(); err != nil {
-		return err
-	}
-	if err := s.Redis.Del(ctx, rediskey.AdminTokens(uid)).Err(); err != nil {
-		return err
-	}
-	return clearAdminOnlineSessions(ctx, uid)
+	return clearAdminSessions(ctx, s.Redis, uid)
 }
 
 // scanKeys 使用 SCAN 遍历匹配的 key（不用 KEYS 命令）

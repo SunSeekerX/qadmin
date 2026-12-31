@@ -9,6 +9,9 @@ import (
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+
+	"server_go/config"
+	"server_go/pkg/logger/console"
 )
 
 // bizZone 日志时间戳显示用业务时区（不改服务器 TZ=UTC，数据仍按 UTC 处理，仅日志可读性）
@@ -49,21 +52,30 @@ func Init(level string, env string) {
 	if env == "production" || env == "" {
 		z = prodLogger(zapLevel)
 	} else {
-		z = devLogger(zapLevel)
+		z = devLogger(zapLevel, env)
 	}
 	L = z.Sugar()
 }
 
 // LazyLogger 延迟初始化的 named logger，避免包级变量在 Init() 前求值导致 nil deref
 type LazyLogger struct {
-	name  string
-	once  sync.Once
-	inner *zap.SugaredLogger
+	name         string
+	once         sync.Once
+	inner        *zap.SugaredLogger
+	noStackOnce  sync.Once
+	noStackInner *zap.SugaredLogger
 }
 
 func (l *LazyLogger) resolve() *zap.SugaredLogger {
 	l.once.Do(func() { l.inner = L.Named(l.name) })
 	return l.inner
+}
+
+func (l *LazyLogger) resolveNoStack() *zap.SugaredLogger {
+	l.noStackOnce.Do(func() {
+		l.noStackInner = l.resolve().Desugar().WithOptions(zap.AddStacktrace(zapcore.FatalLevel + 1)).Sugar()
+	})
+	return l.noStackInner
 }
 
 func (l *LazyLogger) Info(args ...interface{})                          { l.resolve().Info(args...) }
@@ -74,6 +86,7 @@ func (l *LazyLogger) Warnf(t string, args ...interface{})               { l.reso
 func (l *LazyLogger) Warnw(msg string, kv ...interface{})               { l.resolve().Warnw(msg, kv...) }
 func (l *LazyLogger) Error(args ...interface{})                         { l.resolve().Error(args...) }
 func (l *LazyLogger) Errorf(t string, args ...interface{})              { l.resolve().Errorf(t, args...) }
+func (l *LazyLogger) ErrorNoStack(args ...interface{})                  { l.resolveNoStack().Error(args...) }
 func (l *LazyLogger) Debugf(t string, args ...interface{})              { l.resolve().Debugf(t, args...) }
 func (l *LazyLogger) Debug(args ...interface{})                         { l.resolve().Debug(args...) }
 
@@ -101,7 +114,7 @@ func Bootstrapf(ctx string, level string, format string, args ...interface{}) {
 	if level == " WARN" || level == "ERROR" || level == "FATAL" {
 		stream = os.Stderr
 	}
-	fmt.Fprintf(stream, "[Go] %d  - %s  %s [%s] %s\n", os.Getpid(), t, level, ctx, msg)
+	fmt.Fprintf(console.Writer(stream, config.C.App.Env), "[Go] %d  - %s  %s [%s] %s\n", os.Getpid(), t, level, ctx, msg)
 }
 
 func stderrBootstrapf(ctx string, format string, args ...interface{}) {
@@ -109,22 +122,24 @@ func stderrBootstrapf(ctx string, format string, args ...interface{}) {
 }
 
 // devLogger: NestJS 风格彩色输出 + stdout/stderr 分流，并按需分级落盘 shared/logs/go/（对齐 NestJS dev:log）
-func devLogger(level zapcore.Level) *zap.Logger {
+func devLogger(level zapcore.Level, env string) *zap.Logger {
 	enc := newNestEncoder()
+	stdout := zapcore.AddSync(console.Writer(os.Stdout, env))
+	stderr := zapcore.AddSync(console.Writer(os.Stderr, env))
 
 	// INFO 及以下 -> stdout
-	stdoutCore := zapcore.NewCore(enc, zapcore.AddSync(os.Stdout),
+	stdoutCore := zapcore.NewCore(enc, stdout,
 		zap.LevelEnablerFunc(func(l zapcore.Level) bool { return l >= level && l < zapcore.WarnLevel }))
 
 	// WARN 及以上 -> stderr
-	stderrCore := zapcore.NewCore(enc, zapcore.AddSync(os.Stderr),
+	stderrCore := zapcore.NewCore(enc, stderr,
 		zap.LevelEnablerFunc(func(l zapcore.Level) bool { return l >= zapcore.WarnLevel }))
 
 	cores := []zapcore.Core{stdoutCore, stderrCore}
 	cores = append(cores, devLogFileCores(enc, level)...)
 
 	core := zapcore.NewTee(cores...)
-	return zap.New(core, zap.AddStacktrace(zapcore.ErrorLevel))
+	return zap.New(core, zap.AddStacktrace(zapcore.ErrorLevel), zap.ErrorOutput(stderr))
 }
 
 // devLogFileCores 按需分级落盘：DEV_LOG=1 才开，每级别独占一个文件（shared/logs/go/{debug,info,warn,error}.log）

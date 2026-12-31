@@ -18,7 +18,7 @@ use qadmin_core::app_events::{self, NotifyPayload};
 use qadmin_core::auth::CurrentUser;
 use qadmin_core::error::AppError;
 use qadmin_infra::app_state::AppState;
-use qadmin_middleware::jwt_auth::validate_session;
+use qadmin_middleware::jwt_auth::{SessionTimes, validate_session};
 use qadmin_mod_base_tenant::{tenant_context, tenant_service::TenantService};
 
 pub fn is_enabled() -> bool {
@@ -85,32 +85,39 @@ async fn ws_handler(
       .map(|s| s.to_string())
   });
   let token = token.ok_or_else(|| AppError::Unauthorized("登录状态已过期".into()))?;
-  let user = authenticate(&state, &token).await?;
-  Ok(ws.on_upgrade(move |socket| handle_socket(socket, token, state, user.user_id)))
+  let (user, times) = authenticate(&state, &token, true).await?;
+  Ok(ws.on_upgrade(move |socket| handle_socket(socket, token, state, user.user_id, times)))
 }
 
-async fn authenticate(state: &AppState, token: &str) -> Result<CurrentUser, AppError> {
-  let user = validate_session(state, token).await?;
+async fn authenticate(state: &AppState, token: &str, allow_slide: bool) -> Result<(CurrentUser, SessionTimes), AppError> {
+  let (user, times) = validate_session(state, token, allow_slide).await?;
   if tenant_context::is_enabled() {
     TenantService::valid_tenant(state, user.tenant_id).await?;
   }
-  Ok(user)
+  Ok((user, times))
 }
 
-async fn handle_socket(socket: WebSocket, token: String, state: AppState, user_id: i64) {
+async fn handle_socket(socket: WebSocket, token: String, state: AppState, user_id: i64, times: SessionTimes) {
   let (mut sender, mut receiver) = socket.split();
   let (tx, mut rx) = mpsc::unbounded_channel::<String>();
   let conn_id = register(user_id, tx);
+  let remaining = times.remaining();
 
   // 写任务：把注册表推来的消息发到客户端
   let mut write_task = tokio::spawn(async move {
-    while let Some(msg) = rx.recv().await {
-      if let Err(e) = authenticate(&state, &token).await {
+    let mut heartbeat = tokio::time::interval(times.touch_interval());
+    heartbeat.tick().await;
+    loop {
+      let msg = tokio::select! {
+        msg = rx.recv() => if msg.is_none() { break; } else { msg },
+        _ = heartbeat.tick() => None,
+      };
+      if let Err(e) = authenticate(&state, &token, msg.is_none()).await {
         tracing::debug!(error = ?e, user_id, "WebSocket session revoked");
         let _ = sender.send(Message::Close(None)).await;
         break;
       }
-      if sender.send(Message::Text(msg.into())).await.is_err() {
+      if let Some(msg) = msg && sender.send(Message::Text(msg.into())).await.is_err() {
         break;
       }
     }
@@ -126,6 +133,7 @@ async fn handle_socket(socket: WebSocket, token: String, state: AppState, user_i
 
   // 任一任务结束即清理
   tokio::select! {
+    _ = tokio::time::sleep(remaining) => { read_task.abort(); write_task.abort(); }
     _ = &mut write_task => { read_task.abort(); }
     _ = &mut read_task => { write_task.abort(); }
   }

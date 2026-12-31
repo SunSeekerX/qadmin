@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using QAdmin.Common;
+using QAdmin.Infrastructure.Jwt;
 
 namespace QAdmin.Modules.Login;
 
@@ -54,6 +55,13 @@ public sealed class LoginController : ControllerBase
 
     [HttpGet("getRouters")]
     public async Task<object> GetRouters() => new { data = await _login.GetRoutersAsync((int)HttpContext.UserId()) };
+
+    [HttpPost("session/heartbeat")]
+    public object Heartbeat()
+    {
+        var claims = (JwtClaims)HttpContext.Items[typeof(JwtClaims)]!;
+        return new { data = new { idleExpireAt = claims.IdleExpireAt, maxExpireAt = claims.MaxExpireAt } };
+    }
 
     [HttpPost("logout")]
     [AllowAnonymous]

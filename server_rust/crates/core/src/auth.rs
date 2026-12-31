@@ -8,6 +8,12 @@ pub struct AdminClaims {
   pub pv: i32, // password version
   pub exp: u64,
   #[serde(default)]
+  pub iat: u64,
+  #[serde(default)]
+  pub sat: u64,
+  #[serde(default)]
+  pub idle: u64,
+  #[serde(default)]
   pub sid: Option<String>,
   // 多租户：所属租户编号（0=系统租户/平台超管）
   #[serde(rename = "tenantId", default)]

@@ -321,7 +321,7 @@ public class UserService {
       u.setUpdateBy(userName);
       u.setUpdateTime(LocalDateTime.now(java.time.ZoneOffset.UTC));
       userMapper.updateById(u);
-      userMapper.deleteById(id);
+      if (userMapper.deleteById(id) > 0) SysRedisKeys.clearUserSessionCache(redis, id);
     }
   }
 
@@ -393,7 +393,7 @@ public class UserService {
     u.setStatus(status);
     u.setUpdateBy(userName);
     u.setUpdateTime(LocalDateTime.now(java.time.ZoneOffset.UTC));
-    userMapper.updateById(u);
+    if (userMapper.updateById(u) > 0 && "1".equals(status)) SysRedisKeys.clearUserSessionCache(redis, userId);
   }
 
   // 改个人资料（对齐 updataProfile）

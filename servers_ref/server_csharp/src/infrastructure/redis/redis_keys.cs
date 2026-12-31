@@ -21,6 +21,7 @@ public static class RedisKeys
 
     // ===== 管理员会话 / 登录态（qadmin: 前缀，逐字对齐 NestJS） =====
     public static string AdminToken(object uid) => $"qadmin:admin:token:{uid}";
+    public static string AdminSessionToken(object uid, string sid) => $"qadmin:admin:session_token:{uid}:{sid}";
     public static string AdminTokens(object uid) => $"qadmin:admin:tokens:{uid}";
     public static string AdminVersion(object uid) => $"qadmin:admin:version:{uid}";
     public static string AdminName(object uid) => $"qadmin:admin:name:{uid}";
@@ -32,7 +33,8 @@ public static class RedisKeys
     public static string AdminRoles(object uid) => $"qadmin:admin:roles:{uid}";
 
     // ===== 在线用户 =====
-    public static string AdminOnline(object uid) => $"qadmin:admin:online:{uid}";
+    public const string AdminOnlinePrefix = "qadmin:admin:online:";
+    public static string AdminOnline(object uid) => $"{AdminOnlinePrefix}{uid}";
     public static string AdminOnlineSession(object uid, string sid) => $"qadmin:admin:online:{uid}:{sid}";
     public static string AdminOnlinePattern(object uid) => $"qadmin:admin:online:{uid}:*";
     public const string AdminOnlineAllPattern = "qadmin:admin:online:*";
@@ -141,7 +143,7 @@ public static class ProxyStressKeyLimits
     public const int MaxConcurrentTasks = 2;
 }
 
-// TTL（秒）。ADMIN_TOKEN 实际用 config.App.TokenPeriod。
+// TTL（秒）。
 public static class RedisKeyTtl
 {
     public const int Captcha = 300;

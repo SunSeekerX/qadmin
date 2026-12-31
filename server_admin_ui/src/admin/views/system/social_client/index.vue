@@ -100,11 +100,11 @@
       :close-on-press-escape="!submitting"
       :show-close="!submitting"
     >
-      <el-form ref="clientRef" :model="form" :rules="rules" :disabled="submitting" label-position="top" class="admin-form-grid">
+      <el-form ref="clientRef" v-config-diff="formDiff" :model="form" :rules="rules" :disabled="submitting" label-position="top" class="admin-form-grid">
         <el-form-item label="名称" prop="name">
           <el-input v-model="form.name" placeholder="请输入应用名称" />
         </el-form-item>
-        <el-form-item label="平台类型" prop="type">
+        <el-form-item label="平台类型" prop="type" data-config-key="type">
           <el-select v-model="form.type" class="w-full" allow-create filterable default-first-option placeholder="如 github/gitee">
             <el-option label="GitHub" value="github" />
             <el-option label="Gitee" value="gitee" />
@@ -112,34 +112,34 @@
             <el-option label="企业微信" value="wechat" />
           </el-select>
         </el-form-item>
-        <el-form-item label="clientId" prop="clientId">
+        <el-form-item label="clientId" prop="clientId" data-config-key="clientId">
           <el-input v-model="form.clientId" />
         </el-form-item>
-        <el-form-item label="clientSecret" prop="clientSecret">
+        <el-form-item label="clientSecret" prop="clientSecret" data-config-key="clientSecret">
           <el-input v-model="form.clientSecret" type="password" show-password placeholder="编辑时留空则保持原密钥" />
         </el-form-item>
-        <el-form-item label="授权地址" prop="authorizeUrl" class="admin-form-span-2">
+        <el-form-item label="授权地址" prop="authorizeUrl" class="admin-form-span-2" data-config-key="authorizeUrl">
           <el-input v-model="form.authorizeUrl" placeholder="OAuth2 authorize endpoint" />
         </el-form-item>
-        <el-form-item label="令牌地址" prop="tokenUrl" class="admin-form-span-2">
+        <el-form-item label="令牌地址" prop="tokenUrl" class="admin-form-span-2" data-config-key="tokenUrl">
           <el-input v-model="form.tokenUrl" placeholder="OAuth2 token endpoint" />
         </el-form-item>
-        <el-form-item label="用户信息地址" prop="userInfoUrl" class="admin-form-span-2">
+        <el-form-item label="用户信息地址" prop="userInfoUrl" class="admin-form-span-2" data-config-key="userInfoUrl">
           <el-input v-model="form.userInfoUrl" placeholder="userinfo endpoint" />
         </el-form-item>
-        <el-form-item label="授权范围">
+        <el-form-item label="授权范围" data-config-key="scope">
           <el-input v-model="form.scope" placeholder="scope，可选" />
         </el-form-item>
-        <el-form-item label="openid字段">
+        <el-form-item label="openid字段" data-config-key="openidField">
           <el-input v-model="form.openidField" placeholder="id" />
         </el-form-item>
-        <el-form-item label="昵称字段">
+        <el-form-item label="昵称字段" data-config-key="nicknameField">
           <el-input v-model="form.nicknameField" placeholder="name" />
         </el-form-item>
-        <el-form-item label="头像字段">
+        <el-form-item label="头像字段" data-config-key="avatarField">
           <el-input v-model="form.avatarField" placeholder="avatar_url" />
         </el-form-item>
-        <el-form-item label="状态" class="admin-form-span-2">
+        <el-form-item label="状态" class="admin-form-span-2" data-config-key="status">
           <el-switch v-model="form.status" active-value="0" inactive-value="1" active-text="正常" inactive-text="停用" />
         </el-form-item>
       </el-form>
@@ -163,6 +163,7 @@ import CopyText from '@/admin/components/CopyText/index.vue'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import * as socialApi from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
@@ -223,6 +224,25 @@ const data = reactive({
   },
 })
 const { queryParams, form, rules } = toRefs(data)
+const defaultSocialClientForm = () => ({
+  id: undefined,
+  name: undefined,
+  type: undefined,
+  clientId: undefined,
+  clientSecret: undefined,
+  authorizeUrl: undefined,
+  tokenUrl: undefined,
+  userInfoUrl: undefined,
+  scope: undefined,
+  openidField: 'id',
+  nicknameField: 'name',
+  avatarField: 'avatar_url',
+  status: '0',
+})
+const formDiff = useConfigDiff(form, defaultSocialClientForm(), {
+  ignore: ['id', 'name'],
+  enabled: open,
+})
 
 const getList = async () => {
   loading.value = true

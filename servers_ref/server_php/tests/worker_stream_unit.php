@@ -50,7 +50,7 @@ namespace app\modules\login {
     final class AuthService {
         public static bool $active = true;
         public static array $tenantIds = [];
-        public static function validateToken($userId, $pv, $token, $tenant): int { if (!self::$active) throw new \RuntimeException('logged out'); return self::$tenantIds[$token] ?? 0; }
+        public static function validateToken($claims, $token): array { if (!self::$active) throw new \RuntimeException('logged out'); return [self::$tenantIds[$token] ?? 0, []]; }
     }
 }
 namespace app\modules\system\i18n {

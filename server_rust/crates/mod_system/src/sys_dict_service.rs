@@ -1,3 +1,4 @@
+use fred::interfaces::LuaInterface;
 use fred::prelude::*;
 use sea_orm::*;
 
@@ -12,9 +13,50 @@ use crate::system_dto::*;
 
 pub struct DictService;
 
+// 版本键被全量清理后，从 Redis 时间重新建代，避免旧读匹配初始值。
+const DICT_VERSION_LUA: &str = r#"local version = redis.call('GET', KEYS[1])
+if not version then
+  local now = redis.call('TIME')
+  version = now[1] .. string.format('%06d', tonumber(now[2]))
+  redis.call('SET', KEYS[1], version)
+end
+if ARGV[1] == 'invalidate' then
+  redis.call('INCR', KEYS[1])
+  for i = 2, #KEYS do redis.call('DEL', KEYS[i]) end
+  return 1
+end
+return version"#;
+const FILL_DICT_LUA: &str = r#"if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[3])
+return 1"#;
+
 // ========== dict_type ==========
 
 impl DictService {
+  // 收集去重后的受影响字典缓存 key
+  pub(crate) fn dict_cache_keys_to_invalidate<'a, I>(dict_types: I) -> Vec<String>
+  where
+    I: IntoIterator<Item = &'a str>,
+  {
+    let mut seen = std::collections::HashSet::new();
+    let mut keys = Vec::new();
+    for dt in dict_types {
+      if !dt.is_empty() && seen.insert(dt) {
+        keys.push(redis_keys::sys_dict(dt));
+      }
+    }
+    keys
+  }
+
+  async fn invalidate_dict_cache(state: &AppState, dict_types: &[String]) -> AppResult<()> {
+    let mut keys = Self::dict_cache_keys_to_invalidate(dict_types.iter().map(String::as_str));
+    if !keys.is_empty() {
+      keys.insert(0, redis_keys::SYS_DICT_VERSION.to_string());
+      let _: i64 = state.redis.eval(DICT_VERSION_LUA, keys, vec!["invalidate"]).await.cache_err()?;
+    }
+    Ok(())
+  }
+
   fn apply_type_filters(
     mut select: Select<sys_dict_type::Entity>,
     query: &DictTypeListQuery,
@@ -98,6 +140,7 @@ impl DictService {
       )));
     }
 
+    let dict_type_for_cache = body.dict_type.clone();
     let now = time_utils::now_utc();
     let model = sys_dict_type::ActiveModel {
       dict_name: Set(body.dict_name),
@@ -115,6 +158,7 @@ impl DictService {
       .exec(&state.db_admin)
       .await
       .db_err()?;
+    Self::invalidate_dict_cache(state, &[dict_type_for_cache]).await?;
     Ok(())
   }
 
@@ -123,8 +167,10 @@ impl DictService {
     body: UpdateDictTypeBody,
     update_by: &str,
   ) -> AppResult<()> {
+    let txn = state.db_admin.begin().await.db_err()?;
     let item = sys_dict_type::Entity::find_by_id(body.dict_id)
-      .one(&state.db_admin)
+      .lock_exclusive()
+      .one(&txn)
       .await
       .db_err()?
       .ok_or_else(|| AppError::NotFound("字典类型不存在".into()))?;
@@ -134,7 +180,7 @@ impl DictService {
       let dup = sys_dict_type::Entity::find()
         .filter(sys_dict_type::Column::DictType.eq(dt))
         .filter(sys_dict_type::Column::DictId.ne(body.dict_id))
-        .count(&state.db_admin)
+        .count(&txn)
         .await
         .db_err()?;
       if dup > 0 {
@@ -142,6 +188,8 @@ impl DictService {
       }
     }
 
+    let old_dict_type = item.dict_type.clone();
+    let new_dict_type = body.dict_type.clone().unwrap_or_else(|| old_dict_type.clone());
     let now = time_utils::now_utc();
     let mut active: sys_dict_type::ActiveModel = item.into();
     if let Some(name) = body.dict_name {
@@ -159,28 +207,44 @@ impl DictService {
     active.update_by = Set(Some(update_by.to_string()));
     active.update_time = Set(now);
 
-    active.update(&state.db_admin).await.db_err()?;
+    active.update(&txn).await.db_err()?;
+    txn.commit().await.db_err()?;
+    Self::invalidate_dict_cache(state, &[old_dict_type, new_dict_type]).await?;
     Ok(())
   }
 
   pub async fn type_remove(state: &AppState, dict_ids: Vec<i64>) -> AppResult<()> {
+    if dict_ids.is_empty() {
+      return Ok(());
+    }
+    let txn = state.db_admin.begin().await.db_err()?;
+    let affected_types: Vec<String> = sys_dict_type::Entity::find()
+      .select_only()
+      .column(sys_dict_type::Column::DictType)
+      .filter(sys_dict_type::Column::DictId.is_in(dict_ids.clone()))
+      .order_by_asc(sys_dict_type::Column::DictId)
+      .lock_exclusive()
+      .into_tuple()
+      .all(&txn)
+      .await
+      .db_err()?;
     // 删除前校验是否被字典数据引用（对齐 NestJS：非空则报错）
-    if !dict_ids.is_empty() {
-      let used = sys_dict_data::Entity::find()
-        .filter(sys_dict_data::Column::DictTypeId.is_in(dict_ids.iter().map(|id| *id as i32).collect::<Vec<_>>()))
-        .count(&state.db_admin)
-        .await
-        .db_err()?;
-      if used > 0 {
-        return Err(AppError::BadRequest("字典类型已分配字典数据，不能删除".into()));
-      }
+    let used = sys_dict_data::Entity::find()
+      .filter(sys_dict_data::Column::DictTypeId.is_in(dict_ids.iter().map(|id| *id as i32).collect::<Vec<_>>()))
+      .count(&txn)
+      .await
+      .db_err()?;
+    if used > 0 {
+      return Err(AppError::BadRequest("字典类型已分配字典数据，不能删除".into()));
     }
 
     sys_dict_type::Entity::delete_many()
       .filter(sys_dict_type::Column::DictId.is_in(dict_ids))
-      .exec(&state.db_admin)
+      .exec(&txn)
       .await
       .db_err()?;
+    txn.commit().await.db_err()?;
+    Self::invalidate_dict_cache(state, &affected_types).await?;
     Ok(())
   }
 
@@ -325,6 +389,7 @@ impl DictService {
     {
       return Ok(rows);
     }
+    let version: String = state.redis.eval(DICT_VERSION_LUA, vec![redis_keys::SYS_DICT_VERSION], vec!["read"]).await.cache_err()?;
     // 校验字典类型存在且启用，同时取到 dict_id（对齐 NestJS innerJoin dictType.status=0）
     let type_row = sys_dict_type::Entity::find()
       .filter(sys_dict_type::Column::DictType.eq(dict_type))
@@ -347,12 +412,17 @@ impl DictService {
     for row in rows.iter_mut() {
       row.dict_type = dict_type.to_string();
     }
-    // 回填缓存
+    // 回填缓存（统一 24h TTL，命中不续期）
     if let Ok(json) = serde_json::to_string(&rows) {
-      let _: Result<(), _> = state
+      let _: i64 = state
         .redis
-        .set(&cache_key, json, None::<Expiration>, None::<SetOptions>, false)
-        .await;
+        .eval(
+          FILL_DICT_LUA,
+          &[redis_keys::SYS_DICT_VERSION, cache_key.as_str()],
+          vec![version, json, redis_keys::TTL_DICT_CACHE.to_string()],
+        )
+        .await
+        .cache_err()?;
     }
     Ok(rows)
   }
@@ -370,19 +440,39 @@ impl DictService {
     Ok(item)
   }
 
+  async fn lock_type_id(txn: &DatabaseTransaction, name: &str) -> AppResult<i32> {
+    let row = sys_dict_type::Entity::find()
+      .filter(sys_dict_type::Column::DictType.eq(name))
+      .lock_shared()
+      .one(txn)
+      .await
+      .db_err()?
+      .ok_or_else(|| AppError::BadRequest(format!("字典类型不存在: {name}")))?;
+    Ok(row.dict_id as i32)
+  }
+
+  fn lock_data(dict_codes: &[i64]) -> Select<sys_dict_data::Entity> {
+    sys_dict_data::Entity::find()
+      .filter(sys_dict_data::Column::DictCode.is_in(dict_codes.iter().copied()))
+      .order_by_asc(sys_dict_data::Column::DictCode)
+      .lock_exclusive()
+  }
+
   pub async fn data_add(
     state: &AppState,
     body: CreateDictDataBody,
     create_by: &str,
   ) -> AppResult<()> {
+    let txn = state.db_admin.begin().await.db_err()?;
+    let dict_type_for_cache = body.dict_type.clone();
     // 解析 dict_type 字符串为 FK ID
-    let dict_type_id = Self::resolve_dict_type_fk(state, &body.dict_type).await?;
+    let dict_type_id = Self::lock_type_id(&txn, &body.dict_type).await?;
 
     // dictType+dictValue 唯一性校验（按 FK ID，对齐 NestJS）
     let dup = sys_dict_data::Entity::find()
       .filter(sys_dict_data::Column::DictTypeId.eq(dict_type_id))
       .filter(sys_dict_data::Column::DictValue.eq(&body.dict_value))
-      .count(&state.db_admin)
+      .count(&txn)
       .await
       .db_err()?;
     if dup > 0 {
@@ -408,9 +498,11 @@ impl DictService {
     };
 
     sys_dict_data::Entity::insert(model)
-      .exec(&state.db_admin)
+      .exec(&txn)
       .await
       .db_err()?;
+    txn.commit().await.db_err()?;
+    Self::invalidate_dict_cache(state, &[dict_type_for_cache]).await?;
     Ok(())
   }
 
@@ -419,18 +511,30 @@ impl DictService {
     body: UpdateDictDataBody,
     update_by: &str,
   ) -> AppResult<()> {
-    let item = sys_dict_data::Entity::find_by_id(body.dict_code)
-      .one(&state.db_admin)
+    let txn = state.db_admin.begin().await.db_err()?;
+    let item = Self::lock_data(&[body.dict_code])
+      .one(&txn)
       .await
       .db_err()?
       .ok_or_else(|| AppError::NotFound("字典数据不存在".into()))?;
+    let old_dict_type = match item.dict_type_id {
+      Some(id) => sys_dict_type::Entity::find_by_id(i64::from(id))
+        .lock_shared()
+        .one(&txn)
+        .await
+        .db_err()?
+        .map(|row| row.dict_type)
+        .unwrap_or_default(),
+      None => String::new(),
+    };
 
     // 解析 dict_type（如有传入）
     let new_type_id = if let Some(ref dt) = body.dict_type {
-      Some(Self::resolve_dict_type_fk(state, dt).await?)
+      Some(Self::lock_type_id(&txn, dt).await?)
     } else {
       None
     };
+    let new_dict_type = body.dict_type.clone().unwrap_or_else(|| old_dict_type.clone());
 
     // dictType+dictValue 唯一性校验（排除自身），按生效值
     let eff_type_id = new_type_id.unwrap_or_else(|| item.dict_type_id.unwrap_or(0));
@@ -439,7 +543,7 @@ impl DictService {
       .filter(sys_dict_data::Column::DictTypeId.eq(eff_type_id))
       .filter(sys_dict_data::Column::DictValue.eq(&eff_value))
       .filter(sys_dict_data::Column::DictCode.ne(body.dict_code))
-      .count(&state.db_admin)
+      .count(&txn)
       .await
       .db_err()?;
     if dup > 0 {
@@ -478,16 +582,50 @@ impl DictService {
     active.update_by = Set(Some(update_by.to_string()));
     active.update_time = Set(now);
 
-    active.update(&state.db_admin).await.db_err()?;
+    active.update(&txn).await.db_err()?;
+    txn.commit().await.db_err()?;
+    Self::invalidate_dict_cache(state, &[old_dict_type, new_dict_type]).await?;
     Ok(())
   }
 
   pub async fn data_remove(state: &AppState, dict_codes: Vec<i64>) -> AppResult<()> {
+    if dict_codes.is_empty() {
+      return Ok(());
+    }
+    let txn = state.db_admin.begin().await.db_err()?;
+    let type_ids: Vec<i64> = Self::lock_data(&dict_codes)
+      .select_only()
+      .column(sys_dict_data::Column::DictTypeId)
+      .into_tuple::<Option<i32>>()
+      .all(&txn)
+      .await
+      .db_err()?
+      .into_iter()
+      .flatten()
+      .map(|id| id as i64)
+      .collect();
+    let affected_types: Vec<String> = if type_ids.is_empty() {
+      Vec::new()
+    } else {
+      sys_dict_type::Entity::find()
+        .select_only()
+        .column(sys_dict_type::Column::DictType)
+        .filter(sys_dict_type::Column::DictId.is_in(type_ids))
+        .order_by_asc(sys_dict_type::Column::DictId)
+        .lock_shared()
+        .into_tuple()
+        .all(&txn)
+        .await
+        .db_err()?
+    };
+
     sys_dict_data::Entity::delete_many()
       .filter(sys_dict_data::Column::DictCode.is_in(dict_codes))
-      .exec(&state.db_admin)
+      .exec(&txn)
       .await
       .db_err()?;
+    txn.commit().await.db_err()?;
+    Self::invalidate_dict_cache(state, &affected_types).await?;
     Ok(())
   }
 
@@ -496,6 +634,7 @@ impl DictService {
   // 清除所有字典类型缓存（SCAN + DEL，不用 KEYS 命令）
   pub async fn refresh_cache(state: &AppState) -> AppResult<()> {
     use tokio_stream::StreamExt;
+    let _: i64 = state.redis.eval(DICT_VERSION_LUA, vec![redis_keys::SYS_DICT_VERSION], vec!["invalidate"]).await.cache_err()?;
     let pattern = redis_keys::sys_dict("*");
     let mut keys: Vec<String> = Vec::new();
     let mut stream = state.redis.next().scan_buffered(&pattern, Some(200), None);
@@ -517,5 +656,45 @@ impl DictService {
       .all(&state.db_admin)
       .await
       .db_err()
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use sea_orm::{DbBackend, QueryTrait};
+  use qadmin_core::redis_keys;
+
+  use super::DictService;
+
+  #[test]
+  fn moved_rows_are_locked_before_reading_their_type() {
+    let sql = DictService::lock_data(&[20, 10]).build(DbBackend::MySql).to_string();
+    assert!(sql.contains("IN (20, 10)"), "{sql}");
+    assert!(sql.ends_with("ORDER BY `sys_dict_data`.`dict_data` ASC FOR UPDATE"), "{sql}");
+  }
+
+  #[test]
+  fn dict_cache_uses_unified_24h_ttl() {
+    assert_eq!(redis_keys::sys_dict("Sys_Notice_Type "), redis_keys::sys_dict("sys_notice_type"));
+    assert_eq!(redis_keys::SYS_DICT_VERSION, "qadmin:sys:dict_version");
+    assert_eq!(redis_keys::TTL_DICT_CACHE, 86_400);
+  }
+
+  #[test]
+  fn dict_cache_invalidation_dedups_and_covers_renamed_types() {
+    // 同类型编辑去重为 1 个 key
+    assert_eq!(
+      DictService::dict_cache_keys_to_invalidate(["sys_notice_type", "sys_notice_type", ""]),
+      vec!["qadmin:sys:dict:sys_notice_type".to_string()]
+    );
+
+    // 字典类型改名同时失效新旧名称
+    assert_eq!(
+      DictService::dict_cache_keys_to_invalidate(["sys_notice_type", "sys_notice_kind"]),
+      vec![
+        "qadmin:sys:dict:sys_notice_type".to_string(),
+        "qadmin:sys:dict:sys_notice_kind".to_string(),
+      ]
+    );
   }
 }

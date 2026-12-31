@@ -59,6 +59,27 @@ export const formatNumber = (v) => {
   return n.toString()
 }
 
+const trimUnit = (dec, digits, suffix) => dec.toFixed(digits).replace(/\.?0+$/, '') + suffix
+
+// 人类可读紧凑 Token 长度(如上下文长度):<1K 原样,K 档最多 1 位去尾零,M/B 档最多 2 位去尾零,含跨档进位夹取.
+// 例: 856 -> "856", 12000 -> "12K", 12345 -> "12.3K", 128000 -> "128K", 999950 -> "1M", 1050000 -> "1.05M"
+export const formatHumanTokens = (v) => {
+  const n = toDec(v)
+  if (n.lte(0)) return '0'
+  if (n.lt(1e3) && Number(n.toFixed(0)) < 1000) return n.toFixed(0)
+  if (n.lt(1e6)) {
+    const k = n.div(1e3)
+    if (Number(k.toFixed(1)) >= 1000) return trimUnit(n.div(1e6), 2, 'M')
+    return trimUnit(k, 1, 'K')
+  }
+  if (n.lt(1e9)) {
+    const m = n.div(1e6)
+    if (Number(m.toFixed(2)) >= 1000) return trimUnit(n.div(1e9), 2, 'B')
+    return trimUnit(m, 2, 'M')
+  }
+  return trimUnit(n.div(1e9), 2, 'B')
+}
+
 export const formatCount = (value) => {
   const count = toDec(value)
   if (count.lt(10000)) return formatThousands(count)

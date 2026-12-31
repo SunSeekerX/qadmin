@@ -20,7 +20,9 @@ public final class SysRedisKeys {
   // ========== 管理员会话（qadmin: 前缀，逐字对齐 NestJS） ==========
   // 单会话 token（String=JWT）
   public static String adminToken(int uid) { return "qadmin:admin:token:" + uid; }
-  // 多会话 token（Set，member=JWT）
+  public static final String ADMIN_SESSION_TOKEN_PREFIX = "qadmin:admin:session_token";
+  public static String adminSessionToken(int uid, String sid) { return ADMIN_SESSION_TOKEN_PREFIX + ":" + uid + ":" + sid; }
+  // 旧多会话 token（Set，member=JWT）
   public static String adminTokens(int uid) { return "qadmin:admin:tokens:" + uid; }
   // 密码版本（String）
   public static String adminVersion(int uid) { return "qadmin:admin:version:" + uid; }
@@ -33,10 +35,15 @@ public final class SysRedisKeys {
   public static String adminPermissions(int uid) { return "qadmin:admin:permissions:" + uid; }
   public static String adminRoleKeys(int uid) { return "qadmin:admin:role_keys:" + uid; }
   public static String adminRoles(int uid) { return "qadmin:admin:roles:" + uid; }
+  public static List<String> adminCacheKeys(int uid) {
+    return List.of(adminUserName(uid), adminNickName(uid), adminDeptId(uid), adminDeptName(uid),
+        adminPermissions(uid), adminRoleKeys(uid), adminRoles(uid));
+  }
   // 在线信息：单键 + session 粒度（String=JSON AdminOnlineFields）
-  public static String adminOnline(int uid) { return "qadmin:admin:online:" + uid; }
-  public static String adminOnlineSession(int uid, String sid) { return "qadmin:admin:online:" + uid + ":" + sid; }
-  public static String adminOnlineUserPattern(int uid) { return "qadmin:admin:online:" + uid + ":*"; }
+  public static final String ADMIN_ONLINE_PREFIX = "qadmin:admin:online:";
+  public static String adminOnline(int uid) { return ADMIN_ONLINE_PREFIX + uid; }
+  public static String adminOnlineSession(int uid, String sid) { return ADMIN_ONLINE_PREFIX + uid + ":" + sid; }
+  public static String adminOnlineUserPattern(int uid) { return ADMIN_ONLINE_PREFIX + uid + ":*"; }
   public static final String ADMIN_ONLINE_ALL_PATTERN = "qadmin:admin:online:*";
   // 登录失败计数（String counter）
   public static String adminLoginAttempts(String ip) { return "qadmin:admin:login_attempts:" + ip; }
@@ -93,8 +100,6 @@ public final class SysRedisKeys {
 
   // ========== TTL ==========
   public static final Duration TTL_CAPTCHA = Duration.ofSeconds(300);
-  public static final Duration TTL_ADMIN_TOKEN = Duration.ofSeconds(86400);   // 可被 token-period 覆盖
-  public static final Duration TTL_ADMIN_ONLINE = Duration.ofSeconds(86400);
   public static final Duration TTL_LOGIN_ATTEMPTS = Duration.ofSeconds(3600);
   public static final Duration TTL_DICT_CACHE = Duration.ofSeconds(86400);
   public static final Duration TTL_CONFIG_CACHE = Duration.ofSeconds(86400);
@@ -108,15 +113,16 @@ public final class SysRedisKeys {
   // 失效某用户全部登录态缓存(token/权限/角色/资料/在线态)并自增版本号，使存量 JWT 在鉴权处失效，强制重登
   // 角色/菜单/数据权限/用户角色变更后调用，防旧权限随会话 TTL 继续生效
   public static void clearUserSessionCache(RedisService redis, int userId) {
-    redis.delete(List.of(
-        adminToken(userId), adminTokens(userId),
-        adminPermissions(userId), adminRoleKeys(userId), adminRoles(userId),
-        adminDeptId(userId), adminDeptName(userId), adminUserName(userId), adminNickName(userId)));
-    // 在线态：旧单键 + session 粒度（SCAN 删）
-    redis.delete(adminOnline(userId));
-    redis.delete(redis.scan(adminOnlineUserPattern(userId), 50));
+    clearAdminSessions(redis, userId);
+    redis.delete(adminCacheKeys(userId));
     // 版本号存在(用户在线)才自增：使所有旧 pv 的 token 在鉴权处失效；离线用户无需处理
     if (Boolean.TRUE.equals(redis.hasKey(adminVersion(userId)))) redis.incr(adminVersion(userId));
+  }
+
+  public static void clearAdminSessions(RedisService redis, int uid) {
+    redis.delete(List.of(adminToken(uid), adminTokens(uid), adminOnline(uid)));
+    redis.delete(redis.scan(adminSessionToken(uid, "*"), 50));
+    redis.delete(redis.scan(adminOnlineUserPattern(uid), 50));
   }
 
   // 批量失效（角色/菜单变更通常影响多个用户）

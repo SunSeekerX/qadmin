@@ -1,13 +1,39 @@
 import { computed, readonly, ref } from 'vue'
 
 import { storage, ClientDisplayKeys } from '@/shared/libs/storage/index.js'
+import { DISPLAY_DEFAULTS } from '@/shared/libs/display_preferences.js'
 import { createDisplayPreferences } from '@/shared/libs/use_display_preferences.js'
+import {
+  THEME_BRIGHTNESS_MIN,
+  THEME_BRIGHTNESS_MAX,
+  DEFAULT_THEME_BRIGHTNESS,
+  THEME_BRIGHTNESS_PRESETS,
+  THEME_CONTRAST_MIN,
+  THEME_CONTRAST_MAX,
+  DEFAULT_THEME_CONTRAST,
+  THEME_CONTRAST_PRESETS,
+  normalizeThemeBrightness,
+  normalizeThemeContrast,
+} from '@/shared/libs/theme_tonal_adjust.js'
 
 // DEC_20260920_171743 客户端开放 12px 基准字号.
 export const CLIENT_FONT_SIZES = Object.freeze([12, 14, 15, 16, 17, 18])
 export const CLIENT_DENSITIES = Object.freeze(['compact', 'standard', 'comfortable'])
+export const CLIENT_BRIGHTNESS_MIN = THEME_BRIGHTNESS_MIN
+export const CLIENT_BRIGHTNESS_MAX = THEME_BRIGHTNESS_MAX
+export const CLIENT_BRIGHTNESS_PRESETS = THEME_BRIGHTNESS_PRESETS
+export const CLIENT_CONTRAST_MIN = THEME_CONTRAST_MIN
+export const CLIENT_CONTRAST_MAX = THEME_CONTRAST_MAX
+export const CLIENT_CONTRAST_PRESETS = THEME_CONTRAST_PRESETS
 export const DEFAULT_CLIENT_FONT_SIZE = 14
 export const DEFAULT_CLIENT_DENSITY = 'standard'
+export const DEFAULT_CLIENT_BRIGHTNESS = DEFAULT_THEME_BRIGHTNESS
+export const DEFAULT_CLIENT_CONTRAST = DEFAULT_THEME_CONTRAST
+export const CLIENT_DISPLAY_DEFAULTS = Object.freeze({
+  ...DISPLAY_DEFAULTS,
+  fontWeight: 'theme',
+  textShadow: 'off',
+})
 
 const densityOffsets = {
   compact: { spacing: -4, control: -8, scale: 0.5, radius: 0.6, border: 0.75, shadow: 0.6 },
@@ -19,7 +45,9 @@ const normalizeDensity = (value) => (CLIENT_DENSITIES.includes(value) ? value : 
 
 const baseFontSize = ref(normalizeFontSize(storage.get(ClientDisplayKeys.baseFontSize, DEFAULT_CLIENT_FONT_SIZE)))
 const density = ref(normalizeDensity(storage.get(ClientDisplayKeys.displayDensity, DEFAULT_CLIENT_DENSITY)))
-const preferences = createDisplayPreferences(ClientDisplayKeys.displayPreferences)
+const brightness = ref(normalizeThemeBrightness(storage.get(ClientDisplayKeys.themeBrightness, DEFAULT_CLIENT_BRIGHTNESS)))
+const contrastLevel = ref(normalizeThemeContrast(storage.get(ClientDisplayKeys.themeContrast, DEFAULT_CLIENT_CONTRAST)))
+const preferences = createDisplayPreferences(ClientDisplayKeys.preferences, CLIENT_DISPLAY_DEFAULTS)
 const displayRevision = computed(
   () =>
     `${baseFontSize.value}:${density.value}:${preferences.systemDark.value}:${preferences.contrastEnhanced.value}:${preferences.transparency.value}:${JSON.stringify(preferences.preferences)}`,
@@ -43,9 +71,23 @@ const setDensity = (value) => {
   density.value = normalizeDensity(value)
   storage.set(ClientDisplayKeys.displayDensity, density.value)
 }
+const setBrightness = (value) => {
+  const next = normalizeThemeBrightness(value)
+  if (brightness.value === next) return
+  brightness.value = next
+  storage.set(ClientDisplayKeys.themeBrightness, next)
+}
+const setContrastLevel = (value) => {
+  const next = normalizeThemeContrast(value)
+  if (contrastLevel.value === next) return
+  contrastLevel.value = next
+  storage.set(ClientDisplayKeys.themeContrast, next)
+}
 const resetDisplay = () => {
   setBaseFontSize(DEFAULT_CLIENT_FONT_SIZE)
   setDensity(DEFAULT_CLIENT_DENSITY)
+  setBrightness(DEFAULT_CLIENT_BRIGHTNESS)
+  setContrastLevel(DEFAULT_CLIENT_CONTRAST)
   preferences.resetPreferences()
 }
 
@@ -53,9 +95,13 @@ export const useDisplaySettings = () => ({
   ...preferences,
   baseFontSize: readonly(baseFontSize),
   density: readonly(density),
+  brightness: readonly(brightness),
+  contrastLevel: readonly(contrastLevel),
   displayVars,
   displayRevision,
   setBaseFontSize,
   setDensity,
+  setBrightness,
+  setContrastLevel,
   resetDisplay,
 })

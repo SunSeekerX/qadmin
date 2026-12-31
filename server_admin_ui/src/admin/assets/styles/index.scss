@@ -10,6 +10,7 @@
 @use './table_actions';
 @use './dark'; // token 系统入口
 @use './filter_highlight'; // 筛选生效/待应用态高亮与框内前缀
+@use './config_highlight'; // 配置表单非默认值高亮与分区计数徽标
 
 body {
   height: 100%;

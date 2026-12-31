@@ -177,8 +177,7 @@ char *authz_current_user_name(http_ctx_t *ctx, char *out, int out_size) {
 
 void authz_clear_user_session_cache(long user_id) {
   char keybuf[128];
-  redis_del(rk_admin_token(keybuf, sizeof(keybuf), user_id));
-  redis_del(rk_admin_tokens(keybuf, sizeof(keybuf), user_id));
+  redis_clear_admin_sessions(user_id);
   redis_del(rk_admin_permissions(keybuf, sizeof(keybuf), user_id));
   redis_del(rk_admin_role_keys(keybuf, sizeof(keybuf), user_id));
   redis_del(rk_admin_roles(keybuf, sizeof(keybuf), user_id));
@@ -186,8 +185,6 @@ void authz_clear_user_session_cache(long user_id) {
   redis_del(rk_admin_dept_name(keybuf, sizeof(keybuf), user_id));
   redis_del(rk_admin_name(keybuf, sizeof(keybuf), user_id));
   redis_del(rk_admin_nick_name(keybuf, sizeof(keybuf), user_id));
-  // 在线态：删单键 online（session 粒度 SCAN 清理见 knownGaps，骨架与 login.c 一致只删单键）
-  redis_del(rk_admin_online(keybuf, sizeof(keybuf), user_id));
   // 版本号存在(用户在线)才自增：使存量旧 pv 的 token 在 auth_guard 处失效
   char *ver = redis_get(rk_admin_version(keybuf, sizeof(keybuf), user_id));
   if (ver) {

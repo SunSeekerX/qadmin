@@ -171,7 +171,7 @@ impl ResourceMonitorService {
   pub async fn collect_table_sizes(state: &AppState) -> Result<(), String> {
     let rows = match state
       .db_cron
-      .query_all(Statement::from_string(
+      .query_all_raw(Statement::from_string(
         DbBackend::MySql,
         "SHOW TABLE STATUS".to_string(),
       ))
@@ -229,7 +229,7 @@ impl ResourceMonitorService {
     );
     if let Err(e) = state
       .db_cron
-      .execute(Statement::from_string(DbBackend::MySql, delete_sql))
+      .execute_raw(Statement::from_string(DbBackend::MySql, delete_sql))
       .await
     {
       warn!("清理过期表大小快照失败: {e}");
@@ -248,7 +248,7 @@ impl ResourceMonitorService {
     // 查最新的 snapshot_at
     let latest = state
       .db_admin
-      .query_one(Statement::from_string(
+      .query_one_raw(Statement::from_string(
         DbBackend::MySql,
         "SELECT MAX(snapshot_at) as max_at FROM sys_table_size_snapshot".to_string(),
       ))
@@ -274,7 +274,7 @@ impl ResourceMonitorService {
 
     let rows = state
       .db_admin
-      .query_all(Statement::from_string(DbBackend::MySql, sql))
+      .query_all_raw(Statement::from_string(DbBackend::MySql, sql))
       .await
       .map_err(|e| AppError::Database(e.to_string()))?;
 
@@ -317,7 +317,7 @@ impl ResourceMonitorService {
 
     let rows = state
       .db_admin
-      .query_all(Statement::from_string(DbBackend::MySql, sql))
+      .query_all_raw(Statement::from_string(DbBackend::MySql, sql))
       .await
       .map_err(|e| AppError::Database(e.to_string()))?;
 

@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
-import { Repository, In } from 'typeorm'
+import { DataSource, In, Repository } from 'typeorm'
 
 import { PaginationDto } from 'src/common/base_dto'
 import { ssrfSafeProbe } from 'src/common/ssrf_guard'
@@ -14,6 +14,7 @@ export class NavService {
     private readonly categoryRepository: Repository<Category>,
     @InjectRepository(Website)
     private readonly websiteRepository: Repository<Website>,
+    private readonly dataSource: DataSource,
   ) {}
 
   // 分类相关方法
@@ -58,29 +59,44 @@ export class NavService {
     return await this.categoryRepository.save(category)
   }
 
-  async deleteCategory(id: number) {
-    await this.getCategoryById(id)
-
-    // 删除该分类下的所有网站
-    await this.websiteRepository.delete({ categoryId: id })
-
-    // 删除分类
-    const result = await this.categoryRepository.delete(id)
-    if (result.affected === 0) {
-      throw new NotFoundException(`分类ID ${id} 不存在`)
+  private async lockCategories(repo: Repository<Category>, ids: number[], requiredId?: number) {
+    const categories = await repo.createQueryBuilder('category')
+      .select('category.id')
+      .where({ id: In(ids) })
+      .orderBy('category.id', 'ASC')
+      .setLock('pessimistic_write')
+      .getMany()
+    if (requiredId !== undefined && categories.length === 0) {
+      throw new NotFoundException(`分类ID ${requiredId} 不存在`)
     }
+  }
 
+  private async deleteCategoriesInTransaction(ids: number[], singleId?: number) {
+    const normalizedIds = Array.from(new Set(ids.filter((id) => Number.isInteger(id))))
+    if (normalizedIds.length === 0) {
+      return { success: true }
+    }
+    await this.dataSource.transaction(async (manager) => {
+      const txCategoryRepo = manager.getRepository(Category)
+      const txWebsiteRepo = manager.getRepository(Website)
+      await this.lockCategories(txCategoryRepo, normalizedIds, singleId)
+      // 先删这些分类下的所有网站，再删分类；两步共用同一事务仓储，任一步失败整体回滚
+      await txWebsiteRepo.delete({ categoryId: In(normalizedIds) })
+      const result = await txCategoryRepo.delete({ id: In(normalizedIds) })
+      if (singleId !== undefined && result.affected === 0) {
+        throw new NotFoundException(`分类ID ${singleId} 不存在`)
+      }
+    })
     return { success: true }
+  }
+
+  async deleteCategory(id: number) {
+    return await this.deleteCategoriesInTransaction([id], id)
   }
 
   // 批量删除分类及其网站
   async deleteCategoryByIds(ids: number[]) {
-    // 删除这些分类下的所有网站
-    await this.websiteRepository.delete({ categoryId: In(ids) })
-
-    // 删除分类
-    await this.categoryRepository.delete(ids)
-    return { success: true }
+    return await this.deleteCategoriesInTransaction(ids)
   }
 
   // 网站相关方法
@@ -116,29 +132,24 @@ export class NavService {
   }
 
   async createWebsite(dto: dtoMod.CreateWebsiteDto) {
-    // 验证分类是否存在
-    await this.getCategoryById(dto.categoryId)
-
-    const website = this.websiteRepository.create({
-      ...dto,
-      sort: dto.sort || 0,
-      createTime: new Date(),
-      updateTime: new Date(),
+    return this.dataSource.transaction(async (manager) => {
+      await this.lockCategories(manager.getRepository(Category), [dto.categoryId], dto.categoryId)
+      const repo = manager.getRepository(Website)
+      const now = new Date()
+      return repo.save(repo.create({ ...dto, sort: dto.sort ?? 0, createTime: now, updateTime: now }))
     })
-    return await this.websiteRepository.save(website)
   }
 
   async updateWebsite(id: number, dto: dtoMod.UpdateWebsiteDto) {
-    const website = await this.getWebsiteById(id)
-
-    if (dto.categoryId) {
-      // 验证新分类是否存在
-      await this.getCategoryById(dto.categoryId)
-    }
-
-    Object.assign(website, dto)
-    website.updateTime = new Date()
-    return await this.websiteRepository.save(website)
+    return this.dataSource.transaction(async (manager) => {
+      if (dto.categoryId !== undefined) {
+        await this.lockCategories(manager.getRepository(Category), [dto.categoryId], dto.categoryId)
+      }
+      const repo = manager.getRepository(Website)
+      const website = await repo.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } })
+      if (!website) throw new NotFoundException(`网站ID ${id} 不存在`)
+      return repo.save(Object.assign(website, dto, { id, updateTime: new Date() }))
+    })
   }
 
   async deleteWebsiteById(id: number) {

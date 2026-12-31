@@ -2,7 +2,7 @@ package middleware
 
 // DemoEnvironmentGuard 演示环境守卫
 // 对标 NestJS DemoEnvironmentGuard
-// 演示环境下只允许 GET 请求和 login/logout
+// 演示环境下只允许 GET 请求及登录、退出和会话心跳。
 
 import (
 	"strings"
@@ -25,9 +25,9 @@ func DemoEnvGuard() gin.HandlerFunc {
 			c.Next()
 			return
 		}
-		// login/logout 放行
 		path := c.Request.URL.Path
-		if strings.HasSuffix(path, "/login") || strings.HasSuffix(path, "/logout") {
+		if strings.HasSuffix(path, "/login") || strings.HasSuffix(path, "/logout") ||
+			(c.Request.Method == "POST" && strings.HasSuffix(path, "/session/heartbeat")) {
 			c.Next()
 			return
 		}

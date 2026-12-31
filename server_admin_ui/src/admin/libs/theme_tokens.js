@@ -1,15 +1,24 @@
 import { hexToRgb, rgbToHex } from '@/admin/libs/theme.js'
 import { beginThemeChange } from '@/shared/libs/theme_transition.js'
+import * as tonal from '../../shared/libs/theme_tonal_adjust.js'
 
 // 按 level(0-1) 向目标色混合; 目标为 #ffffff/#000000 时与原亮/暗混色公式完全等价
 const mixColor = (color, targetHex, level) => {
   const rgb = hexToRgb(color)
   const target = hexToRgb(targetHex)
+  if (!rgb || !target) return color
   return rgbToHex(...rgb.map((channel, index) => Math.floor((target[index] - channel) * level + channel)))
 }
 
-// 主题预设 - 每套主题的品牌色与色阶混合基底
+// 主题预设 - 护眼冷雾置首作为默认旗舰主题, 其余既有预设全部保留
 export const THEME_PRESETS = {
+  eye_care: {
+    label: '护眼冷雾',
+    light: { primary: '#2563eb', success: '#0e8a5d', warning: '#b45309', danger: '#c81e1e', info: '#5d6a7e' },
+    dark: { primary: '#3b82f6', success: '#34b872', warning: '#d9a136', danger: '#e26b7f', info: '#889ab5' },
+    surface: { light: '#f8fafc', dark: '#1b2232' },
+    preview: { sidebar: '#e6eaf1', page: '#edf0f5', accent: '#2563eb' },
+  },
   slate: {
     label: 'Slate',
     light: { primary: '#6366f1', success: '#22c55e', warning: '#f59e0b', danger: '#ef4444', info: '#64748b' },
@@ -76,6 +85,32 @@ export const THEME_PRESETS = {
 export const THEME_NAMES = Object.keys(THEME_PRESETS)
 
 const COLOR_NAMES = ['primary', 'success', 'warning', 'danger', 'info']
+const baseTokenCache = new Map()
+
+const clearTonalOverrides = (style) => {
+  for (const key of tonal.ADMIN_TONAL_TOKEN_KEYS) {
+    style.removeProperty(key)
+  }
+}
+
+const readNativeThemeTokens = (themeName, isDark) => {
+  if (typeof window === 'undefined') return null
+  const root = document.documentElement
+  const transparency = root.getAttribute('data-display-transparency') || 'theme'
+  const cacheKey = `${themeName}:${isDark ? 'dark' : 'light'}:${transparency}`
+  if (baseTokenCache.has(cacheKey)) return baseTokenCache.get(cacheKey)
+  clearTonalOverrides(root.style)
+  const computed = window.getComputedStyle(root)
+  const tokens = {}
+  for (const key of tonal.ADMIN_TONAL_TOKEN_KEYS) {
+    const val = computed.getPropertyValue(key).trim()
+    if (val) tokens[key] = val
+  }
+  if (tokens['--t-bg-page'] && tokens['--t-bg-surface']) {
+    baseTokenCache.set(cacheKey, tokens)
+  }
+  return tokens
+}
 
 export const clearAdminInlineStyles = () => {
   const el = document.documentElement.style
@@ -86,6 +121,8 @@ export const clearAdminInlineStyles = () => {
       el.removeProperty(`--el-color-${name}-dark-${i}`)
     }
   }
+  clearTonalOverrides(el)
+  tonal.applyScreenDimOverlay(tonal.DEFAULT_THEME_BRIGHTNESS)
 }
 
 // 为一种语义色生成 EP 完整色阶（基色 + 9 级 light + 9 级 dark）
@@ -101,28 +138,54 @@ const applyColorScale = (name, hex, isDark, mixBase) => {
   }
 }
 
-// 应用主题
-export const applyTheme = (themeName, isDark) => {
-  const preset = THEME_PRESETS[themeName]
-  if (!preset) return
+// 应用主题(含护眼亮度 35%~115% 与层次对比 80%~135% 连续滑块)
+export const applyTheme = (themeName, isDark, options = {}) => {
+  const resolvedName = THEME_PRESETS[themeName] ? themeName : 'eye_care'
+  const preset = THEME_PRESETS[resolvedName]
+  if (!preset || typeof document === 'undefined') return
+
+  const root = document.documentElement
+  const dark = Boolean(isDark)
+  const brightness = tonal.normalizeThemeBrightness(options.brightness ?? tonal.DEFAULT_THEME_BRIGHTNESS)
+  const contrastLevel = tonal.normalizeThemeContrast(options.contrastLevel ?? tonal.DEFAULT_THEME_CONTRAST)
+  const contrastEnhanced = Boolean(options.contrastEnhanced)
 
   beginThemeChange()
 
-  // 1. 设置 data-theme 属性（slate 是默认值，不需要属性）
-  if (themeName === 'slate') {
-    document.documentElement.removeAttribute('data-theme')
+  // 1. 同步 dark class 与 data-theme 属性（slate 是默认基础样式表，不需要属性）
+  root.classList.toggle('dark', dark)
+  if (resolvedName === 'slate') {
+    root.removeAttribute('data-theme')
   } else {
-    document.documentElement.setAttribute('data-theme', themeName)
+    root.setAttribute('data-theme', resolvedName)
   }
 
-  // 2. 获取当前明暗模式的色值与混色基底
-  const colors = isDark ? preset.dark : preset.light
-  const mixBase = preset.surface ? (isDark ? preset.surface.dark : preset.surface.light) : null
+  // 2. 整屏压暗调光层(<100% 统一压低整屏整体亮度, 不受增强对比度限制)
+  tonal.applyScreenDimOverlay(brightness)
 
-  // 3. 设置各语义色完整色阶
-  applyColorScale('primary', colors.primary, isDark, mixBase)
-  applyColorScale('success', colors.success, isDark, mixBase)
-  applyColorScale('warning', colors.warning, isDark, mixBase)
-  applyColorScale('danger', colors.danger, isDark, mixBase)
-  applyColorScale('info', colors.info, isDark, mixBase)
+  // 3. >100% 提亮与层次对比度色阶偏移(无障碍增强对比度启用或均为默认时释放行内变量, 零冗余)
+  let shiftedSurfaceHex = null
+  if (contrastEnhanced || (brightness <= tonal.DEFAULT_THEME_BRIGHTNESS && contrastLevel === tonal.DEFAULT_THEME_CONTRAST)) {
+    clearTonalOverrides(root.style)
+  } else {
+    const baseTokens = readNativeThemeTokens(resolvedName, dark)
+    const shifted = tonal.applyTonalAdjustToAdminTokens(baseTokens, dark, brightness, contrastLevel)
+    for (const [key, value] of Object.entries(shifted)) {
+      root.style.setProperty(key, value)
+    }
+    if (shifted['--t-bg-surface']) {
+      shiftedSurfaceHex = tonal.rgbStringToHex(shifted['--t-bg-surface'])
+    }
+  }
+
+  // 4. 获取当前明暗模式的色值与混色基底
+  const colors = dark ? preset.dark : preset.light
+  const mixBase = shiftedSurfaceHex || (preset.surface ? (dark ? preset.surface.dark : preset.surface.light) : null)
+
+  // 5. 设置各语义色完整色阶
+  applyColorScale('primary', colors.primary, dark, mixBase)
+  applyColorScale('success', colors.success, dark, mixBase)
+  applyColorScale('warning', colors.warning, dark, mixBase)
+  applyColorScale('danger', colors.danger, dark, mixBase)
+  applyColorScale('info', colors.info, dark, mixBase)
 }

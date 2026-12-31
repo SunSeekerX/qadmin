@@ -111,28 +111,14 @@ export class LoginService {
       ) as string,
     )
 
-    const payload: Payload = { userId, pv: currentVersion, sid: sessionId, tenantId }
-    // 生成token
-    let jwtSign = this.jwtService.sign(payload)
-    const ttl = redisKeys.SysRedisKeyTTL.ADMIN_TOKEN
-
-    // 获取用户信息判断是否允许多会话
+    const idle = redisKeys.SysRedisKeyTTL.ADMIN_TOKEN
+    const payload: Payload = { userId, pv: currentVersion, sid: sessionId, tenantId, sat: Math.floor(Date.now() / 1000), idle }
+    const jwtSign = this.jwtService.sign(payload)
     const userInfo = await this.userService.findById(userId)
-
-    if (userInfo?.allowMultiSession || env.isDemoEnv) {
-      // 多会话模式：用 Set 存储多个 token
-      // 清理可能残留的旧单会话 online key 和单 token key
-      await this.redis.del(redisKeys.AdminKeys.online(userId))
-      await this.redis.del(redisKeys.AdminKeys.token(userId))
-      const tokensKey = redisKeys.AdminKeys.tokens(userId)
-      await this.redis.sadd(tokensKey, jwtSign)
-      await this.redis.expire(tokensKey, ttl)
-    } else {
-      // 单会话模式：覆盖旧 token，清旧 online session 记录
-      await redisKeys.clearUserOnlineSessions(this.redis, userId)
-      const tokenKey = redisKeys.AdminKeys.token(userId)
-      await this.redis.set(tokenKey, jwtSign, 'EX', ttl)
-    }
+    const multi = userInfo?.allowMultiSession || env.isDemoEnv
+    if (!multi) await redisKeys.clearUserOnlineSessions(this.redis, userId)
+    const tokenKey = multi ? redisKeys.AdminKeys.sessionToken(userId, sessionId) : redisKeys.AdminKeys.token(userId)
+    await this.redis.set(tokenKey, jwtSign, 'EX', idle)
 
     // token 存储完成后再加载权限缓存
     await this.getInfo(userId)
@@ -146,46 +132,7 @@ export class LoginService {
   async logout(token: string) {
     try {
       const payload = this.jwtService.verify(token)
-      const userId = payload.userId
-
-      // 先尝试从 Set 中移除（多会话模式）
-      const tokensKey = redisKeys.AdminKeys.tokens(userId)
-      const removed = await this.redis.srem(tokensKey, token)
-
-      // 如果 Set 中没有，尝试删除单 token 键（单会话模式）
-      if (!removed) {
-        const tokenKey = redisKeys.AdminKeys.token(userId)
-        const storedToken = await this.redis.get(tokenKey)
-        if (storedToken === token) {
-          await this.redis.del(tokenKey)
-        }
-      }
-
-      // 只清当前 token 对应的 online session（SCAN 匹配后按 jwtToken 精确删除）
-      let cursor = '0'
-      do {
-        const [next, keys] = await this.redis.scan(cursor, 'MATCH', redisKeys.AdminKeys.onlinePattern(userId), 'COUNT', 50)
-        cursor = next
-        if (keys.length) {
-          const p = this.redis.pipeline()
-          for (const k of keys) p.get(k)
-          const results = await p.exec()
-          for (let i = 0; i < keys.length; i++) {
-            const json = results[i]?.[1] as string | null
-            if (!json) continue
-            try {
-              const online = JSON.parse(json)
-              if (online.jwtToken === token) {
-                await this.redis.del(keys[i])
-                break
-              }
-            } catch (e) { this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)) }
-          }
-        }
-      } while (cursor !== '0')
-
-      // 兼容旧格式单键
-      await this.redis.del(redisKeys.AdminKeys.online(userId))
+      await redisKeys.revokeAdminSession(this.redis, payload.userId, payload.sid, token)
     } catch (error) {
       // [人工决策-2026-08-06 22:30:09] token 过期/非法时点「退出登录」是正常用户路径，不是错误：
       // 前端 token 过期后仍会调一次 logout，这里 jwtService.verify 必抛 TokenExpiredError。
@@ -221,16 +168,12 @@ export class LoginService {
       }
     }
     /* 将用户信息、权限数组、角色数组 存放进入缓存（pipeline 1 RTT + TTL 对齐 token） */
-    const ttl = redisKeys.SysRedisKeyTTL.ADMIN_TOKEN
-    const p = this.redis.pipeline()
-    p.set(redisKeys.AdminKeys.name(userId), user.userName, 'EX', ttl)
-    p.set(redisKeys.AdminKeys.nickName(userId), user.nickName, 'EX', ttl)
-    p.set(redisKeys.AdminKeys.deptId(userId), deptId, 'EX', ttl)
-    p.set(redisKeys.AdminKeys.deptName(userId), deptName, 'EX', ttl)
-    p.set(redisKeys.AdminKeys.permissions(userId), JSON.stringify(permissions), 'EX', ttl)
-    p.set(redisKeys.AdminKeys.roleKeys(userId), JSON.stringify(roleKeyArr), 'EX', ttl)
-    p.set(redisKeys.AdminKeys.roles(userId), JSON.stringify(user.roles), 'EX', ttl)
-    await p.exec()
+    const keys = redisKeys.adminCacheKeys(userId)
+    await this.redis.eval(
+      redisKeys.setAdminCacheLua, keys.length, ...keys, redisKeys.SysRedisKeyTTL.ADMIN_TOKEN,
+      user.userName, user.nickName, deptId, deptName,
+      JSON.stringify(permissions), JSON.stringify(roleKeyArr), JSON.stringify(user.roles),
+    )
     return {
       permissions,
       roles: roleKeyArr,

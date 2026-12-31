@@ -27,7 +27,7 @@ final class WorkerStream
         } catch (\Throwable) {
             throw new ApiException('登录状态已过期', 401);
         }
-        $tenantId = AuthService::validateToken((int) $claims['userId'], (int) $claims['pv'], $token, (int) ($claims['tenantId'] ?? 0));
+        [$tenantId] = AuthService::validateToken($claims, $token);
         if (TenantContext::isEnabled()) {
             TenantContext::runWithTenant($tenantId, static fn () => TenantService::validTenant($tenantId));
         }

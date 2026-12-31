@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"server_go/internal/biz/nav/model"
 	"server_go/pkg/types"
@@ -71,25 +72,35 @@ func (s *NavService) UpdateCategory(id int, fields map[string]any, operator stri
 	return s.DB.Model(&model.BizNavCategory{}).Where("id = ?", id).Updates(fields).Error
 }
 
-// DeleteCategory 删除分类及其下所有网站（对齐 NestJS deleteCategory）
-func (s *NavService) DeleteCategory(id int) error {
-	if _, err := s.GetCategoryByID(id); err != nil {
+func lockCategories(tx *gorm.DB, ids []int, required bool) error {
+	var categories []model.BizNavCategory
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").
+		Where("id IN ?", ids).Order("id").Find(&categories).Error; err != nil {
 		return err
 	}
-	return s.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("categoryId = ?", id).Delete(&model.BizNavWebsite{}).Error; err != nil {
-			return err
-		}
-		return tx.Where("id = ?", id).Delete(&model.BizNavCategory{}).Error
-	})
+	if required && len(categories) == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *NavService) DeleteCategory(id int) error {
+	return s.deleteCategories([]int{id}, true)
 }
 
 // DeleteCategoryByIDs 批量删除分类及其网站
 func (s *NavService) DeleteCategoryByIDs(ids []int) error {
+	return s.deleteCategories(ids, false)
+}
+
+func (s *NavService) deleteCategories(ids []int, required bool) error {
 	if len(ids) == 0 {
 		return nil
 	}
 	return s.DB.Transaction(func(tx *gorm.DB) error {
+		if err := lockCategories(tx, ids, required); err != nil {
+			return err
+		}
 		if err := tx.Where("categoryId IN ?", ids).Delete(&model.BizNavWebsite{}).Error; err != nil {
 			return err
 		}
@@ -135,30 +146,35 @@ func (s *NavService) GetWebsitesByCategoryPaging(categoryID, skip, take int) ([]
 
 // CreateWebsite 创建网站（先校验分类存在，对齐 NestJS createWebsite）
 func (s *NavService) CreateWebsite(w *model.BizNavWebsite, operator string) error {
-	if _, err := s.GetCategoryByID(w.CategoryID); err != nil {
-		return err
-	}
 	now := time.Now().UTC()
 	w.CreateBy = operator
 	w.UpdateBy = operator
 	w.CreateTime = types.FlexTime{Time: now}
 	w.UpdateTime = types.FlexTime{Time: now}
-	return s.DB.Create(w).Error
+	return s.DB.Transaction(func(tx *gorm.DB) error {
+		if err := lockCategories(tx, []int{w.CategoryID}, true); err != nil {
+			return err
+		}
+		return tx.Create(w).Error
+	})
 }
 
 // UpdateWebsite 更新网站（若改分类则校验新分类存在）
 func (s *NavService) UpdateWebsite(id int, fields map[string]any, newCategoryID *int, operator string) error {
-	if _, err := s.GetWebsiteByID(id); err != nil {
-		return err
-	}
-	if newCategoryID != nil {
-		if _, err := s.GetCategoryByID(*newCategoryID); err != nil {
+	return s.DB.Transaction(func(tx *gorm.DB) error {
+		if newCategoryID != nil {
+			if err := lockCategories(tx, []int{*newCategoryID}, true); err != nil {
+				return err
+			}
+		}
+		locked := tx.Clauses(clause.Locking{Strength: "UPDATE"})
+		if _, err := NewNavService(locked).GetWebsiteByID(id); err != nil {
 			return err
 		}
-	}
-	fields["update_by"] = operator
-	fields["update_time"] = time.Now().UTC()
-	return s.DB.Model(&model.BizNavWebsite{}).Where("id = ?", id).Updates(fields).Error
+		fields["update_by"] = operator
+		fields["update_time"] = time.Now().UTC()
+		return tx.Model(&model.BizNavWebsite{}).Where("id = ?", id).Updates(fields).Error
+	})
 }
 
 func (s *NavService) DeleteWebsiteByID(id int) error {

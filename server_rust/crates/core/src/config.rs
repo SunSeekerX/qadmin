@@ -72,6 +72,7 @@ pub struct ClickHouseConfig {
 pub struct JwtConfig {
   pub secret: String,
   pub token_period: u64,
+  pub idle_period: u64,
 }
 
 impl AppConfig {
@@ -89,6 +90,12 @@ impl AppConfig {
         .unwrap_or_else(|_| panic!("{} 不是有效的 u16", key))
     };
 
+    let session_period = |key: &str| {
+      std::env::var(key).ok().and_then(|v| v.parse::<u64>().ok()).filter(|v| *v > 0)
+    };
+    let token_period = session_period("ADMIN_SESSION_MAX_PERIOD")
+      .unwrap_or_else(|| env_val_or("TOKEN_PERIOD", "2592000").parse().expect("TOKEN_PERIOD 不是有效数字"))
+      .max(60);
     let cfg = Self {
       app: ServerConfig {
         env: env_val("APP_ENV"),
@@ -156,10 +163,8 @@ impl AppConfig {
       },
       jwt: JwtConfig {
         secret: env_val("JWT_SECRET"),
-        token_period: std::env::var("TOKEN_PERIOD")
-          .unwrap_or_else(|_| "2592000".to_string())
-          .parse()
-          .expect("TOKEN_PERIOD 不是有效数字"),
+        token_period,
+        idle_period: session_period("ADMIN_SESSION_IDLE_PERIOD").unwrap_or(604800).min(token_period),
       },
       // CLICKHOUSE_URL 未设时为 None，代理池 CH flush/查询静默跳过（弱依赖）
       clickhouse: std::env::var("CLICKHOUSE_URL")

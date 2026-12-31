@@ -21,6 +21,7 @@ try {
 }
 
 const env = { ...process.env, NODE_OPTIONS: '--max-old-space-size=4096', VITE_BUILD_HASH: buildHash }
+if (isServe && process.argv.includes('--no-hmr')) env.VITE_DISABLE_HMR = '1'
 
 // serve 起 dev server，否则 build
 const args = isServe ? ['--mode', mode, '--host'] : ['build', '--mode', mode]

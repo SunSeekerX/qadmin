@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis/v8"
@@ -23,6 +24,7 @@ const (
 	CtxDeptID   = "deptId"
 	CtxDeptName = "deptName"
 	CtxTenantID = "jwtTenantId" // JWT 中的租户号（多租户）
+	CtxSession  = "adminSession"
 )
 
 // JWTAuth JWT 认证中间件
@@ -43,7 +45,7 @@ func JWTAuth(db *gorm.DB) gin.HandlerFunc {
 		}
 
 		ctx := c.Request.Context()
-		claims, err := ValidateSession(ctx, db, tokenStr)
+		claims, err := ValidateSession(ctx, db, tokenStr, true)
 		if err != nil {
 			response.Unauthorized(c, "登录状态已过期")
 			return
@@ -79,34 +81,77 @@ func JWTAuth(db *gorm.DB) gin.HandlerFunc {
 		c.Set(CtxDeptID, deptID)
 		c.Set(CtxDeptName, deptName)
 		c.Set(CtxTenantID, claims.TenantID)
+		c.Set(CtxSession, claims)
 		c.Set("token", tokenStr)
 
 		c.Next()
 	}
 }
 
-// ValidateSession 供 HTTP 和 WebSocket 共用，校验签名、会话撤销、密码版本及用户真实状态。
-func ValidateSession(ctx context.Context, db *gorm.DB, tokenStr string) (*jwt.Claims, error) {
+type AdminSession struct {
+	*jwt.Claims
+	IdleExpireAt int64
+}
+
+// 在校验用户状态后再次核对凭据与密码版本，过期或被替换的键不能复活。
+const slideAdminSession = `
+if redis.call('GET', KEYS[1]) ~= ARGV[1] or redis.call('GET', KEYS[2]) ~= ARGV[2] then return -2 end
+local cur = redis.call('TTL', KEYS[1])
+local target = tonumber(ARGV[3])
+if cur <= 0 or cur >= target then return cur end
+redis.call('EXPIRE', KEYS[1], target)
+redis.call('EXPIRE', KEYS[3], target)
+for i = 4, #KEYS do
+  local ttl = redis.call('TTL', KEYS[i])
+  if ttl >= 0 and ttl < target then redis.call('EXPIRE', KEYS[i], target) end
+end
+return target`
+
+// ValidateSession 供 HTTP、SSE 和 WebSocket 共用，逐帧验权与定期续期分开。
+func ValidateSession(ctx context.Context, db *gorm.DB, tokenStr string, allowSlide bool) (*AdminSession, error) {
 	claims, err := jwt.ParseToken(tokenStr)
 	if err != nil {
 		return nil, err
 	}
-	if claims.Type != "" {
+	if claims.Type != "" || claims.ExpiresAt == nil {
 		return nil, fmt.Errorf("登录状态已过期")
 	}
 	uid := claims.UserID
-	present, err := rds.Client.SIsMember(ctx, rediskey.AdminTokens(uid), tokenStr).Result()
-	if err != nil {
+	key := rediskey.AdminToken(uid)
+	versionKey := rediskey.AdminVersion(uid)
+	pipe := rds.Client.Pipeline()
+	single := pipe.Get(ctx, key)
+	singleTTL := pipe.TTL(ctx, key)
+	version := pipe.Get(ctx, versionKey)
+	var device *redis.StringCmd
+	var legacy *redis.BoolCmd
+	var multiTTL *redis.DurationCmd
+	if claims.Idle > 0 {
+		deviceKey := rediskey.AdminSessionToken(uid, claims.SID)
+		device = pipe.Get(ctx, deviceKey)
+		multiTTL = pipe.TTL(ctx, deviceKey)
+	} else {
+		legacy = pipe.SIsMember(ctx, rediskey.AdminTokens(uid), tokenStr)
+		multiTTL = pipe.TTL(ctx, rediskey.AdminTokens(uid))
+	}
+	if _, err := pipe.Exec(ctx); err != nil && err != redis.Nil {
 		return nil, err
 	}
-	if !present {
-		stored, err := rds.Client.Get(ctx, rediskey.AdminToken(uid)).Result()
-		if err != nil || stored != tokenStr {
-			return nil, fmt.Errorf("登录状态已过期")
-		}
+	ttl := singleTTL.Val()
+	switch {
+	case single.Val() == tokenStr:
+	case device != nil && device.Val() == tokenStr:
+		key = rediskey.AdminSessionToken(uid, claims.SID)
+		ttl = multiTTL.Val()
+	case legacy != nil && legacy.Val():
+		ttl = multiTTL.Val()
+	default:
+		return nil, fmt.Errorf("登录状态已过期")
 	}
-	pv, err := rds.Client.Get(ctx, rediskey.AdminVersion(uid)).Result()
-	if err != nil || pv != strconv.Itoa(claims.PV) {
+	if ttl == -2 {
+		return nil, fmt.Errorf("登录状态已过期")
+	}
+	if version.Val() != strconv.Itoa(claims.PV) {
 		return nil, fmt.Errorf("用户信息已被修改")
 	}
 	var user struct {
@@ -120,7 +165,22 @@ func ValidateSession(ctx context.Context, db *gorm.DB, tokenStr string) (*jwt.Cl
 	if user.Status != "0" || user.DelFlag != "0" || user.TenantID != claims.TenantID {
 		return nil, fmt.Errorf("用户信息已被修改")
 	}
-	return claims, nil
+	now := time.Now()
+	expireAt := claims.ExpiresAt.UnixMilli()
+	if ttl >= 0 {
+		seconds := int64(ttl / time.Second)
+		if target, due := claims.SlideTarget(seconds, now.Unix()); allowSlide && due {
+			keys := []string{key, versionKey, rediskey.AdminOnlineSession(uid, claims.SID),
+				rediskey.AdminName(uid), rediskey.AdminNickName(uid), rediskey.AdminDeptID(uid), rediskey.AdminDeptName(uid),
+				rediskey.AdminPermissions(uid), rediskey.AdminRoleKeys(uid), rediskey.AdminRoles(uid)}
+			seconds, err = rds.Client.Eval(ctx, slideAdminSession, keys, tokenStr, claims.PV, target).Int64()
+			if err != nil || seconds < 0 {
+				return nil, fmt.Errorf("登录状态已过期")
+			}
+		}
+		expireAt = min(expireAt, (now.Unix()+seconds)*1000)
+	}
+	return &AdminSession{Claims: claims, IdleExpireAt: expireAt}, nil
 }
 
 func extractToken(c *gin.Context) string {

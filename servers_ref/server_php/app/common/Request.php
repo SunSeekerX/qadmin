@@ -8,5 +8,6 @@ class Request extends \support\Request
 {
     public ?int $userId = null;
     public int $tenantId = 0;
+    public array $adminSession;
     public ?string $dataScope = null;
 }

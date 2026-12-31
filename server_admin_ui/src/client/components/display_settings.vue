@@ -58,8 +58,47 @@
                     <span v-if="row.changed" class="display-changed-dot" :title="t('t_display_modified')" />
                     <Icon v-if="row.hint" icon="lucide:info" class="w-3.5 h-3.5 shrink-0 t-text-muted" />
                   </div>
+                  <div v-if="row.range" class="display-range-control" :class="{ 'opacity-45': row.disabled }">
+                    <div class="display-range-head">
+                      <input
+                        type="range"
+                        class="t-range flex-1 min-w-0"
+                        :min="row.min"
+                        :max="row.max"
+                        :step="row.step || 1"
+                        :value="row.value"
+                        :disabled="row.disabled"
+                        :aria-label="t(row.labelKey)"
+                        @input="row.set(Number($event.target.value))"
+                      />
+                      <button
+                        type="button"
+                        class="display-range-value tabular-nums"
+                        :class="{ 'is-modified': row.changed && !row.disabled }"
+                        :disabled="!row.changed || row.disabled"
+                        :title="row.changed ? t('t_display_slider_reset') : undefined"
+                        @click="row.reset()"
+                      >
+                        {{ row.value }}%
+                      </button>
+                    </div>
+                    <div v-if="row.presets?.length" class="display-range-presets">
+                      <button
+                        v-for="preset in row.presets"
+                        :key="preset"
+                        type="button"
+                        class="display-range-preset tabular-nums"
+                        :class="{ 'is-active': row.value === preset }"
+                        :disabled="row.disabled || preset > row.max"
+                        @click="row.set(preset)"
+                      >
+                        {{ preset }}%
+                      </button>
+                      <span v-if="row.note" class="display-range-note">{{ row.note }}</span>
+                    </div>
+                  </div>
                   <SegTabs
-                    v-if="!row.select"
+                    v-else-if="!row.select"
                     :model-value="row.value"
                     :tabs="row.tabs"
                     block
@@ -131,13 +170,7 @@ import { Icon } from '@iconify/vue'
 
 import { useTheme } from '@/client/theme/index.js'
 import { defaultTheme } from '@/client/theme/themes.js'
-import {
-  useDisplaySettings,
-  CLIENT_DENSITIES,
-  CLIENT_FONT_SIZES,
-  DEFAULT_CLIENT_FONT_SIZE,
-  DEFAULT_CLIENT_DENSITY,
-} from '@/client/theme/display.js'
+import * as clientDisplay from '@/client/theme/display.js'
 import { useDropdownPlacement } from '@/client/components/use_dropdown_placement.js'
 import CuteSelect from '@/client/components/cute_select.vue'
 import SegTabs from '@/client/components/seg_tabs.vue'
@@ -146,8 +179,20 @@ import * as displayCatalog from '@/shared/libs/display_preferences.js'
 
 const { t } = useI18n()
 const { theme, colorMode, setColorMode, themes, currentTheme, setTheme } = useTheme()
-const { baseFontSize, density, preferences, setPreference, setBaseFontSize, setDensity, resetDisplay } =
-  useDisplaySettings()
+const {
+  baseFontSize,
+  density,
+  brightness,
+  contrastLevel,
+  contrastEnhanced,
+  preferences,
+  setPreference,
+  setBaseFontSize,
+  setDensity,
+  setBrightness,
+  setContrastLevel,
+  resetDisplay,
+} = clientDisplay.useDisplaySettings()
 const DEFAULT_COLOR_MODE = 'light'
 const groupIcons = {
   layout: 'lucide:layout-panel-left',
@@ -157,8 +202,12 @@ const groupIcons = {
   reading: 'lucide:book-open',
 }
 const colorIcons = { auto: 'lucide:monitor', light: 'lucide:sun', dark: 'lucide:moon' }
-const hints = { contrast: 't_display_contrast_hint', interaction: 't_display_interaction_hint' }
-// 选项不超过 3 个平铺点选; 字号挡位固定且短, 同样平铺
+const hints = {
+  brightness: 't_display_brightness_hint',
+  contrastLevel: 't_display_contrast_level_hint',
+  contrast: 't_display_contrast_hint',
+  interaction: 't_display_interaction_hint',
+}
 const segmentKeys = new Set(['fontSize'])
 const makeRow = ({ key, labelKey, value, defaultValue, options, set }) => ({
   key,
@@ -169,6 +218,22 @@ const makeRow = ({ key, labelKey, value, defaultValue, options, set }) => ({
   changed: value !== defaultValue,
   select: options.length > 3 && !segmentKeys.has(key),
   tabs: options.map((option) => ({ key: option.value, label: option.label, icon: option.icon })),
+  hint: hints[key] ? t(hints[key]) : undefined,
+})
+const makeRangeRow = ({ key, labelKey, value, defaultValue, min, max, step = 1, presets, set, disabled = false, note = '' }) => ({
+  key,
+  labelKey,
+  value,
+  set,
+  reset: () => set(defaultValue),
+  changed: value !== defaultValue,
+  range: true,
+  min,
+  max,
+  step,
+  presets,
+  disabled,
+  note,
   hint: hints[key] ? t(hints[key]) : undefined,
 })
 const layoutRows = computed(() => [
@@ -184,16 +249,16 @@ const layoutRows = computed(() => [
     key: 'density',
     labelKey: 't_display_density',
     value: density.value,
-    defaultValue: DEFAULT_CLIENT_DENSITY,
-    options: CLIENT_DENSITIES.map((value) => ({ value, label: t(`t_display_density_${value}`) })),
+    defaultValue: clientDisplay.DEFAULT_CLIENT_DENSITY,
+    options: clientDisplay.CLIENT_DENSITIES.map((value) => ({ value, label: t(`t_display_density_${value}`) })),
     set: setDensity,
   }),
   makeRow({
     key: 'fontSize',
     labelKey: 't_display_font_size',
     value: baseFontSize.value,
-    defaultValue: DEFAULT_CLIENT_FONT_SIZE,
-    options: CLIENT_FONT_SIZES.map((value) => ({ value, label: String(value) })),
+    defaultValue: clientDisplay.DEFAULT_CLIENT_FONT_SIZE,
+    options: clientDisplay.CLIENT_FONT_SIZES.map((value) => ({ value, label: String(value) })),
     set: setBaseFontSize,
   }),
 ])
@@ -211,12 +276,40 @@ const colorRow = computed(() =>
     set: setColorMode,
   }),
 )
+const brightnessRow = computed(() =>
+  makeRangeRow({
+    key: 'brightness',
+    labelKey: 't_display_brightness',
+    value: contrastEnhanced.value ? Math.min(brightness.value, clientDisplay.DEFAULT_CLIENT_BRIGHTNESS) : brightness.value,
+    defaultValue: clientDisplay.DEFAULT_CLIENT_BRIGHTNESS,
+    min: clientDisplay.CLIENT_BRIGHTNESS_MIN,
+    max: contrastEnhanced.value ? clientDisplay.DEFAULT_CLIENT_BRIGHTNESS : clientDisplay.CLIENT_BRIGHTNESS_MAX,
+    step: 1,
+    presets: clientDisplay.CLIENT_BRIGHTNESS_PRESETS,
+    set: setBrightness,
+    note: contrastEnhanced.value ? t('t_display_brightness_enhanced_note') : '',
+  }),
+)
+const contrastLevelRow = computed(() =>
+  makeRangeRow({
+    key: 'contrastLevel',
+    labelKey: 't_display_contrast_level',
+    value: contrastLevel.value,
+    defaultValue: clientDisplay.DEFAULT_CLIENT_CONTRAST,
+    min: clientDisplay.CLIENT_CONTRAST_MIN,
+    max: clientDisplay.CLIENT_CONTRAST_MAX,
+    step: 1,
+    presets: clientDisplay.CLIENT_CONTRAST_PRESETS,
+    set: setContrastLevel,
+    disabled: contrastEnhanced.value,
+  }),
+)
 const fieldRow = (field) =>
   makeRow({
     key: field.key,
     labelKey: `t_display_${field.key}`,
     value: preferences[field.key],
-    defaultValue: field.default,
+    defaultValue: clientDisplay.CLIENT_DISPLAY_DEFAULTS[field.key] ?? field.default,
     options: field.options.map((option) => ({ ...option, label: t(option.labelKey) })),
     set: (value) => setPreference(field.key, value),
   })
@@ -226,7 +319,7 @@ const groups = computed(() => [
     key: group.key,
     icon: groupIcons[group.key],
     rows: [
-      ...(group.key === 'appearance' ? [colorRow.value] : []),
+      ...(group.key === 'appearance' ? [colorRow.value, brightnessRow.value, contrastLevelRow.value] : []),
       ...displayCatalog.DISPLAY_FIELDS.filter((field) => field.group === group.key).map(fieldRow),
     ],
   })),
@@ -242,13 +335,14 @@ const resetAllDisplay = () => {
 const copyFallback = ref('')
 const copied = ref(false)
 const fallbackRef = ref(null)
-// 复制完整设置快照, 便于反馈或设为默认; 剪贴板被拒时给出已选中文本供手动复制
 const copySettings = async () => {
   const text = JSON.stringify(
     {
       theme: currentTheme.value,
       baseFontSize: baseFontSize.value,
       density: density.value,
+      brightness: brightness.value,
+      contrastLevel: contrastLevel.value,
       colorMode: colorMode.value,
       ...preferences,
     },
@@ -383,14 +477,101 @@ onUnmounted(() => {
   min-width: 0;
   padding: 3px !important;
   gap: 2px !important;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.display-settings-segments::-webkit-scrollbar {
+  display: none;
 }
 .display-settings-segments :deep(button) {
+  flex: 1 0 auto !important;
   min-width: 0;
+  gap: 4px !important;
   padding: 5px 6px !important;
   font-size: var(--client-base-font-size) !important;
   line-height: 1.25;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  white-space: nowrap !important;
+}
+.display-settings-segments :deep(button svg) {
+  width: 14px !important;
+  height: 14px !important;
+  flex-shrink: 0;
+}
+.display-range-control {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.display-range-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.display-range-value {
+  min-width: 46px;
+  height: 24px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 24px;
+  text-align: center;
+  flex-shrink: 0;
+  cursor: default;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
+}
+.display-range-value.is-modified {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--btn-active-color);
+  cursor: pointer;
+}
+.display-range-value.is-modified:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.display-range-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+.display-range-preset {
+  height: 22px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
+}
+.display-range-preset:hover:not(:disabled):not(.is-active) {
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  color: var(--text-primary);
+}
+.display-range-preset.is-active {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--btn-active-color);
+  font-weight: 600;
+}
+.display-range-preset:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.display-range-note {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-muted);
 }
 @media (max-width: 639px) {
   .display-setting-row {

@@ -14,6 +14,8 @@ server_data/shared/logs/
 # 构建产物 / 编译缓存
 *.tsbuildinfo
 dist/
+/server/.dist_manual_*
+/server_admin_ui/.tmp/dist_manual_*/
 
 # 上传文件
 server_data/shared/uploads/

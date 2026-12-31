@@ -1109,12 +1109,26 @@ func (s *MonitorService) recordWorkerSample() {
 		HeapUsed:  metrics.Memory["heapUsed"],
 		HeapTotal: metrics.Memory["heapTotal"],
 	})
-	s.mysqlPoolHistory = appendCapped(s.mysqlPoolHistory, dto.WorkerMysqlPoolSample{
-		Timestamp: now,
-		Total:     dbStats.OpenConnections,
-		Free:      dbStats.Idle,
-		Queued:    dbStats.WaitCount,
-	})
+	sample := dto.WorkerMysqlPoolSample{
+		Timestamp:      now,
+		Total:          dbStats.OpenConnections,
+		Free:           dbStats.Idle,
+		Queued:         -1,
+		WaitCount:      dbStats.WaitCount,
+		WaitDurationMs: dbStats.WaitDuration.Milliseconds(),
+	}
+	if n := len(s.mysqlPoolHistory); n > 0 {
+		prev := s.mysqlPoolHistory[n-1]
+		if now > prev.Timestamp && sample.WaitCount >= prev.WaitCount && sample.WaitDurationMs >= prev.WaitDurationMs {
+			interval := now - prev.Timestamp
+			countDelta := sample.WaitCount - prev.WaitCount
+			durDelta := float64(sample.WaitDurationMs - prev.WaitDurationMs)
+			sample.SampleIntervalMs = &interval
+			sample.WaitCountDelta = &countDelta
+			sample.WaitDurationDeltaMs = &durDelta
+		}
+	}
+	s.mysqlPoolHistory = appendCapped(s.mysqlPoolHistory, sample)
 
 	// 写 Redis 快照供跨实例聚合
 	trendsSnapshot := map[string]interface{}{
@@ -1210,17 +1224,21 @@ func (s *MonitorService) getWorkerMetricSnapshot() dto.WorkerMetricSnapshot {
 			"max":  eventLoopMax,
 		},
 		Mysql: map[string]int{
-			"total":  dbStats.OpenConnections,
-			"free":   dbStats.Idle,
-			"queued": int(dbStats.WaitCount),
-			"limit":  dbStats.MaxOpenConnections,
+			"total":          dbStats.OpenConnections,
+			"free":           dbStats.Idle,
+			"queued":         -1,
+			"limit":          dbStats.MaxOpenConnections,
+			"waitCount":      int(dbStats.WaitCount),
+			"waitDurationMs": int(dbStats.WaitDuration.Milliseconds()),
 		},
 		MysqlPools: map[string]map[string]int{
 			"default": {
-				"total":  dbStats.OpenConnections,
-				"free":   dbStats.Idle,
-				"queued": int(dbStats.WaitCount),
-				"limit":  dbStats.MaxOpenConnections,
+				"total":          dbStats.OpenConnections,
+				"free":           dbStats.Idle,
+				"queued":         -1,
+				"limit":          dbStats.MaxOpenConnections,
+				"waitCount":      int(dbStats.WaitCount),
+				"waitDurationMs": int(dbStats.WaitDuration.Milliseconds()),
 			},
 		},
 		GC: map[string]float64{

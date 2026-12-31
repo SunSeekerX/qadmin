@@ -10,8 +10,7 @@ use qadmin_core::response::{ApiResponse, PageData};
 use qadmin_infra::app_state::AppState;
 use qadmin_middleware::data_scope::DataScopeSql;
 
-use crate::sys_config_service::ConfigService;
-use crate::sys_ui_pref_service::{parse_page_sizes, UiPrefService};
+use crate::sys_ui_pref_service::UiPrefService;
 use crate::system_dto::{
   AuthRoleResult, UserChangeStatusBody, CreateUserBody, PostAndRoleResult, ProfileResult,
   ResetPwdBody, UpdateAuthRoleQuery, UpdatePaginationPrefBody, UpdateProfileBody, UpdateSelfPwdBody,
@@ -327,11 +326,7 @@ pub async fn pagination_pref(
   State(state): State<AppState>,
   Extension(user): Extension<CurrentUser>,
 ) -> AppResult<ApiResponse<serde_json::Value>> {
-  let config_value = ConfigService::by_key(&state, "pagination_page_sizes_admin")
-    .await
-    .unwrap_or_default();
-  let page_sizes = parse_page_sizes(&config_value);
-  let pagination = UiPrefService::get_pagination(&state, user.user_id as i32).await?;
+  let (pagination, page_sizes) = UiPrefService::get_pagination(&state, user.user_id as i32).await?;
   Ok(ApiResponse::success(serde_json::json!({
     "pageSizes": page_sizes,
     "pagination": pagination,

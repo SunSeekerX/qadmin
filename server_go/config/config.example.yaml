@@ -18,6 +18,8 @@ app:
   # 必填：非空随机密钥。留空会启动失败（禁止回退到任何默认值）。生成示例: openssl rand -base64 32
   jwt_secret: "CHANGE_ME_TO_RANDOM_SECRET"
   token_period: 2592000
+  admin_session_idle_period: 604800 # 活跃时续期，单位秒
+  admin_session_max_period: 0 # 登录后最长有效秒数，0 沿用 token_period
   disable_cron: true
   upload_path: ""
   # WebSocket 站内信实时推送（关闭时前端退回 60s 轮询）。生产需 nginx 反代 /ws-go → 本端服务根 /ws
@@ -50,6 +52,7 @@ clickhouse:
 
 log:
   level: debug
+  mode: compact # compact(简约:网络请求最多3行) | verbose(详细:完整边框与请求/响应体)
   http_log_style: bordered
 
 public:

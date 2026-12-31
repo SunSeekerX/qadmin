@@ -14,7 +14,7 @@
 
 保持现有任务路径：server_go/Jenkinsfile、server/Jenkinsfile、server_rust/Jenkinsfile、server_admin_ui/Jenkinsfile。提交自动验证可将现有 Gitea push webhook 指向这些现有任务；仓库代码不会自动配置 Jenkins/Gitea，未核 webhook 前不能声称自动触发已上线。不使用 pollSCM。
 
-原有 NodeJS installation 名称 v24、Publish Over SSH 配置 us_1 沿用。新的流程不调用 Copy Artifact 或 Pipeline Utility Steps，不依赖 copyArtifacts、lastSuccessful、specific、readJSON。清单全部由 Node 处理，Jenkins 仅接收已校验的普通字符串，不构造 Groovy JSON 解析器或跨 step 保留 LazyMap。Jenkinsfile_ci 可作为可选的仅验证入口，手动启动它也不会发布，但无需为日常发布另建这个任务。
+NodeJS installation 名称统一为 `v26`，作业统一保留最近 20 条构建记录与 10 条归档产物（`buildDiscarder`）。远程发布改为 `withCredentials(us_1_2243_root)` + `server_data/dev_tools/deploy_ci_ssh.sh`（复用固定公钥 `server_data/demo_deploy/jenkins_known_hosts`、`ControlMaster` 与 `rsync`/`scp` 传输），不再依赖旧 Publish Over SSH 插件。新的流程不调用 Copy Artifact 或 Pipeline Utility Steps，不依赖 copyArtifacts、lastSuccessful、specific、readJSON。清单全部由 Node 处理，Jenkins 仅接收已校验的普通字符串，不构造 Groovy JSON 解析器或跨 step 保留 LazyMap。Jenkinsfile_ci 可作为可选的仅验证入口，手动启动它也不会发布，但无需为日常发布另建这个任务。
 
 CI 执行节点沿用 Docker BuildKit、zstd、Node LTS 和 pnpm；检查及镜像构建需要可下载锁定依赖和已有基础镜像。Go、Nest、Rust 的构建/测试在 CI 镜像构建阶段完成，生产端仅 docker load。Nest 固定 Node LTS 和 pnpm，包含同次构建的管理前端；旧 deploy_bun.sh 不作修改。前端沿用原站点清理与替换方式，不改证书或 nginx 配置。服务器配置、数据库初始化政策、共享上传目录和蓝绿回退沿用对应部署脚本。
 

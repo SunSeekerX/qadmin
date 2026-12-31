@@ -14,7 +14,10 @@
     >
       <template #headerRight>
         <el-radio-group :model-value="view" @update:model-value="switchView">
-          <el-radio-button v-for="item in apiAccessViews" :key="item.name" :value="item.name">{{ item.label }}</el-radio-button>
+          <el-radio-button v-for="item in apiAccessViews" :key="item.name" :value="item.name">
+            <span>{{ item.label }}</span>
+            <span v-if="item.name === 'settings' && configDiff.totalCount.value > 0" :class="['config-diff-badge ml-1.5', view === item.name && 'config-diff-badge--inverse']">{{ configDiff.totalCount.value }}</span>
+          </el-radio-button>
         </el-radio-group>
       </template>
 
@@ -91,7 +94,10 @@
       </template>
       <template #headerRight>
         <el-radio-group :model-value="view" @update:model-value="switchView">
-          <el-radio-button v-for="item in apiAccessViews" :key="item.name" :value="item.name">{{ item.label }}</el-radio-button>
+          <el-radio-button v-for="item in apiAccessViews" :key="item.name" :value="item.name">
+            <span>{{ item.label }}</span>
+            <span v-if="item.name === 'settings' && configDiff.totalCount.value > 0" :class="['config-diff-badge ml-1.5', view === item.name && 'config-diff-badge--inverse']">{{ configDiff.totalCount.value }}</span>
+          </el-radio-button>
         </el-radio-group>
       </template>
     </AdminFilterBar>
@@ -236,22 +242,23 @@
       <el-alert v-if="!configLoaded && !configLoading" title="配置读取失败,请刷新后再编辑" type="error" :closable="false" class="mb-3" />
       <el-form
         v-if="configLoaded && !configLoading"
+        v-config-diff="configDiff" :inert="saving"
         :model="form"
         :label-position="isMobile ? 'top' : 'left'"
         label-width="150px"
         :disabled="configStale || saving"
         class="max-w-5xl"
       >
-        <el-form-item label="访问记录"><el-switch v-model="form.enabled" active-text="启用" inactive-text="暂停采集" /></el-form-item>
-        <el-form-item label="慢请求阈值">
+        <el-form-item label="访问记录" data-config-key="enabled"><el-switch v-model="form.enabled" active-text="启用" inactive-text="暂停采集" /></el-form-item>
+        <el-form-item label="慢请求阈值" data-config-key="thresholdMs">
           <div class="flex flex-wrap gap-2 items-center">
             <el-input-number v-model="form.thresholdMs" :min="1" :max="4294967295" :precision="0" :step="100" class="!field-w-40" />
             <span>毫秒</span>
             <span class="text-t-secondary">达到阈值且未豁免的请求标记为慢请求</span>
           </div>
         </el-form-item>
-        <el-form-item label="流式响应"><el-switch v-model="form.ignoreStreams" active-text="不标慢" inactive-text="按阈值标慢" /></el-form-item>
-        <el-form-item label="API 豁免">
+        <el-form-item label="流式响应" data-config-key="ignoreStreams"><el-switch v-model="form.ignoreStreams" active-text="不标慢" inactive-text="按阈值标慢" /></el-form-item>
+        <el-form-item label="API 豁免" data-config-key="exemptions">
           <div class="w-full space-y-2">
             <div class="flex flex-wrap items-center gap-2">
               <el-button icon="Plus" :disabled="form.exemptions.length >= 100" @click="addExemption">添加豁免</el-button>
@@ -343,6 +350,7 @@ import TimeColumnProbe from '@/admin/components/time_column_probe.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import * as apis from '@/admin/libs/api_observability.js'
+import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import { copyToClipboard } from '@/admin/libs/modal.js'
 import * as monitorTable from '@/admin/libs/monitor_table.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
@@ -399,9 +407,17 @@ const cursors = new Map([[1, '']])
 const form = reactive(blankConfig())
 const configSnapshot = ref(null)
 const configLoaded = ref(false)
+const configDiff = useConfigDiff(form, blankConfig(), {
+  enabled: configLoaded,
+  savedSource: configSnapshot,
+  saving: () => saving.value || configStale.value,
+})
 const configLoading = ref(false)
 const configStale = ref(false)
 const saving = ref(false)
+for (const key of ['enabled', 'thresholdMs', 'ignoreStreams', 'exemptions']) {
+  watch(() => form[key], () => configDiff.clearErrors(key), { deep: true })
+}
 const dirty = computed(() => configLoaded.value && JSON.stringify(form) !== JSON.stringify(configSnapshot.value))
 const configStatus = computed(() => (configStale.value ? '保存结果待确认,请刷新读取' : !configLoaded.value ? '配置未加载' : dirty.value ? '有未保存修改' : '设置已保存'))
 const pathOptions = computed(() => [...new Set([...rows.value.map((row) => row.route), ...form.exemptions.map((rule) => rule.path)].filter(Boolean))])
@@ -590,26 +606,37 @@ const removeExemption = (index) => form.exemptions.splice(index, 1)
 
 const saveConfig = async () => {
   if (!configLoaded.value || configStale.value || configLoading.value || saving.value) return
+  configDiff.clearErrors()
   if (!Number.isInteger(form.thresholdMs) || form.thresholdMs < 1 || form.thresholdMs > 4294967295) {
-    ElMessage.error('阈值须为 1 到 4294967295 毫秒')
-    return
+    configDiff.setError('thresholdMs', '阈值须为 1 到 4294967295 毫秒')
   }
-  if (form.exemptions.some((rule) => !rule.path.startsWith('/') || /[?\r\n\t ]/.test(rule.path))) {
-    ElMessage.error('豁免路径须以 / 开头,不包含查询参数或空格')
+  if (form.exemptions.some((rule) => !rule.path?.startsWith('/') || /[?\r\n\t ]/.test(rule.path))) {
+    configDiff.setError('exemptions', '豁免路径须以 / 开头，不包含查询参数或空格')
+  }
+  if (configDiff.errorKeys.value.size) {
+    ElMessage.error('请修正标红的配置项')
     return
   }
   saving.value = true
-  const payload = cloneConfig(form)
-  const response = await apis.updateApiAccessConfigApi(payload)
-  saving.value = false
-  if (response?.code !== 200 || !response.data) {
+  try {
+    const response = await apis.updateApiAccessConfigApi(cloneConfig(form))
+    if (response?.code !== 200 || !response.data) {
+      configStale.value = true
+      configDiff.failPending(response?.msg || '保存未确认，请刷新核对')
+      return
+    }
+    const saved = cloneConfig(response.data)
+    configSnapshot.value = cloneConfig(saved)
+    Object.assign(form, saved)
+    configDiff.clearErrors()
+    ElMessage.success('设置已保存，后续访问使用新阈值和豁免规则')
+  } catch {
     configStale.value = true
-    return
+    configDiff.failPending('保存未确认，请刷新核对')
+    ElMessage.error('保存未确认，请刷新核对')
+  } finally {
+    saving.value = false
   }
-  const saved = cloneConfig(response.data)
-  configSnapshot.value = cloneConfig(saved)
-  Object.assign(form, saved)
-  ElMessage.success('设置已保存,后续访问使用新阈值和豁免规则')
 }
 
 const exemptApis = async (records) => {

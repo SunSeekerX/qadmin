@@ -175,8 +175,8 @@
     </VirtualTable>
 
     <!-- 批量导入弹窗 -->
-    <el-dialog v-model="importDialogVisible" title="批量导入代理" :width="isMobile ? '95%' : '700px'">
-      <el-form label-width="auto">
+    <el-dialog v-model="importDialogVisible" title="批量导入代理" :width="isMobile ? '95%' : '700px'" :show-close="!importBusy" :close-on-click-modal="false" :close-on-press-escape="!importBusy" @close="endImportSession">
+      <el-form :disabled="importBusy" label-width="auto">
         <el-form-item label="代理列表">
           <el-input v-model="importText" type="textarea" :rows="10" placeholder="每行一个代理 URL" />
           <div class="text-sm text-t-muted mt-2">
@@ -197,7 +197,7 @@
         <div class="mb-2 flex justify-between items-center">
           <span class="text-sm">解析结果：{{ parsedProxies.length }} 个代理，健康 {{ healthyCount }} 个</span>
           <span class="text-sm text-t-muted">已选 {{ selectedImportRows.length }} 个</span>
-          <el-button type="primary" @click="handleBatchCheck" :loading="batchChecking" :disabled="!parsedProxies.length" v-if="hasPermiOr(['biz:proxy:edit'])">一键检查</el-button>
+          <el-button type="primary" @click="handleBatchCheck" :loading="batchChecking" :disabled="!parsedProxies.length || importSubmitting" v-if="hasPermiOr(['biz:proxy:edit'])">一键检查</el-button>
         </div>
         <VirtualTable :data="parsedProxies" max-height="min(300px, 50dvh)" border @selection-change="handleImportSelectionChange" ref="importTableRef">
           <VirtualTableColumn type="selection" width="40" />
@@ -213,16 +213,16 @@
         </VirtualTable>
       </div>
       <template #footer>
-        <el-button @click="importDialogVisible = false">取消</el-button>
-        <el-button type="info" @click="parseImportText">解析预览</el-button>
-        <el-button type="success" @click="selectHealthyProxies" :disabled="healthyCount === 0">选择健康</el-button>
-        <el-button type="primary" @click="handleImportSubmit" :disabled="!selectedImportRows.length" :loading="importSubmitting">导入选中 ({{ selectedImportRows.length }})</el-button>
+        <el-button :disabled="importSubmitting" @click="importDialogVisible = false">取消</el-button>
+        <el-button type="info" :disabled="importBusy" @click="parseImportText">解析预览</el-button>
+        <el-button type="success" @click="selectHealthyProxies" :disabled="healthyCount === 0 || importBusy">选择健康</el-button>
+        <el-button type="primary" @click="handleImportSubmit" :disabled="batchChecking || !selectedImportRows.length" :loading="importSubmitting">导入选中 ({{ selectedImportRows.length }})</el-button>
       </template>
     </el-dialog>
 
     <!-- 编辑弹窗 -->
-    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑代理' : '新增代理'" :width="isMobile ? '95%' : '680px'">
-      <el-form :model="form" label-width="auto">
+    <el-dialog v-model="dialogVisible" destroy-on-close :show-close="!submitting" :close-on-click-modal="false" :close-on-press-escape="!submitting" :title="editingId ? '编辑代理' : '新增代理'" :width="isMobile ? '95%' : '680px'">
+      <el-form :disabled="submitting" :inert="submitting" v-config-diff="formDiff" :model="form" label-width="auto">
         <el-form-item label="名称" required>
           <el-input v-model="form.name" placeholder="代理名称" />
         </el-form-item>
@@ -235,24 +235,24 @@
             <code class="bg-t-surface-alt px-1 cursor-pointer hover:bg-t-surface-alt ml-2" @click="copy('socks5+tls://user:pass@host:port')">socks5+tls://user:pass@host:port</code>
           </div>
         </el-form-item>
-        <el-form-item label="状态">
+        <el-form-item label="状态" data-config-key="status">
           <el-select v-model="form.status" style="width: 100%">
             <el-option label="启用" :value="1" />
             <el-option label="禁用" :value="2" />
           </el-select>
         </el-form-item>
-        <el-form-item label="等级">
+        <el-form-item label="等级" data-config-key="tier">
           <el-select v-model="form.tier" style="width: 100%">
             <el-option label="金牌 (Tier 1)" :value="1" />
             <el-option label="银牌 (Tier 2)" :value="2" />
             <el-option label="铜牌 (Tier 3)" :value="3" />
           </el-select>
         </el-form-item>
-        <el-form-item label="基础权重">
+        <el-form-item label="基础权重" data-config-key="baseWeight">
           <el-input-number v-model="form.baseWeight" :min="0" :max="100" />
           <div class="text-sm text-t-muted mt-1">0-100，金牌建议 100，银牌 60，铜牌 30</div>
         </el-form-item>
-        <el-form-item v-if="hasPermiOr(['biz:proxy:edit'])" label="分组">
+        <el-form-item v-if="hasPermiOr(['biz:proxy:edit'])" label="分组" data-config-key="groupIds">
           <el-select v-model="form.groupIds" multiple filterable placeholder="搜索并选择分组" style="width: 100%">
             <el-option v-for="g in store.groups" :key="g.id" :label="g.name" :value="g.id" />
           </el-select>
@@ -260,24 +260,27 @@
         <el-form-item label="备注">
           <el-input v-model="form.remark" type="textarea" :rows="2" />
         </el-form-item>
-        <el-divider content-position="left">到期回退</el-divider>
-        <el-form-item label="到期时间">
+        <el-divider content-position="left">
+          <span>到期回退</span>
+          <span v-if="formDiff.sectionCount('fallback') > 0" class="config-diff-badge ml-1.5">{{ formDiff.sectionCount('fallback') }}</span>
+        </el-divider>
+        <el-form-item label="到期时间" data-config-key="expiresAt">
           <el-date-picker v-model="form.expiresAt" type="datetime" placeholder="留空=永不过期" value-format="YYYY-MM-DD HH:mm:ss" style="width: 100%" />
           <div class="text-sm text-t-muted mt-1">业务时区时间，到期后按下方回退模式处理绑定该代理的账号</div>
         </el-form-item>
-        <el-form-item label="回退模式">
+        <el-form-item label="回退模式" data-config-key="fallbackMode">
           <el-select v-model="form.fallbackMode" style="width: 100%">
             <el-option label="不回退 (none)" value="none" />
             <el-option label="直连 (direct)" value="direct" />
             <el-option label="切备用代理 (proxy)" value="proxy" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="form.fallbackMode === 'proxy'" label="备用代理">
+        <el-form-item v-if="form.fallbackMode === 'proxy'" label="备用代理" data-config-key="backupProxyId">
           <el-select v-model="form.backupProxyId" placeholder="选择备用代理" clearable filterable style="width: 100%">
             <el-option v-for="p in backupProxyOptions" :key="p.id" :label="`${p.name} (${p.url})`" :value="p.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="预警天数">
+        <el-form-item label="预警天数" data-config-key="expiryWarnDays">
           <el-input-number v-model="form.expiryWarnDays" :min="0" controls-position="right" />
           <span class="text-sm text-t-muted ml-2">到期前几天纳入预警，0=不预警</span>
         </el-form-item>
@@ -285,11 +288,11 @@
       <div class="mt-4">
         <div class="text-sm font-medium text-t-secondary mb-2">传输配置（覆盖分组和全局默认）</div>
         <div v-if="form.groupIds?.length > 1" class="text-sm text-t-muted mb-2">多分组代理：实际生效的分组配置取决于请求路由的分组，此处展示第一个分组的继承值作为参考</div>
-        <TransportConfigForm v-model="form.transportConfig" :inherited="proxyInheritedConfig" />
+        <TransportConfigForm ref="transportEditor" :saving="submitting" v-model="form.transportConfig" :inherited="proxyInheritedConfig" />
       </div>
       <template #footer>
         <el-button text type="info" @click="resetProxyForm" class="!float-left">重置为默认</el-button>
-        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button :disabled="submitting" @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" plain @click="handleSubmit(false)" :loading="submitting">保存</el-button>
         <el-button type="primary" @click="handleSubmit(true)" :loading="submitting">保存并且关闭</el-button>
       </template>
@@ -452,6 +455,7 @@ import { useTableExpand, TBL_SELECTION_WIDTH, TBL_EXPAND_ID_WIDTH, TBL_EXPAND_HI
 import TableExpandId from '@/admin/components/TableExpandId/index.vue'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
+import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import { useTablePopper } from '@/admin/libs/table_popper.js'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import * as httpApis from '../http_api.js'
@@ -526,7 +530,18 @@ watch(() => filteredList.value.map(p => p.id).join(','), () => {
 const dialogVisible = ref(false)
 const editingId = ref(null)
 const submitting = ref(false)
-const form = ref({ name: '', url: '', status: 1, remark: '', groupIds: [], tier: 3, baseWeight: 30, transportConfig: {}, expiresAt: null, fallbackMode: 'none', backupProxyId: null, expiryWarnDays: 0 })
+const transportEditor = ref(null)
+const defaultProxyForm = () => ({ name: '', url: '', status: 1, remark: '', groupIds: [], tier: 3, baseWeight: 30, transportConfig: {}, expiresAt: null, fallbackMode: 'none', backupProxyId: null, expiryWarnDays: 0 })
+const form = ref(defaultProxyForm())
+const formDiff = useConfigDiff(form, defaultProxyForm, {
+  saving: submitting,
+  ignore: ['id', 'name', 'url', 'remark', 'transportConfig'],
+  sections: {
+    fallback: ['expiresAt', 'fallbackMode', 'backupProxyId', 'expiryWarnDays'],
+  },
+  enabled: () => dialogVisible.value,
+  skipWhen: (path, cur) => path === 'backupProxyId' && cur?.fallbackMode !== 'proxy',
+})
 // 备用代理候选：排除自身，避免回退到自己
 const backupProxyOptions = computed(() => store.proxies.filter(p => p.id !== editingId.value))
 // 代理编辑时的继承配置 = 全局 + 第一个有配置的分组
@@ -549,12 +564,22 @@ const importGroupIds = ref([])
 const parsedProxies = ref([])
 const importSubmitting = ref(false)
 const batchChecking = ref(false)
+const importBusy = computed(() => batchChecking.value || importSubmitting.value)
 const selectedImportRows = ref([])
 const importTableRef = ref(null)
 
 const healthyCount = computed(() => parsedProxies.value.filter(p => p._healthy === true).length)
 
+let importSession = 0
+
+const endImportSession = () => {
+  importSession++
+  batchChecking.value = false
+}
+
 const openImportDialog = () => {
+  if (importSubmitting.value) return
+  endImportSession()
   importText.value = ''
   importGroupIds.value = []
   parsedProxies.value = []
@@ -563,6 +588,7 @@ const openImportDialog = () => {
 }
 
 const parseImportText = () => {
+  if (importBusy.value) return
   const allLines = importText.value.split('\n')
   parsedProxies.value = []
   // 后端接受集合（与 proxy_pool.service.ts / proxy_pool_utils ALLOWED_PROTOCOLS 一致）：http/https/socks5/socks5h/socks5+tls
@@ -590,34 +616,39 @@ const parseImportText = () => {
 }
 
 const handleBatchCheck = async () => {
-  if (!parsedProxies.value.length) return
+  if (importBusy.value || !parsedProxies.value.length) return
+  const session = importSession
   batchChecking.value = true
   const urls = parsedProxies.value.map(p => p.url)
   if (urls.length > 100) {
     ElMessage.warning('单次最多检查 100 个，超出部分将被忽略')
   }
-  const res = await httpApis.batchCheckProxyUrlsApi(urls.slice(0, 100))
-  batchChecking.value = false
-  if (res.data?.results) {
-    const resultMap = new Map(res.data.results.map(r => [r.url, r]))
-    for (const p of parsedProxies.value) {
-      const r = resultMap.get(p.url)
-      if (r) {
-        p._healthy = r.healthy
-        p._latencyMs = r.latencyMs
+  try {
+    const res = await httpApis.batchCheckProxyUrlsApi(urls.slice(0, 100))
+    if (session !== importSession || !importDialogVisible.value) return
+    if (res.data?.results) {
+      const resultMap = new Map(res.data.results.map(r => [r.url, r]))
+      for (const p of parsedProxies.value) {
+        const r = resultMap.get(p.url)
+        if (r) {
+          p._healthy = r.healthy
+          p._latencyMs = r.latencyMs
+        }
       }
+      const { checked, total, truncated } = res.data
+      const msg = truncated
+        ? `检查 ${checked}/${total} 个，健康 ${healthyCount.value} 个`
+        : `检查完成：健康 ${healthyCount.value} 个`
+      ElMessage.success(msg)
+    } else {
+      for (const p of parsedProxies.value) {
+        p._healthy = undefined
+        p._latencyMs = 0
+      }
+      if (res.code === 200) ElMessage.error('检查失败，请重试')
     }
-    const { checked, total, truncated } = res.data
-    const msg = truncated
-      ? `检查 ${checked}/${total} 个，健康 ${healthyCount.value} 个`
-      : `检查完成：健康 ${healthyCount.value} 个`
-    ElMessage.success(msg)
-  } else {
-    for (const p of parsedProxies.value) {
-      p._healthy = undefined
-      p._latencyMs = 0
-    }
-    if (res.code === 200) ElMessage.error('检查失败，请重试')
+  } finally {
+    if (session === importSession) batchChecking.value = false
   }
 }
 
@@ -632,34 +663,42 @@ const selectHealthyProxies = () => {
 }
 
 const handleImportSubmit = async () => {
+  if (importBusy.value) return
   if (!selectedImportRows.value.length) { ElMessage.warning('请选择要导入的代理'); return }
-  importSubmitting.value = true
+  const seq = importSession
+  const targetGroupIds = [...importGroupIds.value]
   // 记录原始行号用于错误提示
   const lineNumMap = selectedImportRows.value.map(p => p._lineNum)
   const items = selectedImportRows.value.map(p => ({ name: p.name, url: p.url }))
-  const res = await httpApis.batchCreateProxiesApi(items)
-  importSubmitting.value = false
-  if (res.code !== 200) return
-  if (res.data?.errors?.length) {
-    const errMsg = res.data.errors.map(e => `第${lineNumMap[e.index]}行: ${e.reason}`).join('\n')
-    ElMessageBox.alert(errMsg, `导入结果：成功 ${res.data.created} 个，失败 ${res.data.failed} 个`, { type: 'warning' })
-  } else {
-    ElMessage.success(res.data?.message)
-  }
-  // 为新创建的代理串行设置分组（后端有全局分组写锁，不能并发）
-  // setProxyGroups=edit 权限守卫：无 edit 权限不发该请求（分组字段已隐藏），消除半成功
-  if (importGroupIds.value.length && res.data?.createdIds?.length && hasPermiOr(['biz:proxy:edit'])) {
-    const failedIds = []
-    for (const id of res.data.createdIds) {
-      const groupRes = await httpApis.setProxyGroupsApi(id, importGroupIds.value)
-      if (groupRes.code !== 200) failedIds.push(id)
+  importSubmitting.value = true
+  try {
+    const res = await httpApis.batchCreateProxiesApi(items)
+    if (res.code !== 200) return
+    if (res.data?.errors?.length) {
+      const errMsg = res.data.errors.map(e => `第${lineNumMap[e.index]}行: ${e.reason}`).join('\n')
+      ElMessageBox.alert(errMsg, `导入结果：成功 ${res.data.created} 个，失败 ${res.data.failed} 个`, { type: 'warning' })
+    } else {
+      ElMessage.success(res.data?.message)
     }
-    if (failedIds.length) {
-      ElMessage.warning(`${res.data.createdIds.length - failedIds.length} 个代理分组设置成功，${failedIds.length} 个失败，请手动检查`)
+    // 为新创建的代理串行设置分组（后端有全局分组写锁，不能并发）
+    // setProxyGroups=edit 权限守卫：无 edit 权限不发该请求（分组字段已隐藏），消除半成功
+    if (targetGroupIds.length && res.data?.createdIds?.length && hasPermiOr(['biz:proxy:edit'])) {
+      const failedIds = []
+      for (const id of res.data.createdIds) {
+        const groupRes = await httpApis.setProxyGroupsApi(id, targetGroupIds)
+        if (groupRes.code !== 200) failedIds.push(id)
+      }
+      if (failedIds.length) {
+        ElMessage.warning(`${res.data.createdIds.length - failedIds.length} 个代理分组设置成功，${failedIds.length} 个失败，请手动检查`)
+      }
     }
+    store.refreshInit()
+    if (seq === importSession) {
+      importDialogVisible.value = false
+    }
+  } finally {
+    importSubmitting.value = false
   }
-  importDialogVisible.value = false
-  store.refreshInit()
 }
 
 const resetProxyForm = () => {
@@ -684,42 +723,52 @@ const openDialog = (row) => {
     form.value = { name: row.name, url: row.url, status: row.status, remark: row.remark || '', groupIds, tier: row.tier ?? 3, baseWeight: row.baseWeight ?? 30, transportConfig: row.transportConfig ? { ...row.transportConfig } : {}, expiresAt, fallbackMode: row.fallbackMode ?? 'none', backupProxyId: row.backupProxyId ?? null, expiryWarnDays: row.expiryWarnDays ?? 0 }
   } else {
     editingId.value = null
-    form.value = { name: '', url: '', status: 1, remark: '', groupIds: [], tier: 3, baseWeight: 30, transportConfig: {}, expiresAt: null, fallbackMode: 'none', backupProxyId: null, expiryWarnDays: 0 }
+    form.value = defaultProxyForm()
   }
   dialogVisible.value = true
 }
 
 // closeAfter=true 保存后关弹窗；false 只保存、留在弹窗继续改（新建成功后切成编辑态）
 const handleSubmit = async (closeAfter = true) => {
+  if (submitting.value) return
   if (!form.value.name?.trim()) { ElMessage.error('请填写名称'); return }
   if (!form.value.url?.trim()) { ElMessage.error('请填写 URL'); return }
 
   submitting.value = true
-  const { groupIds, ...data } = form.value
-  // 非「切备用代理」模式清掉备用代理，避免残留无效引用
-  if (data.fallbackMode !== 'proxy') data.backupProxyId = null
-  let proxyId = editingId.value
-  let ok = true
-  if (editingId.value) {
-    const res = await httpApis.updateProxyApi(editingId.value, data)
-    if (res.code !== 200) ok = false
-  } else {
-    const res = await httpApis.createProxyApi(data)
-    if (res.code !== 200) ok = false
-    proxyId = res.data?.id
-    if (proxyId) editingId.value = proxyId
+  try {
+    const { groupIds, ...data } = form.value
+    // 非「切备用代理」模式清掉备用代理，避免残留无效引用
+    if (data.fallbackMode !== 'proxy') data.backupProxyId = null
+    let proxyId = editingId.value
+    let ok = true
+    if (editingId.value) {
+      const res = await httpApis.updateProxyApi(editingId.value, data)
+      if (res?.code !== 200) ok = false
+    } else {
+      const res = await httpApis.createProxyApi(data)
+      if (res?.code !== 200) ok = false
+      proxyId = res.data?.id
+      if (proxyId) editingId.value = proxyId
+    }
+    if (!ok) return
+    // setProxyGroups=edit 权限：无 edit 权限不发该请求（分组字段也已隐藏），消除半成功
+    let groupOk = true
+    if (proxyId && hasPermiOr(['biz:proxy:edit'])) {
+      const groupRes = await httpApis.setProxyGroupsApi(proxyId, groupIds)
+      if (groupRes.code !== 200) groupOk = false
+    }
+    transportEditor.value?.markSaved()
+    if (groupOk) {
+      formDiff.markSaved()
+      ElMessage.success('保存成功')
+    } else {
+      ElMessage.warning('代理已保存，但分组设置失败')
+    }
+    store.refreshInit()
+    if (closeAfter && groupOk) dialogVisible.value = false
+  } finally {
+    submitting.value = false
   }
-  if (!ok) { submitting.value = false; return }
-  // setProxyGroups=edit 权限：无 edit 权限不发该请求（分组字段也已隐藏），消除半成功
-  let groupOk = true
-  if (proxyId && hasPermiOr(['biz:proxy:edit'])) {
-    const groupRes = await httpApis.setProxyGroupsApi(proxyId, groupIds)
-    if (groupRes.code !== 200) groupOk = false
-  }
-  groupOk ? ElMessage.success('保存成功') : ElMessage.warning('代理已保存，但分组设置失败')
-  submitting.value = false
-  store.refreshInit()
-  if (closeAfter) dialogVisible.value = false
 }
 
 const handleDelete = async (id) => {
@@ -1005,6 +1054,7 @@ watch(chartDarkMode, () => {
 })
 
 onBeforeUnmount(() => {
+  endImportSession()
   proxyLatencyChart?.dispose()
   proxyRequestsChart?.dispose()
 })

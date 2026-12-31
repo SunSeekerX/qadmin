@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 
 const char *auth_guard(http_ctx_t *ctx) {
   if (!ctx->authorization || strncmp(ctx->authorization, "Bearer ", 7) != 0) {
@@ -24,15 +25,19 @@ const char *auth_guard(http_ctx_t *ctx) {
   long user_id = payload.user_id;
   char keybuf[128];
 
-  // 2. Redis 取 token：单键 == 或 多会话 Set 成员
-  char *single = redis_get(rk_admin_token(keybuf, sizeof(keybuf), user_id));
-  int matched = (single && strcmp(single, token) == 0);
-  if (single) free(single);
-  if (!matched) {
-    if (!redis_sismember(rk_admin_tokens(keybuf, sizeof(keybuf), user_id), token)) {
-      return "SESSION_EXPIRED";
-    }
+  // 新多设备凭据独立过期，只有不带 idle 的旧会话可以走 Set。
+  char key[128];
+  char *stored = redis_get(rk_admin_token(key, sizeof(key), user_id));
+  bool matched = stored && strcmp(stored, token) == 0;
+  free(stored);
+  if (!matched && payload.idle > 0) {
+    stored = redis_get(rk_admin_session_token(key, sizeof(key), user_id, payload.sid));
+    matched = stored && strcmp(stored, token) == 0;
+    free(stored);
+  } else if (!matched) {
+    matched = redis_sismember(rk_admin_tokens(key, sizeof(key), user_id), token);
   }
+  if (!matched) return "SESSION_EXPIRED";
 
   // 3. 比对密码版本号
   char *ver = redis_get(rk_admin_version(keybuf, sizeof(keybuf), user_id));
@@ -46,6 +51,18 @@ const char *auth_guard(http_ctx_t *ctx) {
   if (strcmp(row.status, "0") != 0) return "USER_DISABLED";
   if (g_env.tenant_enable && row.tenant_id != payload.tenant_id) return "TENANT_CHANGED";
 
+  // 普通请求首次进入即检查续期。worker SSE 每帧仍验权，按空闲窗口调整续期间距。
+  long now = (long)time(NULL);
+  if (now >= ctx->next_session_touch) {
+    long ttl = payload.idle > 0
+        ? redis_slide_admin_session(user_id, payload.sid, key, token, payload.pv, payload.idle, payload.exp - now)
+        : redis_ttl(key);
+    if (ttl == -2 || payload.exp <= now) return "SESSION_EXPIRED";
+    ctx->max_expire_at = payload.exp;
+    ctx->idle_expire_at = ttl < 0 || ttl >= payload.exp - now ? payload.exp : now + ttl;
+    long interval = payload.idle > 0 ? payload.idle / 3 : 900;
+    ctx->next_session_touch = now + (interval < 15 ? 15 : interval > 900 ? 900 : interval);
+  }
   ctx->auth_user_id = user_id;
   ctx->auth_tenant_id = row.tenant_id;
   return NULL;

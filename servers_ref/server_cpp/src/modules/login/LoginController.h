@@ -16,6 +16,7 @@ class LoginController : public drogon::HttpController<LoginController> {
   ADD_METHOD_TO(LoginController::logout, "/api-cpp/logout", drogon::Post);
   // 受保护端点（JwtAuthFilter 守卫）
   ADD_METHOD_TO(LoginController::getInfo, "/api-cpp/getInfo", drogon::Get, "JwtAuthFilter");
+  ADD_METHOD_TO(LoginController::sessionHeartbeat, "/api-cpp/session/heartbeat", drogon::Post, "JwtAuthFilter");
   ADD_METHOD_TO(LoginController::getRouters, "/api-cpp/getRouters", drogon::Get, "JwtAuthFilter");
   METHOD_LIST_END
 
@@ -27,6 +28,8 @@ class LoginController : public drogon::HttpController<LoginController> {
              std::function<void(const drogon::HttpResponsePtr&)>&& callback);
   void logout(const drogon::HttpRequestPtr& req,
               std::function<void(const drogon::HttpResponsePtr&)>&& callback);
+  void sessionHeartbeat(const drogon::HttpRequestPtr& req,
+                        std::function<void(const drogon::HttpResponsePtr&)>&& callback);
   void getInfo(const drogon::HttpRequestPtr& req,
                std::function<void(const drogon::HttpResponsePtr&)>&& callback);
   void getRouters(const drogon::HttpRequestPtr& req,

@@ -103,29 +103,29 @@
       :close-on-press-escape="!submitting"
       :show-close="!submitting"
     >
-      <el-form ref="accountRef" :model="form" :rules="rules" :disabled="submitting" label-position="top" class="admin-form-grid">
+      <el-form ref="accountRef" v-config-diff="formDiff" :model="form" :rules="rules" :disabled="submitting" label-position="top" class="admin-form-grid">
         <el-form-item label="别名" prop="name">
           <el-input v-model="form.name" placeholder="如 系统通知邮箱" />
         </el-form-item>
         <el-form-item label="发件邮箱" prop="mail">
           <el-input v-model="form.mail" placeholder="如 noreply@example.com" />
         </el-form-item>
-        <el-form-item label="SMTP用户名" prop="username">
+        <el-form-item label="SMTP用户名" prop="username" data-config-key="username">
           <el-input v-model="form.username" placeholder="通常与发件邮箱一致" />
         </el-form-item>
-        <el-form-item label="SMTP密码" prop="password">
+        <el-form-item label="SMTP密码" prop="password" data-config-key="password">
           <el-input v-model="form.password" type="password" show-password placeholder="编辑时留空则保持原密码" />
         </el-form-item>
-        <el-form-item label="SMTP主机" prop="host">
+        <el-form-item label="SMTP主机" prop="host" data-config-key="host">
           <el-input v-model="form.host" placeholder="如 smtp.example.com" />
         </el-form-item>
-        <el-form-item label="端口" prop="port">
+        <el-form-item label="端口" prop="port" data-config-key="port">
           <el-input-number v-model="form.port" :min="1" :max="65535" controls-position="right" class="!w-[180px] max-w-full" />
         </el-form-item>
-        <el-form-item label="SSL 加密">
+        <el-form-item label="SSL 加密" data-config-key="ssl">
           <el-switch v-model="form.ssl" active-value="1" inactive-value="0" active-text="启用" inactive-text="关闭" />
         </el-form-item>
-        <el-form-item label="状态">
+        <el-form-item label="状态" data-config-key="status">
           <el-switch v-model="form.status" active-value="0" inactive-value="1" active-text="正常" inactive-text="停用" />
         </el-form-item>
       </el-form>
@@ -149,6 +149,7 @@ import CopyText from '@/admin/components/CopyText/index.vue'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import * as mailApi from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
@@ -203,6 +204,21 @@ const data = reactive({
   },
 })
 const { queryParams, form, rules } = toRefs(data)
+const defaultMailAccountForm = () => ({
+  id: undefined,
+  name: undefined,
+  mail: undefined,
+  username: undefined,
+  password: undefined,
+  host: undefined,
+  port: 465,
+  ssl: '1',
+  status: '0',
+})
+const formDiff = useConfigDiff(form, defaultMailAccountForm(), {
+  ignore: ['id', 'name', 'mail'],
+  enabled: open,
+})
 
 const getList = async () => {
   loading.value = true

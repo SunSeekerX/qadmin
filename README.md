@@ -10,7 +10,7 @@ qadmin 是一套通用后台管理底座，采用「多语言同构后端 + 管�
 
 | 目录 | 角色 | 技术栈 | 部署文档 |
 |------|------|--------|----------|
-| `server/` | NestJS 后端（生产主力） | NestJS 11 + TypeORM + MySQL + Redis + Bull | [server/README.md](./server/README.md) |
+| `server/` | NestJS 后端（生产主力） | NestJS 12 + TypeORM + MySQL + Redis + Bull | [server/README.md](./server/README.md) |
 | `server_go/` | Go 同构基座 | Gin + GORM + go-redis + viper（Atlas 迁移） | [server_go/README.md](./server_go/README.md) |
 | `server_rust/` | Rust 同构基座 | Axum 0.8 + SeaORM + fred + Tokio | [server_rust/README.md](./server_rust/README.md) |
 | `server_admin_ui/` | 管理后台前端 | Vue 3 + Vite + Element Plus + Pinia + UnoCSS | [server_admin_ui/README.md](./server_admin_ui/README.md) |

@@ -73,7 +73,7 @@ fn build_operator(storage: &str, cfg: &StorageConfig) -> AppResult<Operator> {
       } else {
         b = b.region("us-east-1");
       }
-      Operator::new(b).map_err(opendal_err)?.finish()
+      Operator::new(b).map_err(opendal_err)?
     }
     other => return Err(AppError::BadRequest(format!("未知存储类型[{other}]"))),
   };
@@ -286,7 +286,7 @@ mod sftp {
   impl client::Handler for NoVerify {
     type Error = russh::Error;
     // 不校验 host key（与 NestJS ssh2-sftp-client 默认一致）
-    async fn check_server_key(&mut self, _key: &russh::keys::ssh_key::PublicKey) -> Result<bool, Self::Error> {
+    async fn check_server_key(&mut self, _key: &russh::keys::PublicKeyOrCertificate) -> Result<bool, Self::Error> {
       Ok(true)
     }
   }

@@ -30,6 +30,8 @@
 
 char *rk_admin_token(char *buf, int size, long user_id);
 char *rk_admin_tokens(char *buf, int size, long user_id);
+#define RK_ADMIN_SESSION_TOKEN_PREFIX "qadmin:admin:session_token:"
+char *rk_admin_session_token(char *buf, int size, long user_id, const char *sid);
 char *rk_admin_version(char *buf, int size, long user_id);
 char *rk_admin_permissions(char *buf, int size, long user_id);
 char *rk_admin_role_keys(char *buf, int size, long user_id);

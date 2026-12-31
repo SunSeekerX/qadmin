@@ -1,4 +1,4 @@
-use fred::prelude::*;
+use fred::interfaces::LuaInterface;
 use sea_orm::{DatabaseBackend, FromQueryResult, Statement};
 use serde::Serialize;
 
@@ -145,45 +145,30 @@ async fn cache_admin_permissions(
   role_keys: &[String],
   permissions: &[String],
 ) -> AppResult<()> {
-  let expiration = Some(Expiration::EX(state.config.jwt.token_period as i64));
   let roles_json = serde_json::to_string(roles)
     .map_err(|e| AppError::Internal(format!("角色缓存序列化失败: {e}")))?;
   let role_keys_json = serde_json::to_string(role_keys)
     .map_err(|e| AppError::Internal(format!("角色标识缓存序列化失败: {e}")))?;
   let permissions_json = serde_json::to_string(permissions)
     .map_err(|e| AppError::Internal(format!("权限缓存序列化失败: {e}")))?;
-  state
-    .redis
-    .set::<(), _, _>(
-      redis_keys::admin_roles(user_id),
-      roles_json,
-      expiration.clone(),
-      None,
-      false,
-    )
-    .await
-    .cache_err()?;
-  state
-    .redis
-    .set::<(), _, _>(
-      redis_keys::admin_role_keys(user_id),
-      role_keys_json,
-      expiration.clone(),
-      None,
-      false,
-    )
-    .await
-    .cache_err()?;
-  state
-    .redis
-    .set::<(), _, _>(
-      redis_keys::admin_permissions(user_id),
-      permissions_json,
-      expiration,
-      None,
-      false,
-    )
-    .await
-    .cache_err()?;
+  cache_admin_fields(state, vec![
+    (redis_keys::admin_roles(user_id), roles_json),
+    (redis_keys::admin_role_keys(user_id), role_keys_json),
+    (redis_keys::admin_permissions(user_id), permissions_json),
+  ]).await
+}
+
+// 共享权限与资料更新时，保留其他设备和存量会话更长的缓存寿命。
+pub async fn cache_admin_fields(state: &AppState, fields: Vec<(String, String)>) -> AppResult<()> {
+  const CACHE_FIELDS: &str = r#"
+    for i = 1, #KEYS do
+      local ttl = math.max(redis.call('TTL', KEYS[i]), tonumber(ARGV[#KEYS + 1]))
+      redis.call('SET', KEYS[i], ARGV[i], 'EX', ttl)
+    end
+    return 1
+  "#;
+  let (keys, mut values): (Vec<_>, Vec<_>) = fields.into_iter().unzip();
+  values.push(state.config.jwt.idle_period.to_string());
+  let _: i64 = state.redis.eval(CACHE_FIELDS, keys, values).await.cache_err()?;
   Ok(())
 }

@@ -48,9 +48,12 @@ pnpm --version
 ```bash
 cd server_admin_ui
 pnpm install --frozen-lockfile
-pnpm dev            # vite --mode development --host，端口 80
+pnpm dev            # 端口 80，按 r 或 Enter 重编，显示快照已就绪后按 F5
+pnpm dev:watch      # 沿用原 Vite 热更新
+pnpm dev:nohmr      # 关闭 HMR，仍从源码加载页面
 ```
 
+- 手动模式每个终端单独保存快照，构建失败仍可访问旧页面。端口冲突时保留原服务，释放端口后按 r 重试。
 - 管理后台访问 http://localhost/admin，对外前台访问 http://localhost
 - 新浏览器默认选择 Go 后端，需由 `server_go/` 提供 `http://localhost:9721`；已保存的后端选择继续保留。切换到 NestJS 时使用 `http://localhost:3000`。
 - Vite 开发代理（`vite.config.js`）：

@@ -87,10 +87,30 @@ impl NavService {
     active.update(&state.db_admin).await.db_err()
   }
 
-  // 删除分类及其下所有网站（事务，对齐 NestJS deleteCategory）
+  fn category_lock_query(ids: &[i32]) -> Select<category::Entity> {
+    category::Entity::find()
+      .select_only()
+      .column(category::Column::Id)
+      .filter(category::Column::Id.is_in(ids.iter().copied()))
+      .order_by_asc(category::Column::Id)
+      .lock_exclusive()
+  }
+
+  async fn lock_categories(txn: &DatabaseTransaction, ids: &[i32], required: bool) -> AppResult<()> {
+    let locked = Self::category_lock_query(ids)
+      .into_tuple::<i32>()
+      .all(txn)
+      .await
+      .db_err()?;
+    if required && locked.is_empty() {
+      return Err(AppError::NotFound(format!("分类ID {} 不存在", ids[0])));
+    }
+    Ok(())
+  }
+
   pub async fn delete_category(state: &AppState, id: i32) -> AppResult<()> {
-    Self::get_category_by_id(state, id).await?;
     let txn = state.db_admin.begin().await.db_err()?;
+    Self::lock_categories(&txn, &[id], true).await?;
     website::Entity::delete_many()
       .filter(website::Column::CategoryId.eq(id))
       .exec(&txn)
@@ -106,6 +126,7 @@ impl NavService {
       return Ok(());
     }
     let txn = state.db_admin.begin().await.db_err()?;
+    Self::lock_categories(&txn, &ids, false).await?;
     website::Entity::delete_many()
       .filter(website::Column::CategoryId.is_in(ids.clone()))
       .exec(&txn)
@@ -174,8 +195,8 @@ impl NavService {
     body: CreateWebsiteBody,
     operator: &str,
   ) -> AppResult<website::Model> {
-    // 校验分类存在（对齐 NestJS createWebsite）
-    Self::get_category_by_id(state, body.category_id).await?;
+    let txn = state.db_admin.begin().await.db_err()?;
+    Self::lock_categories(&txn, &[body.category_id], true).await?;
     let now = time_utils::now_utc();
     let model = website::ActiveModel {
       name: Set(body.name),
@@ -191,7 +212,9 @@ impl NavService {
       remark: Set(body.remark.unwrap_or_default()),
       ..Default::default()
     };
-    model.insert(&state.db_admin).await.db_err()
+    let created = model.insert(&txn).await.db_err()?;
+    txn.commit().await.db_err()?;
+    Ok(created)
   }
 
   pub async fn update_website(
@@ -200,10 +223,16 @@ impl NavService {
     body: UpdateWebsiteBody,
     operator: &str,
   ) -> AppResult<website::Model> {
-    let found = Self::get_website_by_id(state, id).await?;
+    let txn = state.db_admin.begin().await.db_err()?;
     if let Some(cid) = body.category_id {
-      Self::get_category_by_id(state, cid).await?;
+      Self::lock_categories(&txn, &[cid], true).await?;
     }
+    let found = website::Entity::find_by_id(id)
+      .lock_exclusive()
+      .one(&txn)
+      .await
+      .db_err()?
+      .ok_or_else(|| AppError::NotFound(format!("网站ID {} 不存在", id)))?;
     let mut active: website::ActiveModel = found.into();
     if let Some(name) = body.name {
       active.name = Set(name);
@@ -228,7 +257,9 @@ impl NavService {
     }
     active.update_by = Set(operator.to_string());
     active.update_time = Set(time_utils::now_utc());
-    active.update(&state.db_admin).await.db_err()
+    let updated = active.update(&txn).await.db_err()?;
+    txn.commit().await.db_err()?;
+    Ok(updated)
   }
 
   pub async fn delete_website_by_id(state: &AppState, id: i32) -> AppResult<()> {
@@ -261,7 +292,6 @@ impl NavService {
         ..Default::default()
       };
       category::Entity::update(active)
-        .filter(category::Column::Id.eq(id))
         .exec(&state.db_admin)
         .await
         .db_err()?;
@@ -273,7 +303,6 @@ impl NavService {
         ..Default::default()
       };
       website::Entity::update(active)
-        .filter(website::Column::Id.eq(id))
         .exec(&state.db_admin)
         .await
         .db_err()?;
@@ -332,4 +361,20 @@ pub struct NavDataItem {
   pub name: String,
   pub sort: i32,
   pub items: Vec<NavDataWebsite>,
+}
+
+#[cfg(test)]
+mod tests {
+  use sea_orm::{DbBackend, QueryTrait};
+
+  use super::NavService;
+
+  #[test]
+  fn category_lock_for_single_and_batch_targets() {
+    for ids in [vec![1], vec![3, 1]] {
+      let sql = NavService::category_lock_query(&ids).build(DbBackend::MySql).to_string();
+      assert!(sql.contains("WHERE `biz_nav_category`.`id` IN"), "{sql}");
+      assert!(sql.ends_with("ORDER BY `biz_nav_category`.`id` ASC FOR UPDATE"), "{sql}");
+    }
+  }
 }

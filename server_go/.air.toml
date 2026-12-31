@@ -1,9 +1,16 @@
 [build]
-cmd = "go build -o ./tmp/server.exe ./cmd/server"
+# Windows 下 air 经 powershell -NoProfile -NonInteractive -Command 执行 cmd:
+# - CGO_ENABLED=0: 切回 Go 内部链接器(避开 MinGW GNU ld 外部链接),与生产 CI 一致
+# - GOWORK=off: 跳过 workspace 旁路模块扫描
+# - -buildvcs=false: 省去每次构建执行 git status
+# - -ldflags='-s -w': 跳过 DWARF 与 COFF 符号表生成,保留 panic 堆栈行号(cmd 内用单引号防 PowerShell -Command 剥离双引号)
+cmd = "$env:CGO_ENABLED='0'; $env:GOWORK='off'; $env:GOMAXPROCS='4'; go build -p 2 -buildvcs=false '-ldflags=-s -w' -o ./tmp/server.exe ./cmd/server; exit $LASTEXITCODE"
 entrypoint = "./tmp/server.exe"
 include_ext = ["go", "yaml"]
-exclude_dir = ["tmp", "docs", "vendor"]
-kill_delay = "2s"
+exclude_dir = ["tmp", "docs", "vendor", "logs", "logs_dev"]
+exclude_regex = ["_test\\.go$"]
+delay = 1200
+kill_delay = "1s"
 send_interrupt = true
 stop_on_error = true
 

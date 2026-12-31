@@ -73,6 +73,14 @@ void LoginController::logout(const HttpRequestPtr& req,
   callback(Common::ok());
 }
 
+void LoginController::sessionHeartbeat(const HttpRequestPtr& req,
+                                       std::function<void(const HttpResponsePtr&)>&& callback) {
+  Json::Value data(Json::objectValue);
+  data["idleExpireAt"] = Json::Int64(req->attributes()->get<long>("idleExpireAt")) * 1000;
+  data["maxExpireAt"] = Json::Int64(req->attributes()->get<long>("maxExpireAt")) * 1000;
+  callback(Common::ok(data));
+}
+
 void LoginController::getInfo(const HttpRequestPtr& req,
                               std::function<void(const HttpResponsePtr&)>&& callback) {
   std::string lang = Common::reqLang(req);

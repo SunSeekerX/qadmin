@@ -12,6 +12,7 @@ enum RedisKeys {
     // ===== 管理员会话 / 登录态 =====
     static func adminToken(_ userId: Int) -> String { "qadmin:admin:token:\(userId)" }
     static func adminTokens(_ userId: Int) -> String { "qadmin:admin:tokens:\(userId)" }
+    static func adminSessionToken(_ userId: Int, _ sid: String) -> String { "\(adminSessionTokenPrefix):\(userId):\(sid)" }
     static func adminVersion(_ userId: Int) -> String { "qadmin:admin:version:\(userId)" }
     static func adminName(_ userId: Int) -> String { "qadmin:admin:name:\(userId)" }
     static func adminNickName(_ userId: Int) -> String { "qadmin:admin:nick_name:\(userId)" }
@@ -20,6 +21,10 @@ enum RedisKeys {
     static func adminPermissions(_ userId: Int) -> String { "qadmin:admin:permissions:\(userId)" }
     static func adminRoleKeys(_ userId: Int) -> String { "qadmin:admin:role_keys:\(userId)" }
     static func adminRoles(_ userId: Int) -> String { "qadmin:admin:roles:\(userId)" }
+    static func adminCacheKeys(_ userId: Int) -> [String] {
+        [adminName(userId), adminNickName(userId), adminDeptId(userId), adminDeptName(userId),
+         adminPermissions(userId), adminRoleKeys(userId), adminRoles(userId)]
+    }
 
     // ===== 防重复提交（逐字对齐 NestJS guards.ts:142 真值源 `repeat_submit:{userId}:{method}:{url}`，裸前缀非 qadmin:）=====
     // url 用 req.url.string（含 query），对齐 Express request.url。注：各后端 API 前缀不同，key 天然按后端隔离。
@@ -52,6 +57,7 @@ enum RedisKeys {
     static let captchaPrefix = "qadmin:captcha"
     static let adminTokenPrefix = "qadmin:admin:token"
     static let adminTokensPrefix = "qadmin:admin:tokens"
+    static let adminSessionTokenPrefix = "qadmin:admin:session_token"
     static let adminVersionPrefix = "qadmin:admin:version"
     static let adminNamePrefix = "qadmin:admin:name"
     static let adminNickNamePrefix = "qadmin:admin:nick_name"

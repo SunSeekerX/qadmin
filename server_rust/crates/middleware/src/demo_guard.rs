@@ -7,7 +7,7 @@ use axum::response::Response;
 use qadmin_core::error::AppError;
 use qadmin_infra::app_state::AppState;
 
-const DEMO_WHITELIST: &[&str] = &["/login", "/logout", "/captchaImage"];
+const DEMO_WHITELIST: &[&str] = &["/login", "/logout", "/captchaImage", "/session/heartbeat"];
 
 pub async fn demo_guard_middleware(
   State(state): State<AppState>,

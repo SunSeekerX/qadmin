@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common'
 import Redis from 'ioredis'
 
 import { bizError } from 'src/common/i18n/error_code'
+import { AdminKeyPrefix } from 'src/modules/sys_redis_keys'
 import { cacheList } from './mon_cache.constant'
 
 @Injectable()
@@ -64,9 +65,12 @@ export class CacheService {
   // 边扫边删，避免一次性收集海量 key 后单条 del 阻塞 Redis
   async clearCacheName(cacheName: string) {
     this.assertCacheName(cacheName)
-    const stream = this.redis.scanStream({ match: `${cacheName}:*`, count: 100 })
-    for await (const batch of stream) {
-      if (batch.length) await this.redis.del(...batch)
+    const prefixes = cacheName === AdminKeyPrefix.tokens ? [cacheName, AdminKeyPrefix.sessionToken] : [cacheName]
+    for (const prefix of prefixes) {
+      const stream = this.redis.scanStream({ match: `${prefix}:*`, count: 100 })
+      for await (const batch of stream) {
+        if (batch.length) await this.redis.del(...batch)
+      }
     }
   }
 

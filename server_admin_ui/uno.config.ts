@@ -1,6 +1,62 @@
 import { defineConfig, presetUno, presetIcons, presetTypography, transformerDirectives, transformerVariantGroup } from 'unocss'
 import type { CSSEntries, Postprocessor } from 'unocss'
 
+// UnoCSS presetUno 无法在编译期拆解 CSS 变量 RGB, 对 bg-[var(--...)]/5、bg-t-surface-alt/70 等会静默丢弃透明度变成 100% 实心色.
+// 统一改写为原生 color-mix(in srgb, var(--...) N%, transparent), 全明暗/毛玻璃主题与任意透明度修饰符均生效.
+const CSS_VAR_COLOR_PROPS = new Set([
+  'background-color',
+  'color',
+  'border-color',
+  'border-top-color',
+  'border-right-color',
+  'border-bottom-color',
+  'border-left-color',
+  'border-inline-color',
+  'border-block-color',
+  'outline-color',
+  'text-decoration-color',
+  'caret-color',
+  'accent-color',
+  'fill',
+  'stroke',
+  '--un-ring-color',
+  '--un-ring-offset-color',
+  '--un-shadow-color',
+  '--un-gradient-from',
+  '--un-gradient-to',
+  '--un-gradient-via',
+])
+
+const extractCssVarOpacityPct = (selector: string): number | null => {
+  const m = selector.match(/\\\/(?:\\\[(\d*(?:\\\.\d+)?)(?:\\(%))?\\\]|(\d+(?:\\\.\d+)?))(?=$|[:\s,>+~\[])/)
+  if (!m) return null
+  if (m[3] !== undefined) {
+    const pct = Number(m[3].replace(/\\\./g, '.'))
+    return Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct : null
+  }
+  const num = Number(m[1].replace(/\\\./g, '.'))
+  if (!Number.isFinite(num) || num < 0) return null
+  if (m[2] === '%') return num <= 100 ? num : null
+  return num <= 1 ? Number((num * 100).toFixed(4)) : (num <= 100 ? num : null)
+}
+
+const cssVarOpacity: Postprocessor = (util) => {
+  const pct = extractCssVarOpacityPct(util.selector)
+  if (pct === null) return
+  for (const entry of util.entries) {
+    if (!CSS_VAR_COLOR_PROPS.has(entry[0]) || typeof entry[1] !== 'string') continue
+    const raw = entry[1].trim()
+    const importantMatch = raw.match(/\s*!important$/)
+    const important = importantMatch ? ' !important' : ''
+    const val = importantMatch ? raw.slice(0, importantMatch.index).trim() : raw
+    const varMatch = val.match(/^(var\(--(?:[^()]|\([^()]*\))+\))(\s+var\(--un-gradient-[^)]+\))?$/)
+    if (varMatch) {
+      const suffix = varMatch[2] ?? ''
+      entry[1] = `color-mix(in srgb, ${varMatch[1]} ${pct}%, transparent)${suffix}${important}`
+    }
+  }
+}
+
 // 管理端间距工具类统一跟随布局大小: 组件尺寸负责 EP 控件, 这里负责页面 p-/m-/gap-/rounded- 布局.
 const adminDensityUtilities: Postprocessor = (util) => {
   if (util.selector.includes('::')) return
@@ -115,6 +171,7 @@ const adminTypographyUtilities: Postprocessor = (util) => {
 
 export default defineConfig({
   postprocess: (util) => {
+    cssVarOpacity(util)
     const admin = adminDensityUtilities(util)
     const client = clientDisplayUtilities(util)
     const typography = adminTypographyUtilities(util)

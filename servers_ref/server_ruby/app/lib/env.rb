@@ -23,7 +23,15 @@ module Env
     dev? ? 'qadmin-dev-shared-jwt-secret' : ''
   end
 
-  def token_period = (ENV['TOKEN_PERIOD'] || '86400').to_i
+  def token_period
+    maximum = ENV['ADMIN_SESSION_MAX_PERIOD'].to_i
+    [maximum.positive? ? maximum : (ENV['TOKEN_PERIOD'] || '2592000').to_i, 60].max
+  end
+
+  def admin_session_idle_period
+    idle = ENV['ADMIN_SESSION_IDLE_PERIOD'].to_i
+    [idle.positive? ? idle : 604_800, token_period].min
+  end
 
   # 字段级加密密钥（AES-256-GCM）：dev 兜底与 NestJS/PHP 完全一致，保证跨端解密
   def field_encrypt_key

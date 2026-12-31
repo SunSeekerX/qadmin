@@ -8,6 +8,7 @@ import com.qadmin.common.anno.Public;
 import com.qadmin.common.anno.RequiresPermissions;
 import com.qadmin.common.anno.RequiresRoles;
 import com.qadmin.modules.system.i18n.BizErrors;
+import com.qadmin.shared.AdminSessions;
 import com.qadmin.shared.JwtUtil;
 import com.qadmin.shared.RedisService;
 import com.qadmin.shared.SysRedisKeys;
@@ -87,20 +88,11 @@ public class AuthInterceptor implements AsyncHandlerInterceptor {
     }
     int uid = p.userId;
 
-    // 3) token 在线校验：多会话 Set 或单会话 String
-    boolean online = Boolean.TRUE.equals(redis.sIsMember(SysRedisKeys.adminTokens(uid), token))
-        || token.equals(redis.get(SysRedisKeys.adminToken(uid)));
-    if (!online) {
-      throw BizErrors.bizError("SESSION_EXPIRED");
-    }
+    long idleExpireAt = AdminSessions.touch(redis, p, token);
+    if (idleExpireAt == 0) throw BizErrors.bizError("SESSION_EXPIRED");
+    if (idleExpireAt < 0) throw BizErrors.bizError("USER_INFO_CHANGED");
 
-    // 4) 密码版本校验
-    String ver = redis.get(SysRedisKeys.adminVersion(uid));
-    if (ver == null || p.pv == null || !ver.equals(String.valueOf(p.pv))) {
-      throw BizErrors.bizError("USER_INFO_CHANGED");
-    }
-
-    // 5) 从 Redis 装载登录态
+    // 从 Redis 装载登录态
     String userName = redis.get(SysRedisKeys.adminUserName(uid));
     if (userName == null) {
       throw BizErrors.bizError("SESSION_EXPIRED");
@@ -115,6 +107,8 @@ public class AuthInterceptor implements AsyncHandlerInterceptor {
     user.setTenantId(p.tenantId == null ? 0 : p.tenantId);
     user.setToken(token);
     user.setSessionId(p.sid);
+    user.setIdleExpireAt(idleExpireAt);
+    user.setMaxExpireAt(p.exp * 1000);
     user.setPermissions(readJsonArray(redis.get(SysRedisKeys.adminPermissions(uid))));
     user.setRoleKeys(readJsonArray(redis.get(SysRedisKeys.adminRoleKeys(uid))));
     return user;

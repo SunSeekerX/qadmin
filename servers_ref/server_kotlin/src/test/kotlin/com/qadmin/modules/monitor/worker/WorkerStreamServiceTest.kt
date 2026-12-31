@@ -20,8 +20,6 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mockito.*
 import org.mockito.Answers
 import org.springframework.data.redis.core.StringRedisTemplate
-import org.springframework.data.redis.core.ValueOperations
-import org.springframework.data.redis.core.SetOperations
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.RowMapper
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
@@ -112,12 +110,22 @@ class WorkerStreamServiceTest {
         `when`(decoded.getClaim("tenantId")).thenReturn(tenantClaim); `when`(tenantClaim.asInt()).thenReturn(7)
         `when`(decoded.getClaim("pv")).thenReturn(versionClaim); `when`(versionClaim.asInt()).thenReturn(1)
         `when`(decoded.getClaim("sid")).thenReturn(sessionClaim); `when`(sessionClaim.asString()).thenReturn("session")
-        val redis = mock(StringRedisTemplate::class.java)
-        @Suppress("UNCHECKED_CAST") val values = mock(ValueOperations::class.java) as ValueOperations<String, String>
-        @Suppress("UNCHECKED_CAST") val sets = mock(SetOperations::class.java) as SetOperations<String, String>
-        `when`(redis.opsForValue()).thenReturn(values); `when`(redis.opsForSet()).thenReturn(sets)
-        `when`(values.get(RedisKeys.adminToken(2))).thenReturn("tenant-token")
-        `when`(values.get(RedisKeys.adminVersion(2))).thenReturn("1")
+        val idleClaim = mock(Claim::class.java)
+        `when`(decoded.getClaim("idle")).thenReturn(idleClaim)
+        `when`(idleClaim.asLong()).thenReturn(600L)
+        val maxExpireAt = System.currentTimeMillis() + 3_600_000
+        `when`(decoded.expiresAt).thenReturn(java.util.Date(maxExpireAt))
+        val idleExpireAt = System.currentTimeMillis() + 600_000
+        val revoked = AtomicBoolean(false)
+        val redis = mock(StringRedisTemplate::class.java) { invocation ->
+            if (invocation.method.name != "execute") Answers.RETURNS_DEFAULTS.answer(invocation)
+            else {
+                val keys = invocation.arguments[1] as List<*>
+                assertEquals(RedisKeys.adminSessionToken(2, "session"), keys[1])
+                assertEquals(RedisKeys.adminOnlineSession(2, "session"), keys[3])
+                if (revoked.get()) 0L else idleExpireAt
+            }
+        }
         val expired = AtomicBoolean(false); val disabled = AtomicBoolean(false)
         val jdbc = mock(JdbcTemplate::class.java) { invocation ->
             if (invocation.method.name != "query") Answers.RETURNS_DEFAULTS.answer(invocation)
@@ -134,7 +142,14 @@ class WorkerStreamServiceTest {
                 listOf(rowMapper.mapRow(result, 0))
             }
         }
-        val tenantService = WorkerStreamService(registry, AuthValidator(jwt, redis, jdbc), permissions, ObjectMapper(), clock)
+        val validator = AuthValidator(jwt, redis, jdbc)
+        val active = validator.validate("tenant-token")
+        assertEquals(idleExpireAt, active.idleExpireAt)
+        assertEquals(maxExpireAt, active.maxExpireAt)
+        revoked.set(true)
+        assertThrows(ApiException::class.java) { validator.validate("tenant-token") }
+        revoked.set(false)
+        val tenantService = WorkerStreamService(registry, validator, permissions, ObjectMapper(), clock)
         try {
             val first = RecordingEmitter()
             tenantService.open("tenant-token", first); first.awaitFrames(1)

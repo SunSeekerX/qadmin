@@ -80,6 +80,11 @@ class CacheService(
     // 不先攒全量列表再单次 DEL：分类 key 海量时会攒出超大列表阻塞 Redis；按批删除控制单次命令体量
     fun clearCacheName(cacheName: String) {
         assertCacheName(cacheName)
+        clearPrefix(cacheName)
+        if (cacheName == RedisKeys.ADMIN_TOKENS_PREFIX) clearPrefix(RedisKeys.ADMIN_SESSION_TOKEN_PREFIX)
+    }
+
+    private fun clearPrefix(cacheName: String) {
         val options = ScanOptions.scanOptions().match("$cacheName:*").count(200).build()
         redis.scan(options).use { cursor ->
             val batch = ArrayList<String>(BATCH_SIZE)

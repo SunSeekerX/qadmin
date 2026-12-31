@@ -45,6 +45,7 @@ pub fn captcha(uuid: &str) -> String {
 
 pub const ADMIN_TOKEN_PREFIX: &str = concatcp!(ADMIN_PREFIX, "token");
 pub const ADMIN_TOKENS_PREFIX: &str = concatcp!(ADMIN_PREFIX, "tokens");
+pub const ADMIN_SESSION_TOKEN_PREFIX: &str = concatcp!(ADMIN_PREFIX, "session_token");
 pub const ADMIN_VERSION_PREFIX: &str = concatcp!(ADMIN_PREFIX, "version");
 pub const ADMIN_USERINFO_PREFIX: &str = concatcp!(ADMIN_PREFIX, "userinfo");
 pub const ADMIN_NAME_PREFIX: &str = concatcp!(ADMIN_PREFIX, "name");
@@ -70,6 +71,14 @@ pub fn admin_token(user_id: i64) -> String {
 
 pub fn admin_tokens(user_id: i64) -> String {
   format!("{ADMIN_TOKENS_PREFIX}:{user_id}")
+}
+
+pub fn admin_session_token(user_id: i64, session_id: &str) -> String {
+  format!("{ADMIN_SESSION_TOKEN_PREFIX}:{user_id}:{session_id}")
+}
+
+pub fn admin_session_token_scan_pattern(user_id: i64) -> String {
+  format!("{ADMIN_SESSION_TOKEN_PREFIX}:{user_id}:*")
 }
 
 pub fn admin_version(user_id: i64) -> String {
@@ -106,6 +115,14 @@ pub fn admin_role_keys(user_id: i64) -> String {
 
 pub fn admin_roles(user_id: i64) -> String {
   format!("{ADMIN_ROLES_PREFIX}:{user_id}")
+}
+
+pub fn admin_cache_keys(user_id: i64) -> Vec<String> {
+  vec![
+    admin_name(user_id), admin_nick_name(user_id),
+    admin_dept_id(user_id), admin_dept_name(user_id),
+    admin_permissions(user_id), admin_role_keys(user_id), admin_roles(user_id),
+  ]
 }
 
 pub fn admin_online(user_id: i64) -> String {
@@ -154,6 +171,7 @@ pub const GO_MEMORY_CONFIG_CHANNEL: &str = "qadmin:monitor:go_memory:config_upda
 pub const GO_MEMORY_CONFIG_LOCK: &str = "qadmin:monitor:go_memory:config_lock";
 pub const GO_MEMORY_CONFIG_LOCK_TTL_MS: i64 = 30_000;
 pub const SYS_DICT_PREFIX: &str = concatcp!(SYS_PREFIX, "dict");
+pub const SYS_DICT_VERSION: &str = concatcp!(SYS_PREFIX, "dict_version");
 
 // 跨后端契约：与 NestJS SysKeys.config 逐字一致
 pub fn sys_config(key: &str) -> String {
@@ -162,7 +180,7 @@ pub fn sys_config(key: &str) -> String {
 
 // 跨后端契约：与 NestJS SysKeys.dict 逐字一致
 pub fn sys_dict(dict_type: &str) -> String {
-  format!("{SYS_DICT_PREFIX}:{dict_type}")
+  format!("{SYS_DICT_PREFIX}:{}", dict_type.trim_end_matches(' ').to_lowercase())
 }
 
 // String: JSON -- Web 用户配置

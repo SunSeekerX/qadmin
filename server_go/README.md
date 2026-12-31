@@ -10,24 +10,14 @@
 
 ## 环境安装
 
-Windows：下载 https://go.dev/dl/ 选择 `go1.26.2.windows-amd64.msi`
-
-WSL：
-```bash
-curl -sLO 'https://go.dev/dl/go1.26.2.linux-amd64.tar.gz'
-sudo rm -rf /usr/local/go
-sudo tar -C /usr/local -xzf go1.26.2.linux-amd64.tar.gz
-rm go1.26.2.linux-amd64.tar.gz
-
-# ~/.zshrc 添加
-export PATH=$PATH:/usr/local/go/bin
-export GOPATH=$HOME/go
-export PATH=$PATH:$GOPATH/bin
-```
+本地使用 Windows 原生 Go 1.27.3 或更高版本，WSL 复用同一套 `go.exe` 与缓存。镜像与演示构建使用 Go 1.27.5。
 
 ## 常用命令
 
 ```bash
+pnpm dev                      # 端口 9721，按 r 或 Enter 重编，Ctrl+C 退出
+pnpm dev:log                  # 手动模式及分级日志
+pnpm dev:watch                # 沿用 air 自动重载
 go run ./cmd/server           # 开发运行
 air                           # 热重载开发 (需安装 air)
 air -- --dev-log              # 热重载 + 分级落盘 server_data/shared/logs/go/ (排查用)
@@ -38,11 +28,13 @@ go test ./...                 # 运行测试
 make                          # 查看所有 make 命令
 ```
 
+手动模式每次重编都通过新二进制读取当前环境的监听端口。编译、配置预检失败或目标端口被其他进程占用时，保留已运行的服务，解决问题后按 `r` 重试。
+
 ## 开发日志（分级落盘到 server_data/shared/logs/go/）
 
 按需落盘的运行日志，对标 NestJS 的 `pnpm dev:log`，默认不写、要排查时才开。
 
-- 开启方式（三个 shell 写法一致）：`air -- --dev-log`
+- 开启方式：手动模式用 `pnpm dev:log`，自动模式用 `pnpm dev:watch:log` 或 `air -- --dev-log`。
   - 等价：`DEV_LOG=1` 环境变量（PowerShell `$env:DEV_LOG=1; air` / cmd `set DEV_LOG=1 && air` / WSL `DEV_LOG=1 air`）
   - `--dev-log` flag 只是帮你把 `DEV_LOG=1` 设上，跨平台统一记 `air -- --dev-log` 即可
 - 路径：`server_data/shared/logs/go/{debug,info,warn,error}.log`（三套后端共用 `server_data/shared/logs/<backend>/`），每级别独占一个文件（error.log 含 error 及以上）

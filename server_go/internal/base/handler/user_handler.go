@@ -34,6 +34,7 @@ func (h *UserHandler) List(c *gin.Context) {
 		response.ValidationFailed(c, "参数错误")
 		return
 	}
+	req.PageNum, req.PageSize = svc.NormalizePageParams(req.PageNum, req.PageSize)
 	// 从 DataScope middleware 取数据权限条件
 	dataScope, _ := c.Get(middleware.CtxDataScope)
 	dataScopeStr, _ := dataScope.(string)
@@ -340,17 +341,12 @@ func (h *UserHandler) GetProfile(c *gin.Context) {
 // PaginationPref GET /system/user/pref/pagination — 个人分页偏好（挡位配置 + 各位置选择的 pageSize），登录即可访问
 func (h *UserHandler) PaginationPref(c *gin.Context) {
 	userID := middleware.GetUserID(c)
-	configValue, err := h.ConfigSvc.GetByKey("pagination_page_sizes_admin")
+	prefMap, pageSizes, err := h.UiPrefSvc.GetPagination(userID)
 	if err != nil {
 		response.Fail(c, "查询失败")
 		return
 	}
-	prefMap, err := h.UiPrefSvc.GetPagination(userID)
-	if err != nil {
-		response.Fail(c, "查询失败")
-		return
-	}
-	response.Ok(c, gin.H{"pageSizes": svc.ParsePageSizes(configValue), "pagination": prefMap})
+	response.Ok(c, gin.H{"pageSizes": pageSizes, "pagination": prefMap})
 }
 
 // UpdatePaginationPref PUT /system/user/pref/pagination — 保存个人某位置选择的 pageSize

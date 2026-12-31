@@ -189,13 +189,13 @@ impl MenuService {
 
     if old_mpath_val != new_mpath {
       use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
-      txn.execute(Statement::from_sql_and_values(
+      txn.execute_raw(Statement::from_sql_and_values(
         DatabaseBackend::MySql,
         "UPDATE sys_menu SET mpath = ? WHERE menu_id = ?",
         [new_mpath.clone().into(), menu_id.into()],
       )).await.db_err()?;
       if !old_mpath_val.is_empty() {
-        txn.execute(Statement::from_sql_and_values(
+        txn.execute_raw(Statement::from_sql_and_values(
           DatabaseBackend::MySql,
           "UPDATE sys_menu SET mpath = REPLACE(mpath, ?, ?) WHERE mpath LIKE ? AND menu_id != ?",
           [old_mpath_val.clone().into(), new_mpath.into(), format!("{}%", old_mpath_val).into(), menu_id.into()],
@@ -223,7 +223,7 @@ impl MenuService {
         vec![]
       };
       for user_id in user_ids {
-        UserService::clear_all_user_cache(state, user_id).await;
+        UserService::clear_all_user_cache(state, user_id).await?;
       }
     }
     Ok(())
@@ -253,7 +253,7 @@ impl MenuService {
       .await
       .db_err()?;
     for user_id in user_ids {
-      UserService::clear_all_user_cache(state, user_id).await;
+      UserService::clear_all_user_cache(state, user_id).await?;
     }
     Ok(())
   }
@@ -410,7 +410,7 @@ impl MenuService {
 
     let rows = state
       .db_admin
-      .query_all(Statement::from_sql_and_values(
+      .query_all_raw(Statement::from_sql_and_values(
         DatabaseBackend::MySql,
       "SELECT DISTINCT ur.user_id FROM sys_role_menu rm \
          INNER JOIN sys_user_role ur ON ur.role_id = rm.role_id \
@@ -445,7 +445,7 @@ impl MenuService {
     let placeholders = menu_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
     let rows = state
       .db_admin
-      .query_all(Statement::from_sql_and_values(
+      .query_all_raw(Statement::from_sql_and_values(
         DatabaseBackend::MySql,
         &format!(
           "SELECT DISTINCT ur.user_id FROM sys_role_menu rm \

@@ -45,6 +45,25 @@ type AppConfig struct {
 	ApiErrorLogRetentionDays  int `mapstructure:"api_error_log_retention_days"`
 	// WebSocket 推送开关（对齐 NestJS WEBSOCKET_ENABLE）
 	WebsocketEnable bool `mapstructure:"websocket_enable"`
+	// 后台会话空闲期与最长有效期（秒），后者未设置时沿用 token_period。
+	AdminSessionIdlePeriod int `mapstructure:"admin_session_idle_period"`
+	AdminSessionMaxPeriod  int `mapstructure:"admin_session_max_period"`
+}
+
+func (app AppConfig) AdminSessionLimits() (idle, maximum int64) {
+	maximum = int64(app.AdminSessionMaxPeriod)
+	if maximum <= 0 {
+		maximum = int64(app.TokenPeriod)
+	}
+	if maximum <= 0 {
+		maximum = 30 * 86400
+	}
+	maximum = max(60, maximum)
+	idle = int64(app.AdminSessionIdlePeriod)
+	if idle <= 0 {
+		idle = 7 * 86400
+	}
+	return min(idle, maximum), maximum
 }
 
 type DBConfig struct {
@@ -70,6 +89,7 @@ type RedisConfig struct {
 
 type LogConfig struct {
 	Level        string `mapstructure:"level"`
+	Mode         string `mapstructure:"mode"`
 	HttpLogStyle string `mapstructure:"http_log_style"`
 }
 
@@ -94,9 +114,15 @@ var configFileUsed string
 //	config.development.yaml   ← 默认
 //	config.production.yaml    ← APP_ENV=production ./server
 func Load() {
+	_ = viper.BindEnv("app.token_period", "TOKEN_PERIOD")
+	_ = viper.BindEnv("app.admin_session_idle_period", "ADMIN_SESSION_IDLE_PERIOD")
+	_ = viper.BindEnv("app.admin_session_max_period", "ADMIN_SESSION_MAX_PERIOD")
 	viper.SetDefault("app.api_access_log_enable", true)
 	_ = viper.BindEnv("app.api_access_log_enable", "API_ACCESS_LOG_ENABLE")
 	_ = viper.BindEnv("app.app_release", "APP_RELEASE")
+	_ = viper.BindEnv("log.level", "LOG_LEVEL")
+	_ = viper.BindEnv("log.mode", "LOG_MODE")
+	_ = viper.BindEnv("log.http_log_style", "HTTP_LOG_STYLE")
 	env := os.Getenv("APP_ENV")
 	if env == "" {
 		env = "development"

@@ -2,6 +2,7 @@
 #include "router.h"
 #include "handlers.h"
 
+#include <stdio.h>
 #include <string.h>
 
 // 匹配 method + path
@@ -23,9 +24,14 @@ enum MHD_Result router_dispatch(struct MHD_Connection *conn, http_ctx_t *ctx) {
   if (match(ctx, "GET", "/check-captcha-required")) return handle_check_captcha_required(conn, ctx);
 
   // ===== 鉴权端点：先跑 JWT 守卫 =====
-  if (match(ctx, "GET", "/getInfo") || match(ctx, "GET", "/getRouters")) {
+  if (match(ctx, "GET", "/getInfo") || match(ctx, "GET", "/getRouters") || match(ctx, "POST", "/session/heartbeat")) {
     const char *err = auth_guard(ctx);
     if (err) return http_send_biz_error(conn, lang, err);
+    if (strcmp(ctx->path, "/session/heartbeat") == 0) {
+      char data[128];
+      snprintf(data, sizeof(data), "{\"idleExpireAt\":%ld000,\"maxExpireAt\":%ld000}", ctx->idle_expire_at, ctx->max_expire_at);
+      return http_send_ok(conn, lang, data);
+    }
     if (strcmp(ctx->path, "/getInfo") == 0) return handle_get_info(conn, ctx);
     return handle_get_routers(conn, ctx);
   }

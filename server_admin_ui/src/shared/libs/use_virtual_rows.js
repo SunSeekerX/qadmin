@@ -3,8 +3,6 @@ import { defaultRangeExtractor, useVirtualizer } from '@tanstack/vue-virtual'
 
 let nextScope = 0
 
-// A logical row may contain several native tr elements. Measure their common
-// tbody so expanded content participates in the same height and focus lifetime.
 export const useVirtualRows = ({ rows, scroller, root = scroller, getRowKey, headerHeight = 0, estimateSize = () => 80, overscan = 2, activeKey = ref(null) }) => {
   const scope = `virtual-rows-${++nextScope}`
   const keys = computed(() => unref(rows).map(getRowKey))
@@ -18,14 +16,13 @@ export const useVirtualRows = ({ rows, scroller, root = scroller, getRowKey, hea
       count: keys.value.length,
       getScrollElement: () => element,
       getItemKey: index => keys.value[index],
+      useAnimationFrameWithResizeObserver: true,
       estimateSize,
       overscan,
       scrollMargin: margin,
       scrollPaddingStart: margin,
       rangeExtractor: range => {
         const visible = defaultRangeExtractor(range)
-        // Focus can precede a programmatic scroll in the same task, before
-        // Vue flushes the changed options into the adapter.
         const focusedIndex = indexes.value.get(activeKey.value) ?? activeIndex
         return focusedIndex === undefined || visible.includes(focusedIndex) ? visible : [...visible, focusedIndex].sort((a, b) => a - b)
       },
@@ -48,12 +45,33 @@ export const useVirtualRows = ({ rows, scroller, root = scroller, getRowKey, hea
   const measureElement = element => virtualizer.value.measureElement(element)
   const scrollToIndex = (index, options) => virtualizer.value.scrollToIndex(index, options)
   const scrollToOffset = (offset, options) => virtualizer.value.scrollToOffset(offset, options)
-  const retainFocusedRow = event => {
-    const row = event.target.closest?.(`[data-virtual-scope="${scope}"]`)
-    activeKey.value = row ? domKeys.value.get(row.dataset.virtualKey) ?? null : null
+  const isScrollbarPointerDown = event => {
+    if (event.type !== 'pointerdown') return false
+    const scrollEl = unref(scroller)
+    if (!scrollEl || scrollEl.clientWidth <= 0 || scrollEl.clientHeight <= 0) return false
+    const hasVScroll = (scrollEl.offsetWidth || 0) > scrollEl.clientWidth
+    const hasHScroll = (scrollEl.offsetHeight || 0) > scrollEl.clientHeight
+    if (!hasVScroll && !hasHScroll) return false
+    if (typeof event.clientX !== 'number' || typeof event.clientY !== 'number') return false
+    const rect = scrollEl.getBoundingClientRect?.()
+    if (!rect || (rect.width <= 0 && rect.height <= 0)) return false
+    const insideBox = event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom
+    if (!insideBox) return false
+    const scaleX = scrollEl.offsetWidth > 0 ? rect.width / scrollEl.offsetWidth : 1
+    const scaleY = scrollEl.offsetHeight > 0 ? rect.height / scrollEl.offsetHeight : 1
+    const x = (event.clientX - rect.left) / (scaleX || 1) - (scrollEl.clientLeft || 0)
+    const y = (event.clientY - rect.top) / (scaleY || 1) - (scrollEl.clientTop || 0)
+    return (hasVScroll && (x < 0 || x >= scrollEl.clientWidth)) || (hasHScroll && (y < 0 || y >= scrollEl.clientHeight))
   }
-  // Root-local listeners avoid document work for every table on a page. A
-  // teleported editor retains its originating row until the next table action.
+  const retainFocusedRow = event => {
+    const row = event.target?.closest?.(`[data-virtual-scope="${scope}"]`)
+    if (row) {
+      activeKey.value = domKeys.value.get(row.dataset.virtualKey) ?? null
+      return
+    }
+    if (isScrollbarPointerDown(event)) return
+    activeKey.value = null
+  }
   let listeningRoot
   const bindRoot = element => {
     if (element === listeningRoot) return

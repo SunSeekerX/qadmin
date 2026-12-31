@@ -1,5 +1,8 @@
 import { plainToInstance } from 'class-transformer'
 import { validate } from 'class-validator'
+import { jest } from '@jest/globals'
+
+jest.mock('src/common/env', () => ({ env: { bizTimezone: 'Asia/Shanghai', isDev: true } }))
 
 import { MonApiAccessQueryDto, ObservabilityErrorQueryDto } from './api_log.dto'
 

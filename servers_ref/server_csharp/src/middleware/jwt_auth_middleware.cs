@@ -58,6 +58,7 @@ public sealed class JwtAuthMiddleware
             // 载入上下文
             ctx.Items[CurrentUser.KeyUserId] = uid;
             ctx.Items[CurrentUser.KeyToken] = token;
+            ctx.Items[typeof(JwtClaims)] = claims;
             ctx.Items[CurrentUser.KeyTenantId] = claims.TenantId;
             ctx.Items[CurrentUser.KeyUserName] = await cache.GetNameAsync(uid) ?? "";
             ctx.Items[CurrentUser.KeyNickName] = await cache.GetNickNameAsync(uid) ?? "";

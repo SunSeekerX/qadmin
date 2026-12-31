@@ -39,6 +39,10 @@ builder.Configuration
 
 var cfg = builder.Configuration.Get<AppConfig>() ?? throw new InvalidOperationException("配置加载失败");
 
+if (int.TryParse(Environment.GetEnvironmentVariable("TOKEN_PERIOD"), out var period)) cfg.App.TokenPeriod = period;
+if (int.TryParse(Environment.GetEnvironmentVariable("ADMIN_SESSION_MAX_PERIOD"), out var max)) cfg.App.AdminSessionMaxPeriod = max;
+if (int.TryParse(Environment.GetEnvironmentVariable("ADMIN_SESSION_IDLE_PERIOD"), out var idle)) cfg.App.AdminSessionIdlePeriod = idle;
+
 // ===== 日志 =====
 // 行格式统一 [C#] PID  - YYYY/MM/DD HH:mm:ss  LEVEL [ctx] message（对齐 llysc/NestJS，见 NestLogFormatter）；
 // Warning 及以上分流 stderr，容器 entrypoint tee 落盘 app.log/err.log 并轮转
@@ -192,7 +196,7 @@ app.Map("/ws", async ctx =>
     }
     catch (ApiException) { ctx.Response.StatusCode = 401; return; }
     using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
-    await ctx.RequestServices.GetRequiredService<QAdmin.Infrastructure.Ws.WebSocketService>().HandleAsync(claims.UserId, token, ws);
+    await ctx.RequestServices.GetRequiredService<QAdmin.Infrastructure.Ws.WebSocketService>().HandleAsync(claims, token, ws);
 });
 
 QAdmin.Modules.Infra.StaticFileSetup.UseUploadStaticFiles(app); // 上传目录静态访问 /upload（免鉴权、无 /api-cs 前缀）

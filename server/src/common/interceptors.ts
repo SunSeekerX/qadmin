@@ -1,3 +1,4 @@
+import { startHttpRequestLog } from 'src/common/http_error_log'
 import Redis from 'ioredis'
 import { InjectRedis } from '@nestjs-modules/ioredis'
 import { Injectable, NestInterceptor, ExecutionContext, CallHandler, StreamableFile, HttpException, Logger } from '@nestjs/common'
@@ -21,6 +22,11 @@ import { scrubSensitiveData } from './log_scrub'
 import { logTrace } from './request_trace'
 import { resolveAccessLogLevel } from './access_log_level'
 import { isHighFrequencyPollPath } from './access_log_skip'
+import {
+  briefInterceptorAccessCols,
+  formatBriefAccessMessage,
+  isCompactLogMode,
+} from './http_logger'
 
 // ========== LogInterceptor ==========
 
@@ -31,6 +37,7 @@ export class LogInterceptor implements NestInterceptor {
 
   public intercept(context: ExecutionContext, call$: CallHandler): Observable<any> {
     const startTime = performance.now()
+    if (isCompactLogMode()) startHttpRequestLog(context.switchToHttp().getRequest<Request>(), startTime)
     return call$.handle().pipe(
       tap({
         next: (val: any): void => {
@@ -66,25 +73,30 @@ export class LogInterceptor implements NestInterceptor {
 
     // 高频轮询端点只豁免 200：异常照记（判据在此，access_log_skip 只回答「是不是高频轮询」）
     if (statusCode < 400 && isHighFrequencyPollPath(req.path)) return
-    this.writeAccessLine(statusCode, `${statusCode} | ${method} ${originalUrl} | ${controller}.${handler} | ${ms}ms | ${ip}${logTrace(res)}`)
+    const msg = isCompactLogMode()
+      ? formatBriefAccessMessage(statusCode, method, originalUrl, ` | ${ms}ms | ${ip}${logTrace(res)}`, briefInterceptorAccessCols())
+      : `${statusCode} | ${method} ${originalUrl} | ${controller}.${handler} | ${ms}ms | ${ip}${logTrace(res)}`
+    this.writeAccessLine(statusCode, msg)
   }
 
   private logError(error: Error, context: ExecutionContext, startTime: number): void {
+    if (isCompactLogMode()) return
     const req: Request = context.switchToHttp().getRequest<Request>()
     const res: Response = context.switchToHttp().getResponse<Response>()
     const { method, originalUrl, ip } = req
     const ms = (performance.now() - startTime).toFixed(1)
     const route = `${context.getClass().name}.${context.getHandler().name}`
     const trace = logTrace(res)
+    const formatErrAccess = (code: number): string => `${code} | ${method} ${originalUrl} | ${route} | ${ms}ms | ${ip}${trace}`
 
     if (error instanceof HttpException) {
-      this.writeAccessLine(error.getStatus(), `${error.getStatus()} | ${method} ${originalUrl} | ${route} | ${ms}ms | ${ip}${trace}`)
+      this.writeAccessLine(error.getStatus(), formatErrAccess(error.getStatus()))
       return
     }
     // 非 HttpException：带 status/statusCode 的按其分级，否则一律当 500（真·内部 bug，恒 error）
     const errStatus = Number((error as { status?: number; statusCode?: number }).status ?? (error as { statusCode?: number }).statusCode)
     if (Number.isFinite(errStatus) && errStatus >= 400) {
-      this.writeAccessLine(errStatus, `${errStatus} | ${method} ${originalUrl} | ${route} | ${ms}ms | ${ip}${trace}`)
+      this.writeAccessLine(errStatus, formatErrAccess(errStatus))
     } else {
       // 必须带堆栈：这是全局异常兜底出口，能走到这里说明是没被任何业务分支识别的 bug，
       // 只有 message 的 500 行（如 "Cannot read properties of undefined"）无法定位到代码

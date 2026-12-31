@@ -1,6 +1,20 @@
 export const VIRTUAL_TABLE = Symbol('VirtualTable')
 export const VIRTUAL_COLUMN = Symbol('VirtualColumn')
 
+// 按列唯一 ID 优先匹配当前排序列; 未指定列 ID(如 defaultSort / 外部 sort(prop, order)) 时仅按非空 prop 匹配可排序列,
+// 避免多列 sortable 未传 prop(property === undefined) 时互相串亮或误命中 selection 等不可排序列.
+export const resolveSortColumn = (columns, { columnId, prop, order } = {}) => {
+  if (!order) return undefined
+  if (columnId != null) {
+    const byId = columns.find((column) => column.id === columnId && column.sortable)
+    if (byId) return byId
+  }
+  if (prop != null && prop !== '') {
+    return columns.find((column) => column.sortable && column.property === prop)
+  }
+  return undefined
+}
+
 export const sortTableRows = (rows, column, order, getValue) => {
   if (!column || column.sortable !== true || !order) return rows
   const direction = order === 'descending' ? -1 : 1

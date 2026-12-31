@@ -42,26 +42,27 @@ class OnlineService
 
     # 单条强退：只踢指定 session，不影响同用户其他会话（对齐 NestJS deletOnline）
     def force_logout(token_key)
+      return SessionCache.clear_sessions(token_key.to_i) if token_key.match?(/\A\d+\z/)
+
+      prefix = "#{RedisKeys::ADMIN_ONLINE_PREFIX}:"
+      return unless token_key.start_with?(prefix)
+
+      user_id, sid = token_key.delete_prefix(prefix).split(':', 2)
+      return unless user_id&.match?(/\A\d+\z/)
+
       raw = redis.get(token_key)
-      return if raw.nil?
-
-      begin
-        data = JSON.parse(raw)
-        jwt = data['jwtToken']
-        if jwt && !jwt.to_s.empty?
-          # 从 tokenKey 反解 userId：qadmin:admin:online:{userId}:{sessionId}
-          user_id = token_key.sub("#{RedisKeys::ADMIN_ONLINE_PREFIX}:", '').split(':').first
-          # 单会话 token key（仅匹配时删）
-          redis.del(RedisKeys.admin_token(user_id)) if redis.get(RedisKeys.admin_token(user_id)) == jwt
-          # 多会话 Set 移除该条 token
-          redis.srem(RedisKeys.admin_tokens(user_id), jwt)
-        end
-      rescue JSON::ParserError => e
-        warn e.full_message
+      if raw.nil?
+        redis.del(RedisKeys.admin_session_token(user_id, sid)) if sid
+        return
       end
-
-      # 只删这条 online key
-      redis.del(token_key)
+      jwt = JSON.parse(raw)['jwtToken']
+      if jwt.to_s.empty?
+        redis.del(token_key)
+      else
+        SessionCache.revoke(user_id, sid, jwt)
+      end
+    rescue JSON::ParserError => e
+      warn e.full_message
     end
 
     private

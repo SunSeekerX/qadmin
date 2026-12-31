@@ -168,7 +168,7 @@
       :close-on-press-escape="!submitting"
       :show-close="!submitting"
     >
-      <el-form ref="configRef" :model="form" :rules="rules" :disabled="submitting" label-position="top">
+      <el-form ref="configRef" v-config-diff="formDiff" :model="form" :rules="rules" :disabled="submitting" label-position="top">
         <div class="admin-form-grid">
           <el-form-item label="参数名称" prop="configName">
             <el-input v-model="form.configName" placeholder="请输入参数名称" />
@@ -176,10 +176,10 @@
           <el-form-item label="参数键名" prop="configKey">
             <el-input v-model="form.configKey" placeholder="请输入参数键名" />
           </el-form-item>
-          <el-form-item label="参数键值" prop="configValue" class="admin-form-span-2">
+          <el-form-item label="参数键值" prop="configValue" class="admin-form-span-2" data-config-key="configValue">
             <el-input v-model="form.configValue" placeholder="请输入参数键值" />
           </el-form-item>
-          <el-form-item label="系统内置" prop="configType" class="admin-form-span-2">
+          <el-form-item label="系统内置" prop="configType" class="admin-form-span-2" data-config-key="configType">
             <el-switch v-model="form.configType" active-value="Y" inactive-value="N" active-text="是" inactive-text="否" />
           </el-form-item>
           <el-form-item label="备注" prop="remark" class="admin-form-span-2">
@@ -212,6 +212,7 @@ import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import TimeColumnProbe from '@/admin/components/time_column_probe.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import * as config from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
@@ -286,6 +287,18 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+const defaultConfigForm = () => ({
+  configId: undefined,
+  configName: undefined,
+  configKey: undefined,
+  configValue: undefined,
+  configType: 'Y',
+  remark: undefined,
+})
+const formDiff = useConfigDiff(form, defaultConfigForm(), {
+  ignore: ['id', 'configId', 'configName', 'configKey', 'remark'],
+  enabled: open,
+})
 
 const getList = async () => {
   loading.value = true

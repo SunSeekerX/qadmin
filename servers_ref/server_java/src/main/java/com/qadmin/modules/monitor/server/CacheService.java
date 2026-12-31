@@ -10,6 +10,7 @@ import java.util.Set;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qadmin.common.ApiException;
 import com.qadmin.shared.RedisService;
+import com.qadmin.shared.SysRedisKeys;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.connection.DataType;
@@ -105,6 +106,9 @@ public class CacheService {
   public void clearCacheName(String cacheName) {
     if (!CACHE_LIST.containsKey(cacheName)) throw new ApiException("非法缓存名");
     redis.delete(redis.scan(cacheName + ":*", 200));
+    if ("qadmin:admin:tokens".equals(cacheName)) {
+      redis.delete(redis.scan(SysRedisKeys.ADMIN_SESSION_TOKEN_PREFIX + ":*", 200));
+    }
   }
 
   // DELETE /monitor/cache/clearCacheKey/*cacheKey：cacheKey 必须落在可监控前缀下，防删运行态协同 key

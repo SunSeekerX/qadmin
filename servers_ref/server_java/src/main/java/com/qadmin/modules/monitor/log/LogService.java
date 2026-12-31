@@ -19,6 +19,7 @@ import com.qadmin.modules.monitor.log.entity.Logininfor;
 import com.qadmin.modules.monitor.log.entity.OperLog;
 import com.qadmin.modules.monitor.log.mapper.LogininforMapper;
 import com.qadmin.modules.monitor.log.mapper.OperLogMapper;
+import com.qadmin.shared.AdminSessions;
 import com.qadmin.shared.RedisService;
 import com.qadmin.shared.SysRedisKeys;
 import jakarta.servlet.http.HttpServletRequest;
@@ -88,7 +89,7 @@ public class LogService {
       online.put("sessionId", sessionId);
       online.put("jwtToken", jwtToken);
       try {
-        redis.setEx(onlineKey, mapper.writeValueAsString(online), SysRedisKeys.TTL_ADMIN_ONLINE);
+        AdminSessions.writeOnline(redis, userId, sessionId, jwtToken, onlineKey, mapper.writeValueAsString(online));
       } catch (Exception e) {
         log.error("[log] 写在线 session 失败 userId={}", userId, e);
       }

@@ -14,16 +14,6 @@ public sealed class SessionValidator(JwtService jwt, IConnectionMultiplexer mux,
     {
         var claims = jwt.Parse(token) ?? throw BizErrors.BizError("SESSION_EXPIRED");
         var db = mux.GetDatabase();
-        bool present = await db.SetContainsAsync(RedisKeys.AdminTokens(claims.UserId), token);
-        if (!present)
-        {
-            var single = await db.StringGetAsync(RedisKeys.AdminToken(claims.UserId));
-            present = !single.IsNullOrEmpty && single == token;
-        }
-        if (!present) throw BizErrors.BizError("SESSION_EXPIRED");
-        var version = await db.StringGetAsync(RedisKeys.AdminVersion(claims.UserId));
-        if (!int.TryParse(version.ToString(), out var pv) || pv != claims.Pv) throw BizErrors.BizError("USER_INFO_CHANGED");
-
         SysUser? user = null;
         await TenantContext.RunIgnoreAsync(async () =>
         {
@@ -33,6 +23,9 @@ public sealed class SessionValidator(JwtService jwt, IConnectionMultiplexer mux,
         if (user.Status != "0") throw BizErrors.BizError("USER_DISABLED");
         if (user.TenantId != claims.TenantId) throw BizErrors.BizError("TENANT_CHANGED");
         if (TenantContext.Enabled) await tenants.ValidTenantAsync(claims.TenantId);
-        return claims;
+        var idleExpireAt = await AdminSessions.TouchAsync(db, claims, token);
+        if (idleExpireAt == 0) throw BizErrors.BizError("SESSION_EXPIRED");
+        if (idleExpireAt < 0) throw BizErrors.BizError("USER_INFO_CHANGED");
+        return claims with { IdleExpireAt = idleExpireAt };
     }
 }

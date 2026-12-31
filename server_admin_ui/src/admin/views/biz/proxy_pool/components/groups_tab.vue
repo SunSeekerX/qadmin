@@ -39,8 +39,8 @@
     <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
     <TablePopperHost />
 
-    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑分组' : '新增分组'" :width="isMobile ? '95%' : '680px'">
-      <el-form :model="form" label-width="auto">
+    <el-dialog v-model="dialogVisible" destroy-on-close :show-close="!submitting" :close-on-click-modal="false" :close-on-press-escape="!submitting" :title="editingId ? '编辑分组' : '新增分组'" :width="isMobile ? '95%' : '680px'">
+      <el-form :disabled="submitting" :inert="submitting" :model="form" label-width="auto">
         <el-form-item label="名称" required>
           <el-input v-model="form.name" placeholder="分组名称" />
         </el-form-item>
@@ -59,11 +59,11 @@
       </el-form>
       <div class="mt-4">
         <div class="text-sm font-medium text-t-secondary mb-2">传输配置（覆盖全局默认）</div>
-        <TransportConfigForm v-model="form.transportConfig" :inherited="store.transportConfig" />
+        <TransportConfigForm ref="transportEditor" :saving="submitting" v-model="form.transportConfig" :inherited="store.transportConfig" />
       </div>
       <template #footer>
-        <el-button text type="info" @click="form.transportConfig = {}; ElMessage.success('已重置为默认')" class="!float-left">重置传输配置</el-button>
-        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button :disabled="submitting" text type="info" @click="form.transportConfig = {}; ElMessage.success('已重置为默认')" class="!float-left">重置传输配置</el-button>
+        <el-button :disabled="submitting" @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" plain @click="handleSubmit(false)" :loading="submitting">保存</el-button>
         <el-button type="primary" @click="handleSubmit(true)" :loading="submitting">保存并且关闭</el-button>
       </template>
@@ -138,6 +138,7 @@ const handleBatchDelete = async () => {
 const dialogVisible = ref(false)
 const editingId = ref(null)
 const submitting = ref(false)
+const transportEditor = ref(null)
 const form = ref({ name: '', description: '', status: 1, sort: 0, transportConfig: {} })
 
 const openDialog = (row) => {
@@ -153,29 +154,34 @@ const openDialog = (row) => {
 
 // closeAfter=true 保存后关弹窗；false 只保存、留在弹窗继续改（新建成功后切成编辑态）
 const handleSubmit = async (closeAfter = true) => {
+  if (submitting.value) return
   if (!form.value.name?.trim()) { ElMessage.error('请填写名称'); return }
   submitting.value = true
-  if (editingId.value) {
-    const res = await httpApis.updateProxyGroupApi(editingId.value, form.value)
-    if (!res || res.code !== 200) { submitting.value = false; return }
-    const patchData = { ...form.value }
-    if (patchData.transportConfig) {
-      const cleaned = {}
-      for (const [k, v] of Object.entries(patchData.transportConfig)) {
-        if (v !== null && v !== undefined) cleaned[k] = v
+  try {
+    if (editingId.value) {
+      const res = await httpApis.updateProxyGroupApi(editingId.value, form.value)
+      if (!res || res.code !== 200) return
+      const patchData = { ...form.value }
+      if (patchData.transportConfig) {
+        const cleaned = {}
+        for (const [k, v] of Object.entries(patchData.transportConfig)) {
+          if (v !== null && v !== undefined) cleaned[k] = v
+        }
+        patchData.transportConfig = Object.keys(cleaned).length ? cleaned : null
       }
-      patchData.transportConfig = Object.keys(cleaned).length ? cleaned : null
+      store.patchGroup(editingId.value, patchData)
+    } else {
+      const res = await httpApis.createProxyGroupApi(form.value)
+      if (!res || res.code !== 200) return
+      if (res.data?.id) editingId.value = res.data.id
+      store.refreshInit()
     }
-    store.patchGroup(editingId.value, patchData)
-  } else {
-    const res = await httpApis.createProxyGroupApi(form.value)
-    if (!res || res.code !== 200) { submitting.value = false; return }
-    if (res.data?.id) editingId.value = res.data.id
-    store.refreshInit()
+    transportEditor.value?.markSaved()
+    ElMessage.success('保存成功')
+    if (closeAfter) dialogVisible.value = false
+  } finally {
+    submitting.value = false
   }
-  ElMessage.success('保存成功')
-  submitting.value = false
-  if (closeAfter) dialogVisible.value = false
 }
 
 const handleDelete = async (id) => {

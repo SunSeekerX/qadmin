@@ -6,6 +6,7 @@ package rediskey
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -30,8 +31,13 @@ func CaptchaImg(uuid string) string { return fmt.Sprintf("%s%s", CaptchaPrefix, 
 // AdminToken 单会话 token — String: JWT token
 func AdminToken(uid int) string { return fmt.Sprintf("%stoken:%d", AdminPrefix, uid) }
 
-// AdminTokens 多会话 token — Set: member = token string
+// AdminTokens 旧多会话 token 集合，仅用于兼容存量登录。
 func AdminTokens(uid int) string { return fmt.Sprintf("%stokens:%d", AdminPrefix, uid) }
+
+// AdminSessionToken 新多会话凭据按设备独立过期。
+func AdminSessionToken(uid int, sessionID string) string {
+	return fmt.Sprintf("%ssession_token:%d:%s", AdminPrefix, uid, sessionID)
+}
 
 // AdminVersion 密码版本 — String: 版本号（密码变更强制重登）
 func AdminVersion(uid int) string { return fmt.Sprintf("%sversion:%d", AdminPrefix, uid) }
@@ -95,13 +101,18 @@ func AdminThrottle(ip string) string { return fmt.Sprintf("%sthrottle:%s", Admin
 func SysConfig(key string) string { return fmt.Sprintf("%sconfig:%s", SysPrefix, key) }
 
 // SysDict 字典缓存 — String: JSON 数组（对齐 NestJS SysKeys.dict）
-func SysDict(dictType string) string { return fmt.Sprintf("%sdict:%s", SysPrefix, dictType) }
+func SysDict(dictType string) string {
+	// sys_dict_type.dict_type 使用大小写不敏感、忽略尾部空格的排序规则。
+	return SysPrefix + "dict:" + strings.ToLower(strings.TrimRight(dictType, " "))
+}
 
 // SysConfigPattern SCAN 通配：全部配置缓存 key（对齐 NestJS SysKeys.configPattern）
 const SysConfigPattern = SysPrefix + "config:*"
 
 // SysDictPattern SCAN 通配：全部字典缓存 key（对齐 NestJS SysKeys.dictPattern）
 const SysDictPattern = SysPrefix + "dict:*"
+
+const SysDictVersion = SysPrefix + "dict_version"
 
 // SysWebConfig Web 用户配置 — String: JSON
 func SysWebConfig(uid int) string { return fmt.Sprintf("%sweb_config:%d", SysPrefix, uid) }

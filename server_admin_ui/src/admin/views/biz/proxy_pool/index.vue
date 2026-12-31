@@ -37,11 +37,11 @@
         <TlsFingerprintTab v-if="loadedTabs.has('tls_fingerprint')" v-show="activeTab === 'tls_fingerprint'" />
     <template #overlay>
       <!-- 全局传输配置弹窗 -->
-      <el-dialog v-model="transportDialogVisible" title="全局传输配置" :width="isMobile ? '95%' : '680px'">
+      <el-dialog v-model="transportDialogVisible" destroy-on-close :show-close="!transportSaving" :close-on-click-modal="false" :close-on-press-escape="!transportSaving" title="全局传输配置" :width="isMobile ? '95%' : '680px'">
         <div class="text-sm text-t-muted mb-3">全局默认值，可在分组和单个代理层级覆盖</div>
-        <TransportConfigForm v-model="transportForm" :inherited="{}" />
+        <TransportConfigForm ref="transportEditor" :saving="transportSaving" v-model="transportForm" :inherited="{}" />
         <template #footer>
-          <el-button @click="transportDialogVisible = false">取消</el-button>
+          <el-button :disabled="transportSaving" @click="transportDialogVisible = false">取消</el-button>
           <el-button type="primary" plain @click="handleSaveTransport(false)" :loading="transportSaving">保存</el-button>
           <el-button type="primary" @click="handleSaveTransport(true)" :loading="transportSaving">保存并且关闭</el-button>
         </template>
@@ -101,6 +101,7 @@ const switchTab = (name) => {
 const transportDialogVisible = ref(false)
 const transportForm = ref({})
 const transportSaving = ref(false)
+const transportEditor = ref(null)
 
 const openTransportDialog = () => {
   transportForm.value = { ...store.transportConfig }
@@ -109,13 +110,18 @@ const openTransportDialog = () => {
 
 // closeAfter=true 保存后关弹窗；false 只保存、留在弹窗继续改
 const handleSaveTransport = async (closeAfter = true) => {
+  if (transportSaving.value) return
   transportSaving.value = true
-  const res = await httpApis.updateTransportConfigApi(transportForm.value)
-  transportSaving.value = false
-  if (res.code !== 200) return
-  store.transportConfig = res.data ?? transportForm.value
-  ElMessage.success('保存成功')
-  if (closeAfter) transportDialogVisible.value = false
+  try {
+    const res = await httpApis.updateTransportConfigApi(transportForm.value)
+    if (res?.code !== 200) return
+    store.transportConfig = res.data ?? transportForm.value
+    transportEditor.value?.markSaved()
+    ElMessage.success('保存成功')
+    if (closeAfter) transportDialogVisible.value = false
+  } finally {
+    transportSaving.value = false
+  }
 }
 
 onMounted(() => {

@@ -35,4 +35,4 @@ tracing-subscriber = { workspace = true }
 dotenvy = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-enable-ansi-support = "0.2"
+enable-ansi-support = "0.3.1"

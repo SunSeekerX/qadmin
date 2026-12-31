@@ -2,6 +2,7 @@ package com.qadmin.modules.monitor.online
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
+import com.qadmin.security.AdminSessions
 import com.qadmin.shared.RedisKeys
 import org.slf4j.LoggerFactory
 import org.springframework.data.redis.core.ScanOptions
@@ -59,36 +60,15 @@ class OnlineService(
         return rows to rows.size.toLong()
     }
 
-    // 单条强退：只踢指定 session（取出该 session 的 jwtToken，从 adminTokens 移除，匹配则删 adminToken），再 DEL 该 online key
+    // 单条强退，与主动退出共用条件撤销。
     fun forceLogout(tokenKey: String) {
-        if (!tokenKey.startsWith(RedisKeys.ADMIN_ONLINE_PREFIX)) {
-            log.warn("[Online] 强退非法 tokenKey=$tokenKey")
-            return
-        }
-        // key 形如 qadmin:admin:online:<uid>:<sessionId>，倒数第二段是 uid
-        val parts = tokenKey.split(":")
-        if (parts.size < 5) return
-        val uid = parts[parts.size - 2].toIntOrNull()
-        if (uid == null) {
-            log.warn("[Online] 强退解析 userId 失败 tokenKey=$tokenKey")
-            return
-        }
-        val raw = redis.opsForValue().get(tokenKey)
-        if (raw != null) {
-            val data: Map<String, Any?>? = try {
-                mapper.readValue(raw)
-            } catch (e: Exception) {
-                log.warn("[Online] 强退解析在线记录失败 tokenKey=$tokenKey", e)
-                null
-            }
-            val jwtToken = data?.get("jwtToken")?.toString()
-            if (!jwtToken.isNullOrEmpty()) {
-                redis.opsForSet().remove(RedisKeys.adminTokens(uid), jwtToken)
-                val stored = redis.opsForValue().get(RedisKeys.adminToken(uid))
-                if (stored == jwtToken) redis.delete(RedisKeys.adminToken(uid))
-            }
-        }
-        redis.delete(tokenKey)
+        if (!tokenKey.startsWith("${RedisKeys.ADMIN_ONLINE_PREFIX}:")) return
+        val parts = tokenKey.split(":", limit = 5)
+        val uid = parts[3].toIntOrNull() ?: return
+        val raw = redis.opsForValue().get(tokenKey) ?: return
+        val data: Map<String, Any?> = mapper.readValue(raw)
+        val token = data["jwtToken"] as? String ?: return
+        AdminSessions.revoke(redis, uid, parts.getOrNull(4), token)
     }
 
     // SCAN 遍历匹配 key（不用 KEYS 命令）

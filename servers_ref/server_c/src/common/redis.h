@@ -13,6 +13,13 @@ void redis_init(void);
 // SET key value EX ttl_sec。ttl_sec<=0 表示不设过期
 bool redis_set_ex(const char *key, const char *value, int ttl_sec);
 
+void redis_set_admin_cache(const char *key, const char *value, int ttl_sec);
+void redis_set_admin_online(const char *key, const char *online, const char *token, const char *value);
+long redis_slide_admin_session(long uid, const char *sid, const char *key, const char *token,
+                              int version, long idle, long remaining);
+void redis_revoke_admin_session(long uid, const char *sid, const char *token);
+void redis_clear_admin_sessions(long uid);
+
 // GET key。成功返回 malloc 串（调用方 free）；key 不存在返回 NULL
 char *redis_get(const char *key);
 

@@ -60,6 +60,8 @@ export const applyClientScrollbarTheme = (palette, isDark = false, themeKey = ''
 
   el.textContent = `
 html[data-client-theme] {
+  --viewport-track: ${trackSolid};
+  --viewport-thumb: ${thumb};
   color-scheme: ${isDark ? 'dark' : 'light'} !important;
   background: ${rootBg};
   background-color: ${rootBg};

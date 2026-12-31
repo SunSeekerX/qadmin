@@ -47,44 +47,8 @@ func (s *AuthService) Login(username, password, ip, userAgent string, loginAttem
 		return nil, fmt.Errorf("密码错误")
 	}
 
-	ctx := context.Background()
-	sessionID := generateAdminSessionID()
-	currentVersion, err := ensureAdminVersion(ctx, user.UserID)
+	token, err := s.createAdminSession(context.Background(), &user, ip, userAgent)
 	if err != nil {
-		return nil, fmt.Errorf("读取登录版本失败")
-	}
-
-	token, err := jwt.GenerateToken(user.UserID, currentVersion, sessionID, user.TenantID)
-	if err != nil {
-		return nil, fmt.Errorf("生成token失败")
-	}
-
-	ttl := time.Duration(config.C.App.TokenPeriod) * time.Second
-
-	if user.AllowMultiSession == 1 {
-		if err := rds.Client.SAdd(ctx, rediskey.AdminTokens(user.UserID), token).Err(); err != nil {
-			return nil, err
-		}
-		if err := rds.Client.Expire(ctx, rediskey.AdminTokens(user.UserID), ttl).Err(); err != nil {
-			return nil, err
-		}
-	} else {
-		if err := clearAdminOnlineSessions(ctx, user.UserID); err != nil {
-			return nil, err
-		}
-		if err := rds.Client.Set(ctx, rediskey.AdminToken(user.UserID), token, ttl).Err(); err != nil {
-			return nil, err
-		}
-	}
-
-	// 缓存用户信息到 Redis（权限/角色/部门）
-	deptName, err := s.cacheUserInfo(ctx, &user, ttl)
-	if err != nil {
-		return nil, err
-	}
-
-	// 写 AdminOnline
-	if err := s.writeAdminOnline(ctx, &user, token, sessionID, ip, userAgent, deptName, ttl); err != nil {
 		return nil, err
 	}
 
@@ -136,36 +100,8 @@ func (s *AuthService) IssueTokenForUser(userID int, ip, userAgent string) (*dto.
 		}
 	}
 	ctx := context.Background()
-	sessionID := generateAdminSessionID()
-	currentVersion, err := ensureAdminVersion(ctx, user.UserID)
+	token, err := s.createAdminSession(ctx, &user, ip, userAgent)
 	if err != nil {
-		return nil, fmt.Errorf("读取登录版本失败")
-	}
-	token, err := jwt.GenerateToken(user.UserID, currentVersion, sessionID, user.TenantID)
-	if err != nil {
-		return nil, fmt.Errorf("生成token失败")
-	}
-	ttl := time.Duration(config.C.App.TokenPeriod) * time.Second
-	if user.AllowMultiSession == 1 {
-		if err := rds.Client.SAdd(ctx, rediskey.AdminTokens(user.UserID), token).Err(); err != nil {
-			return nil, err
-		}
-		if err := rds.Client.Expire(ctx, rediskey.AdminTokens(user.UserID), ttl).Err(); err != nil {
-			return nil, err
-		}
-	} else {
-		if err := clearAdminOnlineSessions(ctx, user.UserID); err != nil {
-			return nil, err
-		}
-		if err := rds.Client.Set(ctx, rediskey.AdminToken(user.UserID), token, ttl).Err(); err != nil {
-			return nil, err
-		}
-	}
-	deptName, err := s.cacheUserInfo(ctx, &user, ttl)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.writeAdminOnline(ctx, &user, token, sessionID, ip, userAgent, deptName, ttl); err != nil {
 		return nil, err
 	}
 	// 清除同 IP 登录失败计数（对齐 NestJS issueToken → resetLoginAttempts）
@@ -249,42 +185,25 @@ func (s *AuthService) calcRiskScore(userName, ip string, loginAttempts int) (int
 	return score, riskDetail
 }
 
-func (s *AuthService) Logout(userID int, token string) {
-	ctx := context.Background()
-	removed, err := rds.Client.SRem(ctx, rediskey.AdminTokens(userID), token).Result()
-	if err != nil {
-		authLog.Warnf("remove admin token(set) failed uid=%d: %v", userID, err)
-		return
-	}
-	if removed == 0 {
-		storedToken, err := rds.Client.Get(ctx, rediskey.AdminToken(userID)).Result()
-		if err != nil && err != redis.Nil {
-			authLog.Warnf("load admin token(string) failed uid=%d: %v", userID, err)
-		} else if storedToken == token {
-			if err := rds.Client.Del(ctx, rediskey.AdminToken(userID)).Err(); err != nil {
-				authLog.Warnf("remove admin token(string) failed uid=%d: %v", userID, err)
-			}
-		}
-	}
+func (s *AuthService) Logout(userID int, sessionID, token string) error {
+	return revokeAdminSession(context.Background(), rds.Client, userID, sessionID, token)
+}
 
-	claims, err := jwt.ParseToken(token)
-	if err == nil && claims.SID != "" {
-		if err := rds.Client.Del(ctx, rediskey.AdminOnlineSession(userID, claims.SID)).Err(); err != nil {
-			authLog.Warnf("removeAdminOnlineSession failed uid=%d sid=%s: %v", userID, claims.SID, err)
-		}
-	}
-	if err := removeAdminOnlineByToken(ctx, userID, token); err != nil {
-		authLog.Warnf("removeAdminOnlineByToken failed uid=%d: %v", userID, err)
-	}
+// 多设备和存量会话共享这些权限值，重写时保留较长的剩余有效期。
+func setAdminCache(ctx context.Context, pipe redis.Pipeliner, key, value string, idle int64) {
+	const script = `
+local ttl = math.max(redis.call('PTTL', KEYS[1]), tonumber(ARGV[2]) * 1000)
+return redis.call('SET', KEYS[1], ARGV[1], 'PX', ttl)`
+	pipe.Eval(ctx, script, []string{key}, value, idle)
 }
 
 // cacheUserInfo 缓存用户信息到 Redis，返回 deptName 供 AdminOnline 使用
-func (s *AuthService) cacheUserInfo(ctx context.Context, user *basemodel.SysUser, ttl time.Duration) (string, error) {
+func (s *AuthService) cacheUserInfo(ctx context.Context, user *basemodel.SysUser, ttl int64) (string, error) {
 	uid := user.UserID
 
 	pipe := rds.Client.Pipeline()
-	pipe.Set(ctx, rediskey.AdminName(uid), user.UserName, ttl)
-	pipe.Set(ctx, rediskey.AdminNickName(uid), user.NickName, ttl)
+	setAdminCache(ctx, pipe, rediskey.AdminName(uid), user.UserName, ttl)
+	setAdminCache(ctx, pipe, rediskey.AdminNickName(uid), user.NickName, ttl)
 
 	// 加载角色标识
 	var roleKeys []string
@@ -338,9 +257,9 @@ func (s *AuthService) cacheUserInfo(ctx context.Context, user *basemodel.SysUser
 	if err != nil {
 		return "", err
 	}
-	pipe.Set(ctx, rediskey.AdminRoleKeys(uid), string(roleKeyJSON), ttl)
-	pipe.Set(ctx, rediskey.AdminPermissions(uid), string(permJSON), ttl)
-	pipe.Set(ctx, rediskey.AdminRoles(uid), string(roleObjJSON), ttl)
+	setAdminCache(ctx, pipe, rediskey.AdminRoleKeys(uid), string(roleKeyJSON), ttl)
+	setAdminCache(ctx, pipe, rediskey.AdminPermissions(uid), string(permJSON), ttl)
+	setAdminCache(ctx, pipe, rediskey.AdminRoles(uid), string(roleObjJSON), ttl)
 
 	// 部门信息
 	deptName := ""
@@ -348,8 +267,8 @@ func (s *AuthService) cacheUserInfo(ctx context.Context, user *basemodel.SysUser
 		if err := s.DB.Raw("SELECT dept_name FROM sys_dept WHERE dept_id = ?", *user.DeptID).Scan(&deptName).Error; err != nil {
 			return "", err
 		}
-		pipe.Set(ctx, rediskey.AdminDeptID(uid), fmt.Sprintf("%d", *user.DeptID), ttl)
-		pipe.Set(ctx, rediskey.AdminDeptName(uid), deptName, ttl)
+		setAdminCache(ctx, pipe, rediskey.AdminDeptID(uid), fmt.Sprintf("%d", *user.DeptID), ttl)
+		setAdminCache(ctx, pipe, rediskey.AdminDeptName(uid), deptName, ttl)
 	}
 
 	if _, err := pipe.Exec(ctx); err != nil {
@@ -359,8 +278,29 @@ func (s *AuthService) cacheUserInfo(ctx context.Context, user *basemodel.SysUser
 	return deptName, nil
 }
 
-// writeAdminOnline 写在线信息到 Redis
-func (s *AuthService) writeAdminOnline(ctx context.Context, user *basemodel.SysUser, token, sessionID, ip, userAgent, deptName string, ttl time.Duration) error {
+// 密码和社交登录共享同一会话策略，新多设备登录不修改旧会话的 Set。
+func (s *AuthService) createAdminSession(ctx context.Context, user *basemodel.SysUser, ip, userAgent string) (string, error) {
+	uid := user.UserID
+	version, err := ensureAdminVersion(ctx, uid)
+	if err != nil {
+		return "", fmt.Errorf("读取登录版本失败")
+	}
+	ttl, _ := config.C.App.AdminSessionLimits()
+	deptName, err := s.cacheUserInfo(ctx, user, ttl)
+	if err != nil {
+		return "", err
+	}
+	sessionID := generateAdminSessionID()
+	tokenKey := rediskey.AdminToken(uid)
+	if user.AllowMultiSession == 1 || config.C.App.IsDemoEnv {
+		tokenKey = rediskey.AdminSessionToken(uid, sessionID)
+	} else if err := clearAdminSessions(ctx, rds.Client, uid); err != nil {
+		return "", err
+	}
+	token, err := jwt.GenerateToken(uid, version, sessionID, user.TenantID)
+	if err != nil {
+		return "", fmt.Errorf("生成token失败")
+	}
 	browser, os := parseUserAgent(userAgent)
 	onlineKey := rediskey.AdminOnlineSession(user.UserID, sessionID)
 	info := dto.OnlineInfo{
@@ -377,12 +317,21 @@ func (s *AuthService) writeAdminOnline(ctx context.Context, user *basemodel.SysU
 	}
 	data, err := json.Marshal(info)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if err := rds.Client.Set(ctx, onlineKey, string(data), ttl).Err(); err != nil {
-		return err
+	const script = `
+if redis.call('GET', KEYS[3]) ~= ARGV[3] then return 0 end
+redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[4])
+redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[4])
+return 1`
+	created, err := rds.Client.Eval(ctx, script, []string{tokenKey, onlineKey, rediskey.AdminVersion(uid)}, token, data, version, ttl).Int()
+	if err != nil {
+		return "", err
 	}
-	return nil
+	if created == 0 {
+		return "", fmt.Errorf("用户信息已被修改")
+	}
+	return token, nil
 }
 
 // WriteLoginLog 写登录日志（供 handler 在登录失败时调用）
@@ -411,10 +360,7 @@ func (s *AuthService) GetInfo(userID int) (map[string]interface{}, error) {
 	}
 
 	ctx := context.Background()
-	ttl := time.Duration(config.C.App.TokenPeriod) * time.Second
-	if ttl == 0 {
-		ttl = 24 * time.Hour
-	}
+	ttl, _ := config.C.App.AdminSessionLimits()
 
 	// 从 DB 加载角色
 	var roleKeys []string
@@ -585,18 +531,18 @@ func (s *AuthService) GetInfo(userID int) (map[string]interface{}, error) {
 		return nil, err
 	}
 	pipe := rds.Client.Pipeline()
-	pipe.Set(ctx, rediskey.AdminRoleKeys(userID), string(roleKeyJSON), ttl)
-	pipe.Set(ctx, rediskey.AdminPermissions(userID), string(permJSON), ttl)
-	pipe.Set(ctx, rediskey.AdminRoles(userID), string(roleObjJSON), ttl)
-	pipe.Set(ctx, rediskey.AdminName(userID), user.UserName, ttl)
-	pipe.Set(ctx, rediskey.AdminNickName(userID), user.NickName, ttl)
+	setAdminCache(ctx, pipe, rediskey.AdminRoleKeys(userID), string(roleKeyJSON), ttl)
+	setAdminCache(ctx, pipe, rediskey.AdminPermissions(userID), string(permJSON), ttl)
+	setAdminCache(ctx, pipe, rediskey.AdminRoles(userID), string(roleObjJSON), ttl)
+	setAdminCache(ctx, pipe, rediskey.AdminName(userID), user.UserName, ttl)
+	setAdminCache(ctx, pipe, rediskey.AdminNickName(userID), user.NickName, ttl)
 	if user.DeptID != nil {
 		deptName := ""
 		if dept != nil {
 			deptName = dept.DeptName
 		}
-		pipe.Set(ctx, rediskey.AdminDeptID(userID), fmt.Sprintf("%d", *user.DeptID), ttl)
-		pipe.Set(ctx, rediskey.AdminDeptName(userID), deptName, ttl)
+		setAdminCache(ctx, pipe, rediskey.AdminDeptID(userID), fmt.Sprintf("%d", *user.DeptID), ttl)
+		setAdminCache(ctx, pipe, rediskey.AdminDeptName(userID), deptName, ttl)
 	} else {
 		pipe.Del(ctx, rediskey.AdminDeptID(userID))
 		pipe.Del(ctx, rediskey.AdminDeptName(userID))
@@ -622,10 +568,7 @@ func (s *AuthService) ReloadPermissionCache(userID int) error {
 		return fmt.Errorf("user %d is disabled", userID)
 	}
 	ctx := context.Background()
-	ttl := time.Duration(config.C.App.TokenPeriod) * time.Second
-	if ttl == 0 {
-		ttl = 24 * time.Hour
-	}
+	ttl, _ := config.C.App.AdminSessionLimits()
 	_, err := s.cacheUserInfo(ctx, &user, ttl)
 	return err
 }

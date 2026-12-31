@@ -191,7 +191,7 @@ pub async fn operation_log_middleware(
     let sql = "INSERT INTO mon_oper_log (title, business_type, request_method, method, operator_type, \
        oper_name, dept_name, oper_url, oper_ip, oper_param, json_result, status, errorMsg, oper_time) \
        VALUES (?, ?, ?, ?, '1', ?, ?, ?, ?, ?, ?, ?, ?, NOW())";
-    let _ = sea_orm::ConnectionTrait::execute(
+    let _ = sea_orm::ConnectionTrait::execute_raw(
       &db,
       sea_orm::Statement::from_sql_and_values(
         sea_orm::DatabaseBackend::MySql,

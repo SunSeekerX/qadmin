@@ -17,11 +17,11 @@ import com.qadmin.modules.system.role.RoleMapper
 import com.qadmin.modules.system.tenant.TenantMapper
 import com.qadmin.modules.system.user.UserEntity
 import com.qadmin.modules.system.user.UserMapper
+import com.qadmin.security.AdminSessions
 import com.qadmin.security.JwtService
 import com.qadmin.shared.LuaScripts
 import com.qadmin.shared.RedisKeys
 import org.slf4j.LoggerFactory
-import org.springframework.data.redis.core.ScanOptions
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.data.redis.core.script.DefaultRedisScript
 import org.springframework.stereotype.Service
@@ -51,7 +51,12 @@ class AuthService(
     private val versionSeedScript = DefaultRedisScript(LuaScripts.VERSION_SEED, String::class.java)
     private val dateTimeFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
-    private val tokenTtl: Duration get() = Duration.ofSeconds(appProps.tokenPeriod)
+    private fun saveSession(uid: Int, sid: String, token: String, user: UserEntity) {
+        val multi = user.allowMultiSession == 1 || appProps.isDemoEnv
+        if (!multi) AdminSessions.clear(redis, uid)
+        val key = if (multi) RedisKeys.adminSessionToken(uid, sid) else RedisKeys.adminToken(uid)
+        redis.opsForValue().set(key, token, Duration.ofSeconds(appProps.sessionIdleSeconds))
+    }
 
     // ========== 验证码 ==========
 
@@ -118,18 +123,7 @@ class AuthService(
         val tenantId = user.tenantId ?: 0
         val jwtToken = jwt.sign(userId, pv, sessionId, tenantId)
 
-        val multiSession = (user.allowMultiSession ?: 0) == 1 || appProps.isDemoEnv
-        if (multiSession) {
-            // 多会话：清残留单会话 key，token 入 Set
-            redis.delete(RedisKeys.adminToken(userId))
-            val tokensKey = RedisKeys.adminTokens(userId)
-            redis.opsForSet().add(tokensKey, jwtToken)
-            redis.expire(tokensKey, tokenTtl)
-        } else {
-            // 单会话：清该用户所有 online session + 旧 token，再写新单 token
-            clearOnlineSessions(userId)
-            redis.opsForValue().set(RedisKeys.adminToken(userId), jwtToken, tokenTtl)
-        }
+        saveSession(userId, sessionId, jwtToken, user)
 
         // 加载权限缓存（写 7 个 admin:* key）
         val deptName = loadAndCachePermissions(userId)
@@ -211,7 +205,10 @@ class AuthService(
             "sessionId" to sessionId,
             "jwtToken" to jwtToken,
         )
-        redis.opsForValue().set(onlineKey, objectMapper.writeValueAsString(info), RedisKeys.TTL_ADMIN_ONLINE)
+        redis.execute(
+            AdminSessions.ONLINE, listOf(RedisKeys.adminToken(userId), RedisKeys.adminSessionToken(userId, sessionId), onlineKey),
+            jwtToken, objectMapper.writeValueAsString(info),
+        )
     }
 
     // ========== 权限缓存 ==========
@@ -238,17 +235,11 @@ class AuthService(
             deptName = deptMapper.selectById(deptId)?.deptName ?: ""
         }
 
-        val ttl = tokenTtl
-        val v = redis.opsForValue()
-        v.set(RedisKeys.adminName(userId), user.userName ?: "", ttl)
-        v.set(RedisKeys.adminNickName(userId), user.nickName ?: "", ttl)
-        v.set(RedisKeys.adminPermissions(userId), objectMapper.writeValueAsString(permissions), ttl)
-        v.set(RedisKeys.adminRoleKeys(userId), objectMapper.writeValueAsString(roleKeys), ttl)
-        v.set(RedisKeys.adminRoles(userId), objectMapper.writeValueAsString(roleObjs), ttl)
-        if (deptId != null) {
-            v.set(RedisKeys.adminDeptId(userId), deptId.toString(), ttl)
-            v.set(RedisKeys.adminDeptName(userId), deptName, ttl)
-        }
+        redis.execute(
+            AdminSessions.CACHE, RedisKeys.adminCacheKeys(userId), appProps.sessionIdleSeconds.toString(),
+            user.userName ?: "", user.nickName ?: "", deptId?.toString() ?: "", deptName,
+            objectMapper.writeValueAsString(permissions), objectMapper.writeValueAsString(roleKeys), objectMapper.writeValueAsString(roleObjs),
+        )
         log.debug("[AuthService] cached perms uid={} roles={}", userId, roleKeys)
         return deptName
     }
@@ -404,16 +395,7 @@ class AuthService(
         val tenantId = user.tenantId ?: 0
         val jwtToken = jwt.sign(userId, pv, sessionId, tenantId)
 
-        val multiSession = (user.allowMultiSession ?: 0) == 1 || appProps.isDemoEnv
-        if (multiSession) {
-            redis.delete(RedisKeys.adminToken(userId))
-            val tokensKey = RedisKeys.adminTokens(userId)
-            redis.opsForSet().add(tokensKey, jwtToken)
-            redis.expire(tokensKey, tokenTtl)
-        } else {
-            clearOnlineSessions(userId)
-            redis.opsForValue().set(RedisKeys.adminToken(userId), jwtToken, tokenTtl)
-        }
+        saveSession(userId, sessionId, jwtToken, user)
 
         val deptName = loadAndCachePermissions(userId)
         writeOnlineSession(userId, user, jwtToken, sessionId, ip, userAgent, deptName)
@@ -424,60 +406,15 @@ class AuthService(
 
     // ========== logout ==========
 
-    // 登出：SREM 多会话 token + 比对删单会话 token + scan 删该用户当前 token 的 online session
     fun logout(token: String) {
-        val userId = try {
-            jwt.verify(token).getClaim("userId").asInt()
+        val decoded = try {
+            jwt.verify(token)
         } catch (e: Exception) {
             log.warn("登出时校验 token 失败", e)
-            null
-        } ?: return
-
-        try {
-            val removed = redis.opsForSet().remove(RedisKeys.adminTokens(userId), token) ?: 0
-            if (removed == 0L) {
-                val stored = redis.opsForValue().get(RedisKeys.adminToken(userId))
-                if (stored == token) redis.delete(RedisKeys.adminToken(userId))
-            }
-            // 删该用户名下匹配当前 token 的 online session
-            removeOnlineByToken(userId, token)
-        } catch (e: Exception) {
-            log.warn("登出清理失败 uid=$userId", e)
+            return
         }
-    }
-
-    // ========== Redis scan 辅助 ==========
-
-    // 清该用户所有 online session（单会话登录时调用）
-    private fun clearOnlineSessions(userId: Int) {
-        scanKeys(RedisKeys.adminOnlinePattern(userId)).forEach { redis.delete(it) }
-    }
-
-    // 删匹配指定 token 的 online session
-    private fun removeOnlineByToken(userId: Int, token: String) {
-        for (key in scanKeys(RedisKeys.adminOnlinePattern(userId))) {
-            val json = redis.opsForValue().get(key) ?: continue
-            val node = try {
-                objectMapper.readTree(json)
-            } catch (e: Exception) {
-                log.warn("解析在线会话 JSON 失败", e)
-                continue
-            }
-            if (node.path("jwtToken").asText() == token) {
-                redis.delete(key)
-                return
-            }
-        }
-    }
-
-    // SCAN 匹配 pattern 收集 key（禁用 KEYS）
-    private fun scanKeys(pattern: String): List<String> {
-        val keys = mutableListOf<String>()
-        val options = ScanOptions.scanOptions().match(pattern).count(50).build()
-        redis.scan(options).use { cursor ->
-            while (cursor.hasNext()) keys.add(cursor.next())
-        }
-        return keys
+        val userId = decoded.getClaim("userId").asInt() ?: return
+        AdminSessions.revoke(redis, userId, decoded.getClaim("sid").asString(), token)
     }
 
     companion object {

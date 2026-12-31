@@ -171,17 +171,19 @@
       align-center
       append-to-body
       :close-on-click-modal="false"
+      :close-on-press-escape="!submitting"
+      :show-close="!submitting"
     >
-      <el-form ref="jobRef" :model="form" :rules="rules" label-position="top" class="admin-form-grid">
+      <el-form ref="jobRef" v-config-diff="formDiff" :inert="submitting" :disabled="submitting" :model="form" :rules="rules" label-position="top" class="admin-form-grid">
         <el-form-item label="任务名称" prop="jobName">
           <el-input v-model="form.jobName" placeholder="请输入任务名称" />
         </el-form-item>
-        <el-form-item label="任务分组" prop="jobGroup">
+        <el-form-item label="任务分组" prop="jobGroup" data-config-key="jobGroup">
           <el-select v-model="form.jobGroup" filterable placeholder="请选择任务分组" class="!w-full">
             <el-option v-for="dict in sys_job_group" :key="dict.value" :label="dict.label" :value="dict.value" />
           </el-select>
         </el-form-item>
-        <el-form-item prop="invokeTarget" class="admin-form-span-2">
+        <el-form-item prop="invokeTarget" class="admin-form-span-2" data-config-key="invokeTarget">
           <template #label>
             <span class="inline-flex items-center gap-1">
               <span>调用方法</span>
@@ -199,32 +201,32 @@
           </template>
           <el-input v-model="form.invokeTarget" placeholder="请输入调用目标字符串" />
         </el-form-item>
-        <el-form-item label="Cron 表达式" prop="cronExpression" class="admin-form-span-2">
+        <el-form-item label="Cron 表达式" prop="cronExpression" class="admin-form-span-2" data-config-key="cronExpression">
           <el-input v-model="form.cronExpression" placeholder="请输入 cron 执行表达式">
             <template #append>
               <el-button type="primary" @click="handleShowCron">生成表达式</el-button>
             </template>
           </el-input>
         </el-form-item>
-        <el-form-item label="执行策略" prop="misfirePolicy" class="admin-form-span-2">
+        <el-form-item label="执行策略" prop="misfirePolicy" class="admin-form-span-2" data-config-key="misfirePolicy">
           <el-radio-group v-model="form.misfirePolicy">
             <el-radio-button value="1">立即执行</el-radio-button>
             <el-radio-button value="2">执行一次</el-radio-button>
             <el-radio-button value="3">放弃执行</el-radio-button>
           </el-radio-group>
         </el-form-item>
-        <el-form-item label="是否并发" prop="concurrent">
+        <el-form-item label="是否并发" prop="concurrent" data-config-key="concurrent">
           <el-radio-group v-model="form.concurrent">
             <el-radio-button value="0">允许</el-radio-button>
             <el-radio-button value="1">禁止</el-radio-button>
           </el-radio-group>
         </el-form-item>
-        <el-form-item v-if="form.jobId !== undefined" label="状态" prop="status">
+        <el-form-item v-if="form.jobId !== undefined" label="状态" prop="status" data-config-key="status">
           <el-radio-group v-model="form.status">
             <el-radio v-for="dict in sys_job_status" :key="dict.value" :value="dict.value">{{ dict.label }}</el-radio>
           </el-radio-group>
         </el-form-item>
-        <el-form-item v-if="tenantEnable" label="租户范围" prop="tenantScope" class="admin-form-span-2">
+        <el-form-item v-if="tenantEnable" label="租户范围" prop="tenantScope" class="admin-form-span-2" data-config-key="tenantScope">
           <el-radio-group v-model="form.tenantScope">
             <el-radio-button value="0">系统级</el-radio-button>
             <el-radio-button value="1">按租户遍历</el-radio-button>
@@ -250,6 +252,7 @@
       align-center
       append-to-body
       destroy-on-close
+      :close-on-click-modal="false"
     >
       <Crontab ref="crontabRef" :expression="expression" @hide="openCron = false" @fill="crontabFill" />
     </el-dialog>
@@ -311,6 +314,7 @@ import Crontab from '@/admin/components/Crontab/index.vue'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import * as job from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
@@ -368,6 +372,22 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+const defaultJobForm = () => ({
+  jobId: undefined,
+  jobName: undefined,
+  jobGroup: undefined,
+  invokeTarget: undefined,
+  cronExpression: undefined,
+  misfirePolicy: '1',
+  concurrent: '1',
+  status: '0',
+  tenantScope: '0',
+})
+const formDiff = useConfigDiff(form, defaultJobForm, {
+  ignore: ['id', 'jobId', 'jobName', 'remark'],
+  enabled: open,
+  skipWhen: (path, cur) => (path === 'status' && cur?.jobId === undefined) || (path === 'tenantScope' && !tenantEnable),
+})
 
 const jobGroupFormat = (row) => proxy.selectDictLabel(sys_job_group.value, row.jobGroup)
 const misfireLabel = (value) => ({ 0: '默认策略', 1: '立即执行', 2: '执行一次', 3: '放弃执行' })[String(value ?? '')] ?? String(value ?? '-')
@@ -562,6 +582,7 @@ const submitForm = async (closeAfterSave = true) => {
       const res = await job.updateJob(form.value)
       if (!res) return
       modal.msgSuccess('修改成功')
+      formDiff.markSaved()
       if (closeAfterSave) open.value = false
     } else {
       const res = await job.addJob(form.value)
@@ -570,6 +591,7 @@ const submitForm = async (closeAfterSave = true) => {
       if (res.data?.jobId !== undefined) {
         form.value.jobId = res.data.jobId
         title.value = '修改任务'
+        formDiff.markSaved()
         if (closeAfterSave) open.value = false
       } else {
         open.value = false

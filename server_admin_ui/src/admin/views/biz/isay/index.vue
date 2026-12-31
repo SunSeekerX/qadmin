@@ -40,7 +40,7 @@
     </div>
 
 
-    <el-dialog :title="dialogTitle" v-model="dialogVisible" :width="isMobile ? '95%' : '700px'" append-to-body>
+    <el-dialog :title="dialogTitle" v-model="dialogVisible" :width="isMobile ? '95%' : '700px'" append-to-body :close-on-click-modal="false">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="60px">
         <el-form-item label="内容" prop="content">
           <el-input v-model="form.content" type="textarea" :rows="10" placeholder="支持 Markdown 格式" />

@@ -17,6 +17,7 @@ class DemoEnvInterceptor(
         if (!appProps.isDemoEnv) return true
         val method = request.method.uppercase()
         if (method == "GET" || method == "OPTIONS" || method == "HEAD") return true
+        if (method == "POST" && request.requestURI == "${appProps.apiPrefix}/session/heartbeat") return true
         if (publicPaths.isPublic(request.requestURI)) return true
         throw ApiException("演示环境，不允许操作", 500)
     }

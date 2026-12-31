@@ -1,6 +1,6 @@
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use axum::extract::{Extension, State};
 use axum::http::{HeaderMap, header::AUTHORIZATION};
@@ -10,12 +10,11 @@ use serde_json::{Map, Value};
 use tokio::sync::{mpsc, watch};
 use tokio_stream::wrappers::ReceiverStream;
 
-use qadmin_core::auth::AdminClaims;
 use qadmin_core::error::{AppError, AppResult, IntoCacheError};
 use qadmin_core::redis_keys;
 use qadmin_infra::app_state::AppState;
 use qadmin_middleware::auth_cache::load_admin_permission_cache;
-use qadmin_middleware::jwt_auth::validate_session;
+use qadmin_middleware::jwt_auth::{SessionTimes, validate_session};
 
 use crate::mon_dashboard_handler::snapshot;
 
@@ -39,20 +38,24 @@ impl DashboardFeed {
           _ = sender.closed() => break,
           value = snapshot(&state) => value,
         };
-        let data = match serde_json::to_value(value) {
-          Ok(Value::Object(data)) => Arc::new(data),
-          result => {
-            tracing::error!(?result, "dashboard snapshot encoding failed");
-            break;
+        match value {
+          Ok(snapshot) => match serde_json::to_value(snapshot) {
+            Ok(Value::Object(data)) => {
+              let data = Arc::new(data);
+              sender.send_if_modified(|previous| {
+                if previous.as_ref().is_some_and(|value| **value == *data) {
+                  return false;
+                }
+                *previous = Some(data);
+                true
+              });
+            }
+            result => tracing::error!(?result, "dashboard snapshot encoding failed"),
+          },
+          Err(error) => {
+            tracing::error!(%error, "dashboard snapshot collection failed");
           }
-        };
-        sender.send_if_modified(|previous| {
-          if previous.as_ref().is_some_and(|value| **value == *data) {
-            return false;
-          }
-          *previous = Some(data);
-          true
-        });
+        }
         tokio::select! {
           _ = sender.closed() => break,
           _ = tokio::time::sleep(Duration::from_secs(5)) => {},
@@ -74,8 +77,8 @@ fn patch(
     .collect()
 }
 
-async fn authorized(state: &AppState, token: &str, permission: &str) -> AppResult<()> {
-  let user = validate_session(state, token).await?;
+async fn authorized(state: &AppState, token: &str, permission: &str, allow_slide: bool) -> AppResult<SessionTimes> {
+  let (user, times) = validate_session(state, token, allow_slide).await?;
   let raw: Option<String> = state
     .redis
     .get(redis_keys::admin_permissions(user.user_id))
@@ -92,7 +95,7 @@ async fn authorized(state: &AppState, token: &str, permission: &str) -> AppResul
     .iter()
     .any(|value| value == "*:*:*" || value == permission)
   {
-    Ok(())
+    Ok(times)
   } else {
     Err(AppError::Forbidden("暂无权限访问，请联系管理员".into()))
   }
@@ -126,24 +129,16 @@ async fn stream_response(state: AppState, feed: DashboardFeed, headers: HeaderMa
     .and_then(|value| value.strip_prefix("Bearer "))
     .ok_or_else(|| AppError::Unauthorized("登录状态已过期".into()))?
     .to_owned();
-  let claims = jsonwebtoken::decode::<AdminClaims>(
-    &token,
-    &jsonwebtoken::DecodingKey::from_secret(state.config.jwt.secret.as_bytes()),
-    &jsonwebtoken::Validation::default(),
-  )
-  .map_err(|_| AppError::Unauthorized("登录状态已过期".into()))?
-  .claims;
-  authorized(&state, &token, permission).await?;
-  let remaining = UNIX_EPOCH
-    .checked_add(Duration::from_secs(claims.exp))
-    .and_then(|expiry| expiry.duration_since(SystemTime::now()).ok())
-    .unwrap_or_default();
+  let times = authorized(&state, &token, permission, false).await?;
+  let remaining = times.remaining();
+  let touch_interval = times.touch_interval();
   let mut snapshots = feed.subscribe(state.clone());
   let (sender, receiver) = mpsc::channel::<Result<Event, Infallible>>(1);
   tokio::spawn(async move {
     let expiry = tokio::time::sleep(remaining);
     tokio::pin!(expiry);
     let mut heartbeat = tokio::time::interval(Duration::from_secs(15));
+    let mut last_touch = Instant::now();
     heartbeat.tick().await;
     let mut previous: Option<Arc<Map<String, Value>>> = None;
     loop {
@@ -177,7 +172,7 @@ async fn stream_response(state: AppState, feed: DashboardFeed, headers: HeaderMa
         let result = tokio::select! {
           _ = sender.closed() => break,
           _ = &mut expiry => break,
-          result = authorized(&state, &token, permission) => result,
+          result = authorized(&state, &token, permission, false) => result,
         };
         if result.is_err() {
           break;
@@ -194,7 +189,9 @@ async fn stream_response(state: AppState, feed: DashboardFeed, headers: HeaderMa
         _ = &mut expiry => break,
         changed = snapshots.changed() => { if changed.is_err() { break; } },
         _ = heartbeat.tick() => {
-          if authorized(&state, &token, permission).await.is_err() { break; }
+          let due = last_touch.elapsed() >= touch_interval;
+          if authorized(&state, &token, permission, due).await.is_err() { break; }
+          if due { last_touch = Instant::now(); }
           tokio::select! {
             _ = &mut expiry => break,
             result = tokio::time::timeout(Duration::from_secs(30), sender.send(Ok(Event::default().comment("heartbeat")))) => {

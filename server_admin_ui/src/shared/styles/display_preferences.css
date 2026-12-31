@@ -4,6 +4,30 @@
 @import '../fonts/varela_round/varela_round.css';
 @import '../fonts/quicksand/quicksand.css';
 
+/* 整屏调光。后代全屏时遮罩随全屏元素进入顶层，覆盖主题的装饰伪元素。 */
+html[data-screen-dim='1']:not(:has(:fullscreen))::after,
+html[data-screen-dim='1'] :fullscreen::after,
+html[data-screen-dim='1'][data-client-theme] :fullscreen.glass-card::after {
+  content: '' !important;
+  display: block !important;
+  position: fixed;
+  inset: 0;
+  width: auto;
+  height: auto;
+  border: 0;
+  z-index: 2147483647;
+  pointer-events: none;
+  background: rgba(0, 0, 0, var(--theme-screen-dim, 0));
+}
+
+/* 固定遮罩止于内容边缘。根背景与视口滚动条单独调光，保留 stable 槽位。 */
+html[data-screen-dim='1'] {
+  --screen-dim-percent: calc(var(--theme-screen-dim) * 100%);
+  --screen-dim-track: color-mix(in srgb, var(--viewport-track, var(--t-bg-page, var(--tx-canvas))), black var(--screen-dim-percent));
+  background-color: var(--screen-dim-track) !important;
+  scrollbar-color: color-mix(in srgb, var(--viewport-thumb, var(--t-scrollbar-thumb, #94a3b8)), black var(--screen-dim-percent)) var(--screen-dim-track) !important;
+}
+
 /* 显式偏好覆盖主题特效,未选择的项目继续使用各页面原有样式. */
 html[data-display-scope][data-display-text-shadow='off'] *,
 html[data-display-scope][data-display-text-shadow='off'] *::before,
@@ -134,8 +158,8 @@ html[data-client-theme][data-display-scope][data-display-contrast='enhanced'] .t
   color: inherit !important;
 }
 
-/* 普通表面跟随透明度偏好, 主按钮和选中态保留成对的前景与背景. */
-html[data-client-theme][data-display-scope]:not([data-display-transparency='theme'])
+/* 普通表面跟随透明度偏好, 主按钮和选中态保留成对的前景与背景; eye_care 本身即实色哑光, 保留其柔和色阶不压平为纯白. */
+html[data-client-theme]:not([data-client-theme='eye_care'])[data-display-scope]:not([data-display-transparency='theme'])
   :is(
     .glass-card,
     .t-card,
@@ -170,12 +194,12 @@ html[data-display-scope][data-display-transparency='solid']
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
-html[data-admin-theme][data-display-scope]:not([data-display-transparency='theme']) {
+html[data-admin-theme]:not([data-theme='eye_care'])[data-display-scope]:not([data-display-transparency='theme']) {
   --t-bg-surface: var(--display-panel-bg) !important;
   --el-bg-color: var(--display-panel-bg) !important;
   --el-bg-color-overlay: var(--display-panel-bg) !important;
 }
-html[data-admin-theme][data-display-scope]:not([data-display-transparency='theme'])
+html[data-admin-theme]:not([data-theme='eye_care'])[data-display-scope]:not([data-display-transparency='theme'])
   :is(
     .el-dialog,
     .el-drawer,

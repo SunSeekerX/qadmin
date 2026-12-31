@@ -28,6 +28,8 @@ export const register = (data) => request({
 })
 export const getInfo = () => request({ url: '/getInfo', method: 'GET' })
 export const logout = () => request({ url: '/logout', method: 'POST' })
+export const sessionHeartbeat = () =>
+  request({ url: '/session/heartbeat', method: 'POST', silent: true, background: true, skipRelogin: true, reportError: false })
 export const getCodeImg = (scene) => request({ url: '/captchaImage', method: 'GET', headers: { isToken: false }, params: scene ? { scene } : undefined, timeout: 20000 })
 export const checkCaptchaRequired = () => request({ url: '/check-captcha-required', method: 'GET', headers: { isToken: false } })
 export const getRouters = () => request({ url: '/getRouters', method: 'GET' })
@@ -170,7 +172,7 @@ export const authUserSelectAll = (data) => request({ url: '/system/role/authUser
 export const deptTreeSelect = (roleId) => request({ url: `/system/dept/roleDeptTreeselect/${roleId}`, method: 'GET' })
 
 // ========== 系统-用户 ==========
-export const listUser = (params) => request({ url: '/system/user/list', method: 'GET', params })
+export const listUser = (params, options = {}) => request({ url: '/system/user/list', method: 'GET', params, ...options })
 export const getUserOptionsApi = () => request({ url: '/system/user', method: 'GET' })
 export const getUser = (userId, options = {}) => request({ url: `/system/user/${parseStrEmpty(userId)}`, method: 'GET', ...options })
 export const addUser = (data) => request({ url: '/system/user', method: 'POST', data })

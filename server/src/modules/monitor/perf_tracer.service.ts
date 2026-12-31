@@ -2,7 +2,7 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common'
 import { InjectRedis } from '@nestjs-modules/ioredis'
 import Redis from 'ioredis'
-import { PerformanceObserver, monitorEventLoopDelay, type IntervalHistogram } from 'node:perf_hooks'
+import { PerformanceObserver, monitorEventLoopDelay } from 'node:perf_hooks'
 
 import { installRedisTimingHook } from './redis_timing.hook'
 
@@ -13,7 +13,7 @@ export class PerfTracerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('PerfTracer')
 
   // 事件循环延迟检测
-  private elHistogram: IntervalHistogram | null = null
+  private elHistogram: ReturnType<typeof monitorEventLoopDelay> | null = null
   private elCheckTimer: ReturnType<typeof setInterval> | null = null
 
   // GC 监听

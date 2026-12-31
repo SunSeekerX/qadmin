@@ -10,11 +10,12 @@ import (
 )
 
 // Claims 与 NestJS JWT payload 兼容
-// NestJS payload: { userId, pv, sid, tenantId }
 type Claims struct {
 	UserID   int    `json:"userId"`
 	PV       int    `json:"pv"` // password version
 	SID      string `json:"sid,omitempty"`
+	SAT      int64  `json:"sat,omitempty"`  // 首次登录时间（秒）
+	Idle     int64  `json:"idle,omitempty"` // 空闲窗口（秒），旧会话不滑动
 	TenantID int    `json:"tenantId"`       // 多租户：所属租户编号（0=系统租户/平台超管）
 	Type     string `json:"type,omitempty"` // 非空时表示非管理员 token
 	gojwt.RegisteredClaims
@@ -32,24 +33,48 @@ func Init(secret string) {
 }
 
 func GenerateToken(userID, pv int, sessionID string, tenantID int) (string, error) {
+	now := time.Now()
+	idle, maximum := config.C.App.AdminSessionLimits()
 	claims := Claims{
 		UserID:   userID,
 		PV:       pv,
 		SID:      sessionID,
+		SAT:      now.Unix(),
+		Idle:     idle,
 		TenantID: tenantID,
 		RegisteredClaims: gojwt.RegisteredClaims{
-			ExpiresAt: gojwt.NewNumericDate(time.Now().Add(time.Duration(config.C.App.TokenPeriod) * time.Second)),
-			IssuedAt:  gojwt.NewNumericDate(time.Now()),
+			ExpiresAt: gojwt.NewNumericDate(now.Add(time.Duration(maximum) * time.Second)),
+			IssuedAt:  gojwt.NewNumericDate(now),
 		},
 	}
 	token := gojwt.NewWithClaims(gojwt.SigningMethodHS256, claims)
 	return token.SignedString(jwtSecret)
 }
 
+// SlideTarget 只在消耗一个步长后延长，硬截止前绝不越过 exp。
+func (c *Claims) SlideTarget(ttl, now int64) (int64, bool) {
+	if ttl <= 0 || c.Idle <= 0 || c.ExpiresAt == nil {
+		return 0, false
+	}
+	step := min(3600, max(30, c.Idle/24))
+	if c.Idle <= 60 {
+		step = max(1, c.Idle/4)
+	}
+	target := min(c.Idle, c.ExpiresAt.Unix()-now)
+	return target, target > ttl && ttl <= c.Idle-step
+}
+
+func (c *Claims) StreamTouchInterval() time.Duration {
+	if c.Idle <= 0 {
+		return 15 * time.Minute
+	}
+	return time.Duration(min(900, max(15, c.Idle/3))) * time.Second
+}
+
 func ParseToken(tokenStr string) (*Claims, error) {
 	token, err := gojwt.ParseWithClaims(tokenStr, &Claims{}, func(t *gojwt.Token) (interface{}, error) {
 		return jwtSecret, nil
-	})
+	}, gojwt.WithValidMethods([]string{gojwt.SigningMethodHS256.Alg()}))
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +89,7 @@ func ParseToken(tokenStr string) (*Claims, error) {
 func ParseTokenIgnoreExpiry(tokenStr string) (*Claims, error) {
 	token, err := gojwt.ParseWithClaims(tokenStr, &Claims{}, func(t *gojwt.Token) (interface{}, error) {
 		return jwtSecret, nil
-	})
+	}, gojwt.WithValidMethods([]string{gojwt.SigningMethodHS256.Alg()}))
 	if err != nil {
 		if !errors.Is(err, gojwt.ErrTokenExpired) {
 			return nil, err

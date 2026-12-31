@@ -1,3 +1,5 @@
+import { isCompactLogMode } from './http_logger'
+import { logCompactHttpError } from './http_error_log'
 import { ExceptionFilter, Catch, ArgumentsHost, HttpException, HttpStatus, Logger } from '@nestjs/common'
 
 import { env } from './env'
@@ -18,9 +20,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const ctx = host.switchToHttp()
     const response = ctx.getResponse()
     const { status, result } = this.errorResult(exception)
+    if (isCompactLogMode()) logCompactHttpError(ctx.getRequest(), response, exception, status)
     try { apiErrorFilterSink?.({request:ctx.getRequest(),response,statusCode:status,businessCode:result.code,error:exception}) } catch(error) { console.error(error) }
     if (response.headersSent) return
-    if (status >= 500) {
+    if (!isCompactLogMode() && status >= 500) {
       AllExceptionsFilter.logger.error(exception instanceof Error ? `${status} ${result.msg}\n${exception.stack || exception.message}` : `${status} ${result.msg}`)
     }
     response.header('Content-Type', 'application/json; charset=utf-8')

@@ -52,6 +52,11 @@ class LoginController
         return Result::ok();
     }
 
+    public function sessionHeartbeat(Request $request): Response
+    {
+        return Result::data($request->adminSession);
+    }
+
     public function getInfo(Request $request): Response
     {
         return Result::raw(LoginService::getInfo($request->userId));

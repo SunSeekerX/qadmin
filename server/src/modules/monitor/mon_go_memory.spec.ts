@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
-import { test } from '@jest/globals'
+import { jest, test } from '@jest/globals'
+
+jest.mock('@nestjs-modules/ioredis', () => ({ InjectRedis: () => () => undefined }))
+jest.mock('src/common/env', () => ({ env: { bizTimezone: 'Asia/Shanghai', isDev: true } }))
 
 import { MonGoMemoryService, parseGoMemoryLimit } from './mon_go_memory.service'
 

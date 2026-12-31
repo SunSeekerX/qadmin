@@ -7,8 +7,7 @@
     />
 
     <div class="max-w-700px mx-auto">
-      <h1 class="text-center text-7 font-light tracking-4px mb-2 t-text">{{ t('t_isay_title') }}</h1>
-      <p class="text-center text-sm t-text-muted mb-8">{{ t('t_isay_subtitle') }}</p>
+      <h1 class="text-center text-7 font-light tracking-4px mb-6 t-text">{{ t('t_isay_title') }}</h1>
     </div>
 
     <div class="max-w-700px mx-auto sticky top-0 z-20 backdrop-blur-12px py-3 px-3 mb-6 rounded-12px bg-[var(--glass-bg)]">

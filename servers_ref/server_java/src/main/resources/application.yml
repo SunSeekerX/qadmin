@@ -21,7 +21,9 @@ qadmin:
   # JWT secret：必须与其它后端相同；dev 兜底值与 NestJS 一致以便 token 互通，生产必须显式配 JWT_SECRET
   jwt-secret: ${JWT_SECRET:qadmin-dev-shared-jwt-secret}
   # token 有效期（秒），与 NestJS TOKEN_PERIOD 默认一致
-  token-period: ${TOKEN_PERIOD:86400}
+  token-period: ${TOKEN_PERIOD:2592000}
+  admin-session-max-period: ${ADMIN_SESSION_MAX_PERIOD:0}
+  admin-session-idle-period: ${ADMIN_SESSION_IDLE_PERIOD:604800}
   # 多租户总开关，默认开启
   tenant-enable: ${TENANT_ENABLE:true}
   # 显式开启后，才向第三方 HTTPS 服务发送用户公网 IP 查询地理位置

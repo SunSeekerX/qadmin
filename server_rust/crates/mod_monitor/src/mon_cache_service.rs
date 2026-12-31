@@ -28,6 +28,7 @@ pub const CACHE_LIST: &[CacheCategory] = &[
   cat(redis_keys::CAPTCHA_KEY_PREFIX, "验证码"),
   cat(redis_keys::ADMIN_TOKEN_PREFIX, "用户Token"),
   cat(redis_keys::ADMIN_TOKENS_PREFIX, "用户多会话Token"),
+  cat(redis_keys::ADMIN_SESSION_TOKEN_PREFIX, "用户独立会话Token"),
   cat(redis_keys::ADMIN_VERSION_PREFIX, "Token版本号"),
   cat(redis_keys::ADMIN_NAME_PREFIX, "用户名缓存"),
   cat(redis_keys::ADMIN_NICK_NAME_PREFIX, "昵称缓存"),

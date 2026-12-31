@@ -19,6 +19,7 @@ import com.qadmin.modules.system.role.entity.Role;
 import com.qadmin.modules.system.tenant.TenantService;
 import com.qadmin.modules.system.user.UserService;
 import com.qadmin.modules.system.user.entity.User;
+import com.qadmin.shared.AdminSessions;
 import com.qadmin.shared.JwtUtil;
 import com.qadmin.shared.RedisService;
 import com.qadmin.shared.SysRedisKeys;
@@ -99,29 +100,17 @@ public class LoginService {
     String versionStr = redis.raw().execute(RedisScript.of(VERSION_LUA, String.class), List.of(versionKey), "1");
     int currentVersion = versionStr == null ? 1 : Integer.parseInt(versionStr);
 
-    long ttlSeconds = props.getTokenPeriod();
-    String jwtSign = jwt.sign(userId, currentVersion, sessionId, tenantId, ttlSeconds);
+    String jwtSign = jwt.sign(userId, currentVersion, sessionId, tenantId, props.getAdminSessionMaxPeriod());
 
     // 判多会话/demo
     User userInfo = userService.findById(userId);
     boolean multi = (userInfo != null && userInfo.getAllowMultiSession() != null && userInfo.getAllowMultiSession() == 1)
         || props.isDemoEnv();
-    java.time.Duration ttl = java.time.Duration.ofSeconds(ttlSeconds);
-    if (multi) {
-      // 多会话：清残留单会话 key，用 Set 存多个 token
-      clearUserOnlineSessions(userId);
-      redis.delete(SysRedisKeys.adminToken(userId));
-      String tokensKey = SysRedisKeys.adminTokens(userId);
-      redis.sAdd(tokensKey, jwtSign);
-      redis.expire(tokensKey, ttl);
-    } else {
-      // 单会话：覆盖旧 token，清旧 online session
-      clearUserOnlineSessions(userId);
-      redis.setEx(SysRedisKeys.adminToken(userId), jwtSign, ttl);
-    }
+    if (!multi) SysRedisKeys.clearAdminSessions(redis, userId);
+    String key = multi ? SysRedisKeys.adminSessionToken(userId, sessionId) : SysRedisKeys.adminToken(userId);
+    redis.setEx(key, jwtSign, java.time.Duration.ofSeconds(props.getAdminSessionIdlePeriod()));
 
-    // token 存储完成后加载权限缓存
-    Map<String, Object> info = getInfoAndCache(userId, ttl);
+    Map<String, Object> info = getInfoAndCache(userId);
 
     // 写在线 session + 登录日志（成功）
     String username = userInfo != null ? userInfo.getUserName() : null;
@@ -133,7 +122,7 @@ public class LoginService {
 
   // 加载用户信息/权限/角色到 Redis 缓存并返回 {permissions, roles(roleKey数组), user, _deptName}
   // AuthInterceptor 后续读这些 key 还原登录态，key 与值格式必须与 NestJS 完全一致
-  private Map<String, Object> getInfoAndCache(int userId, java.time.Duration ttl) {
+  private Map<String, Object> getInfoAndCache(int userId) {
     // 忽略租户读本人（findOneUserAllById 内部已忽略租户）
     User user = userService.findOneUserAllById(userId);
     if (user == null) throw BizErrors.bizError("USER_INFO_CHANGED");
@@ -146,13 +135,9 @@ public class LoginService {
     List<String> permissions = computePermissions(roleKeys, roles);
 
     try {
-      redis.setEx(SysRedisKeys.adminUserName(userId), user.getUserName(), ttl);
-      redis.setEx(SysRedisKeys.adminNickName(userId), user.getNickName(), ttl);
-      redis.setEx(SysRedisKeys.adminDeptId(userId), deptId, ttl);
-      redis.setEx(SysRedisKeys.adminDeptName(userId), deptName, ttl);
-      redis.setEx(SysRedisKeys.adminPermissions(userId), mapper.writeValueAsString(permissions), ttl);
-      redis.setEx(SysRedisKeys.adminRoleKeys(userId), mapper.writeValueAsString(roleKeys), ttl);
-      redis.setEx(SysRedisKeys.adminRoles(userId), mapper.writeValueAsString(roles), ttl);
+      redis.evalLong(AdminSessions.CACHE, SysRedisKeys.adminCacheKeys(userId),
+          String.valueOf(props.getAdminSessionIdlePeriod()), user.getUserName(), user.getNickName(), deptId, deptName,
+          mapper.writeValueAsString(permissions), mapper.writeValueAsString(roleKeys), mapper.writeValueAsString(roles));
     } catch (Exception e) {
       throw new RuntimeException("写登录态缓存失败", e);
     }
@@ -179,8 +164,7 @@ public class LoginService {
 
   // getInfo：返回 {permissions, roles(roleKey 数组), user}，并刷新缓存（对齐 getInfo）
   public Map<String, Object> getInfo(int userId) {
-    java.time.Duration ttl = java.time.Duration.ofSeconds(props.getTokenPeriod());
-    Map<String, Object> info = getInfoAndCache(userId, ttl);
+    Map<String, Object> info = getInfoAndCache(userId);
     Map<String, Object> result = new LinkedHashMap<>();
     result.put("permissions", info.get("permissions"));
     result.put("roles", info.get("roles"));
@@ -203,47 +187,10 @@ public class LoginService {
     return menuService.getMenuList(isAdmin, roleIds);
   }
 
-  // 退出登录（对齐 logout）：校验 token → 移除 Set/单 token → 按 jwtToken 精确删在线 session
   public void logout(String token) {
-    try {
-      JwtUtil.Payload payload = jwt.parse(token, true);
-      if (payload == null || payload.userId == null) return;
-      int userId = payload.userId;
-
-      // 先尝试从多会话 Set 移除
-      Long removed = redis.sRem(SysRedisKeys.adminTokens(userId), token);
-      if (removed == null || removed == 0L) {
-        // 单会话：命中才删
-        String stored = redis.get(SysRedisKeys.adminToken(userId));
-        if (token.equals(stored)) redis.delete(SysRedisKeys.adminToken(userId));
-      }
-
-      // 只清当前 token 对应的 online session（SCAN 后按 jwtToken 精确删）
-      List<String> keys = redis.scan(SysRedisKeys.adminOnlineUserPattern(userId), 50);
-      for (String k : keys) {
-        String json = redis.get(k);
-        if (json == null) continue;
-        try {
-          Map<?, ?> online = mapper.readValue(json, Map.class);
-          if (token.equals(online.get("jwtToken"))) {
-            redis.delete(k);
-            break;
-          }
-        } catch (Exception e) {
-          // 单条解析失败忽略，继续扫描
-        }
-      }
-      // 兼容旧格式单键
-      redis.delete(SysRedisKeys.adminOnline(userId));
-    } catch (Exception e) {
-      // logout 容错：解析/清理失败不抛（对齐 NestJS try/catch）
+    JwtUtil.Payload payload = jwt.parse(token, true);
+    if (payload != null && payload.userId != null) {
+      AdminSessions.revoke(redis, payload.userId, payload.sid, token);
     }
-  }
-
-  // 清某用户全部在线 session key（兼容旧单键 + session 粒度）。对齐 clearUserOnlineSessions
-  private void clearUserOnlineSessions(int userId) {
-    redis.delete(SysRedisKeys.adminOnline(userId));
-    List<String> keys = redis.scan(SysRedisKeys.adminOnlineUserPattern(userId), 50);
-    redis.delete(keys);
   }
 }

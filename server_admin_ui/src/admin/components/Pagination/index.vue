@@ -65,7 +65,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits()
-const effectivePageSizes = computed(() => props.pageSizes ?? pagePref.pageSizes)
+const effectivePageSizes = computed(() => (props.pageSizes ? pagePref.normalizePageSizes(props.pageSizes) : pagePref.pageSizes))
 const currentPage = computed({
   get() {
     return props.page
@@ -82,14 +82,32 @@ const pageSize = computed({
     emit('update:limit', val)
   },
 })
+watch(
+  [() => props.limit, effectivePageSizes],
+  ([limit, sizes]) => {
+    if (!sizes.length) return
+    const normalized = pagePref.resolveSupportedPageSize(limit, sizes, sizes[0])
+    if (normalized !== limit) {
+      pageSize.value = normalized
+      if (props.storageKey) {
+        pagePref.savePageSize(props.storageKey, normalized, sizes)
+      }
+    }
+  },
+  { immediate: true },
+)
 function handleSizeChange(val) {
-  if (props.storageKey) {
-    pagePref.savePageSize(props.storageKey, val)
+  const normalized = pagePref.resolveSupportedPageSize(val, effectivePageSizes.value, effectivePageSizes.value[0])
+  if (normalized !== val) {
+    pageSize.value = normalized
   }
-  if (currentPage.value * val > props.total) {
+  if (props.storageKey) {
+    pagePref.savePageSize(props.storageKey, normalized, effectivePageSizes.value)
+  }
+  if (currentPage.value * normalized > props.total) {
     currentPage.value = 1
   }
-  emit('pagination', { page: currentPage.value, limit: val })
+  emit('pagination', { page: currentPage.value, limit: normalized })
   if (props.autoScroll) {
     scrollTo(0, 800)
   }

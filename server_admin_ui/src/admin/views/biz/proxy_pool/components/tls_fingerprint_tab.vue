@@ -58,8 +58,8 @@
     <TablePopperHost />
 
     <!-- 新增/编辑弹窗 -->
-    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑 TLS 指纹' : '新增 TLS 指纹'" :width="isMobile ? '95%' : '720px'">
-      <el-form :model="form" label-width="auto">
+    <el-dialog v-model="dialogVisible" destroy-on-close :show-close="!submitting" :close-on-click-modal="false" :close-on-press-escape="!submitting" :title="editingId ? '编辑 TLS 指纹' : '新增 TLS 指纹'" :width="isMobile ? '95%' : '720px'">
+      <el-form :disabled="submitting" :inert="submitting" v-config-diff="formDiff" :model="form" label-width="auto">
         <el-form-item label="快速填充">
           <el-dropdown @command="applyPreset" trigger="click">
             <el-button>选择浏览器预设<el-icon class="ml-1"><ArrowDown /></el-icon></el-button>
@@ -76,46 +76,46 @@
         <el-form-item label="描述">
           <el-input v-model="form.description" type="textarea" :rows="2" placeholder="配置描述" />
         </el-form-item>
-        <el-form-item label="Ciphers">
+        <el-form-item label="Ciphers" data-config-key="ciphers">
           <el-input v-model="form.ciphers" type="textarea" :rows="3" placeholder="OpenSSL cipher string, 如 TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:..." />
         </el-form-item>
-        <el-form-item label="ECDH Curve">
+        <el-form-item label="ECDH Curve" data-config-key="ecdhCurve">
           <el-input v-model="form.ecdhCurve" placeholder="如 X25519:P-256:P-384" />
         </el-form-item>
-        <el-form-item label="Sigalgs">
+        <el-form-item label="Sigalgs" data-config-key="sigalgs">
           <el-input v-model="form.sigalgs" type="textarea" :rows="2" placeholder="签名算法, 如 ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:..." />
         </el-form-item>
-        <el-form-item label="ALPN 协议">
+        <el-form-item label="ALPN 协议" data-config-key="alpnProtocols">
           <el-input v-model="form.alpnProtocols" placeholder="逗号分隔, 如 h2,http/1.1" />
         </el-form-item>
-        <el-form-item label="最低 TLS 版本">
+        <el-form-item label="最低 TLS 版本" data-config-key="minVersion">
           <el-select v-model="form.minVersion" style="width: 100%">
             <el-option label="TLSv1.2" value="TLSv1.2" />
             <el-option label="TLSv1.3" value="TLSv1.3" />
           </el-select>
         </el-form-item>
-        <el-form-item label="最高 TLS 版本">
+        <el-form-item label="最高 TLS 版本" data-config-key="maxVersion">
           <el-select v-model="form.maxVersion" style="width: 100%">
             <el-option label="TLSv1.2" value="TLSv1.2" />
             <el-option label="TLSv1.3" value="TLSv1.3" />
           </el-select>
         </el-form-item>
-        <el-form-item label="状态">
+        <el-form-item label="状态" data-config-key="status">
           <el-switch v-model="form.status" :active-value="1" :inactive-value="0" />
         </el-form-item>
-        <el-form-item label="排序">
+        <el-form-item label="排序" data-config-key="sort">
           <el-input-number v-model="form.sort" :min="0" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button :disabled="submitting" @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" plain @click="handleSubmit(false)" :loading="submitting">保存</el-button>
         <el-button type="primary" @click="handleSubmit(true)" :loading="submitting">保存并且关闭</el-button>
       </template>
     </el-dialog>
 
     <!-- 测试弹窗 -->
-    <el-dialog v-model="testDialogVisible" title="测试 TLS 指纹" :width="isMobile ? '95%' : '600px'">
+    <el-dialog v-model="testDialogVisible" title="测试 TLS 指纹" :width="isMobile ? '95%' : '600px'" :close-on-click-modal="false">
       <el-form :model="testForm" label-width="auto">
         <el-form-item label="配置名称">
           <el-input :model-value="testProfileName" disabled />
@@ -169,6 +169,7 @@ import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import InlineNumber from '@/admin/components/inline_number.vue'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
+import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import { copyToClipboard } from '@/admin/libs/modal.js'
 import { useTablePopper } from '@/admin/libs/table_popper.js'
@@ -308,6 +309,11 @@ const defaultForm = () => ({
   alpnProtocols: '', minVersion: 'TLSv1.2', maxVersion: 'TLSv1.3', status: 1, sort: 0,
 })
 const form = ref(defaultForm())
+const formDiff = useConfigDiff(form, defaultForm, {
+  saving: submitting,
+  ignore: ['id', 'name', 'description'],
+  enabled: () => dialogVisible.value,
+})
 
 const testDialogVisible = ref(false)
 const testForm = ref({ profileId: null, host: '' })
@@ -357,21 +363,26 @@ const buildPayload = () => {
 
 // closeAfter=true 保存后关弹窗；false 只保存、留在弹窗继续改（新建成功后切成编辑态）
 const handleSubmit = async (closeAfter = true) => {
+  if (submitting.value) return
   if (!form.value.name?.trim()) { ElMessage.error('请填写名称'); return }
   submitting.value = true
-  const payload = buildPayload()
-  if (editingId.value) {
-    const res = await httpApis.updateTlsProfileApi(editingId.value, payload)
-    if (!res || res.code !== 200) { submitting.value = false; return }
-  } else {
-    const res = await httpApis.createTlsProfileApi(payload)
-    if (!res || res.code !== 200) { submitting.value = false; return }
-    if (res.data?.id) editingId.value = res.data.id
+  try {
+    const payload = buildPayload()
+    if (editingId.value) {
+      const res = await httpApis.updateTlsProfileApi(editingId.value, payload)
+      if (!res || res.code !== 200) return
+    } else {
+      const res = await httpApis.createTlsProfileApi(payload)
+      if (!res || res.code !== 200) return
+      if (res.data?.id) editingId.value = res.data.id
+    }
+    formDiff.markSaved()
+    ElMessage.success('保存成功')
+    fetchProfiles()
+    if (closeAfter) dialogVisible.value = false
+  } finally {
+    submitting.value = false
   }
-  ElMessage.success('保存成功')
-  submitting.value = false
-  fetchProfiles()
-  if (closeAfter) dialogVisible.value = false
 }
 
 // ========== 删除 ==========

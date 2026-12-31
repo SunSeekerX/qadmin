@@ -9,7 +9,8 @@ import { beginThemeChange } from '@/shared/libs/theme_transition.js'
 
 export const colorMode = useStorage('admin-dark-mode', ADMIN_LAYOUT_DEFAULTS.colorMode)
 if (!['auto', 'light', 'dark'].includes(colorMode.value)) colorMode.value = ADMIN_LAYOUT_DEFAULTS.colorMode
-const { systemDark } = useAdminDisplay()
+const display = useAdminDisplay()
+const { systemDark } = display
 export const isDark = computed({
   get: () => colorMode.value === 'auto' ? systemDark.value : colorMode.value === 'dark',
   set: (value) => { colorMode.value = value ? 'dark' : 'light' },
@@ -20,6 +21,12 @@ watch(isDark, (dark) => {
   document.documentElement.classList.toggle('dark', dark)
 }, { immediate: true })
 watch(isDark, (dark) => {
-  if (document.documentElement.hasAttribute('data-admin-theme')) applyTheme(useSettingsStore().dataTheme, dark)
+  if (document.documentElement.hasAttribute('data-admin-theme')) {
+    applyTheme(useSettingsStore().dataTheme, dark, {
+      brightness: display.brightness.value,
+      contrastLevel: display.contrastLevel.value,
+      contrastEnhanced: display.contrastEnhanced.value,
+    })
+  }
 })
 export const toggleDark = useToggle(isDark)

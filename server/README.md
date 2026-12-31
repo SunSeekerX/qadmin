@@ -4,7 +4,7 @@
 
 通用后台能力位于 `src/modules/` 下的 system、login、monitor、infra、tool、cache、common。业务示例保留在 `src/modules_biz/{isay,nav,proxy_pool}`；代理池自身的类型、DI契约与纯函数收口在 `src/modules_biz/proxy_pool/shared`，不作为独立跨业务公共目录。`src/common`、`src/shared` 继续承载现有真正跨模块基础能力。
 
-后端基于 NestJS 11 + TypeORM + MySQL + Redis（ioredis）+ Bull。生产以 Docker 镜像 + PM2 运行。
+后端基于 NestJS 12 + TypeORM + MySQL + Redis（ioredis）+ Bull。生产以 Docker 镜像 + PM2 运行。
 
 > 命名约定：镜像名 `qadmin_nest`（node）/ `qadmin_nest_bun`（bun），容器名 `qadmin_nest`（node/bun 替换式切换，按后端而非运行时命名；未来 Go/Rust 为 `qadmin_go` / `qadmin_rust`），PM2 应用名 `qadmin_server`；数据库开发用 `qadmin_dev`、生产用 `qadmin`（三套后端共用同一库）。
 
@@ -12,18 +12,18 @@
 
 | 层 | 选型 |
 |----|------|
-| 框架 | NestJS 11（SWC 编译） |
+| 框架 | NestJS 12（SWC 编译） |
 | ORM / DB | TypeORM + MySQL 8 |
 | 缓存 / 队列 | Redis 8（ioredis）+ Bull |
 | 鉴权 | JWT（Passport） |
 | 文档 | Swagger（手写 `@ApiProperty`，不用 CLI 插件） |
-| 包管理 | bun（锁文件 `bun.lock`） |
-| 运行时 | Node 22 + PM2（容器内 `pm2-runtime`） |
+| 本地包管理 | pnpm（锁文件 `pnpm-lock.yaml`） |
+| 运行时 | Node 24 + PM2（容器内 `pm2-runtime`） |
 
 ## 前置依赖
 
 ```bash
-# 本机需要：Docker（起 MySQL/Redis）、bun（装依赖）、Node 22+
+# 本机需要：Docker（起 MySQL/Redis）、pnpm、Node.js LTS
 # 可选：mysql-client（导库），命令行导入 init.sql / 迁移用
 sudo apt install -y mysql-client    # macOS: brew install mysql-client
 ```
@@ -122,11 +122,14 @@ JWT_SECRET=                 # 开发可空（代码内有 dev 兜底），生产
 ### 4. 安装依赖并启动
 
 ```bash
-bun install
-npm run dev                 # = node scripts/nest_dev.js --watch
+pnpm install --frozen-lockfile
+pnpm dev                    # 端口 3000，按 r 或 Enter 重编，Ctrl+C 退出
+pnpm dev:log                # 手动重编并分级落盘
+pnpm dev:watch              # 原自动监听模式
+pnpm dev:watch:log          # 原自动监听并分级落盘
 ```
 
-> 务必用 `npm run dev` 启动，**不要用 `bun run dev`**：bun 作父进程包装层时，Windows 下 Ctrl+C 关停日志会按 GBK 乱码。链路为 node 跑包装层 → SWC 编译 → `--exec bun` 跑应用（SWC 不做类型检查，交给 IDE）。
+手动模式用 Node 启动，在独立目录执行 TypeScript 类型检查和 SWC 构建。编译失败或构建期间源码变化时，旧服务继续运行。端口被其他进程占用时保留原服务，释放端口后按 `r` 重试。原自动监听模式仍沿用 Nest CLI 的 `--exec bun`。
 
 启动后：
 
@@ -146,7 +149,7 @@ docker compose -f server_data/dev_tools/dev_env.compose.yml down -v    # 停止�
 
 ## 构建生产镜像
 
-`Dockerfile` 为多阶段构建：`oven/bun` 阶段装依赖 + `nest build -b tsc` + `tsc-alias`，产物拷到 `node:24-alpine` 运行时（PM2 + pm2-logrotate + tini）。
+`Dockerfile` 为多阶段构建，使用 pnpm 与本地同一份锁文件安装依赖，经 `nest build -b tsc` 与 `tsc-alias` 编译后交给 Node 24 运行（PM2 + pm2-logrotate + tini）。
 
 ```bash
 cd server

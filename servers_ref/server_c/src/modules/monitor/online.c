@@ -74,7 +74,7 @@ static enum MHD_Result do_online_list(struct MHD_Connection *conn, http_ctx_t *c
     // 投影：剔除 jwtToken/sessionId（不回吐登录凭证）
     cJSON_DeleteItemFromObject(obj, "jwtToken");
     cJSON_DeleteItemFromObject(obj, "sessionId");
-    // TTL 取会话剩余有效期（写入侧 TTL = token_period，与 JWT exp 同源）
+    // 在线记录与凭据同步滑动。
     // 负值两种：-1 无过期时间、-2 恰在 GET 与 TTL 之间过期；后者 GET 既已拿到值，按 0 表达"即将失效"
     long ttl = redis_ttl(keys[i]);
     long expire_sec = (ttl == -2) ? 0 : ttl;
@@ -107,37 +107,24 @@ static enum MHD_Result do_force_logout(struct MHD_Connection *conn, http_ctx_t *
   const char *err = authz_require(ctx, &perm, 1, AUTHZ_OR);
   if (err) return http_send_biz_error(conn, lang, err);
 
+  if (strncmp(token_key, ONLINE_PREFIX, strlen(ONLINE_PREFIX)) != 0) return http_send_ok(conn, lang, NULL);
+  char *end;
+  long uid = strtol(token_key + strlen(ONLINE_PREFIX), &end, 10);
+  if (uid <= 0 || (*end && *end != ':')) return http_send_ok(conn, lang, NULL);
+  const char *sid = *end ? end + 1 : "";
   char *raw = redis_get(token_key);
-  if (!raw) return http_send_ok(conn, lang, NULL); // 已不在线，幂等返回成功
-
+  if (!raw) {
+    if (*sid) {
+      char key[128];
+      redis_del(rk_admin_session_token(key, sizeof(key), uid, sid));
+    }
+    return http_send_ok(conn, lang, NULL);
+  }
   cJSON *obj = cJSON_Parse(raw);
   free(raw);
-  if (obj) {
-    cJSON *jt = cJSON_GetObjectItem(obj, "jwtToken");
-    if (cJSON_IsString(jt) && jt->valuestring && jt->valuestring[0]) {
-      const char *jwt = jt->valuestring;
-      // 从 key 解析 userId：剥 online 前缀后取第一段（兼容 {userId} 与 {userId}:{sessionId}）
-      long user_id = 0;
-      if (strncmp(token_key, ONLINE_PREFIX, strlen(ONLINE_PREFIX)) == 0) {
-        user_id = atol(token_key + strlen(ONLINE_PREFIX));
-      }
-      if (user_id > 0) {
-        char keybuf[128];
-        // 单会话：值相等才删
-        char *single = redis_get(rk_admin_token(keybuf, sizeof(keybuf), user_id));
-        if (single && strcmp(single, jwt) == 0) {
-          redis_del(rk_admin_token(keybuf, sizeof(keybuf), user_id));
-        }
-        if (single) free(single);
-        // 多会话 Set：移除该条 token
-        redis_srem(rk_admin_tokens(keybuf, sizeof(keybuf), user_id), jwt);
-      }
-    }
-    cJSON_Delete(obj);
-  }
-
-  // 只删这条 online key
-  redis_del(token_key);
+  cJSON *jt = cJSON_GetObjectItem(obj, "jwtToken");
+  if (cJSON_IsString(jt) && jt->valuestring[0]) redis_revoke_admin_session(uid, sid, jt->valuestring);
+  cJSON_Delete(obj);
   return http_send_ok(conn, lang, NULL);
 }
 

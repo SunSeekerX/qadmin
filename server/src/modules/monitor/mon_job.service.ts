@@ -46,6 +46,7 @@ export class JobService {
       await new Promise((resolve) => setTimeout(resolve, 10 * 1000))
     })
     // 纯 setInterval 每 60s tick；分布式锁去重，每个 PM2 worker 都跑也只执行一次
+    if (env.disableCron) return
     this.timer = setInterval(() => this.tick().catch((e) => this.logger.error(e instanceof Error ? (e.stack || e.message) : String(e))), 60_000)
   }
 

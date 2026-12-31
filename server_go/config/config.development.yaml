@@ -43,6 +43,7 @@ clickhouse:
 
 log:
   level: debug
+  mode: compact # compact(简约:网络请求最多3行) | verbose(详细:完整边框与请求/响应体)
   http_log_style: bordered
 
 public:

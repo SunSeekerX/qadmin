@@ -138,7 +138,7 @@ pub async fn cpu_profile(
   let mut rss = 0u64;
   let mut cpu_percent = 0.0f64;
   if let Ok(current_pid) = sysinfo::get_current_pid() {
-    let mut sys = sysinfo::System::new_all();
+    let mut sys = sysinfo::System::new_all().map_err(|e| AppError::Internal(format!("系统信息读取失败: {e}")))?;
     sys.refresh_all();
     if let Some(proc_info) = sys.process(current_pid) {
       rss = proc_info.memory();

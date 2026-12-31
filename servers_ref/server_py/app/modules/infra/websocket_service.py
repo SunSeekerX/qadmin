@@ -3,6 +3,7 @@
 # 局限：user_sockets 为单实例内存态，多实例定向推送需自行接 Redis 广播（同 NestJS）
 import asyncio
 import json
+import time
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from jwt import InvalidTokenError
@@ -80,7 +81,7 @@ async def _safe_send(socket: WebSocket, payload: str) -> None:
 async def _authenticate(token: str) -> dict:
     payload = parse_token(token)
     async with SessionFactory() as db:
-        tenant_id = await auth_service.validate_token(db, payload["userId"], payload["pv"], token, payload.get("tenantId", 0))
+        tenant_id, _ = await auth_service.validate_token(db, payload, token)
         if tenant_context.is_enabled():
             await tenant_service.valid_tenant(db, tenant_id)
     return payload
@@ -91,7 +92,7 @@ async def _accept_session(websocket: WebSocket, token: str):
     await websocket.accept()
     _socket_tokens[websocket] = token
     _socket_locks[websocket] = asyncio.Lock()
-    return payload["userId"]
+    return payload
 
 
 # token 取自连接 URL 的 query（ws://host/ws?token=xxx）或 sec-websocket-protocol 头（对齐 extractToken）
@@ -110,7 +111,7 @@ async def ws_endpoint(websocket: WebSocket):
         await websocket.close()
         return
     try:
-        user_id = await _accept_session(websocket, token)
+        payload = await _accept_session(websocket, token)
     except (ApiException, InvalidTokenError):
         logger.debug("WebSocket 握手认证失败", exc_info=True)
         await websocket.close(code=1008)
@@ -119,10 +120,20 @@ async def ws_endpoint(websocket: WebSocket):
         logger.exception("WebSocket 握手校验失败")
         await websocket.close(code=1011)
         return
+    user_id = payload["userId"]
     _user_sockets.setdefault(user_id, set()).add(websocket)
+    idle = payload.get("idle", 0)
+    interval = min(900, max(15, idle // 3)) if idle > 0 else 900
     try:
         while True:
-            await websocket.receive_text()
+            try:
+                async with asyncio.timeout(min(interval, payload["exp"] - time.time())):
+                    while True:
+                        await websocket.receive_text()
+            except TimeoutError:
+                await _authenticate(token)
+    except (ApiException, InvalidTokenError):
+        await websocket.close(code=1008)
     except WebSocketDisconnect:
         pass
     finally:

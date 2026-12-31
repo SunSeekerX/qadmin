@@ -24,7 +24,9 @@ class Settings(BaseSettings):
     is_demo_env: bool
     disable_cron: bool = False
     tenant_enable: bool
-    token_period: int
+    token_period: int = 30 * 86400
+    admin_session_max_period: int = 0
+    admin_session_idle_period: int = 7 * 86400
     # WebSocket 网关开关（WEBSOCKET_ENABLE=true 启用；默认关，对齐 NestJS env.websocketEnable）
     websocket_enable: bool = False
     # API 访问日志开关（操作/错误日志始终记录；纯访问日志高并发可关）
@@ -74,6 +76,16 @@ class Settings(BaseSettings):
     clickhouse_database: str = "qadmin_dev"
     # DDL 文件目录（ddl-content/schema-diff/execute-ddl 读取），缺失时按 cwd 相对 ../../server_data/shared/clickhouse 兜底
     clickhouse_ddl_dir: str = ""
+
+    @property
+    def session_max_seconds(self) -> int:
+        maximum = self.admin_session_max_period if self.admin_session_max_period > 0 else self.token_period
+        return max(60, maximum) if maximum > 0 else 30 * 86400
+
+    @property
+    def session_idle_seconds(self) -> int:
+        idle = self.admin_session_idle_period
+        return min(idle if idle > 0 else 7 * 86400, self.session_max_seconds)
 
     @property
     def is_dev(self) -> bool:

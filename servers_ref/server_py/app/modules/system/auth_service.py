@@ -1,4 +1,6 @@
 # 鉴权服务：密码校验 / token 校验 / 验证码 / 登录失败限流（对齐 NestJS AuthService）
+import time
+
 from app.common.error_code import biz_error
 from app.core.redis_keys import AdminKeys, CaptchaKeys, SysRedisKeyTTL
 from app.core.security import check_bcrypt
@@ -16,24 +18,67 @@ async def validate_user(db, username: str, password: str):
     return user
 
 
-# token 校验：单/多会话命中 + 密码版本 + 以 DB 真实租户重新绑定（对齐 NestJS validateToken），返回真实租户号
-async def validate_token(db, user_id: int, pv: int, token: str, token_tenant_id: int) -> int:
-    single = await redis.get(AdminKeys.token(user_id))
+_SLIDE_SESSION = """
+if redis.call('GET', KEYS[1]) ~= ARGV[1] or redis.call('GET', KEYS[2]) ~= ARGV[2] then return -2 end
+local ttl = redis.call('TTL', KEYS[1])
+local target = tonumber(ARGV[3])
+if ttl <= 0 or ttl >= target then return ttl end
+redis.call('EXPIRE', KEYS[1], target)
+redis.call('EXPIRE', KEYS[3], target)
+for i = 4, #KEYS do
+  local life = redis.call('TTL', KEYS[i])
+  if life >= 0 and life < target then redis.call('EXPIRE', KEYS[i], target) end
+end
+return target
+"""
+
+
+async def validate_token(db, payload: dict, token: str) -> tuple[int, dict]:
+    user_id, pv = payload["userId"], payload["pv"]
+    idle, sid = payload.get("idle", 0), payload.get("sid", "")
+    if not payload.get("exp") or payload.get("type"):
+        raise biz_error("SESSION_EXPIRED")
+    key = AdminKeys.token(user_id)
+    version = AdminKeys.version(user_id)
+    other = AdminKeys.session_token(user_id, sid) if idle > 0 else AdminKeys.tokens(user_id)
+    pipe = redis.pipeline()
+    pipe.get(key).ttl(key).get(version)
+    if idle > 0:
+        pipe.get(other)
+    else:
+        pipe.sismember(other, token)
+    pipe.ttl(other)
+    single, ttl, stored, alternate, other_ttl = await pipe.execute()
     if single != token:
-        is_in = await redis.sismember(AdminKeys.tokens(user_id), token)
-        if not is_in:
+        valid = alternate == token if idle > 0 else alternate
+        if not valid:
             raise biz_error("SESSION_EXPIRED")
-    stored = await redis.get(AdminKeys.version(user_id))
-    if stored is None or pv != int(stored):
+        key, ttl = other, other_ttl
+    if ttl == -2:
+        raise biz_error("SESSION_EXPIRED")
+    if stored != str(pv):
         raise biz_error("USER_INFO_CHANGED")
     auth_row = await user_service.find_auth_row(db, user_id)
     if not auth_row or auth_row["delFlag"] != "0":
         raise biz_error("USER_NOT_EXIST")
     if auth_row["status"] != "0":
         raise biz_error("USER_DISABLED")
-    if auth_row["tenantId"] != token_tenant_id:
+    if auth_row["tenantId"] != payload.get("tenantId", 0):
         raise biz_error("TENANT_CHANGED")
-    return auth_row["tenantId"]
+
+    now = int(time.time())
+    maximum = payload["exp"]
+    if now >= maximum:
+        raise biz_error("SESSION_EXPIRED")
+    step = max(1, idle // 4) if idle <= 60 else min(3600, max(30, idle // 24))
+    target = min(idle, maximum - now)
+    if 0 < ttl < target and ttl <= idle - step:
+        keys = (key, version, AdminKeys.online_session(user_id, sid), *AdminKeys.profile(user_id))
+        ttl = await redis.eval(_SLIDE_SESSION, len(keys), *keys, token, pv, target)
+        if ttl < 0:
+            raise biz_error("SESSION_EXPIRED")
+    expires = min(maximum, now + ttl) if ttl >= 0 else maximum
+    return auth_row["tenantId"], {"idleExpireAt": expires * 1000, "maxExpireAt": maximum * 1000}
 
 
 # 失败次数 >= 3 强制验证码

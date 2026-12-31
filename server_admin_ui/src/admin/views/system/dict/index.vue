@@ -243,7 +243,12 @@ const saveDictField = (row, patch) => queueEntitySave(`system:dict:${row.dictId}
   const res = await type.getType(row.dictId)
   assertContext()
   if (!res?.data) return false
-  return type.updateType({ ...res.data, ...patch })
+  const updated = await type.updateType({ ...res.data, ...patch })
+  if (updated && (updated.code === undefined || updated.code === 200)) {
+    useDictStore().removeDict(res.data.dictType)
+    if (patch.dictType && patch.dictType !== res.data.dictType) useDictStore().removeDict(patch.dictType)
+  }
+  return updated
 })
 
 const handleStatusChange = async (row, nextStatus) => {
@@ -296,6 +301,8 @@ const selectedDict = ref(null)
 const loading = ref(true)
 const submitting = ref(false)
 const ids = ref([])
+const selectedRows = ref([])
+const editingDictType = ref('')
 const single = ref(true)
 const multiple = ref(true)
 const total = ref(0)
@@ -369,6 +376,7 @@ const resetQuery = () => {
 }
 
 const handleSelectionChange = (selection) => {
+  selectedRows.value = selection
   ids.value = selection.map((item) => item.dictId)
   single.value = selection.length !== 1
   multiple.value = !selection.length
@@ -376,6 +384,7 @@ const handleSelectionChange = (selection) => {
 
 const clearSelection = () => {
   tableRef.value?.clearSelection()
+  selectedRows.value = []
   ids.value = []
   single.value = true
   multiple.value = true
@@ -383,6 +392,7 @@ const clearSelection = () => {
 
 const handleAdd = () => {
   reset()
+  editingDictType.value = ''
   open.value = true
   title.value = '添加字典类型'
 }
@@ -393,6 +403,7 @@ const handleUpdate = async (row) => {
   if (dictId == null) return
   const response = await type.getType(dictId)
   if (!response) return
+  editingDictType.value = response.data?.dictType || ''
   form.value = response.data
   open.value = true
   title.value = '修改字典类型'
@@ -403,13 +414,17 @@ const submitForm = () => {
     if (!valid || submitting.value) return
     submitting.value = true
     try {
+      const dictStore = useDictStore()
       if (form.value.dictId != undefined) {
         const res = await type.updateType(form.value)
         if (!res) return
+        if (editingDictType.value) dictStore.removeDict(editingDictType.value)
+        if (form.value.dictType) dictStore.removeDict(form.value.dictType)
         modal.msgSuccess('修改成功')
       } else {
         const res = await type.addType(form.value)
         if (!res) return
+        if (form.value.dictType) dictStore.removeDict(form.value.dictType)
         modal.msgSuccess('新增成功')
       }
       open.value = false
@@ -422,8 +437,13 @@ const submitForm = () => {
 
 const handleDelete = async (row) => {
   const dictIds = row?.dictId ?? ids.value
+  const affectedTypes = row?.dictType
+    ? [row.dictType]
+    : selectedRows.value.map((item) => item.dictType).filter(Boolean)
   const res = await type.delType(dictIds)
   if (!res) return
+  const dictStore = useDictStore()
+  affectedTypes.forEach((dt) => dictStore.removeDict(dt))
   clearSelection()
   getList()
   modal.msgSuccess('删除成功')

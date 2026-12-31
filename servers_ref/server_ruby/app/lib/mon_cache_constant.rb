@@ -10,6 +10,7 @@ module MonCacheConstant
     { 'cacheName' => 'qadmin:captcha', 'remark' => '验证码' },
     { 'cacheName' => 'qadmin:admin:token', 'remark' => '用户Token' },
     { 'cacheName' => 'qadmin:admin:tokens', 'remark' => '用户多会话Token' },
+    { 'cacheName' => 'qadmin:admin:session_token', 'remark' => '用户独立会话Token' },
     { 'cacheName' => 'qadmin:admin:version', 'remark' => 'Token版本号' },
     { 'cacheName' => 'qadmin:admin:name', 'remark' => '用户名缓存' },
     { 'cacheName' => 'qadmin:admin:nick_name', 'remark' => '昵称缓存' },

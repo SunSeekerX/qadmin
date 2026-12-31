@@ -38,7 +38,7 @@ const createLocalSocks5Server = async () => {
         return
       }
       clientSocket.write(Buffer.from([0x05, 0x00]))
-      clientSocket.once('data', (request) => {
+      clientSocket.once('data', (request: Buffer) => {
         if (request.length < 10 || request[0] !== 0x05 || request[1] !== 0x01) {
           clientSocket.destroy()
           return

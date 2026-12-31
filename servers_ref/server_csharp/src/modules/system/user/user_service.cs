@@ -159,7 +159,7 @@ public sealed class UserService
             })
             .Where(u => u.UserId == req.UserId).ExecuteCommandAsync();
         await SetUserRolesPosts(req.UserId, req.RoleIds, req.PostIds);
-        await InvalidateSecurityCacheAsync(req.UserId); // 角色/部门/状态可能变，强制重登
+        await AdminSessions.InvalidateSecurityAsync(_mux, req.UserId); // 角色/部门/状态可能变，强制重登
     }
 
     public async Task DeleteAsync(List<int> userIds, string operatorName)
@@ -189,7 +189,7 @@ public sealed class UserService
         await _db.Updateable<SysUser>()
             .SetColumns(u => new SysUser { Status = status, UpdateBy = operatorName, UpdateTime = TimeUtil.NowUtc })
             .Where(u => u.UserId == userId).ExecuteCommandAsync();
-        if (user.Status != status) await InvalidateSecurityCacheAsync(userId);
+        if (user.Status != status) await AdminSessions.InvalidateSecurityAsync(_mux, userId);
     }
 
     public async Task UpdateProfileAsync(int userId, Dictionary<string, object?> patch)
@@ -245,7 +245,7 @@ public sealed class UserService
         await _db.Deleteable<UserRolesRole>().Where(ur => ur.UserUserId == userId).ExecuteCommandAsync();
         if (roleIds.Count > 0)
             await _db.Insertable(roleIds.Select(rid => new UserRolesRole { UserUserId = userId, RoleRoleId = rid }).ToList()).ExecuteCommandAsync();
-        await InvalidateSecurityCacheAsync(userId);
+        await AdminSessions.InvalidateSecurityAsync(_mux, userId);
     }
 
     private async Task SetUserRolesPosts(int userId, List<int> roleIds, List<int> postIds)
@@ -389,39 +389,14 @@ public sealed class UserService
 
     private async Task ClearAllUserCacheAsync(int uid)
     {
-        await Redis.KeyDeleteAsync(new RedisKey[]
-        {
-            RedisKeys.AdminToken(uid), RedisKeys.AdminTokens(uid), RedisKeys.AdminVersion(uid),
-            RedisKeys.AdminName(uid), RedisKeys.AdminNickName(uid), RedisKeys.AdminDeptId(uid),
-            RedisKeys.AdminDeptName(uid), RedisKeys.AdminPermissions(uid), RedisKeys.AdminRoleKeys(uid), RedisKeys.AdminRoles(uid),
-        });
-        await ClearOnlineSessionsAsync(uid);
+        await AdminSessions.ClearAsync(_mux, uid);
+        RedisKey[] keys = [RedisKeys.AdminVersion(uid), .. AdminSessions.CacheKeys(uid)];
+        await Redis.KeyDeleteAsync(keys);
     }
 
     private async Task InvalidateSessionsAsync(int uid, bool bumpVersion)
     {
-        await Redis.KeyDeleteAsync(new RedisKey[] { RedisKeys.AdminToken(uid), RedisKeys.AdminTokens(uid) });
-        await ClearOnlineSessionsAsync(uid);
+        await AdminSessions.ClearAsync(_mux, uid);
         if (bumpVersion) await Redis.StringIncrementAsync(RedisKeys.AdminVersion(uid));
-    }
-
-    private async Task InvalidateSecurityCacheAsync(int uid)
-    {
-        await ClearOnlineSessionsAsync(uid);
-        await Redis.KeyDeleteAsync(new RedisKey[]
-        {
-            RedisKeys.AdminToken(uid), RedisKeys.AdminTokens(uid),
-            RedisKeys.AdminPermissions(uid), RedisKeys.AdminRoleKeys(uid), RedisKeys.AdminRoles(uid),
-            RedisKeys.AdminDeptId(uid), RedisKeys.AdminDeptName(uid),
-        });
-        await Redis.StringIncrementAsync(RedisKeys.AdminVersion(uid));
-    }
-
-    private async Task ClearOnlineSessionsAsync(int uid)
-    {
-        await Redis.KeyDeleteAsync(RedisKeys.AdminOnline(uid));
-        var server = _mux.GetServer(_mux.GetEndPoints()[0]);
-        await foreach (var key in server.KeysAsync(pattern: RedisKeys.AdminOnlinePattern(uid)))
-            await Redis.KeyDeleteAsync(key);
     }
 }

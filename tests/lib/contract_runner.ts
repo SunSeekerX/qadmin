@@ -36,7 +36,7 @@ const assertSuccess = (res: { status: number; data: any }, ep: ApiEndpoint) => {
   expect(res.status, `${ep.method} ${ep.path} 返回 HTTP ${res.status}`).toBeGreaterThanOrEqual(200)
   expect(res.status, `${ep.method} ${ep.path} 返回 HTTP ${res.status}`).toBeLessThan(300)
   const result = validateResponse(res.data, ep.response.schema)
-  if (!result.success) console.error(`[${ep.id}] 数据结构校验失败:\n`, result.error, '\n实际:', JSON.stringify(res.data).slice(0, 500))
+  if (result.success === false) console.error(`[${ep.id}] 数据结构校验失败:\n`, result.error, '\n实际:', JSON.stringify(res.data).slice(0, 500))
   expect(result.success, `[${ep.id}] 数据结构不符`).toBe(true)
 }
 
@@ -44,7 +44,7 @@ const assertSuccess = (res: { status: number; data: any }, ep: ApiEndpoint) => {
 const assertValidation = (res: { status: number; data: any }, ep: ApiEndpoint) => {
   expect(res.status, `${ep.method} ${ep.path} 期望校验失败 HTTP 400，实际 ${res.status}`).toBe(400)
   const result = validateResponse(res.data, ep.response.schema)
-  if (!result.success) console.error(`[${ep.id}] 校验失败响应不符:\n`, result.error, '\n实际:', JSON.stringify(res.data).slice(0, 500))
+  if (result.success === false) console.error(`[${ep.id}] 校验失败响应不符:\n`, result.error, '\n实际:', JSON.stringify(res.data).slice(0, 500))
   expect(result.success, `[${ep.id}] 校验失败响应结构不符`).toBe(true)
 }
 
@@ -52,7 +52,7 @@ const assertValidation = (res: { status: number; data: any }, ep: ApiEndpoint) =
 const assertNotFound = (res: { status: number; data: any }, ep: ApiEndpoint) => {
   expect(res.status, `${ep.method} ${ep.path} 期望 HTTP 404，实际 ${res.status}`).toBe(404)
   const result = validateResponse(res.data, ep.response.schema)
-  if (!result.success) console.error(`[${ep.id}] 404 响应不符:\n`, result.error, '\n实际:', JSON.stringify(res.data).slice(0, 500))
+  if (result.success === false) console.error(`[${ep.id}] 404 响应不符:\n`, result.error, '\n实际:', JSON.stringify(res.data).slice(0, 500))
   expect(result.success, `[${ep.id}] 404 响应结构不符`).toBe(true)
 }
 
@@ -60,7 +60,7 @@ const assertNotFound = (res: { status: number; data: any }, ep: ApiEndpoint) => 
 const assertForbidden = (res: { status: number; data: any }, ep: ApiEndpoint) => {
   expect(res.status, `${ep.method} ${ep.path} 期望 HTTP 403，实际 ${res.status}`).toBe(403)
   const result = validateResponse(res.data, ep.response.schema)
-  if (!result.success) console.error(`[${ep.id}] 403 响应不符:\n`, result.error, '\n实际:', JSON.stringify(res.data).slice(0, 500))
+  if (result.success === false) console.error(`[${ep.id}] 403 响应不符:\n`, result.error, '\n实际:', JSON.stringify(res.data).slice(0, 500))
   expect(result.success, `[${ep.id}] 403 响应结构不符`).toBe(true)
 }
 
@@ -68,7 +68,7 @@ const assertForbidden = (res: { status: number; data: any }, ep: ApiEndpoint) =>
 const assertBodyError = (res: { status: number; data: any }, ep: ApiEndpoint) => {
   expect(res.status, `${ep.method} ${ep.path} 期望 HTTP 200(业务异常在 body)，实际 ${res.status}`).toBe(200)
   const result = validateResponse(res.data, ep.response.schema)
-  if (!result.success) console.error(`[${ep.id}] 异常响应不符:\n`, result.error, '\n实际:', JSON.stringify(res.data).slice(0, 500))
+  if (result.success === false) console.error(`[${ep.id}] 异常响应不符:\n`, result.error, '\n实际:', JSON.stringify(res.data).slice(0, 500))
   expect(result.success, `[${ep.id}] 异常响应结构不符`).toBe(true)
 }
 

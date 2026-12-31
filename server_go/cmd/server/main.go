@@ -2,8 +2,10 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"os"
 
+	"server_go/config"
 	"server_go/internal/app"
 )
 
@@ -14,6 +16,11 @@ func main() {
 
 	if *envFlag != "" {
 		os.Setenv("APP_ENV", *envFlag)
+	}
+	if os.Getenv("MANUAL_DEV_PORT") == "check" {
+		config.Load()
+		fmt.Println(config.C.App.Port)
+		return
 	}
 	if *devLogFlag {
 		os.Setenv("DEV_LOG", "1")

@@ -18,7 +18,8 @@ class DemoEnvMiddleware implements MiddlewareInterface
         }
         $prefix = Env::apiGlobalPrefix();
         $allow = ["$prefix/login", "$prefix/logout"];
-        if (strtolower($request->method()) !== 'get' && !in_array($request->path(), $allow, true)) {
+        $heartbeat = $request->method() === 'POST' && $request->path() === "$prefix/session/heartbeat";
+        if (!$heartbeat && strtolower($request->method()) !== 'get' && !in_array($request->path(), $allow, true)) {
             throw new ApiException('演示环境,不允许操作');
         }
         return $handler($request);

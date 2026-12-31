@@ -20,9 +20,9 @@ import com.qadmin.modules.system.tenant.TenantMapper
 import com.qadmin.modules.system.uipref.SysUiPrefEntity
 import com.qadmin.modules.system.uipref.SysUiPrefMapper
 import com.qadmin.security.DataScopeContext
+import com.qadmin.security.AdminSessions
 import com.qadmin.shared.RedisKeys
 import org.slf4j.LoggerFactory
-import org.springframework.data.redis.core.ScanOptions
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -587,21 +587,13 @@ class UserService(
 
     // 删除用户时清全部缓存（会话 + 显示 + 权限），强制下线
     private fun clearAllUserCache(userId: Int) {
-        redis.delete(
-            listOf(
-                RedisKeys.adminToken(userId), RedisKeys.adminTokens(userId),
-                RedisKeys.adminName(userId), RedisKeys.adminNickName(userId),
-                RedisKeys.adminDeptId(userId), RedisKeys.adminDeptName(userId),
-                RedisKeys.adminPermissions(userId), RedisKeys.adminRoleKeys(userId), RedisKeys.adminRoles(userId),
-            ),
-        )
-        clearOnlineSessions(userId)
+        AdminSessions.clear(redis, userId)
+        redis.delete(RedisKeys.adminCacheKeys(userId))
     }
 
     // 仅清会话（token + online + 密码版本递增），用于改密
     private fun invalidateUserSessions(userId: Int) {
-        redis.delete(listOf(RedisKeys.adminToken(userId), RedisKeys.adminTokens(userId)))
-        clearOnlineSessions(userId)
+        AdminSessions.clear(redis, userId)
         bumpVersionIfExists(userId)
     }
 
@@ -633,16 +625,6 @@ class UserService(
     private fun bumpVersionIfExists(userId: Int) {
         if (redis.hasKey(RedisKeys.adminVersion(userId))) {
             redis.opsForValue().increment(RedisKeys.adminVersion(userId))
-        }
-    }
-
-    // 扫描删除该用户全部在线会话 key（qadmin:admin:online:<uid>:*），对齐 Go clearAdminOnlineSessions
-    private fun clearOnlineSessions(userId: Int) {
-        val options = ScanOptions.scanOptions().match(RedisKeys.adminOnlinePattern(userId)).count(50).build()
-        redis.scan(options).use { cursor ->
-            val keys = mutableListOf<String>()
-            while (cursor.hasNext()) keys.add(cursor.next())
-            if (keys.isNotEmpty()) redis.delete(keys)
         }
     }
 }

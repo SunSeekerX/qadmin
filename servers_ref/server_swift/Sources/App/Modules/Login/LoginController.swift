@@ -1,7 +1,7 @@
 import Vapor
 
 // 登录垂直切片控制器。薄壳：只做参数解析 + 调用 service。
-// 6 个端点对齐 NestJS LoginController。
+// 端点对齐 NestJS LoginController。
 struct LoginController: RouteCollection {
     let jwt: JWTHelper
 
@@ -14,6 +14,7 @@ struct LoginController: RouteCollection {
 
         // 受保护端点（JWT 守卫）
         let protected = routes.grouped(JWTGuard(jwt: jwt))
+        protected.post("session", "heartbeat", use: sessionHeartbeat)
         protected.get("getInfo", use: getInfo)
         protected.get("getRouters", use: getRouters)
     }
@@ -45,6 +46,13 @@ struct LoginController: RouteCollection {
         return LoginResponse(data: LoginData(token: token))
     }
 
+    func sessionHeartbeat(_ req: Request) async throws -> DataResponse<SessionTimes> {
+        guard let times = try req.requireUser().sessionTimes else {
+            throw bizError("SESSION_EXPIRED", lang: req.requestLang)
+        }
+        return DataResponse(times)
+    }
+
     // 获取用户信息
     func getInfo(_ req: Request) async throws -> GetInfoResponse {
         let user = try req.requireUser()
@@ -66,7 +74,7 @@ struct LoginController: RouteCollection {
         if let auth = req.headers.first(name: "Authorization"), auth.hasPrefix("Bearer ") {
             let token = String(auth.dropFirst("Bearer ".count))
             let service = LoginService(req: req, jwt: jwt)
-            await service.logout(token: token)
+            try await service.logout(token: token)
         }
         return OkResponse()
     }

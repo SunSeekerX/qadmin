@@ -23,6 +23,7 @@ typedef struct {
   // JWT 守卫注入（鉴权端点用）
   long auth_user_id;
   long auth_tenant_id;
+  long idle_expire_at, max_expire_at, next_session_touch; // Unix 秒，SSE 复用同一上下文
 } http_ctx_t;
 
 // 发送 JSON 字符串响应。json 串由调用方持有（本函数 copy 进 MHD）

@@ -32,7 +32,17 @@ export const DISPLAY_FIELDS = Object.freeze([
     label: '界面字体',
     group: 'text',
     default: 'theme',
-    options: [option('theme', '跟随主题'), option('system', '系统字体', 'font_system'), option('inter', 'Inter'), option('maple_mono', 'Maple Mono', 'font_maple_mono'), option('jetbrains_mono', 'JetBrains Mono', 'font_jetbrains_mono'), option('varela_round', 'Varela Round', 'font_varela_round'), option('quicksand', 'Quicksand', 'font_quicksand'), option('rounded', '圆润 (Nunito)', 'font_rounded')],
+    options: [
+      option('theme', '跟随主题 (中英圆润)'),
+      option('rounded', '圆润 · 圆体简 (Nunito)', 'font_rounded'),
+      option('gensen_rounded', '圆润 · 源泉圆体 (Nunito)', 'font_gensen_rounded'),
+      option('quicksand', '圆润 · Quicksand', 'font_quicksand'),
+      option('varela_round', '圆润 · Varela Round', 'font_varela_round'),
+      option('maple_mono', '圆角等宽 (Maple Mono)', 'font_maple_mono'),
+      option('inter', '现代无衬线 (Inter)'),
+      option('jetbrains_mono', '等宽 (JetBrains Mono)', 'font_jetbrains_mono'),
+      option('system', '系统字体', 'font_system'),
+    ],
   },
   {
     key: 'codeFont',
@@ -132,15 +142,19 @@ export const COLOR_MODE_OPTIONS = Object.freeze([
   option('light', '浅色'),
   option('dark', '深色'),
 ])
-const roundedFontFamily = "'Nunito', 'YouYuan', 'Yuanti SC', 'Microsoft YaHei', sans-serif"
-const mapleFontFamily = "'Maple Mono', 'Microsoft YaHei', monospace"
+const roundedCjkStack = "'Yuanti SC', '圆体-简', 'STYuanti-SC', 'GenSenRounded2 TW', 'GenSenRounded2 JP', 'HarmonyOS Sans SC', 'PingFang SC', 'YouYuan', 'Microsoft YaHei', sans-serif"
+const gensenCjkStack = "'GenSenRounded2 TW', 'GenSenRounded2 JP', 'Yuanti SC', '圆体-简', 'HarmonyOS Sans SC', 'PingFang SC', 'YouYuan', 'Microsoft YaHei', sans-serif"
+const roundedFontFamily = `'Nunito', ${roundedCjkStack}`
+const gensenRoundedFontFamily = `'Nunito', ${gensenCjkStack}`
+const mapleFontFamily = `'Maple Mono', ${roundedCjkStack}`
 const jetbrainsFontFamily = "'JetBrains Mono', 'Microsoft YaHei', monospace"
-const varelaFontFamily = "'Varela Round', 'Microsoft YaHei', sans-serif"
-const quicksandFontFamily = "'Quicksand', 'Microsoft YaHei', sans-serif"
+const varelaFontFamily = `'Varela Round', ${roundedCjkStack}`
+const quicksandFontFamily = `'Quicksand', ${roundedCjkStack}`
 export const DISPLAY_FONT_FAMILIES = Object.freeze({
   system: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif",
   inter: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif",
   rounded: roundedFontFamily,
+  gensen_rounded: gensenRoundedFontFamily,
   maple_mono: mapleFontFamily,
   jetbrains_mono: jetbrainsFontFamily,
   varela_round: varelaFontFamily,

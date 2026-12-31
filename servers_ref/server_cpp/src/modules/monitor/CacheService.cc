@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "common/I18nCatalog.h"
+#include "common/RedisKeys.h"
 #include "common/RedisUtil.h"
 
 namespace {
@@ -153,4 +154,5 @@ void CacheService::clearCacheKey(const std::string& cacheKey, const std::string&
 void CacheService::clearCacheAll() {
   // 只清登录态/配置缓存前缀，不动 workers/lock 等运行态协同 key（对齐 NestJS clearCacheAll 仅清白名单类别）
   for (const auto& item : cacheList()) RedisUtil::scanDel(item.first + ":*");
+  RedisUtil::scanDel(RedisKeys::kAdminSessionTokenPrefix + "*");
 }

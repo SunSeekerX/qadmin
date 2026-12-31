@@ -3,10 +3,12 @@ package app
 import (
 	"context"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -17,8 +19,10 @@ import (
 	"gorm.io/gorm"
 
 	"server_go/config"
+	"server_go/pkg/devdeps"
 	"server_go/pkg/jwt"
 	"server_go/pkg/logger"
+	"server_go/pkg/logger/console"
 	rds "server_go/pkg/redis"
 	"server_go/pkg/types"
 	"server_go/pkg/utils"
@@ -43,7 +47,37 @@ func New() *App {
 
 	// 初始化日志
 	logger.Init(cfg.Log.Level, cfg.App.Env)
+	if runtime.GOOS == "windows" && cfg.App.Env == "development" {
+		if log.Writer() == os.Stderr {
+			log.SetOutput(console.WindowsWriter(os.Stderr))
+		}
+		if gin.DefaultWriter == os.Stdout {
+			gin.DefaultWriter = console.WindowsWriter(os.Stdout)
+		}
+		if gin.DefaultErrorWriter == os.Stderr {
+			gin.DefaultErrorWriter = console.WindowsWriter(os.Stderr)
+		}
+	}
 	appLog.Infof("config loaded: %s (env=%s)", config.ConfigFileUsed(), cfg.App.Env)
+
+	// 开发环境启动前尽早清理占用端口的旧进程（早于连接 DB/Redis，避免热重载期间新旧进程并发竞争）
+	// 先登记本进程 PID 再清理：PID 文件是 killPort 判定「端口占用者是不是本项目自己人」的依据，
+	// 下次启动才能认出这一次留下的残留进程（详见 port_cleanup.go 顶部注释）
+	if cfg.App.Env == "development" {
+		devdeps.Require(console.Writer(os.Stderr, cfg.App.Env), []devdeps.Target{
+			devdeps.TCPTarget("MySQL", cfg.DB.Host, cfg.DB.Port),
+			devdeps.TCPTarget("Redis", cfg.Redis.Host, cfg.Redis.Port),
+		}, devdeps.Hint{
+			StartCmd: "pnpm run up",
+			SetupCmd: "pnpm run setup",
+		})
+		if expected := os.Getenv("MANUAL_DEV_PORT"); expected == "" {
+			writeDevPidFile()
+			killPort(cfg.App.Port)
+		} else if expected != strconv.Itoa(cfg.App.Port) {
+			panic(fmt.Sprintf("启动期间 app.port 已变更 (%s -> %d)，请按 r 重试", expected, cfg.App.Port))
+		}
+	}
 
 	// 初始化数据库
 	gormCfg := &gorm.Config{
@@ -111,15 +145,6 @@ func (a *App) Run() {
 	addr := fmt.Sprintf(":%d", cfg.App.Port)
 	srv := &http.Server{Addr: addr, Handler: a.Engine}
 
-	// 开发环境启动前清理占用端口的旧进程
-	// 先登记本进程 PID 再清理：PID 文件是 killPort 判定「端口占用者是不是本项目自己人」的依据，
-	// 下次启动才能认出这一次留下的残留进程（尤其 go run / IDE 调试，其二进制在系统临时目录，
-	// 光靠可执行文件路径判定认不出来，详见 port_cleanup.go 顶部注释）
-	if cfg.App.Env == "development" {
-		writeDevPidFile()
-		killPort(cfg.App.Port)
-	}
-
 	// 先 bind 端口，成功后再打印 Banner
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -134,24 +159,27 @@ func (a *App) Run() {
 	if publicPrefix != "" && publicPrefix != appPrefix {
 		acceptedPrefixes = append(acceptedPrefixes, publicPrefix)
 	}
-	fmt.Printf("\n     \x1b[36m[Worker 0 / PID %d] App running at:\x1b[0m\n"+
+	stdout := console.Writer(os.Stdout, cfg.App.Env)
+	fmt.Fprintf(stdout, "\n     \x1b[36m[Worker 0 / PID %d] App running at:\x1b[0m\n"+
 		"     - APP_ENV:  \x1b[32m%s\x1b[0m\n"+
 		"     - Locale:   \x1b[32m%s\x1b[0m\n"+
 		"     - 业务时区: \x1b[33m%s\x1b[0m\n"+
+		"     - 日志模式: \x1b[36m%s\x1b[0m\n"+
 		"     - Prefixes: \x1b[32m%s\x1b[0m\n"+
 		"     - Local:    \x1b[32mhttp://localhost:%d%s/\x1b[0m\n"+
 		"     - Network:  \x1b[32mhttp://%s:%d%s/\x1b[0m\n",
 		os.Getpid(), cfg.App.Env, time.Now().String(),
 		utils.FormatBizTime(time.Now()),
+		logger.LogModeSummary(),
 		strings.Join(acceptedPrefixes, ", "),
 		cfg.App.Port, appPrefix, localIP, cfg.App.Port, appPrefix,
 	)
 	if publicPrefix != "" && publicPrefix != appPrefix {
-		fmt.Printf("     - Public:   \x1b[32mhttp://localhost:%d%s/\x1b[0m  |  \x1b[32mhttp://%s:%d%s/\x1b[0m\n",
+		fmt.Fprintf(stdout, "     - Public:   \x1b[32mhttp://localhost:%d%s/\x1b[0m  |  \x1b[32mhttp://%s:%d%s/\x1b[0m\n",
 			cfg.App.Port, publicPrefix, localIP, cfg.App.Port, publicPrefix,
 		)
 	}
-	fmt.Println()
+	fmt.Fprintln(stdout)
 
 	go func() {
 		if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {

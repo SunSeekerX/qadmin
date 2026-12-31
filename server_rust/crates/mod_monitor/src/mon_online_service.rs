@@ -4,6 +4,7 @@ use tokio_stream::StreamExt;
 use qadmin_core::error::{AppResult, IntoCacheError};
 use qadmin_core::redis_keys;
 use qadmin_infra::app_state::AppState;
+use qadmin_mod_system::login_service::LoginService;
 
 use crate::monitor_dto::{OnlineListQuery, OnlineUser};
 
@@ -79,53 +80,34 @@ impl OnlineService {
     const ONLINE_PREFIX: &str = redis_keys::ADMIN_ONLINE_PREFIX;
 
     if token_key.starts_with(ONLINE_PREFIX) {
-      // 新格式：token_key 就是 online session 的 Redis key
-      // 读 online JSON，只有读到 jwtToken 才撤销登录态
-      let raw: Option<String> = state.redis.get::<Option<String>, _>(token_key).await.cache_err()?;
-      let Some(json_str) = raw else {
-        // key 不存在，不执行任何操作（防止构造不存在的 key 越权删除）
-        return Ok(());
-      };
-      let val: serde_json::Value = serde_json::from_str(&json_str)
-        .map_err(|_| qadmin_core::error::AppError::BadRequest("在线记录格式异常".into()))?;
-
       // 从 key 中提取 userId（第 4 段: qadmin:admin:online:{userId}:{sessionId}）
       let parts: Vec<&str> = token_key.splitn(5, ':').collect();
       let user_id: i64 = parts.get(3)
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| qadmin_core::error::AppError::BadRequest("无效的 tokenKey".into()))?;
 
-      // 从 tokens Set 移除具体 JWT token
-      if let Some(jwt_token) = val.get("jwtToken").and_then(|v| v.as_str()) {
-        let tokens_key = redis_keys::admin_tokens(user_id);
-        let _: () = state.redis.srem(&tokens_key, jwt_token).await.cache_err()?;
-        let single_token_key = redis_keys::admin_token(user_id);
-        let current_single_token: Option<String> = state.redis.get::<Option<String>, _>(&single_token_key).await.cache_err()?;
-        if current_single_token.as_deref() == Some(jwt_token) {
-          let _: () = state.redis.del(&single_token_key).await.cache_err()?;
+      let sid = parts.get(4).copied();
+      let raw: Option<String> = state.redis.get(token_key).await.cache_err()?;
+      let Some(json_str) = raw else {
+        // 在线缓存已清理时，仍可精确撤销该设备的独立凭据。
+        if let Some(sid) = sid {
+          state.redis.del::<(), _>(redis_keys::admin_session_token(user_id, sid)).await.cache_err()?;
         }
+        return Ok(());
+      };
+      let val: serde_json::Value = serde_json::from_str(&json_str)
+        .map_err(|_| qadmin_core::error::AppError::BadRequest("在线记录格式异常".into()))?;
+      if let Some(jwt_token) = val.get("jwtToken").and_then(|v| v.as_str()) {
+        LoginService::revoke_session(state, user_id, sid, jwt_token).await?;
+      } else {
+        state.redis.del::<(), _>(token_key).await.cache_err()?;
       }
-      // 删 online session key
-      let _: () = state.redis.del(token_key).await.cache_err()?;
     } else {
       // 旧格式兼容：token_key 是纯 userId，清除该用户所有会话
       let user_id: i64 = token_key.parse().map_err(|_| {
         qadmin_core::error::AppError::BadRequest(format!("无效的用户ID: {token_key}"))
       })?;
-      let _: () = state.redis.del(vec![
-        redis_keys::admin_token(user_id),
-        redis_keys::admin_tokens(user_id),
-        redis_keys::admin_online(user_id),
-      ]).await.cache_err()?;
-      // SCAN 删 session 粒度 online key
-      let pattern = redis_keys::admin_online_scan_pattern(user_id);
-      let mut stream = state.redis.next().scan_buffered(&pattern, Some(100), None);
-      while let Some(result) = stream.next().await {
-        if let Ok(key) = result {
-          let key_str: String = key.as_str_lossy().to_string();
-          let _ = state.redis.del::<(), _>(&key_str).await;
-        }
-      }
+      LoginService::clear_sessions(state, user_id).await?;
     }
     Ok(())
   }

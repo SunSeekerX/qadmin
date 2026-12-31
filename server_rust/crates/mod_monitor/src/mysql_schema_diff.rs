@@ -274,7 +274,7 @@ pub fn diff_schema(
 async fn metadata(state: &AppState, sql: &str) -> AppResult<Vec<Value>> {
   let rows = state
     .db_admin
-    .query_all(Statement::from_string(DbBackend::MySql, sql))
+    .query_all_raw(Statement::from_string(DbBackend::MySql, sql))
     .await
     .map_err(|e| AppError::Database(e.to_string()))?;
   rows
@@ -300,7 +300,7 @@ pub async fn schema_diff(state: &AppState) -> AppResult<Value> {
     .map_err(|e| AppError::Internal(e.to_string()))?
     .replace("\r\n", "\n");
   if baseline["version"] != 1
-    || text(&baseline, "sha256") != format!("{:x}", Sha256::digest(source.as_bytes()))
+    || text(&baseline, "sha256") != hex::encode(Sha256::digest(source.as_bytes()))
   {
     return Err(AppError::Internal(
       "init.sql 基线投影过期，请在 server_go 运行 go run ./cmd/schema_baseline".into(),
@@ -311,7 +311,7 @@ pub async fn schema_diff(state: &AppState) -> AppResult<Value> {
   let indexes = metadata(state,"SELECT JSON_OBJECT('tableName',TABLE_NAME,'indexName',INDEX_NAME,'nonUnique',NON_UNIQUE,'seqInIndex',SEQ_IN_INDEX,'columnName',IFNULL(COLUMN_NAME,''),'subPart',SUB_PART,'indexType',INDEX_TYPE,'indexComment',INDEX_COMMENT,'isVisible',IS_VISIBLE,'collation',IFNULL(COLLATION,'')) AS data FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME,INDEX_NAME,SEQ_IN_INDEX").await?;
   let row = state
     .db_admin
-    .query_one(Statement::from_string(
+    .query_one_raw(Statement::from_string(
       DbBackend::MySql,
       "SELECT DATABASE() AS name",
     ))

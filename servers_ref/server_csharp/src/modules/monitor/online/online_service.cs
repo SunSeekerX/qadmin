@@ -53,31 +53,15 @@ public sealed class OnlineService
     }
 
     // 单条强退：只踢指定 session，不影响同用户的其他会话。
-    // 对齐 NestJS deletOnline：取出 jwtToken，从单会话 token / 多会话 Set 移除，再删 online key。
     public async Task ForceLogoutAsync(string tokenKey)
     {
+        if (!tokenKey.StartsWith(RedisKeys.AdminOnlinePrefix, StringComparison.Ordinal)) return;
+        var parts = tokenKey[RedisKeys.AdminOnlinePrefix.Length..].Split(':', 2);
+        if (!long.TryParse(parts[0], out var uid)) return;
         var raw = await Db.StringGetAsync(tokenKey);
         if (raw.IsNullOrEmpty) return;
-
-        try
-        {
-            var o = JsonNode.Parse((string)raw!)?.AsObject();
-            var jwt = o?["jwtToken"]?.ToString();
-            if (!string.IsNullOrEmpty(jwt))
-            {
-                // 对齐 NestJS：strip 前缀后 split(':')，userId 取首段
-                var parts = tokenKey.Replace("qadmin:admin:online:", "").Split(':');
-                var userId = parts[0];
-                // 从单会话 token key 移除（仅匹配时）
-                var single = await Db.StringGetAsync(RedisKeys.AdminToken(userId));
-                if (!single.IsNullOrEmpty && single == jwt) await Db.KeyDeleteAsync(RedisKeys.AdminToken(userId));
-                // 从多会话 Set 移除该条 token
-                await Db.SetRemoveAsync(RedisKeys.AdminTokens(userId), jwt);
-            }
-        }
-        catch { /* 损坏值，仍删 online key */ }
-
-        // 只删除这条 online key
-        await Db.KeyDeleteAsync(tokenKey);
+        var token = JsonNode.Parse((string)raw!)?["jwtToken"]?.GetValue<string>();
+        if (!string.IsNullOrEmpty(token))
+            await AdminSessions.RevokeAsync(Db, uid, parts.Length == 2 ? parts[1] : "", token);
     }
 }

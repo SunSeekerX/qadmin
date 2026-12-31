@@ -14,7 +14,7 @@ class SocialController < ApplicationController
     user_id = SocialService.resolve_login_user(params[:type], params[:code], params[:redirectUri])
     return render_data({ bound: false }) unless user_id
 
-    render_data(SocialService.issue_token_for_social(user_id, lang: req_lang))
+    render_data(SocialService.issue_token_for_social(user_id, ip: client_ip, lang: req_lang))
   end
 
   # POST system/social/bind —— 绑定第三方账号到当前用户

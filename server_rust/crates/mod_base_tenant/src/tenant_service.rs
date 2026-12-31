@@ -222,7 +222,7 @@ impl TenantService {
     );
     state
       .db_admin
-      .query_one(stmt)
+      .query_one_raw(stmt)
       .await
       .ok()
       .flatten()
@@ -408,7 +408,7 @@ async fn create_tenant_admin(
      VALUES ('租户管理员', 'tenant_admin', 0, '1', 1, 1, '0', '0', ?, ?, ?, ?, ?)",
     [tenant_id.into(), create_by.into(), create_by.into(), now.into(), now.into()],
   );
-  let role_res = db.execute(role_sql).await.db_err()?;
+  let role_res = db.execute_raw(role_sql).await.db_err()?;
   let role_id = role_res.last_insert_id() as i32;
 
   for mid in menu_ids {
@@ -417,7 +417,7 @@ async fn create_tenant_admin(
       "INSERT INTO sys_role_menu (role_id, menu_id) VALUES (?, ?)",
       [role_id.into(), (*mid).into()],
     );
-    db.execute(s).await.db_err()?;
+    db.execute_raw(s).await.db_err()?;
   }
 
   let hashed = qadmin_core::crypto::hash_bcrypt(password)
@@ -438,7 +438,7 @@ async fn create_tenant_admin(
       now.into(),
     ],
   );
-  let user_res = db.execute(user_sql).await.db_err()?;
+  let user_res = db.execute_raw(user_sql).await.db_err()?;
   let user_id = user_res.last_insert_id() as i32;
 
   // 3. 用户-角色关联
@@ -447,7 +447,7 @@ async fn create_tenant_admin(
     "INSERT INTO sys_user_role (user_id, role_id) VALUES (?, ?)",
     [user_id.into(), role_id.into()],
   );
-  db.execute(ur_sql).await.db_err()?;
+  db.execute_raw(ur_sql).await.db_err()?;
 
   Ok(user_id)
 }
@@ -460,7 +460,7 @@ async fn update_tenant_role_menu(state: &AppState, tenant_id: i32, menu_ids: &[i
 
   // 取该租户所有角色
   let rows = db
-    .query_all(Statement::from_sql_and_values(
+    .query_all_raw(Statement::from_sql_and_values(
       backend,
       "SELECT role_id, role_key FROM sys_role WHERE tenant_id = ? AND del_flag = '0'",
       [tenant_id.into()],
@@ -475,7 +475,7 @@ async fn update_tenant_role_menu(state: &AppState, tenant_id: i32, menu_ids: &[i
       menu_ids.to_vec()
     } else {
       let existing = db
-        .query_all(Statement::from_sql_and_values(
+        .query_all_raw(Statement::from_sql_and_values(
           backend,
           "SELECT menu_id FROM sys_role_menu WHERE role_id = ?",
           [role_id.into()],
@@ -488,7 +488,7 @@ async fn update_tenant_role_menu(state: &AppState, tenant_id: i32, menu_ids: &[i
         .filter(|m| allowed.contains(m))
         .collect()
     };
-    db.execute(Statement::from_sql_and_values(
+    db.execute_raw(Statement::from_sql_and_values(
       backend,
       "DELETE FROM sys_role_menu WHERE role_id = ?",
       [role_id.into()],
@@ -496,7 +496,7 @@ async fn update_tenant_role_menu(state: &AppState, tenant_id: i32, menu_ids: &[i
     .await
     .db_err()?;
     for m in new_menus {
-      db.execute(Statement::from_sql_and_values(
+      db.execute_raw(Statement::from_sql_and_values(
         backend,
         "INSERT INTO sys_role_menu (role_id, menu_id) VALUES (?, ?)",
         [role_id.into(), m.into()],

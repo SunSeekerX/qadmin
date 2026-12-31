@@ -17,7 +17,7 @@ components.each { component ->
                 cause == 'manual' ? [[_class: type]] : []
             }])
             ['pipeline', 'stages', 'script'].each { name -> binding.setVariable(name, { Closure body -> body() }) }
-            ['options', 'tools', 'post'].each { name -> binding.setVariable(name, { Closure body -> }) }
+            ['options', 'tools', 'environment', 'post'].each { name -> binding.setVariable(name, { Closure body -> }) }
             binding.setVariable('agent', { value -> })
             binding.setVariable('stage', { String name, Closure body -> allowed = true; body() })
             binding.setVariable('when', { Closure body -> body() })
@@ -26,17 +26,19 @@ components.each { component ->
             binding.setVariable('sh', { value ->
                 if (value instanceof Map) return value.script.contains('ci_artifact.mjs describe') ? env.GIT_COMMIT + '\n7\nci_7_aaaaaaaaaaaa\n' : env.GIT_COMMIT
                 commands << value
+                if (value.contains('deploy_ci_ssh.sh')) deployments++
             })
             binding.setVariable('retry', { int count, Closure body -> body() })
             binding.setVariable('timeout', { Map value, Closure body -> body() })
-            binding.setVariable('sshTransfer', { Map value -> value })
-            binding.setVariable('sshPublisherDesc', { Map value -> value })
-            binding.setVariable('sshPublisher', { Map value -> deployments++ })
+            binding.setVariable('usernamePassword', { Map value -> value })
+            binding.setVariable('withCredentials', { List creds, Closure body -> body() })
+            binding.setVariable('withEnv', { List vars, Closure body -> body() })
             new GroovyShell(binding).evaluate(file)
             assert commands.any { it.contains('ci_artifact.mjs ensure ') }
             assert deployments == (!verifyOnly && cause == 'manual' ? 1 : 0)
             assert commands.any { it.contains('prepare-current') } == (deployments == 1)
-            assert !(file.text =~ /copyArtifacts|copyArtifactPermission|readJSON|JsonSlurper|lastSuccessful|pollSCM|parameters\s*\{/)
+            assert file.text.contains('buildDiscarder')
+            assert !(file.text =~ /copyArtifacts|copyArtifactPermission|readJSON|JsonSlurper|lastSuccessful|pollSCM|parameters\s*\{|sshPublisher/)
             cases++
         }
     }

@@ -18,6 +18,7 @@ object RedisKeys {
 
     // 缓存监控前缀（对齐 NestJS AdminKeyPrefix，供 CacheService.getNames 使用）
     const val ADMIN_TOKEN_PREFIX = "qadmin:admin:token"
+    const val ADMIN_SESSION_TOKEN_PREFIX = "qadmin:admin:session_token"
     const val ADMIN_TOKENS_PREFIX = "qadmin:admin:tokens"
     const val ADMIN_VERSION_PREFIX = "qadmin:admin:version"
     const val ADMIN_NAME_PREFIX = "qadmin:admin:name"
@@ -31,7 +32,8 @@ object RedisKeys {
     const val ADMIN_LOGIN_ATTEMPTS_PREFIX = "qadmin:admin:login_attempts"
 
     fun adminToken(uid: Int) = "$ADMIN_TOKEN_PREFIX:$uid"               // 单会话 token(String)
-    fun adminTokens(uid: Int) = "$ADMIN_TOKENS_PREFIX:$uid"             // 多会话 token(Set)
+    fun adminSessionToken(uid: Int, sid: String) = "$ADMIN_SESSION_TOKEN_PREFIX:$uid:$sid"
+    fun adminTokens(uid: Int) = "$ADMIN_TOKENS_PREFIX:$uid"             // 旧多会话 token(Set)
     fun adminVersion(uid: Int) = "$ADMIN_VERSION_PREFIX:$uid"           // 密码版本号
     fun adminName(uid: Int) = "$ADMIN_NAME_PREFIX:$uid"
     fun adminNickName(uid: Int) = "$ADMIN_NICK_NAME_PREFIX:$uid"
@@ -40,7 +42,12 @@ object RedisKeys {
     fun adminPermissions(uid: Int) = "$ADMIN_PERMISSIONS_PREFIX:$uid"   // JSON 数组
     fun adminRoleKeys(uid: Int) = "$ADMIN_ROLE_KEYS_PREFIX:$uid"        // JSON 数组
     fun adminRoles(uid: Int) = "$ADMIN_ROLES_PREFIX:$uid"              // JSON 数组
-    fun adminOnlineSession(uid: Int, sessionId: String) = "$ADMIN_ONLINE_PREFIX:$uid:$sessionId"
+    fun adminCacheKeys(uid: Int) = listOf(
+        adminName(uid), adminNickName(uid), adminDeptId(uid), adminDeptName(uid),
+        adminPermissions(uid), adminRoleKeys(uid), adminRoles(uid),
+    )
+    fun adminOnlineSession(uid: Int, sessionId: String?) =
+        if (sessionId.isNullOrEmpty()) "$ADMIN_ONLINE_PREFIX:$uid" else "$ADMIN_ONLINE_PREFIX:$uid:$sessionId"
     fun adminOnlinePattern(uid: Int) = "$ADMIN_ONLINE_PREFIX:$uid:*"
     const val ADMIN_ONLINE_ALL_PATTERN = ADMIN_ONLINE_PREFIX + ":*"
     fun adminLoginAttempts(ip: String) = "$ADMIN_LOGIN_ATTEMPTS_PREFIX:$ip"
@@ -87,8 +94,6 @@ object RedisKeys {
 
     // ========== TTL ==========
     val TTL_CAPTCHA: Duration = Duration.ofMinutes(5)
-    val TTL_ADMIN_TOKEN: Duration = Duration.ofHours(24)              // 可被 app.tokenPeriod 覆盖
-    val TTL_ADMIN_ONLINE: Duration = Duration.ofHours(24)
     val TTL_LOGIN_ATTEMPT: Duration = Duration.ofHours(1)
     val TTL_DICT_CACHE: Duration = Duration.ofHours(24)
     val TTL_CONFIG_CACHE: Duration = Duration.ofHours(24)

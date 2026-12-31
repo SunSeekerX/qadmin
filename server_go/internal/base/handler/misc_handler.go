@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
@@ -211,10 +210,6 @@ func (h *DictHandler) ListDataByType(c *gin.Context) {
 		response.Fail(c, err.Error())
 		return
 	}
-	// 写入 Redis 字典缓存，对齐 NestJS（qadmin:sys:dict:<dictType>）
-	if data, err := json.Marshal(list); err == nil {
-		_ = rds.Client.Set(context.Background(), rediskey.SysDict(dictType), string(data), rediskey.TTLDictCache).Err()
-	}
 	response.Ok(c, list)
 }
 
@@ -297,8 +292,12 @@ func (h *DictHandler) OptionSelectTypes(c *gin.Context) {
 }
 
 // RefreshDictCache DELETE /system/dict/type/refreshCache
-// Go 自身读 DB 无缓存，但需清掉 NestJS 等后端的共享 Redis 字典缓存（qadmin:sys:dict:*，对齐 NestJS refreshCache）
+// 手动全量清掉共享 Redis 字典缓存（qadmin:sys:dict:*，对齐 NestJS/Rust refreshCache）
 func (h *DictHandler) RefreshDictCache(c *gin.Context) {
+	if err := h.Svc.AdvanceDictVersion(); err != nil {
+		response.Fail(c, "刷新失败")
+		return
+	}
 	scanDelKeys(rediskey.SysDictPattern)
 	response.Ok(c)
 }
@@ -866,7 +865,7 @@ func (h *NoticeHandler) Update(c *gin.Context) {
 	}
 	notice.UpdateBy = middleware.GetUserName(c)
 	// 租户过滤防跨租户改（对齐 NestJS addOrUpdate findById 校验）
-	if err := tenant.ApplyTenant(c, h.DB.Model(&basemodel.SysNotice{})).Where("notice_id = ?", notice.NoticeID).Updates(map[string]interface{}{
+	res := tenant.ApplyTenant(c, h.DB.Model(&basemodel.SysNotice{})).Where("notice_id = ?", notice.NoticeID).Updates(map[string]interface{}{
 		"notice_title":   notice.NoticeTitle,
 		"notice_type":    notice.NoticeType,
 		"notice_content": notice.NoticeContent,
@@ -874,9 +873,22 @@ func (h *NoticeHandler) Update(c *gin.Context) {
 		"remark":         notice.Remark,
 		"update_by":      notice.UpdateBy,
 		"update_time":    time.Now().UTC(),
-	}).Error; err != nil {
+	})
+	if res.Error != nil {
 		response.Fail(c, "更新失败")
 		return
+	}
+	// 影响 0 行时按原条件回查，区分记录已不存在/跨租户与同秒原样提交未变化
+	if res.RowsAffected == 0 {
+		var count int64
+		if err := tenant.ApplyTenant(c, h.DB.Model(&basemodel.SysNotice{})).Where("notice_id = ?", notice.NoticeID).Count(&count).Error; err != nil {
+			response.Fail(c, "更新失败")
+			return
+		}
+		if count == 0 {
+			response.Fail(c, "公告不存在或不属于当前租户")
+			return
+		}
 	}
 	response.Ok(c)
 }

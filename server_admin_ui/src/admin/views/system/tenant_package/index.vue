@@ -100,12 +100,12 @@
       :close-on-press-escape="!submitting"
       :show-close="!submitting"
     >
-      <el-form ref="packageRef" :model="form" :rules="rules" :disabled="submitting" label-position="top">
+      <el-form ref="packageRef" v-config-diff="formDiff" :model="form" :rules="rules" :disabled="submitting" label-position="top">
         <div class="admin-form-grid">
           <el-form-item label="套餐名" prop="name">
             <el-input v-model="form.name" placeholder="请输入套餐名" />
           </el-form-item>
-          <el-form-item label="状态">
+          <el-form-item label="状态" data-config-key="status">
             <el-switch v-model="form.status" active-value="0" inactive-value="1" active-text="正常" inactive-text="停用" />
           </el-form-item>
           <el-form-item label="菜单权限" class="admin-form-span-2">
@@ -149,6 +149,7 @@ import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import TimeColumnProbe from '@/admin/components/time_column_probe.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
+import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import * as tenantApi from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
@@ -208,6 +209,17 @@ const data = reactive({
 })
 
 const { queryParams, form, rules } = toRefs(data)
+const defaultTenantPackageForm = () => ({
+  packageId: undefined,
+  name: undefined,
+  status: '0',
+  menuIds: [],
+  remark: undefined,
+})
+const formDiff = useConfigDiff(form, defaultTenantPackageForm(), {
+  ignore: ['id', 'packageId', 'name', 'menuIds', 'remark'],
+  enabled: open,
+})
 
 const getList = async () => {
   loading.value = true

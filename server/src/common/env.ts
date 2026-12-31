@@ -3,11 +3,18 @@ import { Between, FindOperator, LessThanOrEqual, MoreThanOrEqual } from 'typeorm
 
 import { DateTime, luxonFrom } from './libs'
 
+const positiveSeconds = (raw: string | undefined) => {
+  const value = Number(raw)
+  return Number.isSafeInteger(value) && value > 0 ? value : 0
+}
+const adminSessionMaxPeriod = Math.max(60, positiveSeconds(process.env.ADMIN_SESSION_MAX_PERIOD) || positiveSeconds(process.env.TOKEN_PERIOD) || 2592000)
+
 // Env
 export const env = {
  appRelease: process.env.APP_RELEASE || "",
   appEnv: process.env.APP_ENV,
   isDev: process.env.APP_ENV === 'development',
+  disableCron: process.env.DISABLE_CRON === 'true',
   serverPort: parseInt(process.env.SERVER_PORT || '3456', 10),
   isDemoEnv: process.env.IS_DEMO_ENV === 'true',
   // 多租户总开关，默认开启；设 TENANT_ENABLE=false 退化为单租户（全部归系统租户 0，不做隔离）
@@ -22,8 +29,11 @@ export const env = {
   uploadPath: process.env.UPLOAD_PATH || '../server_data/shared/uploads',
   apiGlobalPrefix: process.env.API_GLOBAL_PREFIX,
   isOpenDoc: process.env.IS_OPEN_DOC === 'true',
-  tokenPeriod: parseInt(process.env.TOKEN_PERIOD || '86400', 10),
-  httpLogStyle: process.env.HTTP_LOG_STYLE as 'httpie' | 'bordered' | 'off' | undefined,
+  tokenPeriod: adminSessionMaxPeriod,
+  adminSessionIdlePeriod: Math.min(adminSessionMaxPeriod, positiveSeconds(process.env.ADMIN_SESSION_IDLE_PERIOD) || 604800),
+  httpLogStyle: process.env.HTTP_LOG_STYLE as 'compact' | 'httpie' | 'bordered' | 'off' | undefined,
+  // 日志模式：compact(简约:网络请求最多3行) | verbose(详细:完整边框与请求/响应体)
+  logMode: process.env.LOG_MODE as 'compact' | 'verbose' | undefined,
   // 日志级别（LOG_LEVEL 有值就只开该级别，否则默认 log/warn/error，对齐 llysc）
   logLevel: process.env.LOG_LEVEL || '',
   // 全局请求追踪（诊断用，REQUEST_TRACE=true 启用）

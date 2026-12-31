@@ -56,7 +56,14 @@ void env_load(void) {
 
   // JWT_SECRET：dev 兜底与 NestJS 完全一致，保证跨端验签
   g_env.jwt_secret = get_str("JWT_SECRET", g_env.is_dev ? "qadmin-dev-shared-jwt-secret" : NULL);
-  g_env.token_period = get_int("TOKEN_PERIOD", 86400);
+  g_env.token_period = get_int("ADMIN_SESSION_MAX_PERIOD", 0);
+  if (g_env.token_period <= 0) g_env.token_period = get_int("TOKEN_PERIOD", 2592000);
+  if (g_env.token_period <= 0) g_env.token_period = 2592000;
+  if (g_env.token_period < 60) g_env.token_period = 60;
+  g_env.session_idle = get_int("ADMIN_SESSION_IDLE_PERIOD", 604800);
+  if (g_env.session_idle <= 0) g_env.session_idle = 604800;
+  if (g_env.session_idle > g_env.token_period) g_env.session_idle = g_env.token_period;
+  g_env.is_demo_env = strcmp(get_str("IS_DEMO_ENV", "false"), "true") == 0;
 
   // 字段加密密钥：dev 兜底与 NestJS 完全一致，保证跨端解密
   g_env.field_encrypt_key = get_str("FIELD_ENCRYPT_KEY", g_env.is_dev ? "qadmin-dev-field-key" : "");

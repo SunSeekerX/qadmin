@@ -4,6 +4,7 @@ namespace app\modules\monitor\online;
 
 use support\Redis;
 use app\common\RedisKeys;
+use app\common\SessionCache;
 
 // 在线用户服务：逐行对齐 NestJS online.service.ts。纯 Redis 运行态读写，不碰 DB
 // 用 SCAN 不用 KEYS（CLAUDE.md 规则）。key 逐字对齐 NestJS（qadmin:admin:online:*）
@@ -28,7 +29,7 @@ class OnlineService
                     // jwtToken 是别人会话的活 bearer token（登录时随 online JSON 落 Redis 供精确强退用），原样回吐
                     // 等于任何持 monitor:online:query 的账号都能拿走他人登录态形成会话劫持，读取侧必须剔除
                     unset($data['jwtToken']);
-                    // 会话剩余有效期：沿用本端逐 key 取值风格再补一条 TTL（写入侧 TTL 与 JWT exp 同源）
+                    // 在线记录 TTL 随空闲窗口滑动。
                     // TTL 负值两种：-1 无过期时间；-2 恰在 GET 与 TTL 之间过期，GET 既已拿到值，按 0 表达“即将失效”
                     $ttl = (int) Redis::ttl($key);
                     $data['expireSec'] = $ttl === -2 ? 0 : $ttl;
@@ -52,25 +53,23 @@ class OnlineService
     // 单条强退：只踢指定 session，不影响同用户的其他会话（对齐 NestJS deletOnline）
     public static function deletOnline(string $tokenKey): void
     {
+        if (!preg_match('/^qadmin:admin:online:([0-9]+)(?::([^:]+))?$/D', $tokenKey, $parts)) {
+            return;
+        }
+        $userId = $parts[1];
+        $sid = $parts[2] ?? '';
         $raw = Redis::get($tokenKey);
-        // key 不存在直接返回（幂等，仍返回 200 Ok）
         if (!$raw) {
+            if ($sid !== '') {
+                Redis::del(RedisKeys::adminSessionToken($userId, $sid));
+            }
             return;
         }
         $data = json_decode($raw, true);
-        if (is_array($data) && !empty($data['jwtToken'])) {
-            // userId = 去掉字面前缀后第一段（对齐 NestJS split(':')[0]）
-            $parts = explode(':', substr($tokenKey, strlen('qadmin:admin:online:')));
-            $userId = $parts[0];
-            // 仅当单会话 token key 等于该会话 JWT 时删除
-            $singleToken = Redis::get(RedisKeys::adminToken($userId));
-            if ($singleToken === $data['jwtToken']) {
-                Redis::del(RedisKeys::adminToken($userId));
-            }
-            // 从多会话 Set 移除该条 token
-            Redis::srem(RedisKeys::adminTokens($userId), $data['jwtToken']);
+        if (!empty($data['jwtToken'])) {
+            SessionCache::revoke($userId, $sid, $data['jwtToken']);
+        } else {
+            Redis::del($tokenKey);
         }
-        // 无条件删除这条 online key（解析失败/无 jwtToken 也删）
-        Redis::del($tokenKey);
     }
 }

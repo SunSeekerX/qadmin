@@ -34,6 +34,8 @@ export const SysKeys = {
   // number: 后台基准字号(px), 与组件尺寸独立保存
   baseFontSize: { name: 'sys:base_font_size', version: 1 },
   displayPreferences: { name: 'sys:display_preferences', version: 1 },
+  themeBrightness: { name: 'sys:theme_brightness', version: 1 },
+  themeContrast: { name: 'sys:theme_contrast', version: 1 },
   // string: dashboard worker tab(dashboard.vue)
   // string|number: 多租户当前 tenantId
   tenantId: { name: 'sys:tenant_id' },
@@ -54,6 +56,8 @@ export const ClientDisplayKeys = {
   baseFontSize: { name: 'client:base_font_size', version: 1 },
   displayDensity: { name: 'client:display_density', version: 1 },
   colorMode: { name: 'client:color_mode', version: 1 },
+  themeBrightness: { name: 'client:theme_brightness', version: 1 },
+  themeContrast: { name: 'client:theme_contrast', version: 1 },
 }
 
 // ========== 登录(记住密码, 30 天) ==========

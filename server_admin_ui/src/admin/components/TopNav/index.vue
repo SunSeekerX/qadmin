@@ -81,6 +81,22 @@ const childrenMenus = computed(() => {
 const activeMenu = computed(() => {
   const path = route.path
   let activePath = path
+  const directTopMenu = topMenus.value
+    .filter((item) => item?.path && item.path !== '/' && (path === item.path || path.startsWith(item.path + '/')))
+    .sort((a, b) => b.path.length - a.path.length)[0]
+  if (directTopMenu && hideList.indexOf(path) === -1) {
+    activePath = directTopMenu.path
+    const matchedRouter = routers.value.find((item) => item.path === activePath)
+    if (!matchedRouter || !matchedRouter.children) {
+      appStore.toggleSideBarHide(true)
+      return activePath
+    }
+    if (!route.meta.link) {
+      appStore.toggleSideBarHide(false)
+    }
+    activeRoutes(activePath)
+    return activePath
+  }
   if (path !== undefined && path.lastIndexOf('/') > 0 && hideList.indexOf(path) === -1) {
     // /admin 前缀属于管理后台命名空间，按前两段匹配顶层菜单（/admin/system、/admin/biz…）
     const segments = path.split('/').filter(Boolean)

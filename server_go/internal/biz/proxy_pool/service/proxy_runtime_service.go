@@ -938,7 +938,10 @@ func (s *ProxyRuntimeService) subscribePubSub() {
 		select {
 		case <-s.ctx.Done():
 			return
-		case <-ch:
+		case _, ok := <-ch:
+			if !ok || s.ctx.Err() != nil {
+				return
+			}
 			s.handleConfigChanged()
 		}
 	}

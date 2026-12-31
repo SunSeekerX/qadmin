@@ -10,7 +10,9 @@ public class AppProperties {
 
   private String apiPrefix;
   private String jwtSecret;
-  private long tokenPeriod;
+  private long tokenPeriod = 2592000;
+  private long adminSessionMaxPeriod;
+  private long adminSessionIdlePeriod;
   private boolean tenantEnable;
   private boolean demoEnv;
   private boolean openDoc;
@@ -43,6 +45,16 @@ public class AppProperties {
 
   public long getTokenPeriod() { return tokenPeriod; }
   public void setTokenPeriod(long v) { this.tokenPeriod = v; }
+
+  public long getAdminSessionMaxPeriod() {
+    return Math.max(60, adminSessionMaxPeriod > 0 ? adminSessionMaxPeriod : tokenPeriod);
+  }
+  public void setAdminSessionMaxPeriod(long v) { this.adminSessionMaxPeriod = v; }
+
+  public long getAdminSessionIdlePeriod() {
+    return Math.min(getAdminSessionMaxPeriod(), adminSessionIdlePeriod > 0 ? adminSessionIdlePeriod : 604800);
+  }
+  public void setAdminSessionIdlePeriod(long v) { this.adminSessionIdlePeriod = v; }
 
   public boolean isTenantEnable() { return tenantEnable; }
   public void setTenantEnable(boolean v) { this.tenantEnable = v; }

@@ -18,7 +18,9 @@ class Env {
   // Drogon 在编译期注册路由，前缀写死在 controller 宏里（默认 /api-cpp，对齐 /api-cs /api-py）
   // 改 API_GLOBAL_PREFIX 需同步改 controllers 宏路径，见 README「已知缺口」
   std::string apiGlobalPrefix;
-  int tokenPeriod = 86400;
+  int tokenPeriod = 2592000;
+  int sessionIdle = 604800;
+  bool isDemoEnv = false;
   std::string bizTimezone;
   bool tenantEnable = true;
 

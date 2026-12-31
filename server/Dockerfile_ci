@@ -9,17 +9,20 @@ RUN apk add --no-cache python3 make g++ \
 
 WORKDIR /app
 
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
 COPY tsconfig.json tsconfig.build.json nest-cli.json ./
 COPY src/ src/
 
+# Jest 加载 Nest 12 的 ESM 模块需要 Node VM 模块支持。
+ENV NODE_OPTIONS=--experimental-vm-modules
+RUN pnpm exec jest --runInBand
+ENV NODE_OPTIONS=""
+
 # nest-cli 默认 builder 是 swc，node 镜像必须显式 -b tsc；
 # tsc-alias 解析 src/* 路径别名为相对路径，绝不能漏
-RUN pnpm exec jest --runInBand \
-    && pnpm exec nest build -b tsc \
-    && pnpm exec tsc-alias
+RUN pnpm exec nest build -b tsc && pnpm exec tsc-alias
 
 # 产物和生产依赖一起进入同一镜像，不在发布机重新安装或编译。
 RUN pnpm prune --prod

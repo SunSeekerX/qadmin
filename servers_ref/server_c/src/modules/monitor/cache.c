@@ -273,6 +273,7 @@ static enum MHD_Result do_clear_all(struct MHD_Connection *conn, http_ctx_t *ctx
     snprintf(pattern, sizeof(pattern), "%s:*", CACHE_LIST[i].name);
     redis_scan_del(pattern);
   }
+  redis_scan_del(RK_ADMIN_SESSION_TOKEN_PREFIX "*");
   return http_send_ok(conn, lang, NULL);
 }
 

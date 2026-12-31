@@ -624,7 +624,7 @@ impl RouteEntry {
   // 加权随机选择
   pub fn select(&self) -> Option<&WeightedProxy> {
     if self.proxies.is_empty() || self.total_weight <= 0 { return None; }
-    let mut r = rand::Rng::random_range(&mut rand::rng(), 0..self.total_weight);
+    let mut r = rand::random_range(0..self.total_weight);
     for p in &self.proxies {
       r -= p.weight;
       if r < 0 { return Some(p); }

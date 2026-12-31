@@ -68,9 +68,19 @@ class Env implements Bootstrap
         return self::isDev() ? 'qadmin-dev-shared-jwt-secret' : '';
     }
 
-    public static function tokenPeriod(): int
+    public static function sessionMaxSeconds(): int
     {
-        return (int) (getenv('TOKEN_PERIOD') ?: 86400);
+        $maximum = (int) getenv('ADMIN_SESSION_MAX_PERIOD');
+        if ($maximum <= 0) {
+            $maximum = (int) getenv('TOKEN_PERIOD');
+        }
+        return $maximum > 0 ? max(60, $maximum) : 30 * 86400;
+    }
+
+    public static function sessionIdleSeconds(): int
+    {
+        $idle = (int) getenv('ADMIN_SESSION_IDLE_PERIOD');
+        return min($idle > 0 ? $idle : 7 * 86400, self::sessionMaxSeconds());
     }
 
     public static function fieldEncryptKey(): string

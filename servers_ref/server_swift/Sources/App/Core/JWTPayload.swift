@@ -7,10 +7,12 @@ import Vapor
 struct QAdminJWTPayload: JWTPayload {
     var userId: Int
     var pv: Int
-    var sid: String
+    var sid: String?
     var tenantId: Int
     var exp: ExpirationClaim
-    var iat: Int
+    var iat: Int?
+    var sat: Int?
+    var idle: Int?
 
     enum CodingKeys: String, CodingKey {
         case userId
@@ -19,6 +21,8 @@ struct QAdminJWTPayload: JWTPayload {
         case tenantId
         case exp
         case iat
+        case sat
+        case idle
     }
 
     func verify(using signer: JWTSigner) throws {
@@ -39,10 +43,10 @@ struct JWTHelper {
     // 签发 token：sid = uuid 去横线取前 12 位（对齐 NestJS issueToken）
     func sign(userId: Int, pv: Int, sid: String, tenantId: Int) throws -> String {
         let now = Int(Date().timeIntervalSince1970)
-        let exp = Date().addingTimeInterval(TimeInterval(Env.shared.tokenPeriod))
+        let exp = Date(timeIntervalSince1970: TimeInterval(now + Env.shared.tokenPeriod))
         let payload = QAdminJWTPayload(
             userId: userId, pv: pv, sid: sid, tenantId: tenantId,
-            exp: ExpirationClaim(value: exp), iat: now
+            exp: ExpirationClaim(value: exp), iat: now, sat: now, idle: Env.shared.adminSessionIdlePeriod
         )
         return try signers.sign(payload)
     }

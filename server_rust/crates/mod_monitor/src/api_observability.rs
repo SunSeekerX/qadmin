@@ -106,7 +106,7 @@ fn number(v: &Value, key: &str) -> i64 {
     .unwrap_or(0)
 }
 fn sha(value: &str) -> String {
-  format!("{:x}", Sha256::digest(value.as_bytes()))
+  hex::encode(Sha256::digest(value.as_bytes()))
 }
 fn path_only(path: &str) -> String {
   reqwest::Url::parse(path)
@@ -319,7 +319,7 @@ async fn reload(r: &Runtime) -> AppResult<Config> {
   let rows = r
     .state
     .db_admin
-    .query_one(Statement::from_string(
+    .query_one_raw(Statement::from_string(
       DbBackend::MySql,
       "SELECT value FROM mon_api_access_config WHERE id=1".to_owned(),
     ))
@@ -873,7 +873,7 @@ async fn save_config(Json(mut cfg): Json<Config>) -> AppResult<Response> {
   let r = runtime()?;
   let _lock = r.refresh.lock().await;
   let value = serde_json::to_string(&cfg).map_err(|e| invalid(&e.to_string()))?;
-  r.state.db_admin.execute(Statement::from_sql_and_values(DbBackend::MySql,"INSERT INTO mon_api_access_config(id,value,create_time,update_time) VALUES(1,?,UTC_TIMESTAMP(),UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE value=VALUES(value),update_time=VALUES(update_time)",[value.into()])).await.map_err(|e|AppError::Database(e.to_string()))?;
+  r.state.db_admin.execute_raw(Statement::from_sql_and_values(DbBackend::MySql,"INSERT INTO mon_api_access_config(id,value,create_time,update_time) VALUES(1,?,UTC_TIMESTAMP(),UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE value=VALUES(value),update_time=VALUES(update_time)",[value.into()])).await.map_err(|e|AppError::Database(e.to_string()))?;
   *r.config.lock().unwrap() = cfg.clone();
   r.state
     .redis

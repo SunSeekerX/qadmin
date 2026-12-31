@@ -3,7 +3,7 @@ import useAppStore from '@/admin/store/modules/app.js'
 import { storage, SysKeys } from '@/shared/libs/storage/index.js'
 import { DEFAULT_ADMIN_FONT_FAMILY, normalizeAdminFontFamily } from '@/admin/libs/font_settings.js'
 
-const { sideTheme, showSettings, topNav, tagsViewMode, fontFamily, fixedHeader, sidebarLogo, dynamicTitle, menuUniqueOpened, menuExpandAll } =
+const { dataTheme, sideTheme, showSettings, topNav, tagsViewMode, fontFamily, fixedHeader, sidebarLogo, dynamicTitle, menuUniqueOpened, menuExpandAll } =
   defaultSettings
 
 const storageSetting = storage.get(SysKeys.layoutSetting, {})
@@ -20,7 +20,7 @@ const storedTagsViewMode = TAGS_VIEW_MODE_OPTIONS.some((option) => option.value 
 const useSettingsStore = defineStore('settings', {
   state: () => ({
     title: '',
-    dataTheme: storageSetting.dataTheme || 'slate',
+    dataTheme: storageSetting.dataTheme || dataTheme,
     sideTheme: storageSetting.sideTheme || sideTheme,
     showSettings: showSettings,
     topNav: storageSetting.topNav === undefined ? topNav : storageSetting.topNav,

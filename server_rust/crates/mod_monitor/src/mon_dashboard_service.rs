@@ -29,7 +29,7 @@ impl DashboardService {
     // 版本
     let version_row = state
       .db_admin
-      .query_one(Statement::from_string(
+      .query_one_raw(Statement::from_string(
         DbBackend::MySql,
         "SELECT VERSION() as version".to_string(),
       ))
@@ -45,7 +45,7 @@ impl DashboardService {
         )";
     let status_rows = state
       .db_admin
-      .query_all(Statement::from_string(
+      .query_all_raw(Statement::from_string(
         DbBackend::MySql,
         status_sql.to_string(),
       ))
@@ -63,7 +63,7 @@ impl DashboardService {
     // max_connections（SHOW VARIABLES）
     let max_conn_row = state
       .db_admin
-      .query_one(Statement::from_string(
+      .query_one_raw(Statement::from_string(
         DbBackend::MySql,
         "SHOW VARIABLES LIKE 'max_connections'".to_string(),
       ))
@@ -77,7 +77,7 @@ impl DashboardService {
     // 表数量
     let table_count_row = state
       .db_admin
-      .query_one(Statement::from_string(
+      .query_one_raw(Statement::from_string(
         DbBackend::MySql,
         "SELECT COUNT(*) as cnt FROM information_schema.tables WHERE table_schema = DATABASE()"
           .to_string(),
@@ -389,7 +389,7 @@ async fn get_mysql_server_stats(state: &AppState) -> MysqlServerStats {
     'Created_tmp_disk_tables','Created_tmp_tables')";
   let rows = state
     .db_admin
-    .query_all(Statement::from_string(DbBackend::MySql, sql))
+    .query_all_raw(Statement::from_string(DbBackend::MySql, sql))
     .await
     .unwrap_or_default();
 
@@ -476,10 +476,14 @@ impl DashboardService {
     let pid = sysinfo::get_current_pid().ok();
     let mut rss = 0u64;
     if let Some(pid) = pid {
-      let mut sys = sysinfo::System::new_all();
-      sys.refresh_all();
-      if let Some(proc_info) = sys.process(pid) {
-        rss = proc_info.memory();
+      match sysinfo::System::new_all() {
+        Ok(mut sys) => {
+          sys.refresh_all();
+          if let Some(proc_info) = sys.process(pid) {
+            rss = proc_info.memory();
+          }
+        }
+        Err(error) => tracing::warn!(%error, "读取进程内存失败"),
       }
     }
     let vm_size = read_proc_vm_size();

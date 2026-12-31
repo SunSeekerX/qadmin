@@ -40,7 +40,7 @@ public class FrontendLiveFixture {
     Object props,ch,service,controller,filter,advice,errors;
     if(kotlin){
       Object chp=make("com.qadmin.config.AppProps$ClickHouseProps",env("CLICKHOUSE_URL",""),env("CLICKHOUSE_USER","default"),env("CLICKHOUSE_PASSWORD","root"),env("CLICKHOUSE_DATABASE",""),"");
-      props=make("com.qadmin.config.AppProps","development","/api-jvm",false,false,".","fixture-secret",3600L,"qadmin-dev-field-key",false,"",false,"zh-CN","",false,chp);
+      props=make("com.qadmin.config.AppProps","development","/api-jvm",false,false,".","fixture-secret",3600L,"qadmin-dev-field-key",false,"",false,"zh-CN","",false,chp,0L,604800L);
       ch=make("com.qadmin.shared.ClickHouseClient",props,mapper);invoke(ch,"onReady");service=make("com.qadmin.modules.monitor.frontend.FrontendService",mapper,ch,store,redis,props);
       controller=make("com.qadmin.modules.monitor.frontend.FrontendController",service,redis,mapper);filter=make("com.qadmin.modules.monitor.frontend.FrontendFilter",service,props,mapper);advice=make("com.qadmin.common.ResponseWrapAdvice");errors=make("com.qadmin.common.GlobalExceptionHandler");
     }else{
@@ -58,7 +58,7 @@ public class FrontendLiveFixture {
         if(!Set.of("fixture-admin","fixture-read","fixture-none","fixture-tenant").contains(token)){response.setStatus(401);return false;}
         List<String> permissions=token.equals("fixture-none")?List.of():token.equals("fixture-read")?List.of("monitor:frontend:list"):List.of("monitor:frontend:list","monitor:frontend:edit");
         if(kotlin){
-          Object user=make("com.qadmin.common.LoginUser",2,tid,"fixture",token,"fixture");Object holder=Class.forName("com.qadmin.common.UserContext").getField("INSTANCE").get(null);invoke(holder,"set",user);
+          Object user=make("com.qadmin.common.LoginUser",2,tid,"fixture",token,"fixture",0L,0L,0L);Object holder=Class.forName("com.qadmin.common.UserContext").getField("INSTANCE").get(null);invoke(holder,"set",user);
           redis.opsForValue().set("qadmin:admin:permissions:2",mapper.writeValueAsString(permissions));redis.opsForValue().set("qadmin:admin:role_keys:2","[]");
           if(handler instanceof HandlerMethod hm){var annotation=hm.getMethod().getAnnotation((Class<java.lang.annotation.Annotation>)Class.forName("com.qadmin.common.RequiresPermissions"));if(annotation!=null)invoke(permissionAspect,"checkPermissions",annotation);}
         }else{

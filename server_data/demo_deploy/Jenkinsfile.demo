@@ -18,6 +18,8 @@ pipeline {
 
     options {
         disableConcurrentBuilds()
+        timestamps()
+        buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '10'))
     }
 
     parameters {
@@ -33,17 +35,18 @@ pipeline {
     }
 
     environment {
+        TZ = 'Asia/Shanghai'
         DEPLOY_ENV = 'production'
         SSH_HOST = '192.129.246.131'
         SSH_PORT = '2243'
         SSH_CREDENTIALS_ID = 'us_1_2243_root'
         BASE_DIR = '/data/docker/qadmin'
         RESET_DIR = '/data/docker/qadmin/_reset'
-        // [go][source] 编译用；与 server_go/go.mod 的 go 1.26 及 Dockerfile 的 golang:1.26-alpine 对齐。
+        // [go][source] 编译版本与 server_go Dockerfile 保持一致。
         // 改 GO_VERSION 必须同步改 GO_SHA256（linux-amd64 tarball 官方 sha256，取自
         // https://go.dev/dl/?mode=json 对应版本的 files[].sha256），并与 server_go/Jenkinsfile 保持一致
-        GO_VERSION = '1.26.2'
-        GO_SHA256 = '990e6b4bbba816dc3ee129eaeaf4b42f17c2800b88a2166c265ac1a200262282'
+        GO_VERSION = '1.27.5'
+        GO_SHA256 = '174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91'
     }
 
     stages {
@@ -121,7 +124,9 @@ pipeline {
             steps {
                 dir('server') {
                     sh """
-                        tar -czf /tmp/src_bundle_${BUILD_NUMBER}.tar.gz \
+                        TAR_COMPRESS='gzip -1'
+                        if command -v pigz >/dev/null 2>&1; then TAR_COMPRESS='pigz -1'; fi
+                        tar --use-compress-program="\${TAR_COMPRESS}" -cf /tmp/src_bundle_${BUILD_NUMBER}.tar.gz \
                             --exclude=node_modules --exclude=dist --exclude=coverage \
                             --exclude=data --exclude=logs --exclude=logs_dev --exclude='*.log' \
                             --exclude=.git --exclude='.env' --exclude='.env.*' \
@@ -262,7 +267,11 @@ pipeline {
                     # 每次都从已校验的 tarball 重新解压覆盖：GO_DIR 不作为可信持久状态
                     echo "=== Extracting toolchain to ${GO_DIR} ==="
                     rm -rf "${GO_TMP}"; mkdir -p "${GO_TMP}"
-                    tar -C "${GO_TMP}" -xzf "${TARBALL_CACHE}"
+                    if command -v pigz >/dev/null 2>&1; then
+                        tar --use-compress-program='pigz -d' -C "${GO_TMP}" -xf "${TARBALL_CACHE}"
+                    else
+                        tar -C "${GO_TMP}" -xzf "${TARBALL_CACHE}"
+                    fi
                     rm -rf "${GO_DIR}"
                     mv "${GO_TMP}/go" "${GO_DIR}"
                     rm -rf "${GO_TMP}"
@@ -275,9 +284,13 @@ pipeline {
                 dir('server_go') {
                     sh """
                         export PATH="\${WORKSPACE}/.go/go\${GO_VERSION}/bin:\$PATH"
-                        export GOCACHE="\${WORKSPACE}/.go/cache"
-                        export GOMODCACHE="\${WORKSPACE}/.go/modcache"
-                        CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+                        export GOCACHE="\${JENKINS_HOME:-\${WORKSPACE}}/.cache/go-build"
+                        export GOMODCACHE="\${JENKINS_HOME:-\${WORKSPACE}}/.cache/go-mod"
+                        mkdir -p "\$GOCACHE" "\$GOMODCACHE"
+                        CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 go build \
+                            -buildvcs=false \
+                            -trimpath \
+                            -tags=timetzdata \
                             -ldflags='-s -w' \
                             -o qadmin_go ./cmd/server
                         echo "=== binary size: \$(du -h qadmin_go | cut -f1) ==="
@@ -286,7 +299,11 @@ pipeline {
                         rm -rf _bundle && mkdir -p _bundle
                         cp qadmin_go docker-entrypoint.sh _bundle/
                         cp Dockerfile.bin _bundle/Dockerfile
-                        tar -czf /tmp/src_bundle_${BUILD_NUMBER}.tar.gz -C _bundle .
+                        if command -v pigz >/dev/null 2>&1; then
+                            tar --use-compress-program='pigz -1' -cf /tmp/src_bundle_${BUILD_NUMBER}.tar.gz -C _bundle .
+                        else
+                            GZIP=-1 tar -czf /tmp/src_bundle_${BUILD_NUMBER}.tar.gz -C _bundle .
+                        fi
                         mv /tmp/src_bundle_${BUILD_NUMBER}.tar.gz src_bundle.tar.gz
                         rm -rf _bundle
                         echo "=== bundle: \$(du -h src_bundle.tar.gz | cut -f1) ==="
@@ -305,7 +322,9 @@ pipeline {
                     def conf = backendConf(params.BACKEND)
                     dir(conf.dir) {
                         sh """
-                            tar -czf /tmp/src_bundle_${BUILD_NUMBER}.tar.gz \
+                            TAR_COMPRESS='gzip -1'
+                            if command -v pigz >/dev/null 2>&1; then TAR_COMPRESS='pigz -1'; fi
+                            tar --use-compress-program="\${TAR_COMPRESS}" -cf /tmp/src_bundle_${BUILD_NUMBER}.tar.gz \
                                 --exclude=.git --exclude='.env' --exclude='.env.*' \
                                 --exclude='*.tar.zst' --exclude=src_bundle.tar.gz --exclude=_src \
                                 --exclude=logs --exclude='*.log' ${conf.srcExclude} .

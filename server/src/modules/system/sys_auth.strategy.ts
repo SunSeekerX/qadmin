@@ -25,10 +25,8 @@ export class JwtStrategy extends PassportStrategy(JwtStrategyBase) {
   }
 
   async validate(request: Request, payload: Payload) {
-    const { userId, pv, tenantId } = payload
     const token = (request.headers as any).authorization.slice(7)
-    const realTenantId = await this.authService.validateToken(userId, pv, token, tenantId)
-    return { userId, tenantId: realTenantId }
+    return this.authService.validateToken(payload, token)
   }
 }
 

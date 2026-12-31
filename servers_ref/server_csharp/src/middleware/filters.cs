@@ -51,7 +51,7 @@ public sealed class PermissionFilter : IAsyncAuthorizationFilter
 }
 
 // ===== 演示环境写守卫（对齐 NestJS DemoEnvironmentGuard）=====
-// IsDemoEnv=true 时拒绝非 GET 写操作，放过 login/logout
+// IsDemoEnv=true 时拒绝非 GET 写操作，放过 login/logout/heartbeat
 public sealed class DemoEnvironmentFilter : IAsyncAuthorizationFilter
 {
     private readonly QAdmin.Config.AppConfig _cfg;
@@ -64,6 +64,7 @@ public sealed class DemoEnvironmentFilter : IAsyncAuthorizationFilter
         if (HttpMethods.IsGet(ctx.Request.Method)) return Task.CompletedTask;
         var path = ctx.Request.Path.Value ?? "";
         var prefix = _cfg.App.ApiPrefix;
+        if (HttpMethods.IsPost(ctx.Request.Method) && path == $"{prefix}/session/heartbeat") return Task.CompletedTask;
         if (path == $"{prefix}/login" || path == $"{prefix}/logout") return Task.CompletedTask;
         context.Result = PermissionFilter.JsonContent(500, "演示环境,不允许操作", 200);
         return Task.CompletedTask;

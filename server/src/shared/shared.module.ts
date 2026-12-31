@@ -1,5 +1,5 @@
-import { ScheduleModule } from '@nestjs/schedule'
-import { Global, Module, ValidationPipe } from '@nestjs/common'
+import { ScheduleModule, SchedulerRegistry } from '@nestjs/schedule'
+import { Global, Logger, Module, OnApplicationBootstrap, ValidationPipe } from '@nestjs/common'
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { RedisModule } from '@nestjs-modules/ioredis'
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core'
@@ -204,4 +204,17 @@ import { ClickHouseService } from './clickhouse.service'
   ],
   exports: [SharedService, DistributedLockService, ClickHouseService],
 })
-export class SharedModule {}
+export class SharedModule implements OnApplicationBootstrap {
+  private readonly logger = new Logger(SharedModule.name)
+
+  constructor(private readonly schedulerRegistry: SchedulerRegistry) {}
+
+  onApplicationBootstrap() {
+    if (!env.disableCron) return
+    const jobs = this.schedulerRegistry.getCronJobs()
+    for (const [name, job] of jobs.entries()) {
+      job.stop()
+      this.logger.log(`[DISABLE_CRON] 已停止定时任务: ${name}`)
+    }
+  }
+}

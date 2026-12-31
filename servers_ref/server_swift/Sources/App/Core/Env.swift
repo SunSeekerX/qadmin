@@ -10,6 +10,7 @@ struct Env {
     let serverPort: Int
     let apiGlobalPrefix: String
     let tokenPeriod: Int
+    let adminSessionIdlePeriod: Int
     let bizTimezone: String
     let tenantEnable: Bool
     let isDemoEnv: Bool
@@ -75,7 +76,10 @@ struct Env {
         self.frontendFixtureBackground = Environment.get("FRONTEND_FIXTURE_BACKGROUND") == "true"
         self.serverPort = self.frontendFixtureEnabled ? Env.int("FRONTEND_FIXTURE_PORT",10111) : Env.int("SERVER_PORT", 10111)
         self.apiGlobalPrefix = Environment.get("API_GLOBAL_PREFIX") ?? ""
-        self.tokenPeriod = Env.int("TOKEN_PERIOD", 86400)
+        let maximum = Env.int("ADMIN_SESSION_MAX_PERIOD", 0)
+        let idle = Env.int("ADMIN_SESSION_IDLE_PERIOD", 0)
+        self.tokenPeriod = max(60, maximum > 0 ? maximum : Env.int("TOKEN_PERIOD", 2_592_000))
+        self.adminSessionIdlePeriod = min(self.tokenPeriod, idle > 0 ? idle : 604_800)
         self.bizTimezone = Environment.get("BIZ_TIMEZONE") ?? "Asia/Shanghai"
         self.tenantEnable = Environment.get("TENANT_ENABLE") != "false"
         self.isDemoEnv = Environment.get("IS_DEMO_ENV") == "true"

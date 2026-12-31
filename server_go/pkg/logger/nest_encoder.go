@@ -34,32 +34,11 @@ func (e *nestEncoder) EncodeEntry(entry zapcore.Entry, fields []zapcore.Field) (
 	// [Go] PID  - YYYY/MM/DD HH:mm:ss     LEVEL [Context] message {key=val, ...}（时间格式对齐 llysc）
 	buf := e.pool.Get()
 
-	// 前缀: [Go] PID
-	buf.AppendString(yellow("[Go]"))
-	buf.AppendString(fmt.Sprintf(" %d", pid))
-
-	// 时间
 	t := entry.Time
 	if t.IsZero() {
 		t = time.Now()
 	}
-	buf.AppendString("  - ")
-	buf.AppendString(t.In(bizZone).Format("2006-01-02 15:04:05"))
-
-	// 级别
-	buf.AppendString("  ")
-	buf.AppendString(padLevel(entry.Level))
-
-	// Context: 从 LoggerName 取
-	ctx := entry.LoggerName
-	if ctx == "" {
-		ctx = "App"
-	}
-	buf.AppendString(" ")
-	buf.AppendString(yellow("[" + ctx + "]"))
-
-	// 消息（按级别上色，对齐 NestJS ConsoleLogger.getColorByLogLevel）
-	buf.AppendString(" ")
+	buf.AppendString(logPrefix(t, entry.Level, entry.LoggerName))
 	buf.AppendString(colorMessage(entry.Level, entry.Message))
 
 	// 结构化字段 (Infow/Warnw/Errorw 的 key-value 对)
@@ -110,6 +89,22 @@ func (e *nestEncoder) EncodeEntry(entry zapcore.Entry, fields []zapcore.Field) (
 
 	return buf, nil
 }
+
+func logPrefix(t time.Time, level zapcore.Level, context string) string {
+	if context == "" {
+		context = "App"
+	}
+	return yellow("[Go]") + fmt.Sprintf(" %d  - %s  %s %s ", pid,
+		t.In(bizZone).Format("2006-01-02 15:04:05"), padLevel(level), yellow("["+context+"]"))
+}
+
+// BriefMessageCols 与实际编码器共用前缀,包含完整 PID 的宽度。
+func BriefMessageCols(context string) int {
+	return BriefTerminalCols - DisplayWidth(logPrefix(time.Unix(0, 0), zapcore.DebugLevel, context))
+}
+
+func BriefInterceptorAccessCols() int { return BriefMessageCols("LogInterceptor") }
+func BriefInterceptorBodyCols() int   { return BriefInterceptorAccessCols() - 3 }
 
 func padLevel(level zapcore.Level) string {
 	switch level {

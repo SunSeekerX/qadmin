@@ -12,7 +12,12 @@ const colorMode = localStorage.getItem('admin-dark-mode') ?? ADMIN_LAYOUT_DEFAUL
 const isDark = colorMode === 'dark' || (colorMode === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches)
 
 const setting = storage.get(SysKeys.layoutSetting, {})
-applyTheme(setting.dataTheme || 'slate', isDark)
+const savedPrefs = storage.get(SysKeys.displayPreferences, {})
+applyTheme(setting.dataTheme || 'eye_care', isDark, {
+  brightness: storage.get(SysKeys.themeBrightness),
+  contrastLevel: storage.get(SysKeys.themeContrast),
+  contrastEnhanced: savedPrefs?.contrast === 'enhanced',
+})
 applyAdminFontSettings(setting.fontFamily, storage.get(SysKeys.baseFontSize, DEFAULT_ADMIN_BASE_FONT_SIZE))
 const size = storage.get(SysKeys.size, ADMIN_LAYOUT_DEFAULTS.size)
 if (['small', 'default', 'large'].includes(size)) document.documentElement.setAttribute('data-admin-size', size)

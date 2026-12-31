@@ -53,9 +53,16 @@ func (h *MonitorHandler) streamDashboard(c *gin.Context, workerOnly bool) {
 		expiry := time.AfterFunc(max(0, time.Until(claims.ExpiresAt.Time)), cancel)
 		defer expiry.Stop()
 	}
+	touchInterval := claims.StreamTouchInterval()
+	nextTouch := time.Now().Add(touchInterval)
 	valid := func() bool {
-		if _, err := middleware.ValidateSession(ctx, h.MonitorSvc.DB, token); err != nil {
+		now := time.Now()
+		touch := !now.Before(nextTouch)
+		if _, err := middleware.ValidateSession(ctx, h.MonitorSvc.DB, token, touch); err != nil {
 			return false
+		}
+		if touch {
+			nextTouch = now.Add(touchInterval)
 		}
 		permission := "monitor:dashboard:query"
 		if workerOnly {

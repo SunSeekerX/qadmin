@@ -29,11 +29,8 @@ class AuthMiddleware implements MiddlewareInterface
         } catch (\Throwable) {
             throw new ApiException('登录状态已过期', 401);
         }
-        $userId = (int) $payload['userId'];
-        $pv = (int) $payload['pv'];
-        $tokenTenant = (int) ($payload['tenantId'] ?? 0);
-        $request->userId = $userId;
-        $request->tenantId = AuthService::validateToken($userId, $pv, $token, $tokenTenant);
+        $request->userId = (int) $payload['userId'];
+        [$request->tenantId, $request->adminSession] = AuthService::validateToken($payload, $token);
         return $handler($request);
     }
 }

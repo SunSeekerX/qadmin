@@ -17,7 +17,7 @@ async fn validate_table_name(db: &DatabaseConnection, name: &str) -> AppResult<S
   }
   let sql = "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?";
   let row = db
-    .query_one(Statement::from_sql_and_values(DbBackend::MySql, sql, [name.into()]))
+    .query_one_raw(Statement::from_sql_and_values(DbBackend::MySql, sql, [name.into()]))
     .await
     .map_err(|e| AppError::Database(e.to_string()))?;
   row
@@ -32,7 +32,7 @@ async fn validate_column_name(db: &DatabaseConnection, table: &str, col: &str) -
   }
   let sql = "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?";
   let row = db
-    .query_one(Statement::from_sql_and_values(DbBackend::MySql, sql, [table.into(), col.into()]))
+    .query_one_raw(Statement::from_sql_and_values(DbBackend::MySql, sql, [table.into(), col.into()]))
     .await
     .map_err(|e| AppError::Database(e.to_string()))?;
   row
@@ -46,7 +46,7 @@ async fn get_primary_key_columns(db: &DatabaseConnection, table: &str) -> AppRes
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_NAME = 'PRIMARY' \
     ORDER BY ORDINAL_POSITION";
   let rows = db
-    .query_all(Statement::from_sql_and_values(DbBackend::MySql, sql, [table.into()]))
+    .query_all_raw(Statement::from_sql_and_values(DbBackend::MySql, sql, [table.into()]))
     .await
     .map_err(|e| AppError::Database(e.to_string()))?;
   Ok(rows.iter().filter_map(|r| r.try_get::<String>("", "COLUMN_NAME").ok()).collect())
@@ -72,7 +72,7 @@ impl DatabaseService {
       ORDER BY TABLE_NAME";
     let rows = state
       .db_admin
-      .query_all(Statement::from_string(DbBackend::MySql, sql))
+      .query_all_raw(Statement::from_string(DbBackend::MySql, sql))
       .await
       .map_err(|e| AppError::Database(e.to_string()))?;
 
@@ -99,7 +99,7 @@ impl DatabaseService {
   pub async fn get_database_size(state: &AppState) -> AppResult<serde_json::Value> {
     let row = state
       .db_admin
-      .query_one(Statement::from_string(
+      .query_one_raw(Statement::from_string(
         DbBackend::MySql,
         "SELECT SUM(data_length + index_length) AS size FROM information_schema.TABLES WHERE table_schema = DATABASE()",
       ))
@@ -136,7 +136,7 @@ impl DatabaseService {
     );
     let rows = state
       .db_admin
-      .query_all(Statement::from_string(DbBackend::MySql, sql))
+      .query_all_raw(Statement::from_string(DbBackend::MySql, sql))
       .await
       .map_err(|e| AppError::Database(e.to_string()))?;
 
@@ -167,7 +167,7 @@ impl DatabaseService {
     let sql = format!("SHOW INDEX FROM `{}`", safe);
     let rows = state
       .db_admin
-      .query_all(Statement::from_string(DbBackend::MySql, sql))
+      .query_all_raw(Statement::from_string(DbBackend::MySql, sql))
       .await
       .map_err(|e| AppError::Database(e.to_string()))?;
 
@@ -238,7 +238,7 @@ impl DatabaseService {
     let count_sql = format!("SELECT COUNT(*) as total FROM `{}` {}", safe, where_clause);
     let count_row = state
       .db_admin
-      .query_one(Statement::from_sql_and_values(DbBackend::MySql, &count_sql, filter_params.clone()))
+      .query_one_raw(Statement::from_sql_and_values(DbBackend::MySql, &count_sql, filter_params.clone()))
       .await
       .map_err(|e| AppError::Database(e.to_string()))?;
     let total = count_row
@@ -246,7 +246,7 @@ impl DatabaseService {
       .unwrap_or(0);
 
     // DATA
-    let limit = query.pagination.limit().min(1000);
+    let limit = std::cmp::min(query.pagination.limit(), 1000);
     let offset = query.pagination.offset();
     let data_sql = format!(
       "SELECT * FROM `{}` {} {} LIMIT {} OFFSET {}",
@@ -254,7 +254,7 @@ impl DatabaseService {
     );
     let rows = state
       .db_admin
-      .query_all(Statement::from_sql_and_values(DbBackend::MySql, &data_sql, filter_params))
+      .query_all_raw(Statement::from_sql_and_values(DbBackend::MySql, &data_sql, filter_params))
       .await
       .map_err(|e| AppError::Database(e.to_string()))?;
 
@@ -267,7 +267,7 @@ impl DatabaseService {
     );
     let col_rows = state
       .db_admin
-      .query_all(Statement::from_string(DbBackend::MySql, col_sql))
+      .query_all_raw(Statement::from_string(DbBackend::MySql, col_sql))
       .await
       .map_err(|e| AppError::Database(e.to_string()))?;
     let columns: Vec<String> = col_rows
@@ -309,7 +309,7 @@ impl DatabaseService {
     let sql = format!("SHOW CREATE TABLE `{}`", safe);
     let row = state
       .db_admin
-      .query_one(Statement::from_string(DbBackend::MySql, sql))
+      .query_one_raw(Statement::from_string(DbBackend::MySql, sql))
       .await
       .map_err(|e| AppError::Database(e.to_string()))?;
 

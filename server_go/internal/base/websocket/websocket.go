@@ -14,7 +14,6 @@ import (
 	"server_go/internal/base/middleware"
 	"server_go/internal/base/tenant"
 	"server_go/pkg/events"
-	"server_go/pkg/jwt"
 )
 
 // 原生 WebSocket 推送，对齐 NestJS WebsocketService。
@@ -30,7 +29,7 @@ var upgrader = websocket.Upgrader{
 type Hub struct {
 	mu          sync.RWMutex
 	userSockets map[int]map[*socketSession]bool
-	validate    func(string) (*jwt.Claims, error)
+	validate    func(string, bool) (*middleware.AdminSession, error)
 }
 
 type socketSession struct {
@@ -39,7 +38,7 @@ type socketSession struct {
 	mu    sync.Mutex
 }
 
-func newHub(validate func(string) (*jwt.Claims, error)) *Hub {
+func newHub(validate func(string, bool) (*middleware.AdminSession, error)) *Hub {
 	return &Hub{userSockets: map[int]map[*socketSession]bool{}, validate: validate}
 }
 
@@ -109,7 +108,7 @@ func (h *Hub) Broadcast(event string, data any) {
 func (h *Hub) send(session *socketSession, payload []byte) {
 	session.mu.Lock()
 	defer session.mu.Unlock()
-	if _, err := h.validate(session.token); err != nil {
+	if _, err := h.validate(session.token, false); err != nil {
 		session.conn.Close()
 		return
 	}
@@ -136,7 +135,7 @@ func (h *Hub) handle(c *gin.Context) {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
-	claims, err := h.validate(token)
+	claims, err := h.validate(token, true)
 	if err != nil {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
@@ -152,6 +151,24 @@ func (h *Hub) handle(c *gin.Context) {
 		h.remove(userID, session)
 		conn.Close()
 	}()
+	conn.SetReadDeadline(claims.ExpiresAt.Time)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		ticker := time.NewTicker(claims.StreamTouchInterval())
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				if _, err := h.validate(token, true); err != nil {
+					conn.Close()
+					return
+				}
+			}
+		}
+	}()
 	// 读循环：仅用于检测关闭（本服务只推送、不处理上行消息）
 	for {
 		if _, _, err := conn.ReadMessage(); err != nil {
@@ -166,10 +183,10 @@ func RegisterRoutes(public *gin.RouterGroup, enable bool, db *gorm.DB) {
 	if !enable {
 		return
 	}
-	hub := newHub(func(token string) (*jwt.Claims, error) {
+	hub := newHub(func(token string, touch bool) (*middleware.AdminSession, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		claims, err := middleware.ValidateSession(ctx, db, token)
+		claims, err := middleware.ValidateSession(ctx, db, token, touch)
 		if err != nil {
 			return nil, err
 		}

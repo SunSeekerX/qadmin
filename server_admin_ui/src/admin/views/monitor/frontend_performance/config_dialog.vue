@@ -19,16 +19,17 @@
       </div>
       <el-form
         v-if="form"
+        v-config-diff="configDiff" :inert="saving"
         :model="form"
         :disabled="saving || loading"
         label-position="top"
         class="admin-form-grid"
       >
-        <el-form-item label="接收性能数据">
+        <el-form-item label="接收性能数据" data-config-key="enabled">
           <el-switch v-model="form.enabled" active-text="开启" inactive-text="暂停" />
         </el-form-item>
 
-        <el-form-item label="性能告警">
+        <el-form-item label="性能告警" data-config-key="alerts.enabled">
           <el-switch v-model="form.alerts.enabled" active-text="开启告警记录" inactive-text="关闭" />
         </el-form-item>
 
@@ -65,16 +66,16 @@
         <el-form-item label="触发条件" class="admin-form-span-2">
           <div class="flex flex-wrap items-center gap-2">
             <span>每窗口至少</span>
-            <el-input-number v-model="form.alerts.minSamples" :min="2" :max="100000" :precision="0" class="!field-w-28" aria-label="最低样本数" />
+            <el-input-number v-model="form.alerts.minSamples" data-config-key="alerts.minSamples" :min="2" :max="100000" :precision="0" class="!field-w-28" aria-label="最低样本数" />
             <span>条，每</span>
-            <el-input-number v-model="form.alerts.windowMinutes" :min="5" :max="60" :precision="0" class="!field-w-24" aria-label="窗口分钟数" />
+            <el-input-number v-model="form.alerts.windowMinutes" data-config-key="alerts.windowMinutes" :min="5" :max="60" :precision="0" class="!field-w-24" aria-label="窗口分钟数" />
             <span>分钟，连续</span>
-            <el-input-number v-model="form.alerts.consecutiveWindows" :min="2" :max="4" :precision="0" class="!field-w-24" aria-label="连续窗口数" />
+            <el-input-number v-model="form.alerts.consecutiveWindows" data-config-key="alerts.consecutiveWindows" :min="2" :max="4" :precision="0" class="!field-w-24" aria-label="连续窗口数" />
             <span>个完整窗口超标</span>
           </div>
         </el-form-item>
 
-        <el-form-item v-for="metric in perfModel.thresholdMetrics" :key="metric.value" :label="metric.label">
+        <el-form-item v-for="metric in perfModel.thresholdMetrics" :key="metric.value" :label="metric.label" :data-config-key="`alerts.thresholds.${metric.value}`">
           <div class="flex flex-wrap items-center gap-2">
             <el-checkbox :model-value="form.alerts.thresholds[metric.value] != null" @change="toggleThreshold(metric.value, $event)">启用</el-checkbox>
             <el-input-number
@@ -104,12 +105,28 @@
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 
+import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import { getFrontendConfig, saveFrontendConfig } from './http_api.js'
 import * as perfModel from './model.js'
+
+const defaultPerfConfig = () => ({
+  enabled: true,
+  alerts: {
+    enabled: true,
+    minSamples: 20,
+    windowMinutes: 15,
+    consecutiveWindows: 2,
+    thresholds: { ...perfModel.defaultThresholds },
+  },
+})
 
 const visible = defineModel({ type: Boolean })
 const emit = defineEmits(['saved'])
 const form = ref(null)
+const configDiff = useConfigDiff(form, defaultPerfConfig, {
+  enabled: () => Boolean(visible.value && form.value),
+  ignore: ['projects'],
+})
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
@@ -149,6 +166,7 @@ const save = async (closeAfter) => {
   error.value = ''
   emit('saved', response.data)
   ElMessage.success('前端监控设置已保存')
+  configDiff.markSaved()
   if (closeAfter) visible.value = false
 }
 </script>

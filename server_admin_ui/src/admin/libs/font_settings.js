@@ -3,6 +3,11 @@ import { DISPLAY_FONT_FAMILIES } from '@/shared/libs/display_preferences.js'
 
 export const ADMIN_FONT_FAMILY_OPTIONS = Object.freeze([
   {
+    label: '跟随主题 (中英圆润)',
+    value: 'theme',
+    stack: '',
+  },
+  {
     label: 'Inter + 系统',
     value: 'inter',
     stack: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif",
@@ -17,7 +22,7 @@ export const ADMIN_FONT_FAMILY_OPTIONS = Object.freeze([
     value: 'cjk',
     stack: "'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif",
   },
-  ...[['maple_mono', 'Maple Mono'], ['jetbrains_mono', 'JetBrains Mono'], ['varela_round', 'Varela Round'], ['quicksand', 'Quicksand'], ['rounded', 'Nunito']].map(([value, label]) => ({ value, label, stack: DISPLAY_FONT_FAMILIES[value] })),
+  ...[['maple_mono', 'Maple Mono'], ['jetbrains_mono', 'JetBrains Mono'], ['varela_round', 'Varela Round'], ['quicksand', 'Quicksand'], ['rounded', '圆润 · 圆体简 (Nunito)'], ['gensen_rounded', '圆润 · 源泉圆体 (Nunito)']].map(([value, label]) => ({ value, label, stack: DISPLAY_FONT_FAMILIES[value] })),
 ])
 
 export const DEFAULT_ADMIN_FONT_FAMILY = ADMIN_DISPLAY_DEFAULTS.fontFamily
@@ -34,12 +39,14 @@ export const normalizeAdminBaseFontSize = (value) => {
 
 export const getAdminFontFamilyStack = (value) => {
   const option = ADMIN_FONT_FAMILY_OPTIONS.find((item) => item.value === normalizeAdminFontFamily(value))
-  return option.stack
+  return option?.stack ?? ''
 }
 
 export const applyAdminFontSettings = (fontFamily, baseFontSize) => {
   if (typeof document === 'undefined') return
   const root = document.documentElement
-  root.style.setProperty('--t-font-family', getAdminFontFamilyStack(fontFamily))
+  const stack = getAdminFontFamilyStack(fontFamily)
+  if (stack) root.style.setProperty('--t-font-family', stack)
+  else root.style.removeProperty('--t-font-family')
   root.style.setProperty('--admin-font-reference', `${normalizeAdminBaseFontSize(baseFontSize)}px`)
 }

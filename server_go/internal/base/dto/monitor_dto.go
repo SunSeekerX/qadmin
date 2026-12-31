@@ -20,10 +20,15 @@ type WorkerMemorySample struct {
 }
 
 type WorkerMysqlPoolSample struct {
-	Timestamp int64 `json:"timestamp"`
-	Total     int   `json:"total"`
-	Free      int   `json:"free"`
-	Queued    int64 `json:"queued"`
+	Timestamp           int64    `json:"timestamp"`
+	Total               int      `json:"total"`
+	Free                int      `json:"free"`
+	Queued              int64    `json:"queued"`
+	WaitCount           int64    `json:"waitCount"`
+	WaitDurationMs      int64    `json:"waitDurationMs"`
+	SampleIntervalMs    *int64   `json:"sampleIntervalMs,omitempty"`
+	WaitCountDelta      *int64   `json:"waitCountDelta,omitempty"`
+	WaitDurationDeltaMs *float64 `json:"waitDurationDeltaMs,omitempty"`
 }
 
 type WorkerTrendsData struct {

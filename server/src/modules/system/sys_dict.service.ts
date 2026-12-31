@@ -6,14 +6,31 @@ import Redis from 'ioredis'
 import { InjectRedis } from '@nestjs-modules/ioredis'
 import { Injectable } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
-import { FindOptionsWhere, In, Like, Not, Repository } from 'typeorm'
+import { FindOptionsWhere, Like, Not, Repository } from 'typeorm'
 
 import { bizDateRangeWhere } from 'src/common/env'
 import { PaginatedDto } from 'src/common/base_dto'
 import { ApiException } from 'src/common/types'
-import { SysKeys } from 'src/modules/sys_redis_keys'
+import { SysKeys, SysRedisKeyTTL } from 'src/modules/sys_redis_keys'
 import * as dtos from './system.dto'
 import { SysDictData, SysDictType } from './system.entities'
+
+// 全量清缓存会删除版本键，重建时使用 Redis 时间，避免旧读再次匹配初始代次。
+const dictVersionLua = `local version = redis.call('GET', KEYS[1])
+if not version then
+  local now = redis.call('TIME')
+  version = now[1] .. string.format('%06d', tonumber(now[2]))
+  redis.call('SET', KEYS[1], version)
+end
+if ARGV[1] == 'invalidate' then
+  redis.call('INCR', KEYS[1])
+  for i = 2, #KEYS do redis.call('DEL', KEYS[i]) end
+  return 1
+end
+return version`
+const fillDictLua = `if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[3])
+return 1`
 
 @Injectable()
 export class DictService {
@@ -24,12 +41,28 @@ export class DictService {
     private readonly dictDataRepository: Repository<SysDictData>,
     @InjectRedis() private readonly redis: Redis,
   ) {}
+  /* 按受影响字典类型精确失效共享 Redis 缓存（自动去重并忽略空值） */
+  private async invalidateDictCache(dictTypes: Array<string | null | undefined>) {
+    const keys = Array.from(new Set(dictTypes.filter((item): item is string => Boolean(item)))).map((dictType) => SysKeys.dict(dictType))
+    if (keys.length) {
+      await this.redis.eval(dictVersionLua, keys.length + 1, SysKeys.dictVersion, ...keys, 'invalidate')
+    }
+  }
+
   /* 新增或者编辑字典类型 */
-  async addOrUpdateType(reqAddDictTypeDto: dtos.ReqAddSysDictTypeDto) {
-    const dictType = await this.findByDictType(reqAddDictTypeDto.dictType, (reqAddDictTypeDto as SysDictType).dictId)
-    if (dictType) throw new ApiException('该字典类型已存在，请更换')
-    const __t = new Date(); (reqAddDictTypeDto as any).dictId ? ((reqAddDictTypeDto as any).updateTime = __t) : ((reqAddDictTypeDto as any).createTime = (reqAddDictTypeDto as any).updateTime = __t)
-    await this.dictTypeRepository.save(reqAddDictTypeDto)
+  async addOrUpdateType(dto: dtos.ReqAddSysDictTypeDto) {
+    const dictId = (dto as SysDictType).dictId
+    if (await this.findByDictType(dto.dictType, dictId)) throw new ApiException('该字典类型已存在，请更换')
+    const oldDictType = await this.dictTypeRepository.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(SysDictType)
+      const existing = dictId ? await repo.findOne({ where: { dictId }, lock: { mode: 'pessimistic_write' } }) : null
+      if (dictId && !existing) throw new ApiException('字典类型不存在')
+      const previous = existing?.dictType
+      const now = new Date()
+      await repo.save(Object.assign(new SysDictType(), dto, dictId ? { updateTime: now } : { createTime: now, updateTime: now }))
+      return previous
+    })
+    await this.invalidateDictCache([oldDictType, dto.dictType])
   }
 
   /* 字典类型list */
@@ -75,22 +108,25 @@ export class DictService {
 
   /* 通过字典id数组删除 */
   async deleteByDictIdArr(dictIdArr: string[]) {
-    const dictTypeList = await this.dictTypeRepository.find({
-      where: {
-        dictId: In(dictIdArr),
-      },
+    if (!dictIdArr?.length) return
+    const names = await this.dictTypeRepository.manager.transaction(async (manager) => {
+      const types = manager.getRepository(SysDictType)
+      const rows = await types.createQueryBuilder('type')
+        .where('type.dictId IN (:...ids)', { ids: dictIdArr })
+        .orderBy('type.dictId', 'ASC')
+        .setLock('pessimistic_write')
+        .getMany()
+      const used = await manager.getRepository(SysDictData).createQueryBuilder('item')
+        .select('DISTINCT item.dictTypeId', 'id')
+        .where('item.dictTypeId IN (:...ids)', { ids: dictIdArr })
+        .getRawMany<{ id: number }>()
+      if (used.length) {
+        throw new ApiException(`字典编号为${used.map((item) => item.id).join('、')}的字典存在字典值，请先删除字典值`)
+      }
+      await types.delete(dictIdArr)
+      return rows.map((item) => item.dictType)
     })
-    const errorList = []
-    for (const dt of dictTypeList) {
-      const count = await this.dictDataRepository.count({ where: { dictTypeId: dt.dictId } })
-      if (count > 0) errorList.push(dt)
-    }
-    if (errorList.length) {
-      const idArr = errorList.map((item) => item.dictId)
-      throw new ApiException(`字典编号为${idArr.join('、')}的字典存在字典值，请先删除字典值`)
-    } else {
-      await this.dictTypeRepository.delete(dictIdArr)
-    }
+    await this.invalidateDictCache(names)
   }
 
   /* 通过id 查找字典类型 */
@@ -98,27 +134,32 @@ export class DictService {
     return await this.dictTypeRepository.findOneBy({ dictId })
   }
 
-  /* 通过 dictType 获取 字典数据(排除停用的) 并缓存进入redis*/
+  /* 通过 dictType 获取 字典数据(排除停用的) 并缓存进入redis（统一 24h TTL，命中不续期）*/
   async getDictDataByDictType(dictType: string): Promise<SysDictData[]> {
     const dictDataArrString = await this.redis.get(SysKeys.dict(dictType))
     if (dictDataArrString) {
-      return JSON.parse(dictDataArrString)
-    } else {
-      const dictDataArr = await this.dictDataRepository
-        .createQueryBuilder('dictData')
-        .innerJoin('sys_dict_type', 'dictType', 'dictType.dict_id = dictData.dict_type_dict_id AND dictType.status = 0 AND dictType.dict_type = :dictType', {
-          dictType,
-        })
-        .where('dictData.status = 0')
-        .orderBy('dictData.dictSort')
-        .getMany()
-      await this.redis.set(SysKeys.dict(dictType), JSON.stringify(dictDataArr))
-      return dictDataArr
+      try {
+        return JSON.parse(dictDataArrString)
+      } catch {
+        // 缓存损坏时回查 DB 自愈
+      }
     }
+    const version = await this.redis.eval(dictVersionLua, 1, SysKeys.dictVersion, 'read') as string
+    const dictDataArr = await this.dictDataRepository
+      .createQueryBuilder('dictData')
+      .innerJoin('sys_dict_type', 'dictType', 'dictType.dict_id = dictData.dict_type_dict_id AND dictType.status = 0 AND dictType.dict_type = :dictType', {
+        dictType,
+      })
+      .where('dictData.status = 0')
+      .orderBy('dictData.dictSort')
+      .getMany()
+    await this.redis.eval(fillDictLua, 2, SysKeys.dictVersion, SysKeys.dict(dictType), version, JSON.stringify(dictDataArr), SysRedisKeyTTL.DICT_CACHE)
+    return dictDataArr
   }
 
   /* 清除缓存 */
   async refreshCache() {
+    await this.redis.eval(dictVersionLua, 1, SysKeys.dictVersion, 'invalidate')
     const stream = this.redis.scanStream({ match: SysKeys.dictPattern, count: 100 })
     const keysToDelete: string[] = []
     for await (const keys of stream) {
@@ -156,19 +197,31 @@ export class DictService {
   }
 
   /* 新增或者编辑字典数据 */
-  async addOrUpdateDictData(reqAddDictDataDto: dtos.ReqAddSysDictDataDto) {
-    const oneDictData = await this.getDictDataByTypeOrValue(
-      reqAddDictDataDto.dictType,
-      reqAddDictDataDto.dictValue,
-      (reqAddDictDataDto as any).dictCode,
-    )
-    if (oneDictData) throw new ApiException('该数据键值已存在，请更换')
-    const dictType = await this.findByDictType(reqAddDictDataDto.dictType)
-    if (!dictType) throw new ApiException('字典类型不存在')
-    const dictData = Object.assign(new SysDictData(), reqAddDictDataDto) as SysDictData
-    dictData.dictTypeId = dictType.dictId
-    const __t = new Date(); (dictData as any).dictCode ? ((dictData as any).updateTime = __t) : ((dictData as any).createTime = (dictData as any).updateTime = __t)
-    return this.dictDataRepository.save(dictData)
+  async addOrUpdateDictData(dto: dtos.ReqAddSysDictDataDto) {
+    const dictCode = (dto as dtos.ReqUpdateSysDictDataDto).dictCode
+    if (await this.getDictDataByTypeOrValue(dto.dictType, dto.dictValue, dictCode)) {
+      throw new ApiException('该数据键值已存在，请更换')
+    }
+    const result = await this.dictDataRepository.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(SysDictData)
+      const types = manager.getRepository(SysDictType)
+      const lock = { mode: 'pessimistic_read' } as const
+      // 等待上一笔移动提交后再读实际归属，避免漏清中间字典。
+      const existing = dictCode ? await repo.findOne({ where: { dictCode }, lock: { mode: 'pessimistic_write' } }) : null
+      if (dictCode && !existing) throw new ApiException('字典数据不存在')
+      const previous = existing?.dictTypeId
+        ? await types.findOne({ where: { dictId: existing.dictTypeId }, lock })
+        : null
+      const target = await types.findOne({ where: { dictType: dto.dictType }, lock })
+      if (!target) throw new ApiException('字典类型不存在')
+      const now = new Date()
+      const data = Object.assign(new SysDictData(), dto, { dictTypeId: target.dictId, updateTime: now }) as SysDictData
+      if (!dictCode) data.createTime = now
+      const saved = await repo.save(data)
+      return { saved, previous: previous?.dictType, target: target.dictType }
+    })
+    await this.invalidateDictCache([result.previous, result.target])
+    return result.saved
   }
 
   /* 通过dictCode获取字典数据 */
@@ -185,7 +238,20 @@ export class DictService {
 
   /* 删除字典数据 */
   async deleteDictDataByids(dictDataArr: number[] | string[]) {
-    return await this.dictDataRepository.delete(dictDataArr)
+    if (!dictDataArr?.length) return { raw: [], affected: 0 }
+    const { affectedRows, result } = await this.dictDataRepository.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(SysDictData)
+      const affectedRows = await repo.createQueryBuilder('dictData')
+        .innerJoin('sys_dict_type', 'dictType', 'dictType.dict_id = dictData.dict_type_dict_id')
+        .select('dictType.dict_type', 'dictType')
+        .where('dictData.dict_data IN (:...ids)', { ids: dictDataArr })
+        .orderBy('dictData.dictCode', 'ASC')
+        .setLock('pessimistic_write')
+        .getRawMany<{ dictType: string }>()
+      return { affectedRows, result: await repo.delete(dictDataArr) }
+    })
+    await this.invalidateDictCache(affectedRows.map((row) => row.dictType))
+    return result
   }
 
   /* 通过字典类型和数据键值查询数据 */

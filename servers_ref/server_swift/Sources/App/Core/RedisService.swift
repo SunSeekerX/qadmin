@@ -75,23 +75,30 @@ enum RedisService {
         return true
     }
 
-    // 写登录会话（单/多会话），对齐 issueToken
-    static func writeSession(_ redis: RedisClient, userId: Int, token: String, allowMultiSession: Bool) async throws {
-        let ttl = Env.shared.tokenPeriod
-        if allowMultiSession || Env.shared.isDemoEnv {
-            // 多会话：清旧单键，加入 Set
-            _ = try await redis.delete([RedisKey(RedisKeys.adminOnline(userId)), RedisKey(RedisKeys.adminToken(userId))]).get()
-            let tokensKey = RedisKey(RedisKeys.adminTokens(userId))
-            _ = try await redis.sadd([token], to: tokensKey).get()
-            _ = try await redis.expire(tokensKey, after: .seconds(Int64(ttl))).get()
-        } else {
-            // 单会话：清旧 online session，覆盖单 token
-            try await clearOnlineSessions(redis, userId: userId)
-            _ = try await redis.set(
-                RedisKey(RedisKeys.adminToken(userId)), to: token,
-                onCondition: .none, expiration: .seconds(ttl)
-            ).get()
-        }
+    private static func sessionEval(_ redis: RedisClient, script: String, keys: [String], args: [String]) async throws -> RESPValue {
+        var params = [RESPValue(from: script), RESPValue(from: keys.count)]
+        params += (keys + args).map { RESPValue(from: $0) }
+        return try await redis.send(command: "EVAL", with: params).get()
+    }
+
+    // 凭据和在线记录同一空闲截止时间，签发前确认密码版本未变。
+    static func writeSession(
+        _ redis: RedisClient, userId: Int, token: String, sid: String, pv: Int,
+        online: String, allowMultiSession: Bool
+    ) async throws -> Bool {
+        let multi = allowMultiSession || Env.shared.isDemoEnv
+        if !multi { try await clearSessions(redis, userId: userId) }
+        let key = multi ? RedisKeys.adminSessionToken(userId, sid) : RedisKeys.adminToken(userId)
+        let script = """
+        if redis.call('GET', KEYS[3]) ~= ARGV[3] then return 0 end
+        redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[4])
+        redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[4])
+        return 1
+        """
+        let result = try await sessionEval(redis, script: script,
+            keys: [key, RedisKeys.adminOnlineSession(userId, sid), RedisKeys.adminVersion(userId)],
+            args: [token, online, String(pv), String(Env.shared.adminSessionIdlePeriod)])
+        return result.int == 1
     }
 
     // getInfo 权限缓存回填（对齐 login.service.getInfo 的 pipeline）
@@ -100,43 +107,78 @@ enum RedisService {
         userName: String, nickName: String, deptId: String, deptName: String,
         permissions: [String], roleKeys: [String], rolesJson: String
     ) async throws {
-        let ttl = Env.shared.tokenPeriod
-        let permsJson = (try? String(data: JSONEncoder().encode(permissions), encoding: .utf8)) ?? "[]"
-        let roleKeysJson = (try? String(data: JSONEncoder().encode(roleKeys), encoding: .utf8)) ?? "[]"
-        try await setEx(redis, RedisKeys.adminName(userId), userName, ttl)
-        try await setEx(redis, RedisKeys.adminNickName(userId), nickName, ttl)
-        try await setEx(redis, RedisKeys.adminDeptId(userId), deptId, ttl)
-        try await setEx(redis, RedisKeys.adminDeptName(userId), deptName, ttl)
-        try await setEx(redis, RedisKeys.adminPermissions(userId), permsJson, ttl)
-        try await setEx(redis, RedisKeys.adminRoleKeys(userId), roleKeysJson, ttl)
-        try await setEx(redis, RedisKeys.adminRoles(userId), rolesJson, ttl)
+        let permsJson = String(decoding: try JSONEncoder().encode(permissions), as: UTF8.self)
+        let roleKeysJson = String(decoding: try JSONEncoder().encode(roleKeys), as: UTF8.self)
+        let script = """
+        for i = 1, #KEYS do
+          local ttl = math.max(redis.call('TTL', KEYS[i]), tonumber(ARGV[#KEYS + 1]))
+          redis.call('SET', KEYS[i], ARGV[i], 'EX', ttl)
+        end
+        return 1
+        """
+        _ = try await sessionEval(redis, script: script, keys: RedisKeys.adminCacheKeys(userId),
+            args: [userName, nickName, deptId, deptName, permsJson, roleKeysJson, rolesJson, String(Env.shared.adminSessionIdlePeriod)])
     }
 
-    // JWT 校验：token 在场（单键== 或 Set 成员）
-    static func tokenPresent(_ redis: RedisClient, userId: Int, token: String) async throws -> Bool {
-        let single = try await redis.get(RedisKey(RedisKeys.adminToken(userId)), as: String.self).get()
-        if single == token { return true }
-        let isMember = try await redis.sismember(token, of: RedisKey(RedisKeys.adminTokens(userId))).get()
-        return isMember
+    // 一次读取凭据、空闲剩余时长和密码版本。新会话不允许从旧 Set 放行。
+    static func sessionCredential(
+        _ redis: RedisClient, userId: Int, token: String, sid: String, sliding: Bool
+    ) async throws -> (key: String, ttl: Int, version: Int?)? {
+        let other = sliding ? RedisKeys.adminSessionToken(userId, sid) : RedisKeys.adminTokens(userId)
+        let script = """
+        local key = KEYS[1]
+        if redis.call('GET', key) ~= ARGV[1] then
+          key = KEYS[3]
+          if ARGV[2] == '1' then
+            if redis.call('GET', key) ~= ARGV[1] then return nil end
+          elseif redis.call('SISMEMBER', key, ARGV[1]) == 0 then return nil end
+        end
+        return {key, redis.call('TTL', key), redis.call('GET', KEYS[2]) or ''}
+        """
+        let result = try await sessionEval(redis, script: script,
+            keys: [RedisKeys.adminToken(userId), RedisKeys.adminVersion(userId), other],
+            args: [token, sliding ? "1" : "0"])
+        guard let fields = result.array, let key = fields[0].string, let ttl = fields[1].int, ttl != -2 else { return nil }
+        return (key, ttl, fields[2].string.flatMap { Int($0) })
     }
 
-    // 密码版本号（JWT 校验比对 pv）
-    static func version(_ redis: RedisClient, userId: Int) async throws -> Int? {
-        let v = try await redis.get(RedisKey(RedisKeys.adminVersion(userId)), as: String.self).get()
-        return v.flatMap { Int($0) }
+    static func slideSession(
+        _ redis: RedisClient, key: String, userId: Int, sid: String, token: String, pv: Int, target: Int
+    ) async throws -> Int? {
+        let script = """
+        if redis.call('GET', KEYS[1]) ~= ARGV[1] or redis.call('GET', KEYS[2]) ~= ARGV[2] then return -2 end
+        local ttl = redis.call('TTL', KEYS[1])
+        local target = tonumber(ARGV[3])
+        if ttl <= 0 or ttl >= target then return ttl end
+        redis.call('EXPIRE', KEYS[1], target)
+        redis.call('EXPIRE', KEYS[3], target)
+        for i = 4, #KEYS do
+          local current = redis.call('TTL', KEYS[i])
+          if current >= 0 and current < target then redis.call('EXPIRE', KEYS[i], target) end
+        end
+        return target
+        """
+        let keys = [key, RedisKeys.adminVersion(userId), RedisKeys.adminOnlineSession(userId, sid)] + RedisKeys.adminCacheKeys(userId)
+        let result = try await sessionEval(redis, script: script, keys: keys, args: [token, String(pv), String(target)])
+        return result.int
     }
 
-    // 登出：从 Set 移除 token，未命中则比对单键删除；删本会话 online
+    // 旧凭据只可撤销自身，不能删除新登录的凭据和在线记录。
     static func removeSession(_ redis: RedisClient, userId: Int, token: String, sessionId: String?) async throws {
-        let removed = try await redis.srem([token], from: RedisKey(RedisKeys.adminTokens(userId))).get()
-        if removed == 0 {
-            let single = try await redis.get(RedisKey(RedisKeys.adminToken(userId)), as: String.self).get()
-            if single == token { _ = try await redis.delete([RedisKey(RedisKeys.adminToken(userId))]).get() }
+        let script = """
+        local removed = redis.call('SREM', KEYS[1], ARGV[1])
+        if redis.call('GET', KEYS[2]) == ARGV[1] then removed = redis.call('DEL', KEYS[2]) end
+        if KEYS[4] and redis.call('GET', KEYS[4]) == ARGV[1] then removed = redis.call('DEL', KEYS[4]) end
+        if removed > 0 then redis.call('DEL', KEYS[3]) end
+        return removed
+        """
+        var keys = [RedisKeys.adminTokens(userId), RedisKeys.adminToken(userId)]
+        if let sid = sessionId, !sid.isEmpty {
+            keys += [RedisKeys.adminOnlineSession(userId, sid), RedisKeys.adminSessionToken(userId, sid)]
+        } else {
+            keys.append(RedisKeys.adminOnline(userId))
         }
-        if let sessionId, !sessionId.isEmpty {
-            _ = try await redis.delete([RedisKey(RedisKeys.adminOnlineSession(userId, sessionId))]).get()
-        }
-        _ = try await redis.delete([RedisKey(RedisKeys.adminOnline(userId))]).get()
+        _ = try await sessionEval(redis, script: script, keys: keys, args: [token])
     }
 
     // ===== 权限守卫 / 数据权限 读缓存（对齐 NestJS guards.ts / interceptors.ts 读 admin:permissions/role_keys/roles/dept_id） =====
@@ -178,21 +220,11 @@ enum RedisService {
 
     // 失效某用户全部登录态缓存(token/权限/角色/资料/在线态)并自增版本号，使存量 JWT 在守卫处失效
     static func clearUserSessionCache(_ redis: RedisClient, userId: Int) async throws {
-        _ = try await redis.delete([
-            RedisKey(RedisKeys.adminToken(userId)),
-            RedisKey(RedisKeys.adminTokens(userId)),
-            RedisKey(RedisKeys.adminPermissions(userId)),
-            RedisKey(RedisKeys.adminRoleKeys(userId)),
-            RedisKey(RedisKeys.adminRoles(userId)),
-            RedisKey(RedisKeys.adminDeptId(userId)),
-            RedisKey(RedisKeys.adminDeptName(userId)),
-            RedisKey(RedisKeys.adminName(userId)),
-            RedisKey(RedisKeys.adminNickName(userId)),
-        ]).get()
-        _ = try await redis.delete([RedisKey(RedisKeys.adminOnline(userId))]).get()
         // 版本号存在(用户在线)才自增：使所有旧 pv 的 token 在守卫处失效；离线用户无需处理
         let exists = try await redis.exists([RedisKey(RedisKeys.adminVersion(userId))]).get()
         if exists > 0 { _ = try await redis.increment(RedisKey(RedisKeys.adminVersion(userId))).get() }
+        try await clearSessions(redis, userId: userId)
+        _ = try await redis.delete(RedisKeys.adminCacheKeys(userId).map { RedisKey($0) }).get()
     }
 
     // 批量失效（角色/菜单变更通常影响多个用户）
@@ -200,15 +232,16 @@ enum RedisService {
         for userId in userIds { try await clearUserSessionCache(redis, userId: userId) }
     }
 
-    // ===== 私有辅助 =====
-
-    private static func setEx(_ redis: RedisClient, _ key: String, _ value: String, _ ttl: Int) async throws {
-        _ = try await redis.set(RedisKey(key), to: value, onCondition: .none, expiration: .seconds(ttl)).get()
-    }
-
-    // 清某用户 online session（KISS：删旧单键 + SCAN 删 session 粒度）
-    // 注：骨架阶段单会话覆盖场景足够，SCAN 删除留待完整移植
-    private static func clearOnlineSessions(_ redis: RedisClient, userId: Int) async throws {
-        _ = try await redis.delete([RedisKey(RedisKeys.adminOnline(userId))]).get()
+    static func clearSessions(_ redis: RedisClient, userId: Int) async throws {
+        let keys = [RedisKeys.adminToken(userId), RedisKeys.adminTokens(userId), RedisKeys.adminOnline(userId)]
+        _ = try await redis.delete(keys.map { RedisKey($0) }).get()
+        for pattern in [RedisKeys.adminSessionToken(userId, "*"), RedisKeys.adminOnlinePattern(userId)] {
+            var cursor = 0
+            repeat {
+                let (next, batch) = try await redis.scan(startingFrom: cursor, matching: pattern, count: 200).get()
+                cursor = next
+                if !batch.isEmpty { _ = try await redis.delete(batch.map { RedisKey($0) }).get() }
+            } while cursor != 0
+        }
     }
 }

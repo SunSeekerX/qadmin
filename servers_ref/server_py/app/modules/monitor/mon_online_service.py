@@ -4,7 +4,7 @@
 import json
 from datetime import timedelta
 
-from app.core.redis_keys import AdminKeys
+from app.core.redis_keys import AdminKeys, revoke_admin_session
 from app.infra.redis import redis
 from app.libs import utc_now
 from app.log import get_logger
@@ -38,7 +38,7 @@ async def list_online(ipaddr: str = "", user_name: str = "") -> tuple[list[dict]
         # jwtToken 是别人会话的活 bearer token（登录时随 online JSON 落 Redis 供精确强退用），原样回吐
         # 等于任何持 monitor:online:query 的账号都能拿走他人登录态形成会话劫持，读取侧必须剔除
         data.pop("jwtToken", None)
-        # 会话剩余有效期：跟随本端逐 key 取值风格补一条 TTL（写入侧 TTL 与 JWT exp 同源）
+        # 在线记录 TTL 随空闲窗口滑动。
         # TTL 负值两种：-1 无过期时间；-2 恰在 GET 与 TTL 之间过期，GET 既已拿到值，按 0 表达"即将失效"
         ttl = await redis.ttl(key)
         data["expireSec"] = 0 if ttl == -2 else ttl
@@ -54,8 +54,15 @@ async def list_online(ipaddr: str = "", user_name: str = "") -> tuple[list[dict]
 
 # 单条强退：只踢指定 session，不影响同用户其他会话
 async def force_logout(token_key: str) -> None:
+    if not token_key.startswith(_ONLINE_PREFIX):
+        return
+    user_id, _, sid = token_key[len(_ONLINE_PREFIX):].partition(":")
+    if not user_id.isdecimal():
+        return
     raw = await redis.get(token_key)
     if not raw:
+        if sid:
+            await redis.delete(AdminKeys.session_token(user_id, sid))
         return
     try:
         data = json.loads(raw)
@@ -64,16 +71,7 @@ async def force_logout(token_key: str) -> None:
         await redis.delete(token_key)
         return
 
-    jwt_token = data.get("jwtToken")
-    if jwt_token:
-        # 从 admin:online:token: 前缀剥离后首段即 userId
-        user_id = token_key.replace(_ONLINE_PREFIX, "").split(":")[0]
-        # 单会话 token key 仅在匹配时删除
-        single_token = await redis.get(AdminKeys.token(user_id))
-        if single_token == jwt_token:
-            await redis.delete(AdminKeys.token(user_id))
-        # 从多会话 Set 移除该条 token
-        await redis.srem(AdminKeys.tokens(user_id), jwt_token)
-
-    # 只删除这条 online key
-    await redis.delete(token_key)
+    if data.get("jwtToken"):
+        await revoke_admin_session(user_id, sid, data["jwtToken"])
+    else:
+        await redis.delete(token_key)

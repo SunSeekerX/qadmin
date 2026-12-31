@@ -46,7 +46,6 @@
         <span>px</span>
       </div>
     </div>
-    <p class="text-xs text-t-muted mb-4">所有主题的侧栏和浮层菜单通用, 默认 38px, 调整后立即生效。</p>
 
     <div class="drawer-item">
       <span>开启 TopNav</span>
@@ -59,7 +58,6 @@
       <span>Tags-Views 位置</span>
     </div>
     <el-segmented v-model="tagsViewMode" :options="TAGS_VIEW_MODE_OPTIONS" block class="tags-mode-segmented" />
-    <p class="text-sm text-t-muted mt-2 mb-2">开启 TopNav 或移动端时，面包屑右侧自动显示为独立一行</p>
 
     <div class="drawer-item">
       <span>固定 Header</span>
@@ -98,8 +96,35 @@
 
     <el-divider />
 
-    <el-button type="primary" plain icon="DocumentAdd" @click="saveSetting">保存配置</el-button>
-    <el-button plain icon="Refresh" @click="resetSetting">重置配置</el-button>
+    <template #footer>
+      <div class="flex flex-col gap-2 text-left">
+        <div class="drawer-footer-actions flex flex-wrap gap-2">
+          <el-button type="primary" plain icon="DocumentAdd" @click="saveSetting(false)">保存</el-button>
+          <el-button type="primary" @click="saveSetting(true)">保存并关闭</el-button>
+          <el-button
+            type="primary"
+            plain
+            icon="CopyDocument"
+            title="复制当前全部布局与显示设置 (JSON), 可用于反馈或设为默认"
+            @click="copySettings"
+          >
+            复制设置
+          </el-button>
+          <el-button plain icon="Refresh" @click="resetSetting">重置配置</el-button>
+        </div>
+        <div v-if="copyFallback" class="flex flex-col gap-1.5 text-sm text-[var(--el-color-warning)]" role="alert">
+          <span>浏览器拒绝了剪贴板访问。下方文本已选中, 按 Ctrl+C 复制。</span>
+          <el-input
+            ref="fallbackRef"
+            :model-value="copyFallback"
+            type="textarea"
+            :rows="6"
+            readonly
+            class="font-mono"
+          />
+        </div>
+      </div>
+    </template>
   </el-drawer>
 </template>
 
@@ -110,7 +135,9 @@ import { TAGS_VIEW_MODE_OPTIONS, MENU_ITEM_HEIGHT } from '@/admin/settings.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import useSettingsStore from '@/admin/store/modules/settings.js'
 import usePermissionStore from '@/admin/store/modules/permission.js'
-import { isDark } from '@/admin/libs/dark_mode.js'
+import { colorMode, isDark } from '@/admin/libs/dark_mode.js'
+import { useAdminDisplay } from '@/admin/libs/display.js'
+import { formatAdminLayoutSettingsSnapshot } from '@/admin/libs/layout_settings_snapshot.js'
 import { applyTheme, THEME_PRESETS } from '@/admin/libs/theme_tokens.js'
 import * as modal from '@/admin/libs/modal.js'
 import { storage, SysKeys } from '@/shared/libs/storage/index.js'
@@ -118,9 +145,15 @@ import { storage, SysKeys } from '@/shared/libs/storage/index.js'
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 const permissionStore = usePermissionStore()
+const { preferences, brightness, contrastLevel, contrastEnhanced } = useAdminDisplay()
 const showSettings = ref(false)
-const dataTheme = ref(settingsStore.dataTheme)
+const copyFallback = ref('')
+const fallbackRef = ref(null)
+const dataTheme = computed(() => settingsStore.dataTheme)
 const storeSettings = computed(() => settingsStore)
+watch(showSettings, (open) => {
+  if (!open) copyFallback.value = ''
+})
 const menuItemHeight = computed({
   get: () => settingsStore.menuItemHeight,
   set: (value) => settingsStore.changeSetting({ key: 'menuItemHeight', value }),
@@ -185,18 +218,44 @@ const menuExpandAll = computed({
 })
 
 const handleThemeChange = (key) => {
-  dataTheme.value = key
   settingsStore.changeSetting({ key: 'dataTheme', value: key })
-  applyTheme(key, isDark.value)
+  applyTheme(key, isDark.value, {
+    brightness: brightness.value,
+    contrastLevel: contrastLevel.value,
+    contrastEnhanced: contrastEnhanced.value,
+  })
 }
-function saveSetting() {
-  modal.loading('正在保存到本地，请稍候...')
-  setTimeout(() => modal.closeLoading(), 1000)
+const copySettings = async () => {
+  const text = formatAdminLayoutSettingsSnapshot({
+    settings: settingsStore,
+    app: appStore,
+    colorMode: colorMode.value,
+    preferences,
+    brightness: brightness.value,
+    contrastLevel: contrastLevel.value,
+  })
+  copyFallback.value = ''
+  if (await modal.copyToClipboard(text, { notify: false })) {
+    modal.msgSuccess('已复制当前布局设置')
+    return
+  }
+  copyFallback.value = text
+  await nextTick()
+  fallbackRef.value?.focus()
+  fallbackRef.value?.select()
+}
+function saveSetting(closeAfter = false) {
+  modal.msgSuccess('配置已保存')
+  if (closeAfter) showSettings.value = false
 }
 function resetSetting() {
   modal.loading('正在清除设置缓存并刷新，请稍候...')
   storage.remove(SysKeys.layoutSetting)
+  storage.remove(SysKeys.size)
   storage.remove(SysKeys.baseFontSize)
+  storage.remove(SysKeys.displayPreferences)
+  storage.remove(SysKeys.themeBrightness)
+  storage.remove(SysKeys.themeContrast)
   localStorage.removeItem('admin-dark-mode')
   // 侧边栏展开记忆单独存放, 重置时一并清掉(见 Sidebar/index.vue OPENED_KEY)
   storage.remove(SysKeys.sidebarOpened)
@@ -267,6 +326,8 @@ defineExpose({
     .theme-label {
       font-size: var(--admin-font-reference, 14px);
       color: var(--t-text-secondary);
+      text-align: center;
+      white-space: nowrap;
     }
   }
 }
@@ -274,6 +335,10 @@ defineExpose({
 // 默认等分会在放大挡位截断「面包屑右侧」, 改为按文字宽度分配后均分剩余
 .tags-mode-segmented :deep(.el-segmented__item) {
   flex: 1 0 auto;
+}
+
+.drawer-footer-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .drawer-item {

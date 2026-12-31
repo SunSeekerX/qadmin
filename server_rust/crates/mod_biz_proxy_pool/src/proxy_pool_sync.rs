@@ -920,8 +920,8 @@ impl ProxyPoolState {
       let query = format!("INSERT INTO biz_proxy_request_log FORMAT JSONEachRow\n{}", rows.join("\n"));
       // 8s 写超时：CH 卡住时丢弃该批（缓冲已 take 清空），不让后续 flush 停摆
       let insert = client.query(&query)
-        .with_option("async_insert", "1")
-        .with_option("wait_for_async_insert", "0")
+        .with_setting("async_insert", "1")
+        .with_setting("wait_for_async_insert", "0")
         .execute();
       match tokio::time::timeout(std::time::Duration::from_secs(8), insert).await {
         Ok(Ok(())) => {}
@@ -948,8 +948,8 @@ impl ProxyPoolState {
       let query = format!("INSERT INTO biz_proxy_switch_log FORMAT JSONEachRow\n{}", rows.join("\n"));
       // 8s 写超时：CH 卡住时丢弃该批（缓冲已 take 清空），不让后续 flush 停摆
       let insert = client.query(&query)
-        .with_option("async_insert", "1")
-        .with_option("wait_for_async_insert", "0")
+        .with_setting("async_insert", "1")
+        .with_setting("wait_for_async_insert", "0")
         .execute();
       match tokio::time::timeout(std::time::Duration::from_secs(8), insert).await {
         Ok(Ok(())) => {}
@@ -1012,7 +1012,7 @@ impl ProxyPoolState {
         sample_avg.into(),
         proxy_id.into(),
       ]);
-      if let Err(e) = self.db.execute(stmt).await {
+      if let Err(e) = self.db.execute_raw(stmt).await {
         warn!("代理 {proxy_id} MySQL 累计回写失败，回填增量: {e}");
         // 回填增量（合并到当前 map，下周期重试）
         let mut delta_map = self.mysql_delta.lock().await;
@@ -1623,7 +1623,7 @@ impl ProxyPoolState {
                FROM biz_proxy_context_stats \
                WHERE snapshot_time >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY) \
                ORDER BY snapshot_time DESC";
-    let rows = self.db.query_all(Statement::from_string(DbBackend::MySql, sql.to_string()))
+    let rows = self.db.query_all_raw(Statement::from_string(DbBackend::MySql, sql.to_string()))
       .await
       .unwrap_or_default();
 

@@ -13,6 +13,8 @@ public class LoginUser {
   private Integer tenantId;
   private String token;
   private String sessionId;
+  private long idleExpireAt;
+  private long maxExpireAt;
   private Set<String> permissions;
   private Set<String> roleKeys;
 
@@ -39,6 +41,12 @@ public class LoginUser {
 
   public String getSessionId() { return sessionId; }
   public void setSessionId(String v) { this.sessionId = v; }
+
+  public long getIdleExpireAt() { return idleExpireAt; }
+  public void setIdleExpireAt(long v) { this.idleExpireAt = v; }
+
+  public long getMaxExpireAt() { return maxExpireAt; }
+  public void setMaxExpireAt(long v) { this.maxExpireAt = v; }
 
   public Set<String> getPermissions() { return permissions; }
   public void setPermissions(Set<String> v) { this.permissions = v; }

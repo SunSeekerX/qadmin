@@ -31,6 +31,17 @@ class AdminKeys:
         return f"qadmin:admin:tokens:{user_id}"
 
     @staticmethod
+    def session_token(user_id: int | str, sid: str) -> str:
+        return f"qadmin:admin:session_token:{user_id}:{sid}"
+
+    @staticmethod
+    def profile(user_id: int | str) -> tuple[str, ...]:
+        return (
+            AdminKeys.name(user_id), AdminKeys.nick_name(user_id), AdminKeys.dept_id(user_id),
+            AdminKeys.dept_name(user_id), AdminKeys.permissions(user_id), AdminKeys.role_keys(user_id), AdminKeys.roles(user_id),
+        )
+
+    @staticmethod
     def version(user_id: int | str) -> str:
         return f"qadmin:admin:version:{user_id}"
 
@@ -101,8 +112,6 @@ class SysKeys:
 # ========== TTL（秒）==========
 class SysRedisKeyTTL:
     CAPTCHA = 300
-    ADMIN_TOKEN = 86_400
-    ADMIN_ONLINE = 86_400
     LOGIN_ATTEMPTS = 3600
     DICT_CACHE = 86_400
     CONFIG_CACHE = 86_400
@@ -266,31 +275,41 @@ def worker_snapshot_key(worker_id: str, snapshot_type: str) -> str:
 # 使存量 JWT 在 validate_token 处失效，强制重登；防旧权限随会话 TTL 继续放行
 
 
-# 清某用户全部 online session key（兼容旧单键 + 新 session 粒度）
-async def _clear_user_online_sessions(user_id: int | str) -> None:
+async def clear_user_sessions(user_id: int | str) -> None:
     from app.infra.redis import redis
 
-    await redis.delete(AdminKeys.online(user_id))
-    async for key in redis.scan_iter(match=AdminKeys.online_pattern(user_id), count=50):
-        await redis.delete(key)
+    await redis.delete(AdminKeys.token(user_id), AdminKeys.tokens(user_id), AdminKeys.online(user_id))
+    for pattern in (AdminKeys.session_token(user_id, "*"), AdminKeys.online_pattern(user_id)):
+        async for key in redis.scan_iter(match=pattern, count=50):
+            await redis.delete(key)
+
+
+_REVOKE_SESSION = """
+local removed = redis.call('SREM', KEYS[1], ARGV[1])
+if redis.call('GET', KEYS[2]) == ARGV[1] then removed = redis.call('DEL', KEYS[2]) end
+if KEYS[4] and redis.call('GET', KEYS[4]) == ARGV[1] then removed = redis.call('DEL', KEYS[4]) end
+if removed > 0 then redis.call('DEL', KEYS[3]) end
+return removed
+"""
+
+
+async def revoke_admin_session(user_id: int | str, sid: str, token: str) -> None:
+    from app.infra.redis import redis
+
+    keys = [AdminKeys.tokens(user_id), AdminKeys.token(user_id)]
+    if sid:
+        keys.extend([AdminKeys.online_session(user_id, sid), AdminKeys.session_token(user_id, sid)])
+    else:
+        keys.append(AdminKeys.online(user_id))
+    await redis.eval(_REVOKE_SESSION, len(keys), *keys, token)
 
 
 # 失效某用户全部登录态缓存并自增版本号（版本号存在=用户在线才自增）
 async def clear_user_session_cache(user_id: int | str) -> None:
     from app.infra.redis import redis
 
-    await redis.delete(
-        AdminKeys.token(user_id),
-        AdminKeys.tokens(user_id),
-        AdminKeys.permissions(user_id),
-        AdminKeys.role_keys(user_id),
-        AdminKeys.roles(user_id),
-        AdminKeys.dept_id(user_id),
-        AdminKeys.dept_name(user_id),
-        AdminKeys.name(user_id),
-        AdminKeys.nick_name(user_id),
-    )
-    await _clear_user_online_sessions(user_id)
+    await redis.delete(*AdminKeys.profile(user_id))
+    await clear_user_sessions(user_id)
     if await redis.exists(AdminKeys.version(user_id)):
         await redis.incr(AdminKeys.version(user_id))
 

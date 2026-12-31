@@ -19,8 +19,11 @@ public sealed class AppSection
     public bool IsDemoEnv { get; set; }
     public bool DisableCron { get; set; }
     public string UploadPath { get; set; } = "";
-    // token 有效期（秒），同时作为会话/缓存 Redis key 的 TTL
-    public int TokenPeriod { get; set; }
+    public int TokenPeriod { get; set; } = 2592000;
+    public int AdminSessionMaxPeriod { get; set; }
+    public int AdminSessionIdlePeriod { get; set; }
+    public int SessionMaxSeconds => Math.Max(60, AdminSessionMaxPeriod > 0 ? AdminSessionMaxPeriod : TokenPeriod);
+    public int SessionIdleSeconds => Math.Min(SessionMaxSeconds, AdminSessionIdlePeriod > 0 ? AdminSessionIdlePeriod : 604800);
     public string JwtSecret { get; set; } = "";
     // 多租户开关：对齐 NestJS。基座默认 false（平台单租户 tenant_id=0）
     public bool TenantEnable { get; set; }

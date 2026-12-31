@@ -6,6 +6,7 @@ use std::net::SocketAddr;
 use validator::Validate;
 
 use qadmin_core::auth::CurrentUser;
+use qadmin_middleware::jwt_auth::SessionTimes;
 use qadmin_core::error::{AppError, AppResult, IntoCacheError};
 use qadmin_core::redis_keys;
 use qadmin_core::response::ApiResponse;
@@ -94,9 +95,6 @@ pub async fn login(
   };
 
   let pv = LoginService::get_or_init_password_version(&state, user.user_id).await?;
-  let session_id = &uuid::Uuid::new_v4().simple().to_string()[..12];
-  let token = LoginService::generate_token(&state, user.user_id, pv, session_id, user.tenant_id)?;
-  tracing::info!("[login] token 生成成功");
 
   // 写成功登录日志（GeoIP + 风险评分 + 旅行检测）
   let log_result = LoginLogService::record_login_log(
@@ -113,7 +111,7 @@ pub async fn login(
   .await;
   tracing::info!("[login] 登录日志写入完成");
 
-  LoginService::cache_user_session(&state, &user, &token, session_id, &ip, user_agent, &log_result).await?;
+  let token = LoginService::cache_user_session(&state, &user, pv, &ip, user_agent, &log_result).await?;
   tracing::info!("[login] session 缓存完成");
 
   // 清除登录失败计数
@@ -121,13 +119,17 @@ pub async fn login(
 
   // 更新登录信息
   use crate::entities::sys_user;
-  use sea_orm::{ActiveModelTrait, EntityTrait, Set};
+  use sea_orm::{ActiveModelTrait, Set};
   let mut active: sys_user::ActiveModel = sea_orm::IntoActiveModel::into_active_model(user.clone());
   active.login_ip = Set(Some(ip));
   active.login_date = Set(Some(time_utils::now_utc()));
   let _ = active.update(&state.db_admin).await;
 
   Ok(ApiResponse::success(LoginResult { token }))
+}
+
+pub async fn session_heartbeat(Extension(times): Extension<SessionTimes>) -> ApiResponse<SessionTimes> {
+  ApiResponse::success(times)
 }
 
 pub async fn logout(
@@ -139,29 +141,12 @@ pub async fn logout(
     .and_then(|v| v.to_str().ok())
     .and_then(|s| s.strip_prefix("Bearer "));
   if let Some(token) = token {
-    let key = jsonwebtoken::DecodingKey::from_secret(state.config.jwt.secret.as_bytes());
+    let key = jsonwebtoken::DecodingKey::from_secret(state.config.jwt.secret.as_bytes())
+      .map_err(|e| AppError::Internal(format!("JWT 密钥无效: {e}")))?;
     let mut validation = jsonwebtoken::Validation::default();
     validation.validate_exp = false; // 即使过期也要清除 session
     if let Ok(data) = jsonwebtoken::decode::<qadmin_core::auth::AdminClaims>(token, &key, &validation) {
-      let user_id = data.claims.user_id;
-      if let Some(session_id) = &data.claims.sid {
-        // 有 sid: 只删该 session 的 online key + 从 tokens set 中移除
-        let online_key = redis_keys::admin_online_session(user_id, session_id);
-        let _: () = state.redis.del(&online_key).await.unwrap_or(());
-        let tokens_key = redis_keys::admin_tokens(user_id);
-        let _: i64 = state.redis.srem(&tokens_key, token).await.unwrap_or(0);
-        // 也尝试删除单 token key（单会话模式兼容）
-        let token_key = redis_keys::admin_token(user_id);
-        let stored: Option<String> = state.redis.get(&token_key).await.unwrap_or(None);
-        if stored.as_deref() == Some(token) {
-          let _: () = state.redis.del(&token_key).await.unwrap_or(());
-        }
-        // 兼容旧格式单键
-        let _: () = state.redis.del(&redis_keys::admin_online(user_id)).await.unwrap_or(());
-      } else {
-        // 无 sid: 回退到全量清除
-        LoginService::clear_session(&state, user_id).await?;
-      }
+      LoginService::revoke_session(&state, data.claims.user_id, data.claims.sid.as_deref(), token).await?;
     }
   }
   Ok(ApiResponse::ok())

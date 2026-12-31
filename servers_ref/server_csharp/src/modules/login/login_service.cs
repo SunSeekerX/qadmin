@@ -49,20 +49,10 @@ public sealed class LoginService
         var pv = int.Parse(verRaw.ToString());
 
         var token = _jwt.Generate(uid, pv, sessionId, tenantId);
-        var ttl = TimeSpan.FromSeconds(_cfg.App.TokenPeriod);
-
-        if (user.AllowMultiSession == 1 || _cfg.App.IsDemoEnv)
-        {
-            await Redis.KeyDeleteAsync(RedisKeys.AdminOnline(uid));
-            await Redis.KeyDeleteAsync(RedisKeys.AdminToken(uid));
-            await Redis.SetAddAsync(RedisKeys.AdminTokens(uid), token);
-            await Redis.KeyExpireAsync(RedisKeys.AdminTokens(uid), ttl);
-        }
-        else
-        {
-            await ClearOnlineSessionsAsync(uid);
-            await Redis.StringSetAsync(RedisKeys.AdminToken(uid), token, ttl);
-        }
+        var multi = user.AllowMultiSession == 1 || _cfg.App.IsDemoEnv;
+        if (!multi) await AdminSessions.ClearAsync(_mux, uid);
+        var tokenKey = multi ? RedisKeys.AdminSessionToken(uid, sessionId) : RedisKeys.AdminToken(uid);
+        await Redis.StringSetAsync(tokenKey, token, TimeSpan.FromSeconds(_cfg.App.SessionIdleSeconds));
 
         await GetInfoAsync(uid);                          // 加载权限缓存
         await WriteLoginLogAndOnlineAsync(ctx, user, sessionId, token); // 登录日志 + 在线记录
@@ -86,20 +76,11 @@ public sealed class LoginService
         if (user.DeptId is int dd)
             deptName = await _db.Queryable<SysDept>().Where(d => d.DeptId == dd).Select(d => d.DeptName).FirstAsync() ?? "";
 
-        var ttl = TimeSpan.FromSeconds(_cfg.App.TokenPeriod);
-        var batch = Redis.CreateBatch();
-        var writes = new Task[]
+        await Redis.ScriptEvaluateAsync(AdminSessions.CACHE, AdminSessions.CacheKeys(userId), new RedisValue[]
         {
-            batch.StringSetAsync(RedisKeys.AdminName(userId), user.UserName, ttl),
-            batch.StringSetAsync(RedisKeys.AdminNickName(userId), user.NickName, ttl),
-            batch.StringSetAsync(RedisKeys.AdminDeptId(userId), user.DeptId?.ToString() ?? "", ttl),
-            batch.StringSetAsync(RedisKeys.AdminDeptName(userId), deptName, ttl),
-            batch.StringSetAsync(RedisKeys.AdminPermissions(userId), JsonSerializer.Serialize(permissions), ttl),
-            batch.StringSetAsync(RedisKeys.AdminRoleKeys(userId), JsonSerializer.Serialize(roleKeys), ttl),
-            batch.StringSetAsync(RedisKeys.AdminRoles(userId), JsonSerializer.Serialize(user.Roles, JsonConfig.Options), ttl),
-        };
-        batch.Execute();
-        await Task.WhenAll(writes);
+            _cfg.App.SessionIdleSeconds, user.UserName, user.NickName, user.DeptId?.ToString() ?? "", deptName,
+            JsonSerializer.Serialize(permissions), JsonSerializer.Serialize(roleKeys), JsonSerializer.Serialize(user.Roles, JsonConfig.Options),
+        });
 
         return new { data = new { permissions, roles = roleKeys, user } };
     }
@@ -119,32 +100,7 @@ public sealed class LoginService
     {
         var claims = _jwt.Parse(token, validateLifetime: false);
         if (claims == null) return;
-        var uid = claims.Value.UserId;
-        var removed = await Redis.SetRemoveAsync(RedisKeys.AdminTokens(uid), token);
-        if (!removed)
-        {
-            var single = await Redis.StringGetAsync(RedisKeys.AdminToken(uid));
-            if (!single.IsNullOrEmpty && single == token) await Redis.KeyDeleteAsync(RedisKeys.AdminToken(uid));
-        }
-        // 只清当前 token 对应的 online session（SCAN 匹配后按 jwtToken 精确删除，对齐 NestJS）
-        var server = _mux.GetServer(_mux.GetEndPoints()[0]);
-        await foreach (var key in server.KeysAsync(pattern: RedisKeys.AdminOnlinePattern(uid)))
-        {
-            var json = await Redis.StringGetAsync(key);
-            if (json.IsNullOrEmpty) continue;
-            try
-            {
-                var online = JsonNode.Parse(json.ToString());
-                if (online?["jwtToken"]?.GetValue<string>() == token)
-                {
-                    await Redis.KeyDeleteAsync(key);
-                    break;
-                }
-            }
-            catch (Exception e) { Serilog.Log.ForContext<LoginService>().Warning(e, "解析在线会话失败"); }
-        }
-        // 兼容旧格式单键
-        await Redis.KeyDeleteAsync(RedisKeys.AdminOnline(uid));
+        await AdminSessions.RevokeAsync(Redis, claims.Value.UserId, claims.Value.Sid, token);
     }
 
     private async Task WriteLoginLogAndOnlineAsync(HttpContext ctx, SysUser user, string sessionId, string token)
@@ -176,7 +132,9 @@ public sealed class LoginService
             ["loginTime"] = loginTime, ["tokenId"] = onlineKey, ["deptName"] = deptName,
             ["sessionId"] = sessionId, ["jwtToken"] = token,
         };
-        await Redis.StringSetAsync(onlineKey, online.ToJsonString(), TimeSpan.FromSeconds(_cfg.App.TokenPeriod));
+        await Redis.ScriptEvaluateAsync(AdminSessions.ONLINE,
+            new RedisKey[] { RedisKeys.AdminToken(user.UserId), RedisKeys.AdminSessionToken(user.UserId, sessionId), onlineKey },
+            new RedisValue[] { token, online.ToJsonString() });
     }
 
     public async Task WriteLoginFailAsync(HttpContext ctx, string userName, string msg)
@@ -193,13 +151,5 @@ public sealed class LoginService
             }).ExecuteCommandAsync();
         }
         catch (Exception e) { Serilog.Log.ForContext<LoginService>().Warning(e, "写登录失败日志失败"); }
-    }
-
-    private async Task ClearOnlineSessionsAsync(int uid)
-    {
-        await Redis.KeyDeleteAsync(RedisKeys.AdminOnline(uid));
-        var server = _mux.GetServer(_mux.GetEndPoints()[0]);
-        await foreach (var key in server.KeysAsync(pattern: RedisKeys.AdminOnlinePattern(uid)))
-            await Redis.KeyDeleteAsync(key);
     }
 }

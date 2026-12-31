@@ -28,7 +28,7 @@ const assertStep = (res: { status: number; data: any }, step: LifecycleStep, exp
     expect(res.status, `[${step.id}] 返回 HTTP ${res.status}`).toBeLessThan(300)
   }
   const result = validateResponse(res.data, step.response.schema)
-  if (!result.success) console.error(`[${step.id}] 结构校验失败:\n`, result.error, '\n实际:', JSON.stringify(res.data).slice(0, 500))
+  if (result.success === false) console.error(`[${step.id}] 结构校验失败:\n`, result.error, '\n实际:', JSON.stringify(res.data).slice(0, 500))
   expect(result.success, `[${step.id}] 响应结构不符`).toBe(true)
 }
 

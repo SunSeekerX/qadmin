@@ -31,8 +31,17 @@ func TestClickHouseBaselineAndQuotedExpressions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tables) != 3 || len(mvs) != 0 || len(tables["biz_proxy_request_log"].Columns) != 7 {
-		t.Fatalf("incomplete baseline: %#v", tables)
+	expected := []string{
+		"biz_proxy_request_log", "qadmin_cron_log", "biz_proxy_switch_log", "mon_api_access_log",
+		"mon_error_log", "mon_frontend_event", "mon_frontend_hourly", "mon_frontend_hour_commit",
+	}
+	for _, name := range expected {
+		if tables[name] == nil || len(tables[name].Columns) == 0 {
+			t.Fatalf("missing table or columns: %s", name)
+		}
+	}
+	if len(tables) != len(expected) || len(mvs) != 0 || len(tables["biz_proxy_request_log"].Columns) != 7 {
+		t.Fatalf("unexpected baseline: %#v", tables)
 	}
 	ddl := `CREATE TABLE fixture.test (id UInt64, value String DEFAULT 'A, b; c', nested Tuple(x UInt8, y String)) ENGINE=MergeTree() ORDER BY id TTL toDate(id) + INTERVAL 7 DAY DELETE;`
 	parsed, _, err := parseCHDDL(ddl, "fixture")

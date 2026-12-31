@@ -134,7 +134,7 @@ async fn delete_before(state: &AppState, table: &str, days: i64) -> Result<u64, 
   loop {
     let sql = format!("DELETE FROM {table} WHERE create_time < ? LIMIT 1000");
     let stmt = Statement::from_sql_and_values(DbBackend::MySql, sql, [cutoff.into()]);
-    match state.db_cron.execute(stmt).await {
+    match state.db_cron.execute_raw(stmt).await {
       Ok(res) => {
         let affected = res.rows_affected();
         total += affected;

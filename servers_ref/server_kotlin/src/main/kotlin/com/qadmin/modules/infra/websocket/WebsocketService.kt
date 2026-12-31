@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.qadmin.security.AuthValidator
 import com.qadmin.modules.system.i18n.BizErrors
 import org.slf4j.LoggerFactory
+import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import org.springframework.web.socket.CloseStatus
 import org.springframework.web.socket.TextMessage
@@ -57,15 +58,26 @@ class WebsocketService(private val objectMapper: ObjectMapper, private val authV
     // 当前在线用户数（去重后的 userId 数）
     fun onlineUserCount(): Int = userSockets.size
 
-    private fun trySend(session: WebSocketSession, message: TextMessage) {
+    @Scheduled(fixedDelay = 15_000)
+    fun keepAlive() {
+        val now = System.currentTimeMillis()
+        for (set in userSockets.values) for (session in set) {
+            val next = session.attributes["nextSessionCheck"] as? Long ?: 0L
+            if (now >= next) trySend(session, null)
+        }
+    }
+
+    private fun trySend(session: WebSocketSession, message: TextMessage?) {
         if (!session.isOpen) return
         try {
             synchronized(session) {
                 if (!session.isOpen) return
                 val token = session.attributes[WebsocketHandshakeInterceptor.ATTR_TOKEN] as? String
                     ?: throw BizErrors.bizError("SESSION_EXPIRED")
-                authValidator.validate(token)
-                if (session.isOpen) session.sendMessage(message)
+                val user = authValidator.validate(token)
+                val period = (user.idleSeconds / 3).coerceIn(15, 900) * 1000
+                session.attributes["nextSessionCheck"] = minOf(user.idleExpireAt, System.currentTimeMillis() + period)
+                if (session.isOpen && message != null) session.sendMessage(message)
             }
         } catch (e: Exception) {
             log.warn("send failed", e)

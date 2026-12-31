@@ -1,0 +1,368 @@
+// 护眼冷雾 FX - 色阶分层去框降噪 + 全量兼容显示设置(对比度/表格样式/字重/透明度/动效)
+// 全部去框与柔光覆写严格受 :not([data-display-contrast='enhanced']) 门控, 确保无障碍高对比度模式完整可用.
+
+html[data-admin-theme][data-theme='eye_care'] {
+  // 跟随主题原生字重时恢复自然层级(400 正文 / 500 控件 / 600 标题), 避免全站平铺 500 显得笨重
+  &[data-display-font-weight='theme'] {
+    body,
+    #app {
+      font-weight: 400;
+    }
+
+    h1,
+    h2,
+    h3,
+    h4,
+    strong,
+    b,
+    th {
+      font-weight: 600;
+    }
+
+    .el-button,
+    .el-menu-item.is-active,
+    .el-tabs__item.is-active {
+      font-weight: 500;
+    }
+  }
+}
+
+html[data-admin-theme][data-theme='eye_care']:not([data-display-contrast='enhanced']) {
+  // ---------- 主布局三层色阶(零硬边界分割; 加 #app 匹配 sidebar.scss 特异性) ----------
+  #app .sidebar-container {
+    border-right: none;
+    box-shadow: none;
+
+    // 展开的父菜单保持克制粗体, 不与当前子菜单抢高亮块
+    .is-active > .el-sub-menu__title {
+      color: var(--t-text-primary) !important;
+      background-color: color-mix(in srgb, var(--t-text-primary) 4.5%, transparent) !important;
+      font-weight: 600;
+    }
+
+    .is-active > .el-sub-menu__title:hover {
+      background-color: color-mix(in srgb, var(--t-text-primary) 7%, transparent) !important;
+    }
+
+    .el-menu-item,
+    .el-sub-menu__title {
+      border-radius: var(--t-radius);
+      margin: 2px 8px;
+    }
+
+    .el-menu-item.is-active {
+      color: var(--t-sidebar-text-active) !important;
+      background-color: var(--t-sidebar-bg-active) !important;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.055);
+      font-weight: 600;
+
+      &::before {
+        left: 3px;
+        top: 50%;
+        transform: translateY(-50%);
+        height: 15px;
+        width: 3px;
+        border-radius: 9999px;
+      }
+    }
+
+    // 子菜单背景与侧栏融为一体(去二级暗槽割裂感)
+    .nest-menu .el-sub-menu > .el-sub-menu__title,
+    .el-sub-menu .el-menu-item {
+      background-color: transparent !important;
+
+      &:hover {
+        background-color: var(--t-sidebar-bg-hover) !important;
+        color: var(--t-text-primary);
+      }
+
+      &.is-active,
+      &.is-active:hover {
+        background-color: var(--t-sidebar-bg-active) !important;
+        color: var(--t-sidebar-text-active) !important;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+      }
+    }
+  }
+
+  // 折叠侧栏悬浮弹层与卡片层级统一
+  .el-menu--vertical > .el-menu--popup {
+    background-color: var(--t-bg-surface) !important;
+    border: 1px solid var(--t-border);
+    border-radius: var(--t-radius-md);
+    box-shadow: var(--t-shadow-md);
+  }
+
+  .navbar {
+    background: var(--t-bg-page);
+    border-bottom: 1px solid var(--t-border-light);
+    box-shadow: none;
+  }
+
+  .tags-view-container:not(.is-inline) {
+    background: var(--t-bg-page);
+    border-bottom: 1px solid var(--t-border-light);
+    box-shadow: none;
+  }
+
+  .tags-view-wrapper .tags-view-item {
+    border: 1px solid transparent !important;
+    background: transparent;
+    color: var(--t-text-secondary);
+    box-shadow: none;
+
+    &:hover:not(.active) {
+      background: var(--t-bg-hover);
+      color: var(--t-text-primary);
+    }
+
+    &.active {
+      background: var(--t-bg-surface) !important;
+      color: var(--t-color-primary) !important;
+      border-color: transparent !important;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.055);
+      font-weight: 600;
+    }
+  }
+
+  // ---------- 卡片与嵌套面板(色阶替代边框套边框) ----------
+  .el-card {
+    border: 1px solid transparent;
+    background: var(--t-bg-surface);
+    box-shadow: var(--t-shadow-sm);
+    border-radius: var(--t-radius-lg);
+
+    .el-card__header {
+      border-bottom-color: var(--t-border-light);
+    }
+
+    // 卡片内嵌子卡片自动下沉一级色阶, 零描边零阴影
+    .el-card {
+      background: var(--t-bg-surface-alt);
+      border-color: transparent;
+      box-shadow: none;
+    }
+  }
+
+  // AdminTabPage 业务分栏页: 去外硬边框与内凹阴影, 改用三层色阶自然区分
+  .admin-tab-page > div.border {
+    border-color: transparent !important;
+    box-shadow: var(--t-shadow-sm);
+  }
+
+  .side-tab-nav {
+    background: var(--t-sidebar-bg) !important;
+    border-right: none !important;
+    box-shadow: none !important;
+
+    .sticky {
+      background: var(--t-sidebar-bg) !important;
+      border-bottom-color: var(--t-border-light) !important;
+    }
+
+    .nav-item-active {
+      position: relative;
+      background: var(--t-sidebar-bg-active) !important;
+      color: var(--t-sidebar-text-active) !important;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.055) !important;
+      --un-ring-width: 0px !important;
+      font-weight: 600;
+
+      &::before {
+        content: '';
+        position: absolute;
+        left: 2px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 2.5px;
+        height: 14px;
+        border-radius: 9999px;
+        background: var(--t-color-primary);
+      }
+    }
+  }
+
+  // ---------- 控件去线框(常驻靠色阶凹槽识别, 聚焦/筛选高亮/校验报错精准显边) ----------
+  .el-input__wrapper,
+  .el-select__wrapper,
+  .el-textarea__inner {
+    background-color: var(--t-bg-surface-alt);
+    box-shadow: none;
+    border-color: transparent;
+    transition:
+      background-color var(--t-transition-fast) ease,
+      box-shadow var(--t-transition-fast) ease;
+
+    &:hover {
+      background-color: color-mix(in srgb, var(--t-bg-surface-alt) 82%, var(--t-text-primary) 4%);
+      box-shadow: none;
+    }
+
+    &.is-focus,
+    &.is-focused,
+    &:focus,
+    &:focus-within {
+      background-color: var(--t-bg-surface);
+      box-shadow:
+        0 0 0 1px color-mix(in srgb, var(--t-color-primary) 55%, transparent) inset,
+        0 0 0 3px var(--t-color-primary-ring);
+    }
+  }
+
+  .el-form-item.is-error :is(.el-input__wrapper, .el-select__wrapper, .el-textarea__inner) {
+    box-shadow: 0 0 0 1px var(--t-color-danger) inset !important;
+  }
+
+  .el-button--default:not(.is-link):not(.is-text):not(.is-plain) {
+    background-color: var(--t-bg-surface-alt);
+    border-color: transparent;
+    color: var(--t-text-primary);
+
+    &:hover:not(:disabled) {
+      background-color: color-mix(in srgb, var(--t-bg-surface-alt) 84%, var(--t-text-primary) 6%);
+      border-color: transparent;
+      color: var(--t-text-primary);
+    }
+  }
+
+  .el-button.is-plain:not(:disabled) {
+    border-color: transparent;
+  }
+
+  .el-button--primary:not(.is-plain):not(.is-link):not(.is-text) {
+    border-color: transparent;
+    box-shadow: 0 1px 4px rgba(37, 99, 235, 0.22);
+  }
+
+  // 分段控制 / Tabs 去多余边框
+  .el-segmented {
+    background-color: var(--t-bg-surface-alt);
+    --el-segmented-bg-color: var(--t-bg-surface-alt);
+    --el-segmented-item-selected-bg-color: var(--t-bg-surface);
+    --el-segmented-item-selected-color: var(--t-color-primary);
+    --el-segmented-color: var(--t-text-secondary);
+    --el-segmented-item-hover-color: var(--t-text-primary);
+    --el-segmented-item-hover-bg-color: var(--t-bg-hover);
+  }
+
+  .display-group-card {
+    border-color: transparent !important;
+    background: var(--t-bg-surface-alt) !important;
+
+    .el-segmented {
+      background-color: rgba(15, 23, 42, 0.055);
+      --el-segmented-bg-color: rgba(15, 23, 42, 0.055);
+    }
+  }
+
+  .el-tabs--top:not(.el-tabs--card):not(.el-tabs--border-card) .el-tabs__nav {
+    background: transparent;
+    padding: 0;
+    gap: 4px;
+
+    .el-tabs__item.is-active {
+      background: var(--t-color-primary-light);
+      color: var(--t-color-primary);
+      box-shadow: none;
+    }
+  }
+
+  // ---------- 表格(遵守 DisplaySettings 的 striped / grid / strong hover) ----------
+  .el-table,
+  .virtual-table {
+    --el-table-border-color: var(--t-border-light);
+    --el-table-header-bg-color: var(--t-table-header-bg);
+    --el-table-header-text-color: var(--t-table-header-text);
+    --el-table-bg-color: var(--t-bg-surface);
+    --el-table-tr-bg-color: var(--t-bg-surface);
+  }
+
+  &:not([data-display-table-style='grid']) {
+    .el-table--border,
+    .el-table--border::after,
+    .el-table--border::before,
+    .el-table__inner-wrapper::before {
+      border-color: transparent;
+      background-color: transparent;
+    }
+
+    .el-table--border .el-table__cell {
+      border-right-color: transparent;
+    }
+  }
+
+  &:not([data-display-table-hover='strong']) {
+    .el-table {
+      --el-table-row-hover-bg-color: rgba(37, 99, 235, 0.055);
+    }
+  }
+
+  // ---------- 弹窗/抽屉/浮层 ----------
+  .el-dialog,
+  .el-drawer {
+    background: var(--t-bg-surface);
+    border: 1px solid var(--t-border);
+    box-shadow: var(--t-shadow-lg);
+  }
+
+  .el-dialog {
+    border-radius: var(--t-radius-lg);
+  }
+
+  .el-popper.is-light {
+    background: var(--t-bg-surface);
+    border-color: var(--t-border);
+    box-shadow: var(--t-shadow-md);
+  }
+}
+
+// 暗色护眼冷雾(深邃曜石)补充细节
+html.dark[data-admin-theme][data-theme='eye_care']:not([data-display-contrast='enhanced']) {
+  #app .sidebar-container {
+    .el-menu-item.is-active,
+    .el-sub-menu .el-menu-item.is-active,
+    .el-sub-menu .el-menu-item.is-active:hover {
+      box-shadow: none;
+    }
+  }
+
+  .tags-view-wrapper .tags-view-item.active {
+    background: rgba(96, 165, 250, 0.16) !important;
+    color: #93c5fd !important;
+    box-shadow: none;
+  }
+
+  .side-tab-nav .nav-item-active {
+    box-shadow: none !important;
+  }
+
+  .el-input__wrapper,
+  .el-select__wrapper,
+  .el-textarea__inner {
+    background-color: color-mix(in srgb, var(--t-bg-page) 78%, #000 22%);
+
+    &:hover {
+      background-color: color-mix(in srgb, var(--t-bg-surface-alt) 68%, var(--t-bg-page) 32%);
+    }
+
+    &.is-focus,
+    &.is-focused,
+    &:focus,
+    &:focus-within {
+      background-color: var(--t-bg-surface-alt);
+    }
+  }
+
+  .display-group-card .el-segmented {
+    background-color: rgba(6, 10, 18, 0.42);
+    --el-segmented-bg-color: rgba(6, 10, 18, 0.42);
+    --el-segmented-item-selected-bg-color: rgba(96, 165, 250, 0.22);
+    --el-segmented-item-selected-color: #93c5fd;
+  }
+
+  &:not([data-display-table-hover='strong']) {
+    .el-table {
+      --el-table-row-hover-bg-color: rgba(96, 165, 250, 0.09);
+    }
+  }
+}

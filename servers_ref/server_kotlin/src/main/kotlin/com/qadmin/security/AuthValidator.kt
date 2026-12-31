@@ -2,13 +2,12 @@ package com.qadmin.security
 
 import com.qadmin.common.LoginUser
 import com.qadmin.modules.system.i18n.BizErrors
-import com.qadmin.shared.RedisKeys
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Component
 
 // 状态化 token 校验（对齐 NestJS validateToken）：
-// ①token 必须在 Redis 单会话 key 命中 或 在多会话 Set 中；②pv==Redis 版本号；
+// Redis 会话与 pv 通过 Lua 一并校验，仅在用户和租户仍有效时续期。
 // ③回源 DB 校验用户存在/未删除/未停用；④JWT tenantId==DB 真实 tenantId（不信任 payload）。
 @Component
 class AuthValidator(
@@ -27,14 +26,8 @@ class AuthValidator(
         val jwtTenant = decoded.getClaim("tenantId").asInt() ?: 0
         val sid = decoded.getClaim("sid").asString()
 
-        // token 命中（单会话 或 多会话集合）
-        val single = redis.opsForValue().get(RedisKeys.adminToken(userId))
-        val inMulti = redis.opsForSet().isMember(RedisKeys.adminTokens(userId), token) == true
-        if (single != token && !inMulti) throw BizErrors.bizError("SESSION_EXPIRED")
-
-        // 密码版本号
-        val ver = redis.opsForValue().get(RedisKeys.adminVersion(userId))
-        if (ver == null || ver.toIntOrNull() != pv) throw BizErrors.bizError("USER_INFO_CHANGED")
+        val idle = decoded.getClaim("idle").asLong() ?: 0L
+        val maxExpireAt = decoded.expiresAt?.time ?: throw BizErrors.bizError("SESSION_EXPIRED")
 
         // 回源 DB（sys_user，跟随原 user 表的反引号写法）
         val rows = jdbc.query(
@@ -59,7 +52,10 @@ class AuthValidator(
             if (tenant.expired) throw BizErrors.bizError("TENANT_EXPIRED", mapOf("name" to tenant.name))
         }
 
-        return LoginUser(userId = userId, tenantId = row.tenantId, sessionId = sid, token = token, userName = row.userName ?: "")
+        val idleExpireAt = AdminSessions.touch(redis, userId, sid, token, pv, idle, maxExpireAt)
+        if (idleExpireAt == 0L) throw BizErrors.bizError("SESSION_EXPIRED")
+        if (idleExpireAt < 0) throw BizErrors.bizError("USER_INFO_CHANGED")
+        return LoginUser(userId, row.tenantId, sid, token, row.userName ?: "", idleExpireAt, maxExpireAt, idle)
     }
 
     private data class AuthRow(val userName: String?, val status: String?, val delFlag: String?, val tenantId: Int)

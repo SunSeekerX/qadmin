@@ -51,7 +51,9 @@ app:
   is-open-doc: ${IS_OPEN_DOC:false}
   upload-path: ${UPLOAD_PATH:../../server_data/shared/uploads}
   jwt-secret: ${JWT_SECRET}
-  token-period: ${TOKEN_PERIOD:86400}
+  token-period: ${TOKEN_PERIOD:2592000}
+  admin-session-max-period: ${ADMIN_SESSION_MAX_PERIOD:0}
+  admin-session-idle-period: ${ADMIN_SESSION_IDLE_PERIOD:604800}
   # 字段加密 key：此 dev 默认仅供 development profile 回退；非 dev 必须注入 FIELD_ENCRYPT_KEY（AppProps init 强校验，否则启动失败）
   field-encrypt-key: ${FIELD_ENCRYPT_KEY:qadmin-dev-field-key}
   disable-cron: ${DISABLE_CRON:false}

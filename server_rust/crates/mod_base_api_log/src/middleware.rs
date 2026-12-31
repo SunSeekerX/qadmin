@@ -41,7 +41,7 @@ pub async fn api_access_log_middleware(State(state): State<AppState>, req: Reque
     let sql = "INSERT INTO api_access_log (user_id, request_method, request_url, request_params, user_ip, user_agent, status, result_code, result_msg, duration, create_time) \
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
     let _ = db
-      .execute(Statement::from_sql_and_values(
+      .execute_raw(Statement::from_sql_and_values(
         DatabaseBackend::MySql,
         sql,
         [
@@ -65,7 +65,7 @@ pub async fn api_access_log_middleware(State(state): State<AppState>, req: Reque
       let esql = "INSERT INTO api_error_log (user_id, request_method, request_url, request_params, user_ip, user_agent, exception_name, exception_message, process_status, create_time) \
          VALUES (?, ?, ?, ?, ?, ?, 'Error', ?, '0', ?)";
       let _ = db
-        .execute(Statement::from_sql_and_values(
+        .execute_raw(Statement::from_sql_and_values(
           DatabaseBackend::MySql,
           esql,
           [

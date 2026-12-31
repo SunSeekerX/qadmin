@@ -80,15 +80,18 @@ struct LoginService {
         // 原子版本号：SET NX + GET
         let pv = try await RedisService.initVersion(req.application.redis, userId: user.userId)
 
+        let info = try await getInfo(userId: user.userId)
         let token = try jwt.sign(userId: user.userId, pv: pv, sid: sessionId, tenantId: tenantId)
-
-        try await RedisService.writeSession(
-            req.application.redis, userId: user.userId, token: token,
-            allowMultiSession: user.allowMultiSession == 1
+        let online = AdminOnlineFields(
+            userName: info.user.userName, ipaddr: ip, loginTime: OnlineService.utcTime(offset: 0),
+            tokenId: RedisKeys.adminOnlineSession(user.userId, sessionId), deptName: info.user.deptName,
+            sessionId: sessionId, jwtToken: token
         )
-
-        // 回填权限缓存
-        _ = try await getInfo(userId: user.userId)
+        guard try await RedisService.writeSession(
+            req.application.redis, userId: user.userId, token: token, sid: sessionId, pv: pv,
+            online: String(decoding: try JSONEncoder().encode(online), as: UTF8.self),
+            allowMultiSession: user.allowMultiSession == 1
+        ) else { throw bizError("USER_INFO_CHANGED", lang: lang) }
         return token
     }
 
@@ -143,15 +146,11 @@ struct LoginService {
     }
 
     // 登出：解析 token（不验过期）→ 删 session
-    func logout(token: String) async {
+    func logout(token: String) async throws {
         guard let payload = jwt.verify(token) ?? decodeIgnoringExpiry(token) else { return }
-        do {
-            try await RedisService.removeSession(
-                req.application.redis, userId: payload.userId, token: token, sessionId: payload.sid
-            )
-        } catch {
-            req.logger.report(error: error)
-        }
+        try await RedisService.removeSession(
+            req.application.redis, userId: payload.userId, token: token, sessionId: payload.sid
+        )
     }
 
     // 登出时即使 token 已过期也要能删 session（JWTKit verify 会校验 exp，这里宽松解析 userId/sid）

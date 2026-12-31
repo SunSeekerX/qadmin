@@ -22,6 +22,6 @@ app:
   is-open-doc: true
   upload-path: ../../server_data/shared/uploads
   jwt-secret: qadmin-dev-shared-jwt-secret
-  token-period: 2592000
+  token-period: ${TOKEN_PERIOD:2592000}
   disable-cron: false
   public-domain: http://localhost:9311

@@ -1,0 +1,149 @@
+// 护眼冷雾主题 (AgentDeck 柔和冷雾白 / 深邃曜石) - 色阶分层去框降噪 + 零模糊开销
+
+[data-admin-theme][data-theme='eye_care'] {
+  // ========== 形态 token ==========
+  --t-radius-sm: 6px;
+  --t-radius: 8px;
+  --t-radius-md: 10px;
+  --t-radius-lg: 12px;
+
+  --t-transition-fast: 140ms;
+  --t-transition: 180ms;
+  --t-transition-slow: 260ms;
+
+  --t-font-weight-normal: 400;
+  --t-font-weight-medium: 500;
+  --t-font-weight-bold: 600;
+  --t-letter-spacing: -0.005em;
+  --admin-text-shadow: none;
+
+  --t-navbar-base-height: 48px;
+  --t-tagsview-base-height: 32px;
+
+  --t-tag-base-height: 24px;
+  --t-tag-radius: 8px;
+  --t-tag-font-size: var(--admin-font-tag);
+
+  --t-card-header-padding: 12px 16px 8px;
+  --t-card-body-padding: 14px 16px 16px;
+
+  --t-table-header-height: 38px;
+  --t-table-header-font-size: var(--admin-font-table-header);
+
+  --t-density-padding: 16px;
+  --t-density-gap: 10px;
+
+  // ========== 品牌色(柔和钴蓝科技感) ==========
+  --t-color-primary: #2563eb;
+  --t-color-primary-hover: #1d4ed8;
+  --t-color-primary-light: rgba(37, 99, 235, 0.11);
+  --t-color-primary-ring: rgba(37, 99, 235, 0.22);
+  --t-color-success: #0e8a5d;
+  --t-color-warning: #b45309;
+  --t-color-danger: #c81e1e;
+  --t-color-info: #5d6a7e;
+
+  // 三层空间色阶: 侧栏(#e6eaf1) < 画布(#edf0f5) < 浮起卡片(#f8fafc), 拒绝刺眼纯白
+  --t-bg-page: #edf0f5;
+  --t-bg-surface: #f8fafc;
+  --t-bg-surface-alt: #e7ecf4;
+  --t-bg-overlay: rgba(15, 23, 42, 0.34);
+  --t-bg-hover: rgba(15, 23, 42, 0.05);
+  --t-bg-active: rgba(37, 99, 235, 0.11);
+
+  // 文字层级
+  --t-text-primary: #1b2230;
+  --t-text-secondary: #4d596e;
+  --t-text-muted: #748096;
+  --t-text-disabled: #a5b0c2;
+
+  // 极轻柔细线(仅必要分隔, 不喧宾夺主)
+  --t-border: rgba(15, 23, 42, 0.085);
+  --t-border-light: rgba(15, 23, 42, 0.055);
+
+  // 轻柔弥散阴影
+  --t-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --t-shadow: 0 2px 8px rgba(15, 23, 42, 0.048), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --t-shadow-md: 0 6px 18px rgba(15, 23, 42, 0.075), 0 2px 4px rgba(15, 23, 42, 0.035);
+  --t-shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.14), 0 4px 10px rgba(15, 23, 42, 0.05);
+
+  // 表格
+  --t-table-header-bg: #e8edf5;
+  --t-table-header-text: #3b475c;
+  --t-table-stripe-bg: #f1f4f9;
+
+  // 认证页
+  --t-auth-gradient: linear-gradient(145deg, #eff3f8 0%, #e7ecf4 100%);
+
+  // 滚动条
+  --t-scrollbar-track: transparent;
+  --t-scrollbar-thumb: rgba(100, 116, 139, 0.34);
+  --t-scrollbar-thumb-hover: rgba(71, 85, 105, 0.54);
+
+  // 侧边栏(柔和冷雾灰蓝, 与主画布色阶自然过渡)
+  --t-sidebar-bg: #e6eaf1;
+  --t-sidebar-bg-sub: #e6eaf1;
+  --t-sidebar-bg-hover: rgba(15, 23, 42, 0.055);
+  --t-sidebar-bg-active: #f8fafc;
+  --t-sidebar-text: #4d596e;
+  --t-sidebar-text-active: #1d4ed8;
+  --t-sidebar-logo-bg: #e6eaf1;
+  --t-sidebar-logo-text: #1b2230;
+  --t-sidebar-border: transparent;
+  --t-sidebar-shadow: none;
+}
+
+[data-admin-theme][data-theme='eye_care'].dark {
+  --admin-text-shadow: none;
+
+  --t-color-primary: #3b82f6;
+  --t-color-primary-hover: #60a5fa;
+  --t-color-primary-light: rgba(96, 165, 250, 0.16);
+  --t-color-primary-ring: rgba(96, 165, 250, 0.28);
+  --t-color-success: #34b872;
+  --t-color-warning: #d9a136;
+  --t-color-danger: #e26b7f;
+  --t-color-info: #889ab5;
+
+  // 深邃曜石三层色阶: 侧栏(#10151f) < 画布(#131823) < 浮起卡片(#1b2232)
+  --t-bg-page: #131823;
+  --t-bg-surface: #1b2232;
+  --t-bg-surface-alt: #222b3f;
+  --t-bg-overlay: rgba(2, 6, 15, 0.58);
+  --t-bg-hover: rgba(148, 174, 214, 0.09);
+  --t-bg-active: rgba(96, 165, 250, 0.16);
+
+  --t-text-primary: #d8e1ee;
+  --t-text-secondary: #a8b7cc;
+  --t-text-muted: #7f91ab;
+  --t-text-disabled: #556682;
+
+  --t-border: rgba(148, 174, 214, 0.115);
+  --t-border-light: rgba(148, 174, 214, 0.075);
+
+  --t-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.2);
+  --t-shadow: 0 2px 10px rgba(0, 0, 0, 0.24);
+  --t-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.34);
+  --t-shadow-lg: 0 20px 52px rgba(0, 0, 0, 0.5);
+
+  --t-table-header-bg: #1f283b;
+  --t-table-header-text: #d6e1f2;
+  --t-table-stripe-bg: #181f2e;
+
+  --t-auth-gradient: linear-gradient(145deg, #161c29 0%, #101520 100%);
+
+  --t-scrollbar-track: transparent;
+  --t-scrollbar-thumb: rgba(148, 174, 214, 0.32);
+  --t-scrollbar-thumb-hover: rgba(168, 194, 234, 0.52);
+
+  --t-sidebar-bg: #10151f;
+  --t-sidebar-bg-sub: #10151f;
+  --t-sidebar-bg-hover: rgba(148, 174, 214, 0.085);
+  --t-sidebar-bg-active: rgba(96, 165, 250, 0.15);
+  --t-sidebar-text: #a9b8cf;
+  --t-sidebar-text-active: #93c5fd;
+  --t-sidebar-logo-bg: #10151f;
+  --t-sidebar-logo-text: #d8e1ee;
+  --t-sidebar-border: transparent;
+  --t-sidebar-shadow: none;
+}

@@ -8,7 +8,7 @@ const { startLevelLogging } = require('./dev_log_split')
 const logsDir = path.join(__dirname, '..', '..', 'server_data', 'shared', 'logs', 'nest')
 const logger = startLevelLogging(logsDir)
 
-const child = spawn(process.execPath, [path.join(__dirname, 'nest_dev.js'), '--watch'], {
+const child = spawn(process.execPath, [path.join(__dirname, 'nest_dev.js'), ...process.argv.slice(2)], {
   cwd: path.join(__dirname, '..'),
   stdio: ['inherit', 'pipe', 'pipe'],
   env: { ...process.env, FORCE_COLOR: '1' },

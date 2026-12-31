@@ -11,6 +11,10 @@ char *rk_admin_tokens(char *buf, int size, long user_id) {
   snprintf(buf, size, "qadmin:admin:tokens:%ld", user_id);
   return buf;
 }
+char *rk_admin_session_token(char *buf, int size, long user_id, const char *sid) {
+  snprintf(buf, size, RK_ADMIN_SESSION_TOKEN_PREFIX "%ld:%s", user_id, sid);
+  return buf;
+}
 char *rk_admin_version(char *buf, int size, long user_id) {
   snprintf(buf, size, "qadmin:admin:version:%ld", user_id);
   return buf;

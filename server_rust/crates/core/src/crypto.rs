@@ -2,7 +2,7 @@ use aes_gcm::aead::Aead;
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use rand::RngCore;
+use rand::Rng;
 use sha2::{Digest, Sha256};
 
 pub fn hash_bcrypt(password: &str) -> Result<String, String> {
@@ -37,10 +37,10 @@ pub fn encrypt_field(plain: &str) -> Result<String, String> {
   let cipher = Aes256Gcm::new_from_slice(&key).map_err(|e| e.to_string())?;
   let mut iv = [0u8; 12];
   rand::rng().fill_bytes(&mut iv);
-  let nonce = Nonce::from_slice(&iv);
+  let nonce = Nonce::from(iv);
   // aes-gcm 返回 ciphertext || tag(16)，需重排为 NestJS 的 iv + tag + ct
   let ct_and_tag = cipher
-    .encrypt(nonce, plain.as_bytes())
+    .encrypt(&nonce, plain.as_bytes())
     .map_err(|e| e.to_string())?;
   let tag_start = ct_and_tag.len().saturating_sub(16);
   let (ct, tag) = ct_and_tag.split_at(tag_start);
@@ -75,7 +75,7 @@ fn decrypt_field_inner(stored: &str) -> Result<String, String> {
   let ct = &raw[28..];
   let key = field_key()?;
   let cipher = Aes256Gcm::new_from_slice(&key).map_err(|e| e.to_string())?;
-  let nonce = Nonce::from_slice(iv);
+  let nonce: &Nonce<_> = iv.try_into().map_err(|_| "无效的 IV 长度")?;
   // 重排回 aes-gcm 期望的 ciphertext || tag
   let mut ct_and_tag = Vec::with_capacity(ct.len() + 16);
   ct_and_tag.extend_from_slice(ct);

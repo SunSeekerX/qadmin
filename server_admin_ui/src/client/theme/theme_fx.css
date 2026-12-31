@@ -11,6 +11,195 @@
 }
 
 /* ================================================================
+   eye_care 护眼冷雾白 / 深邃曜石 - 色阶分层去框降噪 + 全量兼容显示设置
+   ================================================================ */
+html[data-client-theme='eye_care'] {
+  --admin-text-shadow: none;
+}
+html[data-client-theme='eye_care'] body {
+  text-shadow: none;
+}
+html[data-client-theme='eye_care'][data-display-font-weight='theme'] body {
+  font-weight: 400;
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .glass-card {
+  background-color: var(--glass-bg);
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding: calc(16px * var(--client-spacing-scale, 1));
+  border: calc(1px * var(--client-border-scale, 1)) solid transparent;
+  box-shadow: var(--glass-shadow);
+}
+[data-client-theme='eye_care'] .glass-card::before,
+[data-client-theme='eye_care'] .glass-card::after {
+  display: none !important;
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-card {
+  background-color: var(--glass-bg);
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: calc(1px * var(--client-border-scale, 1)) solid transparent;
+  box-shadow: 0 calc(1px * var(--client-shadow-scale, 1)) calc(3px * var(--client-shadow-scale, 1)) rgba(15, 23, 42, 0.036);
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-item-bg {
+  background: var(--card-item-bg);
+  border-color: transparent;
+  box-shadow: none;
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-code {
+  background: var(--code-bg);
+  border-color: transparent;
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-input {
+  background: var(--input-bg);
+  color: var(--text-primary);
+  border: calc(1px * var(--client-border-scale, 1)) solid transparent;
+  box-shadow: none;
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-input:focus {
+  background: var(--input-bg-focus);
+  border-color: rgba(37, 99, 235, 0.52);
+  box-shadow: 0 0 0 calc(3px * var(--client-shadow-scale, 1)) var(--input-ring);
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-btn {
+  background: var(--btn-bg);
+  color: var(--text-primary);
+  border: calc(1px * var(--client-border-scale, 1)) solid transparent;
+  box-shadow: none;
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-btn:hover,
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-btn-hover:hover,
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .hover\:t-btn-hover:hover {
+  background: var(--btn-bg-hover);
+  border-color: transparent;
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-btn-active {
+  background: var(--btn-bg-active);
+  color: var(--btn-active-color);
+  box-shadow: none;
+  border: none;
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-btn-primary {
+  background: linear-gradient(180deg, var(--btn-primary-top) 0%, var(--btn-primary-bg) 100%);
+  color: var(--btn-primary-color);
+  border: none;
+  box-shadow: 0 calc(2px * var(--client-shadow-scale, 1)) calc(6px * var(--client-shadow-scale, 1)) rgba(37, 99, 235, 0.22);
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-btn-primary:hover {
+  background: linear-gradient(180deg, var(--btn-primary-bg) 0%, color-mix(in srgb, var(--btn-primary-bg) 88%, black) 100%);
+  color: var(--btn-primary-color);
+  box-shadow: 0 calc(4px * var(--client-shadow-scale, 1)) calc(12px * var(--client-shadow-scale, 1)) rgba(37, 99, 235, 0.28);
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-btn-danger {
+  background: rgba(200, 30, 30, 0.09);
+  color: #c81e1e;
+  border: calc(1px * var(--client-border-scale, 1)) solid rgba(200, 30, 30, 0.16);
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-btn-danger:hover {
+  background: rgba(200, 30, 30, 0.16);
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .display-group-card .seg-tabs-track {
+  background: rgba(15, 23, 42, 0.055);
+}
+html.data-client-dark[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .display-group-card .seg-tabs-track {
+  background: rgba(8, 12, 22, 0.42);
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .seg-tabs-track {
+  background: var(--card-item-bg);
+  border: none;
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .seg-tabs-pill.t-btn-active {
+  background: var(--glass-bg);
+  color: var(--btn-active-color);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.07);
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .cute-select-panel {
+  background: var(--glass-bg-dialog) !important;
+  border: calc(1px * var(--client-border-scale, 1)) solid var(--glass-border) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12) !important;
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .cute-select-option:hover,
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .cute-select-option.active {
+  background: var(--btn-bg-active) !important;
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .data-table thead th {
+  background: var(--card-item-bg) !important;
+  color: var(--text-secondary);
+  font-weight: 600;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.055);
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']):not([data-display-table-style='grid']) .data-table tbody td {
+  border-bottom-color: rgba(15, 23, 42, 0.045);
+}
+html[data-client-theme='eye_care']:not([data-display-contrast='enhanced']):not([data-display-table-hover='strong']) .data-table tbody tr:hover td {
+  background: rgba(37, 99, 235, 0.05);
+}
+html[data-client-theme='eye_care']:not(.data-client-dark):not([data-display-contrast='enhanced']) .bg-white\/5,
+html[data-client-theme='eye_care']:not(.data-client-dark):not([data-display-contrast='enhanced']) .hover\:bg-white\/5:hover {
+  background-color: rgba(15, 23, 42, 0.03) !important;
+}
+html[data-client-theme='eye_care']:not(.data-client-dark):not([data-display-contrast='enhanced']) .bg-white\/10,
+html[data-client-theme='eye_care']:not(.data-client-dark):not([data-display-contrast='enhanced']) .hover\:bg-white\/10:hover {
+  background-color: rgba(15, 23, 42, 0.05) !important;
+}
+html[data-client-theme='eye_care']:not(.data-client-dark):not([data-display-contrast='enhanced']) .bg-white\/15,
+html[data-client-theme='eye_care']:not(.data-client-dark):not([data-display-contrast='enhanced']) .hover\:bg-white\/15:hover {
+  background-color: rgba(15, 23, 42, 0.07) !important;
+}
+html[data-client-theme='eye_care']:not(.data-client-dark):not([data-display-contrast='enhanced']) .bg-white\/20,
+html[data-client-theme='eye_care']:not(.data-client-dark):not([data-display-contrast='enhanced']) .hover\:bg-white\/20:hover {
+  background-color: rgba(15, 23, 42, 0.09) !important;
+}
+html[data-client-theme='eye_care']:not(.data-client-dark):not([data-display-contrast='enhanced']) .border-white\/5 {
+  border-color: rgba(15, 23, 42, 0.04) !important;
+}
+html[data-client-theme='eye_care']:not(.data-client-dark):not([data-display-contrast='enhanced']) .border-white\/10 {
+  border-color: rgba(15, 23, 42, 0.06) !important;
+}
+html[data-client-theme='eye_care']:not(.data-client-dark):not([data-display-contrast='enhanced']) .border-white\/20 {
+  border-color: rgba(15, 23, 42, 0.09) !important;
+}
+html[data-client-theme='eye_care']:not(.data-client-dark):not([data-display-contrast='enhanced']) .border-white\/30 {
+  border-color: rgba(15, 23, 42, 0.13) !important;
+}
+html.data-client-dark[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-card {
+  box-shadow: 0 calc(2px * var(--client-shadow-scale, 1)) calc(8px * var(--client-shadow-scale, 1)) rgba(0, 0, 0, 0.22);
+}
+html.data-client-dark[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-input:focus {
+  border-color: rgba(96, 165, 250, 0.58);
+}
+html.data-client-dark[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-btn-primary {
+  box-shadow: 0 calc(2px * var(--client-shadow-scale, 1)) calc(8px * var(--client-shadow-scale, 1)) rgba(37, 99, 235, 0.32);
+}
+html.data-client-dark[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-btn-danger {
+  background: rgba(251, 113, 133, 0.16);
+  color: #fb7185;
+  border-color: rgba(251, 113, 133, 0.24);
+}
+html.data-client-dark[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .t-btn-danger:hover {
+  background: rgba(251, 113, 133, 0.24);
+}
+html.data-client-dark[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .seg-tabs-pill.t-btn-active {
+  background: var(--card-selected-bg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+}
+html.data-client-dark[data-client-theme='eye_care']:not([data-display-contrast='enhanced']) .data-table thead th {
+  border-bottom-color: rgba(148, 174, 214, 0.1);
+}
+html.data-client-dark[data-client-theme='eye_care']:not([data-display-contrast='enhanced']):not([data-display-table-style='grid']) .data-table tbody td {
+  border-bottom-color: rgba(148, 174, 214, 0.07);
+}
+html.data-client-dark[data-client-theme='eye_care']:not([data-display-contrast='enhanced']):not([data-display-table-hover='strong']) .data-table tbody tr:hover td {
+  background: rgba(96, 165, 250, 0.09);
+}
+
+/* ================================================================
    celadon 青瓷 - 釉面光斑 + 冰裂纹角标 + 青瓷触感
    ================================================================ */
 [data-client-theme='celadon'] .glass-card {

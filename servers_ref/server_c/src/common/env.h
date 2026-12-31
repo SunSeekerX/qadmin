@@ -24,7 +24,9 @@ typedef struct {
   const char *redis_password;// REDIS_PASSWORD（允许空）
 
   const char *jwt_secret;    // JWT_SECRET（dev 有默认）
-  int token_period;          // TOKEN_PERIOD 秒（默认 86400）
+  int token_period;          // 后台会话硬上限（秒）
+  int session_idle;          // 空闲窗口（秒）
+  bool is_demo_env;
 
   const char *field_encrypt_key; // FIELD_ENCRYPT_KEY（dev 默认 qadmin-dev-field-key）
 

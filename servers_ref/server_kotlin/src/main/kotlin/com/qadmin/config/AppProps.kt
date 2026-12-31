@@ -24,7 +24,12 @@ data class AppProps(
     val monDiagPublicEnabled: Boolean,
     // ClickHouse（仅分析用，弱依赖）：缺失/连不上不阻塞启动，端点降级（对齐 NestJS env.clickhouse*）
     val clickhouse: ClickHouseProps,
+    val adminSessionMaxPeriod: Long,
+    val adminSessionIdlePeriod: Long,
 ) {
+    val sessionMaxSeconds = (if (adminSessionMaxPeriod > 0) adminSessionMaxPeriod else tokenPeriod).coerceAtLeast(60)
+    val sessionIdleSeconds = (if (adminSessionIdlePeriod > 0) adminSessionIdlePeriod else 604800L).coerceAtMost(sessionMaxSeconds)
+
     val isProd: Boolean get() = env.startsWith("production")
 
     // CH HTTP 接口配置（对齐 NestJS CLICKHOUSE_URL/USER/PASSWORD/DATABASE/DDL_DIR）。

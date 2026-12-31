@@ -1,5 +1,5 @@
 // docker 入口统一包装:未就绪时启动 Docker Desktop,等待守护进程就绪后执行命令;
-// 没装、启动失败或等待超时时打印中文提示并 exit 0.
+// 没装、启动失败或等待超时时打印中文提示并以非零退出码结束.
 // 用法: node run_docker.js "docker compose ... [&& npm run xxx]"
 const { spawnSync } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
@@ -18,6 +18,7 @@ const main = async () => {
 
   if (probe.error && probe.error.code === "ENOENT") {
     console.error(yellow("\n[Docker] 没检测到 docker 命令,请先安装 Docker Desktop 并确认它在 PATH 里:\n  https://www.docker.com/products/docker-desktop/\n"));
+    process.exitCode = 1;
     return;
   }
 
@@ -30,6 +31,7 @@ const main = async () => {
     });
     if (start.status !== 0) {
       console.error(yellow("\n[Docker] 自动启动 Docker Desktop 失败,请手动打开后重试."), start.error ?? start.stderr);
+      process.exitCode = 1;
       return;
     }
 
@@ -42,6 +44,7 @@ const main = async () => {
     }
     if (probe.status !== 0) {
       console.error(yellow("\n[Docker] 等待 Docker 就绪超时,请检查 Docker Desktop 状态后重试.\n"));
+      process.exitCode = 1;
       return;
     }
     console.error("[Docker] Docker 已就绪,继续执行命令.\n");

@@ -21,7 +21,7 @@ app:
   is-open-doc: ${IS_OPEN_DOC:false}
   upload-path: ${UPLOAD_PATH}
   jwt-secret: ${JWT_SECRET}
-  token-period: ${TOKEN_PERIOD:86400}
+  token-period: ${TOKEN_PERIOD:2592000}
   field-encrypt-key: ${FIELD_ENCRYPT_KEY}
   disable-cron: ${DISABLE_CRON:false}
   public-domain: ${PUBLIC_DOMAIN}

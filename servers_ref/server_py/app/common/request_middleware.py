@@ -66,7 +66,8 @@ class RequestLogMiddleware(BaseHTTPMiddleware):
         # 演示环境：拦截非 GET 写操作（放行登录/登出）
         if settings.is_demo_env and request.method != "GET":
             prefix = settings.api_global_prefix
-            if request.url.path not in (f"{prefix}/login", f"{prefix}/logout"):
+            heartbeat = request.method == "POST" and request.url.path == f"{prefix}/session/heartbeat"
+            if not heartbeat and request.url.path not in (f"{prefix}/login", f"{prefix}/logout"):
                 return JSONResponse(status_code=200, content={"code": 500, "msg": "演示环境,不允许操作"})
 
         start = time.monotonic()

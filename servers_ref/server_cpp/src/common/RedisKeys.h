@@ -30,6 +30,10 @@ inline std::string tableConfig(long userId, const std::string& tableName) {
 // ===== 管理员会话 / 登录态 =====
 inline std::string adminToken(long userId) { return "qadmin:admin:token:" + std::to_string(userId); }
 inline std::string adminTokens(long userId) { return "qadmin:admin:tokens:" + std::to_string(userId); }
+inline const std::string kAdminSessionTokenPrefix = "qadmin:admin:session_token:";
+inline std::string adminSessionToken(long userId, const std::string& sid) {
+  return kAdminSessionTokenPrefix + std::to_string(userId) + ":" + sid;
+}
 inline std::string adminVersion(long userId) { return "qadmin:admin:version:" + std::to_string(userId); }
 inline std::string adminName(long userId) { return "qadmin:admin:name:" + std::to_string(userId); }
 inline std::string adminNickName(long userId) { return "qadmin:admin:nick_name:" + std::to_string(userId); }

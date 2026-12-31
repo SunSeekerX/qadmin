@@ -97,7 +97,7 @@
 
 
     <!-- 添加或修改参数配置对话框 -->
-    <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '500px'" append-to-body>
+    <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '500px'" append-to-body :close-on-click-modal="false">
       <el-form ref="dataRef" :model="form" :rules="rules" label-width="auto" :label-position="isMobile ? 'top' : 'right'">
         <el-form-item label="网站名称" prop="name">
           <el-input v-model="form.name" placeholder="请输入网站名称" />

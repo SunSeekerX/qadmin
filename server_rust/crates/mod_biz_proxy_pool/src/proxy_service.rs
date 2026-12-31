@@ -799,7 +799,7 @@ impl ProxyService {
         _ => {}
       }
     }
-    score = score.max(0);
+    score = std::cmp::max(score, 0);
 
     let grade = if score >= 90 {
       "A"

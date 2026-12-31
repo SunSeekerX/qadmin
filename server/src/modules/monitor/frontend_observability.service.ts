@@ -5,6 +5,7 @@ import { Repository } from 'typeorm'
 import Redis from 'ioredis'
 import { createHash, randomUUID } from 'node:crypto'
 
+import { env } from 'src/common/env'
 import { ClickHouseService } from 'src/shared/clickhouse.service'
 import * as redisKeys from 'src/modules/sys_redis_keys'
 import { MonFrontendAlert, MonFrontendConfig } from './monitor.entities'
@@ -63,6 +64,7 @@ export class FrontendObservabilityService implements OnModuleInit, OnModuleDestr
   ) {}
 
   onModuleInit() {
+    if (env.disableCron) return
     this.timer = setInterval(() => {
       if (!this.closed && !this.work) this.work = this.maintain().catch(error => this.logger.error('前端性能维护失败', error)).finally(() => { this.work = null })
     }, 10000)

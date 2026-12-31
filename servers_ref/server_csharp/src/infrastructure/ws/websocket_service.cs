@@ -26,11 +26,15 @@ public sealed class WebSocketService
     public int OnlineUserCount => _userSockets.Count;
 
     // 接管一个已认证连接：注册 → 收循环(仅检测关闭) → 注销
-    public async Task HandleAsync(long userId, string token, WebSocket socket)
+    public async Task HandleAsync(JwtClaims claims, string token, WebSocket socket)
     {
+        var userId = claims.UserId;
         var connId = Guid.NewGuid();
         var set = _userSockets.GetOrAdd(userId, _ => new ConcurrentDictionary<Guid, Session>());
-        set[connId] = new Session(socket, token);
+        var session = new Session(socket, token);
+        set[connId] = session;
+        using var stop = new CancellationTokenSource();
+        var keepAlive = KeepAliveAsync(session, claims, stop.Token);
         try
         {
             var buf = new byte[4096];
@@ -43,11 +47,25 @@ public sealed class WebSocketService
         catch (Exception e) { Serilog.Log.ForContext<WebSocketService>().Warning(e, "WebSocket 接收循环异常"); }
         finally
         {
+            stop.Cancel();
+            await keepAlive;
             set.TryRemove(connId, out _);
             if (set.IsEmpty) _userSockets.TryRemove(userId, out _);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             try { if (socket.State == WebSocketState.Open) await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", timeout.Token); }
             catch { /* ignore */ }
+        }
+    }
+
+    private async Task KeepAliveAsync(Session session, JwtClaims claims, CancellationToken stop)
+    {
+        var period = Math.Clamp(claims.IdleSeconds / 3, 15, 900) * 1000;
+        while (!stop.IsCancellationRequested && session.Socket.State == WebSocketState.Open)
+        {
+            var remaining = claims.MaxExpireAt - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            try { await Task.Delay((int)Math.Clamp(remaining, 0, period), stop); }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
+            await SendAuthenticatedAsync(session, null);
         }
     }
 
@@ -69,7 +87,7 @@ public sealed class WebSocketService
                 await SendAuthenticatedAsync(s, bytes);
     }
 
-    private async Task SendAuthenticatedAsync(Session session, byte[] bytes)
+    private async Task SendAuthenticatedAsync(Session session, byte[]? bytes)
     {
         await session.SendLock.WaitAsync();
         try
@@ -77,6 +95,7 @@ public sealed class WebSocketService
             if (session.Socket.State != WebSocketState.Open) return;
             await using var scope = _scopes.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<SessionValidator>().ValidateAsync(session.Token);
+            if (bytes == null) return;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             if (session.Socket.State == WebSocketState.Open)
                 await session.Socket.SendAsync(bytes, WebSocketMessageType.Text, true, timeout.Token);

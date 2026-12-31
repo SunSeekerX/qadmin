@@ -11,40 +11,52 @@ import (
 	rds "server_go/pkg/redis"
 )
 
-func clearAdminOnlineSessions(ctx context.Context, userID int) error {
-	if rds.Client == nil {
-		return nil
-	}
-
-	if err := rds.Client.Del(ctx, rediskey.AdminOnline(userID)).Err(); err != nil {
+// 凭据独立于在线展示记录，账号全退时两类键都必须清理。
+func clearAdminSessions(ctx context.Context, client *redis.Client, userID int) error {
+	if err := client.Del(ctx, rediskey.AdminToken(userID), rediskey.AdminTokens(userID), rediskey.AdminOnline(userID)).Err(); err != nil {
 		return err
 	}
-
-	var cursor uint64
-	for {
-		keys, next, err := rds.Client.Scan(ctx, cursor, rediskey.AdminOnlinePattern(userID), 50).Result()
+	online := NewOnlineService(client)
+	for _, pattern := range []string{rediskey.AdminSessionToken(userID, "*"), rediskey.AdminOnlinePattern(userID)} {
+		keys, err := online.scanKeys(ctx, pattern)
 		if err != nil {
 			return err
 		}
-		if len(keys) != 0 {
-			if err := rds.Client.Del(ctx, keys...).Err(); err != nil {
+		if len(keys) > 0 {
+			if err := client.Del(ctx, keys...).Err(); err != nil {
 				return err
 			}
 		}
-		cursor = next
-		if cursor == 0 {
-			return nil
-		}
 	}
+	return nil
 }
 
-func removeAdminOnlineByToken(ctx context.Context, userID int, token string) error {
-	if rds.Client == nil || token == "" {
-		return nil
+// 退出和单设备强退共用原子比较，旧请求不能删除异地新登录。
+func revokeAdminSession(ctx context.Context, client *redis.Client, uid int, sid, token string) error {
+	const script = `
+redis.call('SREM', KEYS[1], ARGV[1])
+if redis.call('GET', KEYS[2]) == ARGV[1] then redis.call('DEL', KEYS[2]) end
+if KEYS[3] then
+  if redis.call('GET', KEYS[3]) == ARGV[1] then redis.call('DEL', KEYS[3]) end
+  redis.call('DEL', KEYS[4])
+end
+return 1`
+	keys := []string{rediskey.AdminTokens(uid), rediskey.AdminToken(uid)}
+	if sid != "" {
+		keys = append(keys, rediskey.AdminSessionToken(uid, sid), rediskey.AdminOnlineSession(uid, sid))
 	}
+	if err := client.Eval(ctx, script, keys, token).Err(); err != nil {
+		return err
+	}
+	if sid == "" {
+		return removeAdminOnlineByToken(ctx, client, uid, token)
+	}
+	return nil
+}
 
+func removeAdminOnlineByToken(ctx context.Context, client *redis.Client, userID int, token string) error {
 	legacyKey := rediskey.AdminOnline(userID)
-	legacyVal, err := rds.Client.Get(ctx, legacyKey).Result()
+	legacyVal, err := client.Get(ctx, legacyKey).Result()
 	if err != nil && err != redis.Nil {
 		return err
 	}
@@ -52,19 +64,19 @@ func removeAdminOnlineByToken(ctx context.Context, userID int, token string) err
 		var legacyOnline map[string]interface{}
 		if err := json.Unmarshal([]byte(legacyVal), &legacyOnline); err == nil {
 			if legacyOnline["jwtToken"] == token {
-				return rds.Client.Del(ctx, legacyKey).Err()
+				return client.Del(ctx, legacyKey).Err()
 			}
 		}
 	}
 
 	var cursor uint64
 	for {
-		keys, next, err := rds.Client.Scan(ctx, cursor, rediskey.AdminOnlinePattern(userID), 50).Result()
+		keys, next, err := client.Scan(ctx, cursor, rediskey.AdminOnlinePattern(userID), 50).Result()
 		if err != nil {
 			return err
 		}
 		for _, key := range keys {
-			val, err := rds.Client.Get(ctx, key).Result()
+			val, err := client.Get(ctx, key).Result()
 			if err != nil {
 				if err == redis.Nil {
 					continue
@@ -79,7 +91,7 @@ func removeAdminOnlineByToken(ctx context.Context, userID int, token string) err
 				continue
 			}
 			if online["jwtToken"] == token {
-				return rds.Client.Del(ctx, key).Err()
+				return client.Del(ctx, key).Err()
 			}
 		}
 		cursor = next

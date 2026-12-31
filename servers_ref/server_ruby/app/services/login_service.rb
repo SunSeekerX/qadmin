@@ -6,6 +6,20 @@ class LoginService
   # 版本号原子初始化（首登）：SET NX + GET，首次写 1，已存在读回不覆盖
   VERSION_LUA = "redis.call('SET', KEYS[1], ARGV[1], 'NX'); return redis.call('GET', KEYS[1])".freeze
 
+  ISSUE_SESSION = <<~LUA.freeze
+    if redis.call('GET', KEYS[3]) ~= ARGV[3] then return 0 end
+    redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[4])
+    redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[4])
+    return 1
+  LUA
+  CACHE_FIELDS = <<~LUA.freeze
+    for i = 1, #KEYS do
+      local ttl = math.max(redis.call('TTL', KEYS[i]), tonumber(ARGV[#KEYS + 1]))
+      redis.call('SET', KEYS[i], ARGV[i], 'EX', ttl)
+    end
+    return 1
+  LUA
+
   class << self
     def redis = RedisConn.conn
 
@@ -41,38 +55,31 @@ class LoginService
       end
       AuthService.reset_login_attempts(ip)
 
-      issue_token(user, tenant_id)
+      issue_token(user, tenant_id, ip: ip, lang: lang)
     end
 
-    # 发放登录令牌（与社交登录共用）
-    def issue_token(user, tenant_id)
+    # 密码及社交登录共用，同一设备的凭据与在线记录同步到期。
+    def issue_token(user, tenant_id, ip:, lang:)
       user_id = user['user_id'].to_i
-      session_id = SecureRandom.hex(8)[0, 12]
+      sid = SecureRandom.hex(8)[0, 12]
+      version_key = RedisKeys.admin_version(user_id)
+      version = redis.eval(VERSION_LUA, keys: [version_key], argv: ['1']).to_i
+      info = get_info(user_id, lang: lang)[:user]
+      multi = user['allow_multi_session'].to_i == 1 || Env.demo?
+      SessionCache.clear_sessions(user_id) unless multi
+      key = multi ? RedisKeys.admin_session_token(user_id, sid) : RedisKeys.admin_token(user_id)
+      online_key = RedisKeys.admin_online_session(user_id, sid)
+      jwt = JwtUtil.generate(user_id: user_id, pv: version, sid: sid, tenant_id: tenant_id)
+      online = JSON.generate(tokenId: online_key, sessionId: sid, jwtToken: jwt, ipaddr: ip,
+                             userName: info['userName'], deptName: info.dig('dept', 'deptName').to_s,
+                             loginTime: Time.now.utc.strftime('%Y-%m-%dT%H:%M:%S'))
+      issued = redis.eval(ISSUE_SESSION, keys: [key, online_key, version_key],
+                          argv: [jwt, online, version, Env.admin_session_idle_period])
+      raise BizError.call('USER_INFO_CHANGED', lang: lang) unless issued == 1
 
-      # 原子化版本号：SET NX + GET，首次写 1，后续读回不覆盖
-      version = redis.eval(VERSION_LUA, keys: [RedisKeys.admin_version(user_id)], argv: ['1']).to_i
-
-      jwt = JwtUtil.generate(user_id: user_id, pv: version, sid: session_id, tenant_id: tenant_id)
-      ttl = RedisKeys::TTL_ADMIN_TOKEN
-
-      user_info = UserService.find_by_id(user_id)
-      multi = (user_info && user_info['allow_multi_session'].to_i == 1) || Env.demo?
-      if multi
-        redis.del(RedisKeys.admin_online(user_id))
-        redis.del(RedisKeys.admin_token(user_id))
-        redis.sadd(RedisKeys.admin_tokens(user_id), jwt)
-        redis.expire(RedisKeys.admin_tokens(user_id), ttl)
-      else
-        clear_user_online_sessions(user_id)
-        redis.set(RedisKeys.admin_token(user_id), jwt, ex: ttl)
-      end
-
-      # token 存储完成后再加载权限缓存
-      get_info(user_id)
       { token: jwt }
     end
 
-    # 取用户信息 + 写权限缓存（pipeline 回填，TTL 对齐 token）
     def get_info(user_id, lang: I18nCatalog::DEFAULT_LANG)
       user = UserService.find_one_user_all_by_id(user_id)
       raise BizError.call('USER_INFO_CHANGED', lang: lang) if user.nil?
@@ -89,16 +96,9 @@ class LoginService
           MenuService.get_all_permissions_by_roles(user['roles'].map { |r| r['roleId'] })
         end
 
-      ttl = RedisKeys::TTL_ADMIN_TOKEN
-      redis.pipelined do |p|
-        p.set(RedisKeys.admin_name(user_id), user['userName'].to_s, ex: ttl)
-        p.set(RedisKeys.admin_nick_name(user_id), user['nickName'].to_s, ex: ttl)
-        p.set(RedisKeys.admin_dept_id(user_id), dept_id.to_s, ex: ttl)
-        p.set(RedisKeys.admin_dept_name(user_id), dept_name.to_s, ex: ttl)
-        p.set(RedisKeys.admin_permissions(user_id), JSON.generate(permissions), ex: ttl)
-        p.set(RedisKeys.admin_role_keys(user_id), JSON.generate(role_keys), ex: ttl)
-        p.set(RedisKeys.admin_roles(user_id), JSON.generate(user['roles']), ex: ttl)
-      end
+      values = [user['userName'].to_s, user['nickName'].to_s, dept_id.to_s, dept_name.to_s,
+                JSON.generate(permissions), JSON.generate(role_keys), JSON.generate(user['roles'])]
+      redis.eval(CACHE_FIELDS, keys: RedisKeys.admin_cache_keys(user_id), argv: values << Env.admin_session_idle_period)
 
       { permissions: permissions, roles: role_keys, user: user }
     end
@@ -120,26 +120,7 @@ class LoginService
       payload = JwtUtil.parse_ignore_expiry(token)
       return if payload.nil?
 
-      user_id = payload['userId'].to_i
-      sid = payload['sid']
-      removed = redis.srem(RedisKeys.admin_tokens(user_id), token)
-      if removed.to_i.zero?
-        redis.del(RedisKeys.admin_token(user_id)) if redis.get(RedisKeys.admin_token(user_id)) == token
-      end
-      redis.del(RedisKeys.admin_online_session(user_id, sid)) if sid
-      redis.del(RedisKeys.admin_online(user_id))
-    end
-
-    private
-
-    def clear_user_online_sessions(user_id)
-      redis.del(RedisKeys.admin_online(user_id))
-      cursor = '0'
-      loop do
-        cursor, keys = redis.scan(cursor, match: RedisKeys.admin_online_pattern(user_id), count: 50)
-        redis.del(*keys) unless keys.empty?
-        break if cursor == '0'
-      end
+      SessionCache.revoke(payload['userId'].to_i, payload['sid'], token)
     end
   end
 end

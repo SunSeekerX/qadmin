@@ -10,7 +10,7 @@
   },
   "files": ["src", "README.md"],
   "scripts": { "test": "node --test test/*.test.mjs" },
-  "dependencies": { "web-vitals": "^5.1.0" },
+  "dependencies": { "web-vitals": "^6.2.3" },
   "engines": { "node": ">=22" },
   "license": "MIT"
 }

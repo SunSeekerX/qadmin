@@ -302,22 +302,6 @@ public sealed class RoleService
 
     private async Task InvalidateUsersSecurityCacheAsync(List<int> userIds)
     {
-        foreach (var uid in userIds) await InvalidateSecurityCacheAsync(uid);
-    }
-
-    private async Task InvalidateSecurityCacheAsync(int uid)
-    {
-        var redis = _mux.GetDatabase();
-        await redis.KeyDeleteAsync(RedisKeys.AdminOnline(uid));
-        var server = _mux.GetServer(_mux.GetEndPoints()[0]);
-        await foreach (var key in server.KeysAsync(pattern: RedisKeys.AdminOnlinePattern(uid)))
-            await redis.KeyDeleteAsync(key);
-        await redis.KeyDeleteAsync(new RedisKey[]
-        {
-            RedisKeys.AdminToken(uid), RedisKeys.AdminTokens(uid),
-            RedisKeys.AdminPermissions(uid), RedisKeys.AdminRoleKeys(uid), RedisKeys.AdminRoles(uid),
-            RedisKeys.AdminDeptId(uid), RedisKeys.AdminDeptName(uid),
-        });
-        await redis.StringIncrementAsync(RedisKeys.AdminVersion(uid));
+        foreach (var uid in userIds) await AdminSessions.InvalidateSecurityAsync(_mux, uid);
     }
 }

@@ -16,6 +16,8 @@ module JwtUtil
       'sid' => sid,
       'tenantId' => tenant_id,
       'iat' => now,
+      'sat' => now,
+      'idle' => Env.admin_session_idle_period,
       'exp' => now + Env.token_period,
     }
     JWT.encode(payload, Env.jwt_secret, ALGO)

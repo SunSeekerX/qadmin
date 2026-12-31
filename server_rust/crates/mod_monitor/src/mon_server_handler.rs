@@ -1,5 +1,6 @@
 use serde::Serialize;
 use sysinfo::System;
+use qadmin_core::error::{AppError, AppResult};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -131,8 +132,8 @@ fn detect_local_ip() -> String {
 }
 
 // 构建完整的 ServerInfo（dashboard 和 /monitor/server 共用）
-pub fn build_server_info() -> ServerInfo {
-  let mut sys = System::new_all();
+pub fn build_server_info() -> AppResult<ServerInfo> {
+  let mut sys = System::new_all().map_err(|e| AppError::Internal(format!("系统信息读取失败: {e}")))?;
   sys.refresh_all();
 
   // CPU
@@ -143,7 +144,7 @@ pub fn build_server_info() -> ServerInfo {
     .first()
     .map(|c| c.brand().to_string())
     .unwrap_or_default();
-  let physical_cores = sys.physical_core_count().unwrap_or(cpu_num);
+  let physical_cores = System::physical_core_count().unwrap_or(cpu_num);
 
   // 内存 (GB)
   let total_mem = sys.total_memory() as f64 / 1073741824.0;
@@ -156,12 +157,12 @@ pub fn build_server_info() -> ServerInfo {
   };
 
   // 系统信息
-  let os_name = System::name().unwrap_or_else(|| "Unknown".to_string());
+  let os_name = System::name().unwrap_or_else(|_| "Unknown".to_string());
   let os_arch = std::env::consts::ARCH.to_string();
-  let hostname = System::host_name().unwrap_or_else(|| "Unknown".to_string());
+  let hostname = System::host_name().unwrap_or_else(|_| "Unknown".to_string());
 
   // 磁盘
-  let disks = sysinfo::Disks::new_with_refreshed_list();
+  let disks = sysinfo::Disks::new_with_refreshed_list().map_err(|e| AppError::Internal(format!("磁盘信息读取失败: {e}")))?;
   let sys_files: Vec<DiskInfo> = disks
     .iter()
     .map(|disk| {
@@ -185,7 +186,7 @@ pub fn build_server_info() -> ServerInfo {
     })
     .collect();
 
-  ServerInfo {
+  Ok(ServerInfo {
     cpu: CpuInfo {
       brand,
       cpu_num,
@@ -221,7 +222,7 @@ pub fn build_server_info() -> ServerInfo {
       load_avg: get_load_avg(),
     },
     sys_files,
-  }
+  })
 }
 
 fn round2(v: f64) -> f64 {

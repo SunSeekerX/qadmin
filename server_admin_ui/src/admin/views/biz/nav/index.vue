@@ -52,7 +52,7 @@
         >
       </el-col> -->
       <el-col :span="1.5">
-        <el-popconfirm v-if="hasPermiOr(['biz:nav:remove'])" :title="`是否确认删除编号为&quot;${ids}&quot;的数据项？`" width="300" @confirm="handleDelete()">
+        <el-popconfirm v-if="hasPermiOr(['biz:nav:remove'])" :title="batchDeleteConfirmTitle" width="360" @confirm="handleDelete()">
           <template #reference>
             <el-button type="danger" plain icon="Delete" :disabled="multiple">删除</el-button>
           </template>
@@ -113,7 +113,7 @@
 
 
     <!-- 添加或修改参数配置对话框 -->
-    <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '500px'" append-to-body>
+    <el-dialog :title="title" v-model="open" :width="isMobile ? '95%' : '500px'" append-to-body :close-on-click-modal="false">
       <el-form ref="modifyRef" :model="form" :rules="rules" label-width="auto" :label-position="isMobile ? 'top' : 'right'">
         <el-form-item label="名称" prop="name">
           <el-input v-model="form.name" placeholder="请输入名称"> </el-input>
@@ -151,6 +151,7 @@ import { useTablePopper } from '@/admin/libs/table_popper.js'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
 import * as api from './http_api.js'
+import { buildNavCategoryDeleteConfirm } from './nav_delete_confirm.js'
 
 const saveSort = async (row, sort) => {
   const detail = await api.getNavCategory(row.id)
@@ -172,8 +173,8 @@ const { btn, openConfirm, resetTooltip, resetConfirm } = useTablePopper(computed
 const actionHandlers = {
   websites: (row) => router.push(`/biz/nav/websites/index/${row.id}`),
   edit: (row) => handleUpdate(row),
-  // 破坏性操作走共用单实例 popconfirm，文案与原 el-popconfirm 逐字一致
-  delete: (row, el) => openConfirm(el, `是否确认删除编号为"${row.id}"的数据项？`, () => handleDelete(row), { width: 300 }),
+  // 破坏性操作走共用单实例 popconfirm，明确提示分类名称及连带删除全部网站
+  delete: (row, el) => openConfirm(el, buildNavCategoryDeleteConfirm(row), () => handleDelete(row), { width: 360 }),
 }
 
 const onActionClick = (event, row) => {
@@ -187,6 +188,8 @@ const dataList = ref([])
 const open = ref(false)
 const loading = ref(true)
 const ids = ref([])
+const selectedRows = ref([])
+const batchDeleteConfirmTitle = computed(() => buildNavCategoryDeleteConfirm(selectedRows.value))
 const single = ref(true)
 const multiple = ref(true)
 const total = ref(0)
@@ -257,9 +260,17 @@ function handleAdd() {
 }
 /** 多选框选中数据 */
 function handleSelectionChange(selection) {
+  selectedRows.value = selection
   ids.value = selection.map((item) => item.id)
   single.value = selection.length != 1
   multiple.value = !selection.length
+}
+function clearSelection() {
+  tableRef.value?.clearSelection()
+  selectedRows.value = []
+  ids.value = []
+  single.value = true
+  multiple.value = true
 }
 /** 修改按钮操作 */
 async function handleUpdate(row) {
@@ -290,8 +301,11 @@ function submitForm() {
 // 行级传 row、批量不传参(取选中的 ids)；二次确认在模板 popconfirm 上
 async function handleDelete(row) {
   const dataIds = row?.id ?? ids.value
-  const res = await api.delNavCategory([].concat(dataIds))
+  const idList = [].concat(dataIds).filter((id) => id != null)
+  if (!idList.length) return
+  const res = await api.delNavCategory(idList)
   if (!res) return
+  clearSelection()
   getList()
   modal.msgSuccess('删除成功')
 }

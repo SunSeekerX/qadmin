@@ -6,8 +6,25 @@
 import { reactive } from 'vue'
 
 import { getPaginationPref, updatePaginationPref } from '@/admin/libs/http_api.js'
+import {
+  DEFAULT_PAGE_SIZE,
+  DEFAULT_PAGE_SIZES,
+  MAX_PAGE_SIZE,
+  MIN_PAGE_SIZE,
+  normalizePageSizes,
+  reconcilePaginationPrefs,
+  resolveSupportedPageSize,
+} from './page_pref_model.js'
 
-export const DEFAULT_PAGE_SIZES = [10, 20, 30, 50, 100, 200, 300, 500, 1000]
+export {
+  DEFAULT_PAGE_SIZE,
+  DEFAULT_PAGE_SIZES,
+  MAX_PAGE_SIZE,
+  MIN_PAGE_SIZE,
+  normalizePageSizes,
+  reconcilePaginationPrefs,
+  resolveSupportedPageSize,
+}
 
 // 系统配置的挡位列表（登录后由 loadPaginationPref 覆盖），reactive 数组供模板直接绑定 :page-sizes
 export const pageSizes = reactive([...DEFAULT_PAGE_SIZES])
@@ -23,16 +40,33 @@ export const loadPaginationPref = async () => {
   const res = await getPaginationPref()
   if (!res) return
   const payload = res.data ?? res
-  if (payload.pageSizes) pageSizes.splice(0, pageSizes.length, ...payload.pageSizes)
-  if (payload.pagination) Object.assign(prefMap, payload.pagination)
+  const nextSizes = normalizePageSizes(payload.pageSizes)
+  pageSizes.splice(0, pageSizes.length, ...nextSizes)
+  if (payload.pagination) {
+    const { normalized, corrections } = reconcilePaginationPrefs(payload.pagination, nextSizes)
+    Object.assign(prefMap, normalized)
+    // 超出支持范围的旧偏好显式回写纠正，避免前端分页器与后端上限脱节
+    corrections.forEach(({ key, size }) => {
+      updatePaginationPref({ key, size })
+    })
+  }
 }
 
-// 页面初始化 pageSize：有记忆用记忆，否则用页面默认值
-export const initPageSize = (key, fallback) => prefMap[key] ?? fallback
+// 页面初始化 pageSize：有记忆用记忆（并按支持挡位显式纠正超范围值），否则用页面默认值
+export const initPageSize = (key, fallback, allowedSizes = pageSizes) => {
+  const hasStored = Object.hasOwn(prefMap, key)
+  const resolved = resolveSupportedPageSize(hasStored ? prefMap[key] : fallback, allowedSizes, fallback)
+  if (hasStored && prefMap[key] !== resolved) {
+    prefMap[key] = resolved
+    updatePaginationPref({ key, size: resolved })
+  }
+  return resolved
+}
 
 // 用户切换挡位后保存（非关键写入，不 await）
-export const savePageSize = (key, size) => {
-  if (prefMap[key] === size) return
-  prefMap[key] = size
-  updatePaginationPref({ key, size })
+export const savePageSize = (key, size, allowedSizes = pageSizes) => {
+  const normalized = resolveSupportedPageSize(size, allowedSizes, allowedSizes[0])
+  if (prefMap[key] === normalized) return
+  prefMap[key] = normalized
+  updatePaginationPref({ key, size: normalized })
 }

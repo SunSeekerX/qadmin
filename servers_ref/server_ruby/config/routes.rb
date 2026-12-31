@@ -13,6 +13,7 @@ Rails.application.routes.draw do
     get  'check-captcha-required', to: 'login#check_captcha_required'
     post 'login',                  to: 'login#login'
     post 'logout',                 to: 'login#logout'
+    post 'session/heartbeat',      to: 'login#session_heartbeat'
     get  'getInfo',                to: 'login#get_info'
     get  'getRouters',             to: 'login#get_routers'
 

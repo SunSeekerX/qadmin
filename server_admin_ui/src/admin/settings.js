@@ -24,6 +24,10 @@ export default {
    */
   title: env.siteName,
   /**
+   * 主题预设
+   */
+  dataTheme: 'eye_care',
+  /**
    * 侧边栏主题 深色主题theme-dark，浅色主题theme-light
    */
   sideTheme: 'theme-dark',
@@ -70,7 +74,7 @@ export default {
   /**
    * 默认展开全部菜单
    */
-  menuExpandAll: false,
+  menuExpandAll: true,
 
   /**
    * @type {string | array} 'production' | ['production', 'development']

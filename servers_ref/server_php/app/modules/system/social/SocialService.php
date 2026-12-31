@@ -3,10 +3,7 @@
 namespace app\modules\system\social;
 
 use support\Db;
-use support\Redis;
-use app\common\RedisKeys;
 use app\common\ApiException;
-use app\common\Jwt;
 use app\common\Env;
 use app\common\Logger;
 use app\modules\system\user\UserService;
@@ -21,9 +18,6 @@ use app\modules\system\i18n\BizErrors;
 // 令牌发放走 issueTokenForSocial：对齐 NestJS——忽略租户全局查 user → validTenant → 按用户真实租户签发
 class SocialService
 {
-    // 版本号原子写：SET NX + GET，首次写 1，后续读不覆盖（与 LoginService 完全一致，跨端通用）
-    private const VERSION_LUA = "redis.call('SET', KEYS[1], ARGV[1], 'NX'); return redis.call('GET', KEYS[1])";
-
     // 取启用的客户端配置（status=0），不存在/停用抛错
     // client_secret 按 NestJS 忠实存取明文：三套后端共库读写，加密会让 NestJS/Go/Rust 把密文当 secret 发给 OAuth 平台（见 gotcha）
     private static function getClient(string $type): object
@@ -213,13 +207,10 @@ class SocialService
         return $row ? self::mapClientRow($row) : null;
     }
 
-    // ========== 令牌发放（复刻 LoginService::issueToken，跨端 session 写入必须字节一致）==========
-
     // 社交登录发放令牌：与 LoginService::issueToken 一致，按用户真实 tenant_id 签发（跨端 session 字节一致）
     public static function issueTokenForSocial(int $userId, string $ip, string $ua): string
     {
         AuthService::resetLoginAttempts($ip);
-        $sid = substr(bin2hex(random_bytes(8)), 0, 12);
         // [人工决策-2026-06-29 14:45:33] 社交登录对齐 NestJS issueTokenForSocial：忽略租户过滤全局查 user → 复核 del/status → validTenant → 按真实租户签发
         $userInfo = TenantContext::runIgnore(fn() => UserService::findById($userId));
         if (!$userInfo || ($userInfo->del_flag ?? '2') !== '0') {
@@ -233,90 +224,7 @@ class SocialService
             TenantService::validTenant($tenantId);
             TenantContext::setTenantId($tenantId);
         }
-        $version = (int) Redis::eval(self::VERSION_LUA, 1, RedisKeys::adminVersion($userId), '1');
-        $jwt = Jwt::generate($userId, $version, $sid, $tenantId);
-        $ttl = RedisKeys::TTL_ADMIN_TOKEN;
-
-        $multi = !empty($userInfo->allow_multi_session) || Env::isDemo();
-        if ($multi) {
-            Redis::del(RedisKeys::adminOnline($userId));
-            Redis::del(RedisKeys::adminToken($userId));
-            Redis::sadd(RedisKeys::adminTokens($userId), $jwt);
-            Redis::expire(RedisKeys::adminTokens($userId), $ttl);
-        } else {
-            self::clearUserOnlineSessions($userId);
-            Redis::setex(RedisKeys::adminToken($userId), $ttl, $jwt);
-        }
-        // 加载权限/角色/部门缓存（复用 LoginService 公共方法，与账号密码登录完全一致）
-        LoginService::getInfo($userId);
-        self::addLogininfor($ip, $ua, '登录成功', $userId, $userInfo->user_name ?? '', $userInfo->dept_id ?? null, $sid, $jwt, '0');
-        return $jwt;
-    }
-
-    private static function clearUserOnlineSessions(int $userId): void
-    {
-        Redis::del(RedisKeys::adminOnline($userId));
-        $cursor = '0';
-        $pattern = RedisKeys::adminOnlinePattern($userId);
-        do {
-            [$cursor, $keys] = Redis::scan($cursor, ['MATCH' => $pattern, 'COUNT' => 50]);
-            if ($keys) {
-                Redis::del(...$keys);
-            }
-        } while ((string) $cursor !== '0');
-    }
-
-    // 写登录日志 + 在线会话（成功才写在线），逐行对齐 LoginService::addLogininfor
-    private static function addLogininfor(string $ip, string $ua, string $msg, int $userId, ?string $userName, $deptId, ?string $sid, ?string $jwt, string $status): void
-    {
-        [$browser, $os] = self::parseUa($ua);
-        $location = self::getLocation($ip);
-        $loginTimeStr = gmdate('Y-m-d\TH:i:s');
-        Db::table('mon_logininfor')->insert([
-            'user_name' => $userName ?: '', 'ipaddr' => $ip, 'login_location' => $location,
-            'browser' => $browser, 'os' => $os, 'status' => $status, 'msg' => $msg, 'login_time' => $loginTimeStr,
-        ]);
-        if ($status !== '0') {
-            return;
-        }
-        $deptName = '';
-        if ($deptId !== null) {
-            $d = Db::table('sys_dept')->where('dept_id', $deptId)->first();
-            if ($d) {
-                $deptName = $d->dept_name;
-            }
-        }
-        $onlineKey = $sid ? RedisKeys::adminOnlineSession($userId, $sid) : RedisKeys::adminOnline($userId);
-        $online = [
-            'userName' => $userName, 'ipaddr' => $ip, 'loginLocation' => $location, 'browser' => $browser, 'os' => $os,
-            'status' => $status, 'msg' => $msg, 'loginTime' => $loginTimeStr, 'tokenId' => $onlineKey, 'deptName' => $deptName,
-            'sessionId' => $sid, 'jwtToken' => $jwt,
-        ];
-        Redis::setex($onlineKey, RedisKeys::TTL_ADMIN_ONLINE, json_encode($online, JSON_UNESCAPED_UNICODE));
-    }
-
-    private static function parseUa(string $ua): array
-    {
-        $u = strtolower($ua);
-        $browser = str_contains($u, 'edg') ? 'Edge'
-            : (str_contains($u, 'chrome') ? 'Chrome'
-            : (str_contains($u, 'firefox') ? 'Firefox'
-            : (str_contains($u, 'safari') ? 'Safari' : 'Unknown')));
-        $os = str_contains($u, 'windows') ? 'Windows'
-            : ((str_contains($u, 'mac os') || str_contains($u, 'macintosh')) ? 'Mac OS'
-            : (str_contains($u, 'android') ? 'Android'
-            : ((str_contains($u, 'iphone') || str_contains($u, 'ios')) ? 'iOS'
-            : (str_contains($u, 'linux') ? 'Linux' : 'Unknown'))));
-        return [$browser, $os];
-    }
-
-    private static function getLocation(string $ip): string
-    {
-        if (in_array($ip, ['', '127.0.0.1', 'localhost', '::1'], true)
-            || str_starts_with($ip, '10.') || str_starts_with($ip, '192.168.') || str_starts_with($ip, '172.')) {
-            return '内网IP';
-        }
-        return '未知';
+        return LoginService::issueToken($userInfo, $ip, $ua);
     }
 
     // ========== 工具 ==========

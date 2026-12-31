@@ -1,5 +1,6 @@
 // Redis 封装实现（hiredis）。单连接 + pthread 互斥串行化命令
 #include "common/redis.h"
+#include "common/redis_keys.h"
 #include "common/env.h"
 #include "common/log.h"
 
@@ -67,6 +68,95 @@ bool redis_set_ex(const char *key, const char *value, int ttl_sec) {
   if (r) freeReplyObject(r);
   pthread_mutex_unlock(&g_lock);
   return ok;
+}
+
+void redis_set_admin_cache(const char *key, const char *value, int ttl_sec) {
+  static const char *script =
+      "local ttl = math.max(redis.call('PTTL', KEYS[1]), tonumber(ARGV[2]) * 1000) "
+      "return redis.call('SET', KEYS[1], ARGV[1], 'PX', ttl) ";
+  pthread_mutex_lock(&g_lock);
+  redisReply *r = exec("EVAL %s 1 %s %s %d", script, key, value, ttl_sec);
+  if (r) freeReplyObject(r);
+  pthread_mutex_unlock(&g_lock);
+}
+
+// 登录中间可能查询数据库，在线记录使用凭据的实际剩余时间，不能重建已撤销的记录。
+void redis_set_admin_online(const char *key, const char *online, const char *token, const char *value) {
+  static const char *script =
+      "if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end "
+      "local ttl = redis.call('PTTL', KEYS[1]) "
+      "if ttl <= 0 then return 0 end "
+      "redis.call('SET', KEYS[2], ARGV[2], 'PX', ttl) "
+      "return 1 ";
+  pthread_mutex_lock(&g_lock);
+  redisReply *r = exec("EVAL %s 2 %s %s %s %s", script, key, online, token, value);
+  if (r) freeReplyObject(r);
+  pthread_mutex_unlock(&g_lock);
+}
+
+// 仅在凭据和版本仍匹配时续期，在线记录及共享权限只延长现存键。
+long redis_slide_admin_session(long uid, const char *sid, const char *key, const char *token,
+                              int version, long idle, long remaining) {
+  static const char *script =
+      "if redis.call('GET', KEYS[1]) ~= ARGV[1] or redis.call('GET', KEYS[2]) ~= ARGV[2] then return -2 end "
+      "local ttl = redis.call('TTL', KEYS[1]) "
+      "local idle = tonumber(ARGV[3]) "
+      "local step = idle <= 60 and math.max(1, math.floor(idle / 4)) or math.min(3600, math.max(30, math.floor(idle / 24))) "
+      "local target = math.min(idle, tonumber(ARGV[4])) "
+      "if ttl <= 0 or ttl > idle - step or ttl >= target then return ttl end "
+      "redis.call('EXPIRE', KEYS[1], target) "
+      "redis.call('EXPIRE', KEYS[3], target) "
+      "for i = 4, #KEYS do "
+      "  local old = redis.call('TTL', KEYS[i]) "
+      "  if old >= 0 and old < target then redis.call('EXPIRE', KEYS[i], target) end "
+      "end "
+      "return target ";
+  char keys[9][128];
+  rk_admin_version(keys[0], 128, uid);
+  rk_admin_online_session(keys[1], 128, uid, sid);
+  rk_admin_name(keys[2], 128, uid);
+  rk_admin_nick_name(keys[3], 128, uid);
+  rk_admin_dept_id(keys[4], 128, uid);
+  rk_admin_dept_name(keys[5], 128, uid);
+  rk_admin_permissions(keys[6], 128, uid);
+  rk_admin_role_keys(keys[7], 128, uid);
+  rk_admin_roles(keys[8], 128, uid);
+  pthread_mutex_lock(&g_lock);
+  redisReply *r = exec("EVAL %s 10 %s %s %s %s %s %s %s %s %s %s %s %d %ld %ld", script,
+                       key, keys[0], keys[1], keys[2], keys[3], keys[4], keys[5], keys[6], keys[7], keys[8],
+                       token, version, idle, remaining);
+  long ttl = r && r->type == REDIS_REPLY_INTEGER ? (long)r->integer : -2;
+  if (r) freeReplyObject(r);
+  pthread_mutex_unlock(&g_lock);
+  return ttl;
+}
+
+void redis_revoke_admin_session(long uid, const char *sid, const char *token) {
+  static const char *script =
+      "local removed = redis.call('SREM', KEYS[1], ARGV[1]) "
+      "if redis.call('GET', KEYS[2]) == ARGV[1] then removed = redis.call('DEL', KEYS[2]) end "
+      "if redis.call('GET', KEYS[3]) == ARGV[1] then removed = redis.call('DEL', KEYS[3]) end "
+      "if removed > 0 then redis.call('DEL', KEYS[4]) end "
+      "return removed ";
+  char set[128], single[128], device[128], online[128];
+  rk_admin_tokens(set, sizeof(set), uid);
+  rk_admin_token(single, sizeof(single), uid);
+  rk_admin_session_token(device, sizeof(device), uid, sid);
+  if (sid[0]) rk_admin_online_session(online, sizeof(online), uid, sid);
+  else rk_admin_online(online, sizeof(online), uid);
+  pthread_mutex_lock(&g_lock);
+  redisReply *r = exec("EVAL %s 4 %s %s %s %s %s", script, set, single, device, online, token);
+  if (r) freeReplyObject(r);
+  pthread_mutex_unlock(&g_lock);
+}
+
+void redis_clear_admin_sessions(long uid) {
+  char key[128];
+  redis_del(rk_admin_token(key, sizeof(key), uid));
+  redis_del(rk_admin_tokens(key, sizeof(key), uid));
+  redis_scan_del(rk_admin_session_token(key, sizeof(key), uid, "*"));
+  redis_del(rk_admin_online(key, sizeof(key), uid));
+  redis_scan_del(rk_admin_online_pattern(key, sizeof(key), uid));
 }
 
 char *redis_get(const char *key) {

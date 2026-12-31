@@ -3,6 +3,7 @@ import { saveAs } from 'file-saver'
 
 import { createHttp } from '@/shared/libs/http.js'
 import { getToken } from '@/admin/libs/auth.js'
+import { noteSessionTouched } from '@/admin/libs/session_keepalive.js'
 import { getBaseApi } from '@/shared/libs/backend_config.js'
 import errorCode from '@/admin/libs/error_code.js'
 import { tansParams, blobValidate } from '@/admin/libs/utils.js'
@@ -47,10 +48,12 @@ export const service = createHttp({
   baseURL: getBaseApi,
   timeout: 10000,
   serializeParams,
-  onRequest: (_config, init, configFlags) => {
+  onRequest: (config, init, configFlags) => {
     // 注入 token（headers.isToken === false 时跳过）
-    if (configFlags.isToken !== false && getToken()) {
-      init.headers['Authorization'] = 'Bearer ' + getToken()
+    const token = configFlags.isToken !== false && getToken()
+    if (token) {
+      config._authToken = token
+      init.headers['Authorization'] = 'Bearer ' + token
     }
     // 多租户：携带 tenant-id 头（登录时选择并存入 localStorage）
     const tenantId = storage.get(SysKeys.tenantId, null)
@@ -64,9 +67,9 @@ export const service = createHttp({
     if (config?.responseType === 'blob' || config?.responseType === 'arraybuffer') {
       return res && res.ok ? json : Promise.reject(json)
     }
-    // 网络异常 / 超时（无 res）
+    // 网络异常 / 超时 / 主动取消（无 res）
     if (!res) {
-      if (!silent) {
+      if (!silent && json.abortType !== 'abort') {
         const message = json.code === 408 ? '系统接口请求超时' : '后端接口连接异常'
         ElMessage({ message, type: 'error', duration: 5000 })
       }
@@ -74,7 +77,7 @@ export const service = createHttp({
     }
     // 会话过期（HTTP 401 或 业务 code 401）— triggerRelogin 弹重登录对话框接管 UX，调用方收到 null 走正常守卫
     if (res.status === 401 || json.code === 401) {
-      triggerRelogin(json?.msg)
+      if (!config.skipRelogin && (!config._authToken || config._authToken === getToken())) triggerRelogin(json?.msg)
       return errorReturn
     }
     // 非 2xx（403/404/500/503 等）
@@ -96,6 +99,7 @@ export const service = createHttp({
       if (!silent) ElNotification.error({ title: msg })
       return errorReturn
     }
+    if (config._authToken && config._authToken === getToken()) noteSessionTouched(config._authToken)
     return json
   },
 })

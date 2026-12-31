@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use fred::prelude::*;
 use sea_orm::*;
@@ -6,7 +6,7 @@ use sea_orm::prelude::Expr;
 
 use crate::entities::{sys_dept, sys_post, sys_role, sys_user, sys_user_post, sys_user_role};
 use qadmin_core::crypto::{check_bcrypt, hash_bcrypt};
-use qadmin_core::error::{AppError, AppResult, IntoDatabaseError};
+use qadmin_core::error::{AppError, AppResult, IntoCacheError, IntoDatabaseError};
 use qadmin_core::redis_keys;
 use qadmin_core::response::PageData;
 use qadmin_core::time_utils;
@@ -146,7 +146,7 @@ impl UserService {
     );
     let count_result = state
       .db_admin
-      .query_one(Statement::from_sql_and_values(DbBackend::MySql, &count_sql, params.clone()))
+      .query_one_raw(Statement::from_sql_and_values(DbBackend::MySql, &count_sql, params.clone()))
       .await
       .db_err()?;
     let total: u64 = count_result
@@ -164,7 +164,7 @@ impl UserService {
     );
     let rows = state
       .db_admin
-      .query_all(Statement::from_sql_and_values(DbBackend::MySql, &data_sql, params))
+      .query_all_raw(Statement::from_sql_and_values(DbBackend::MySql, &data_sql, params))
       .await
       .db_err()?;
 
@@ -283,29 +283,64 @@ impl UserService {
     );
     let rows = state
       .db_admin
-      .query_all(Statement::from_sql_and_values(DbBackend::MySql, &sql, params))
+      .query_all_raw(Statement::from_sql_and_values(DbBackend::MySql, &sql, params))
       .await
       .db_err()?;
     Ok(rows.iter().filter_map(|r| sys_user::Model::from_query_result(r, "").ok()).collect())
   }
 
-  async fn dept_filter_ids(state: &AppState, dept_id: i64) -> AppResult<Vec<i32>> {
-    let depts = sys_dept::Entity::find()
-      .all(&state.db_admin)
-      .await
-      .db_err()?;
-    let mut ids = vec![dept_id];
-    let mut changed = true;
-    while changed {
-      changed = false;
-      for dept in &depts {
-        if dept.parent_id.is_some_and(|parent_id| ids.contains(&parent_id)) && !ids.contains(&dept.dept_id) {
-          ids.push(dept.dept_id);
-          changed = true;
+  // 仅读取展开子部门所需的父子 ID 两列，避免全列加载 sys_dept
+  pub(crate) fn dept_parent_pairs_select() -> Select<sys_dept::Entity> {
+    let mut select = sys_dept::Entity::find()
+      .select_only()
+      .column(sys_dept::Column::DeptId)
+      .column(sys_dept::Column::ParentId);
+    if let Some(tid) = tenant_context::tenant_filter_id() {
+      select = select.filter(sys_dept::Column::TenantId.eq(tid));
+    }
+    select
+  }
+
+  // 使用父子邻接表 + visited 集合线性 O(V+E) 展开目标部门及全部子孙部门（自动防环）
+  pub(crate) fn expand_descendant_dept_ids(
+    root_dept_id: i64,
+    pairs: &[(i64, Option<i64>)],
+  ) -> Vec<i32> {
+    let mut children_by_parent: HashMap<i64, Vec<i64>> = HashMap::new();
+    for &(dept_id, parent_id) in pairs {
+      if let Some(pid) = parent_id {
+        children_by_parent.entry(pid).or_default().push(dept_id);
+      }
+    }
+
+    let mut visited: HashSet<i64> = HashSet::new();
+    let mut ids: Vec<i32> = Vec::new();
+    let mut queue: VecDeque<i64> = VecDeque::new();
+
+    visited.insert(root_dept_id);
+    queue.push_back(root_dept_id);
+
+    while let Some(current) = queue.pop_front() {
+      ids.push(current as i32);
+      if let Some(children) = children_by_parent.get(&current) {
+        for &child_id in children {
+          if visited.insert(child_id) {
+            queue.push_back(child_id);
+          }
         }
       }
     }
-    Ok(ids.into_iter().map(|id| id as i32).collect())
+
+    ids
+  }
+
+  async fn dept_filter_ids(state: &AppState, dept_id: i64) -> AppResult<Vec<i32>> {
+    let pairs: Vec<(i64, Option<i64>)> = Self::dept_parent_pairs_select()
+      .into_tuple()
+      .all(&state.db_admin)
+      .await
+      .db_err()?;
+    Ok(Self::expand_descendant_dept_ids(dept_id, &pairs))
   }
 
   async fn attach_dept_to_users(
@@ -635,7 +670,7 @@ impl UserService {
     let multi_session_turned_off = body.allow_multi_session == Some(0) && old_allow_multi_session != Some(0);
 
     if role_changed || dept_changed || status_changed || multi_session_turned_off {
-      Self::clear_all_user_cache(state, body.user_id).await;
+      Self::clear_all_user_cache(state, body.user_id).await?;
     }
 
     Ok(())
@@ -659,7 +694,7 @@ impl UserService {
         active.update_time = Set(now);
         active.update(&state.db_admin).await.db_err()?;
       }
-      Self::clear_all_user_cache(state, *user_id).await;
+      Self::clear_all_user_cache(state, *user_id).await?;
     }
     Ok(())
   }
@@ -863,7 +898,7 @@ impl UserService {
     active.update(&state.db_admin).await.db_err()?;
 
     // 清除会话，强制重新登录
-    Self::clear_all_user_cache(state, user_id).await;
+    Self::clear_all_user_cache(state, user_id).await?;
 
     Ok(())
   }
@@ -898,7 +933,7 @@ impl UserService {
     active.update(&state.db_admin).await.db_err()?;
 
     // 清除会话，强制重新登录
-    Self::clear_all_user_cache(state, user_id).await;
+    Self::clear_all_user_cache(state, user_id).await?;
 
     Ok(())
   }
@@ -1003,7 +1038,7 @@ impl UserService {
     }
 
     // 角色变更后清除缓存
-    Self::clear_all_user_cache(state, user_id).await;
+    Self::clear_all_user_cache(state, user_id).await?;
 
     Ok(())
   }
@@ -1037,49 +1072,21 @@ impl UserService {
 
     // 禁用用户时清除缓存（踢下线）
     if status == "1" {
-      Self::clear_all_user_cache(state, user_id).await;
+      Self::clear_all_user_cache(state, user_id).await?;
     }
 
     Ok(())
   }
 
   // 清除用户会话缓存（强制下线）
-  pub async fn clear_all_user_cache(state: &AppState, user_id: i64) {
-    let _ = state
-      .redis
-      .del::<(), _>(&redis_keys::admin_token(user_id))
-      .await;
-    let _ = state
-      .redis
-      .del::<(), _>(&redis_keys::admin_tokens(user_id))
-      .await;
-    let _ = state
-      .redis
-      .del::<(), _>(&redis_keys::admin_permissions(user_id))
-      .await;
-    let _ = state
-      .redis
-      .del::<(), _>(&redis_keys::admin_role_keys(user_id))
-      .await;
-    let _ = state
-      .redis
-      .del::<(), _>(&redis_keys::admin_roles(user_id))
-      .await;
-    let _ = state
-      .redis
-      .del::<(), _>(&redis_keys::admin_dept_id(user_id))
-      .await;
-    let _ = state
-      .redis
-      .del::<(), _>(&redis_keys::admin_dept_name(user_id))
-      .await;
-    // 清理所有 online session key（兼容旧单键 + 新 session 粒度）
-    crate::login_service::LoginService::clear_user_online_sessions(state, user_id).await;
+  pub async fn clear_all_user_cache(state: &AppState, user_id: i64) -> AppResult<()> {
     let version_key = redis_keys::admin_version(user_id);
-    let exists = state.redis.exists::<bool, _>(&version_key).await.unwrap_or(false);
-    if exists {
-      let _: Result<i64, _> = state.redis.incr(&version_key).await;
+    if state.redis.exists::<bool, _>(&version_key).await.cache_err()? {
+      state.redis.incr::<i64, _>(&version_key).await.cache_err()?;
     }
+    crate::login_service::LoginService::clear_sessions(state, user_id).await?;
+    state.redis.del::<(), _>(redis_keys::admin_cache_keys(user_id)).await.cache_err()?;
+    Ok(())
   }
 
   pub async fn clear_permission_cache(state: &AppState, user_id: i64) {
@@ -1095,5 +1102,85 @@ impl UserService {
       .redis
       .del::<(), _>(&redis_keys::admin_roles(user_id))
       .await;
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use std::collections::HashSet;
+
+  use sea_orm::{DbBackend, QueryTrait};
+
+  use super::UserService;
+
+  fn reference_expand(root: i64, pairs: &[(i64, Option<i64>)]) -> HashSet<i32> {
+    let mut ids = vec![root];
+    let mut changed = true;
+    while changed {
+      changed = false;
+      for &(dept_id, parent_id) in pairs {
+        if parent_id.is_some_and(|pid| ids.contains(&pid)) && !ids.contains(&dept_id) {
+          ids.push(dept_id);
+          changed = true;
+        }
+      }
+    }
+    ids.into_iter().map(|id| id as i32).collect()
+  }
+
+  #[test]
+  fn dept_parent_pairs_query_selects_only_id_and_parent_columns() {
+    let sql = UserService::dept_parent_pairs_select()
+      .build(DbBackend::MySql)
+      .to_string();
+    assert!(sql.contains("`sys_dept`.`dept_id`"), "missing dept_id in SQL: {sql}");
+    assert!(sql.contains("`sys_dept`.`parent_dept_id`"), "missing parent_dept_id in SQL: {sql}");
+    for forbidden in ["dept_name", "leader", "phone", "email", "remark", "create_time"] {
+      assert!(!sql.contains(forbidden), "unexpected column {forbidden} selected in SQL: {sql}");
+    }
+  }
+
+  #[test]
+  fn expand_descendant_dept_ids_matches_reference_on_wide_tree_deep_chain_and_cycles() {
+    // 宽树：1 个根 + 1000 个直属子部门 + 200 个无关部门
+    let mut wide = vec![(1, None)];
+    for id in 2..=1001 {
+      wide.push((id, Some(1)));
+    }
+    for id in 2001..=2200 {
+      wide.push((id, Some(9999)));
+    }
+    let wide_actual: HashSet<i32> = UserService::expand_descendant_dept_ids(1, &wide)
+      .into_iter()
+      .collect();
+    let wide_expected = reference_expand(1, &wide);
+    assert_eq!(wide_actual.len(), 1001);
+    assert_eq!(wide_actual, wide_expected);
+
+    // 深链：1000 层链路
+    let mut deep = vec![(1, None)];
+    for id in 2..=1001 {
+      deep.push((id, Some(id - 1)));
+    }
+    let deep_actual: HashSet<i32> = UserService::expand_descendant_dept_ids(1, &deep)
+      .into_iter()
+      .collect();
+    assert_eq!(deep_actual.len(), 1001);
+    assert_eq!(deep_actual, (1..=1001).collect::<HashSet<i32>>());
+
+    // 环路与自环安全终止，不重复
+    let cyclic = vec![
+      (10, Some(30)),
+      (20, Some(10)),
+      (30, Some(20)),
+      (10, Some(10)),
+      (40, Some(99)),
+    ];
+    let cyclic_actual = UserService::expand_descendant_dept_ids(10, &cyclic);
+    assert_eq!(cyclic_actual.len(), 3);
+    assert_eq!(
+      cyclic_actual.into_iter().collect::<HashSet<i32>>(),
+      HashSet::from([10, 20, 30])
+    );
   }
 }

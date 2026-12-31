@@ -1,7 +1,7 @@
 // 短信发送器，对齐 NestJS sms_sender.ts：debug / http / aliyun（ACS3）/ tencent（TC3）
 use std::collections::BTreeMap;
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 
 use crate::entities::sms_channel;

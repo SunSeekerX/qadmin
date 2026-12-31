@@ -5,6 +5,13 @@ pipeline {
         disableConcurrentBuilds()
         timestamps()
         timeout(time: 180, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '10'))
+    }
+    environment {
+        TZ = 'Asia/Shanghai'
+        SSH_HOST = '192.129.246.131'
+        SSH_PORT = '2243'
+        SSH_CREDENTIALS_ID = 'us_1_2243_root'
     }
     stages {
         stage('确定本次构建') {
@@ -30,17 +37,16 @@ pipeline {
                     currentBuild.description = "发布 ${details[0].take(12)} | 验证构建 #${details[1]}"
                     retry(2) {
                         timeout(time: 25, unit: 'MINUTES') {
-                            sshPublisher failOnError: true, continueOnError: false, publishers: [
-                                sshPublisherDesc(configName: 'us_1', verbose: true, transfers: [
-                                    sshTransfer(
-                                        sourceFiles: 'ci_artifacts/prepared/*',
-                                        removePrefix: 'ci_artifacts/prepared/',
-                                        remoteDirectory: '/data/docker/qadmin/rust',
-                                        execCommand: "cd /data/docker/qadmin/rust && sha256sum -c SHA256SUMS && bash deploy.sh qadmin_rust ${details[2]} production image",
-                                        execTimeout: 900000
-                                    )
-                                ])
-                            ]
+                            withCredentials([usernamePassword(credentialsId: env.SSH_CREDENTIALS_ID, usernameVariable: 'SSH_USER', passwordVariable: 'SSHPASS')]) {
+                                withEnv([
+                                    'REMOTE_DIR=/data/docker/qadmin/rust',
+                                    'DEPLOY_COMPONENT=server_rust',
+                                    "DEPLOY_TAG=${details[2]}",
+                                    'REMOTE_TIMEOUT_SECONDS=900'
+                                ]) {
+                                    sh 'set +x; bash server_data/dev_tools/deploy_ci_ssh.sh'
+                                }
+                            }
                         }
                     }
                 }

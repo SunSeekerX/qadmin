@@ -283,7 +283,10 @@
                 />
               </div>
               <div class="mt-0.5 text-sm" :class="pm.mysqlPools[name].queued > 0 ? 'text-red-500' : 'text-t-muted'">
-                等待 {{ pm.mysqlPools[name].queued }}
+                当前等待 {{ pm.mysqlPools[name].queued < 0 ? '-' : pm.mysqlPools[name].queued }}
+              </div>
+              <div v-if="pm.mysqlPools[name].waitCount >= 0" class="mt-0.5 text-xs text-t-muted">
+                累计等待 {{ pm.mysqlPools[name].waitCount }} 次, {{ pm.mysqlPools[name].waitDurationMs ?? 0 }} ms
               </div>
             </div>
           </div>
@@ -435,13 +438,21 @@ const aggregateMetrics = (workers, allMetrics) => {
   const poolNames = new Set(mList.flatMap((m) => Object.keys(m.mysqlPools ?? {})))
   const pools = {}
   for (const name of poolNames) {
-    pools[name] = { total: 0, free: 0, queued: 0, limit: 0 }
+    pools[name] = { total: 0, free: 0, queued: -1, limit: 0, waitCount: -1, waitDurationMs: -1 }
     for (const m of mList) {
       const p = m.mysqlPools?.[name]
       if (!p) continue
       pools[name].total += p.total
       pools[name].free += p.free
-      pools[name].queued += p.queued
+      if (typeof p.queued === 'number' && p.queued >= 0) {
+        pools[name].queued = Math.max(0, pools[name].queued) + p.queued
+      }
+      if (typeof p.waitCount === 'number' && p.waitCount >= 0) {
+        pools[name].waitCount = Math.max(0, pools[name].waitCount) + p.waitCount
+      }
+      if (typeof p.waitDurationMs === 'number' && p.waitDurationMs >= 0) {
+        pools[name].waitDurationMs = Math.max(0, pools[name].waitDurationMs) + p.waitDurationMs
+      }
       pools[name].limit += p.limit
     }
   }

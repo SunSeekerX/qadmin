@@ -71,14 +71,14 @@ class SocialService
     end
 
     # 社交登录发放令牌：对齐 NestJS issueTokenForSocial——忽略租户全局查 user → 复核 del/status → validTenant → 按真实租户签发
-    def issue_token_for_social(user_id, lang: I18nCatalog::DEFAULT_LANG)
+    def issue_token_for_social(user_id, ip:, lang: I18nCatalog::DEFAULT_LANG)
       user = TenantContext.run_ignore { UserService.find_by_id(user_id) }
       raise BizError.call('USER_NOT_EXIST', lang: lang) if user.nil? || user['del_flag'] != '0'
       raise BizError.call('USER_DISABLED', lang: lang) if user['status'] != '0'
 
       tenant_id = user['tenant_id'].to_i
       TenantService.valid_tenant(tenant_id, lang: lang) if TenantContext.enabled?
-      TenantContext.run(tenant_id) { LoginService.issue_token(user, tenant_id) }
+      TenantContext.run(tenant_id) { LoginService.issue_token(user, tenant_id, ip: ip, lang: lang) }
     end
 
     # 绑定第三方账号到当前用户：已绑他人抛错；已绑自己幂等返回；否则插入

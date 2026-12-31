@@ -13,7 +13,7 @@
                     <el-checkbox v-if="heading.column.type === 'selection'" :model-value="allSelected" :indeterminate="partlySelected" :disabled="!selectableRows.length" aria-label="选择本页全部记录" @change="selectPage" />
                     <button v-else-if="heading.column.sortable" type="button" class="virtual-table-sort" @click="toggleSort(heading.column)">
                       <VirtualTableCell :column="heading.column" :scope="{ column: heading.column, $index: headerIndex }" header />
-                      <span class="caret-wrapper" aria-hidden="true"><i class="sort-caret ascending" :class="{ active: sortProp === heading.column.property && sortOrder === 'ascending' }" /><i class="sort-caret descending" :class="{ active: sortProp === heading.column.property && sortOrder === 'descending' }" /></span>
+                      <span class="caret-wrapper" aria-hidden="true"><i class="sort-caret ascending" :class="{ active: isColumnSorted(heading.column, 'ascending') }" /><i class="sort-caret descending" :class="{ active: isColumnSorted(heading.column, 'descending') }" /></span>
                     </button>
                     <VirtualTableCell v-else :column="heading.column" :scope="{ column: heading.column, $index: headerIndex }" header />
                   </div>
@@ -29,7 +29,7 @@
             <tbody :ref="measureElement" v-bind="rowAttrs(item)" class="virtual-table-row-group" :data-row-key="String(item.key)" :data-row-index="item.index">
               <tr v-bind="rowAttrsFor(visibleRows[item.index].row, item.index)" class="el-table__row" :class="rowClasses(visibleRows[item.index], item.index)" :style="resolve(rowStyle, { row: visibleRows[item.index].row, rowIndex: item.index })" :data-row-key="String(item.key)" :data-row-id="item.key" :data-row-index="item.index" :aria-rowindex="item.index + headerRows.length + 1" @click="handleRowClick($event, visibleRows[item.index].row)" @dblclick="emit('row-dblclick', visibleRows[item.index].row, eventColumn($event), $event)" @keydown="emit('row-keydown', visibleRows[item.index].row, $event)" @contextmenu="handleRowContextmenu($event, visibleRows[item.index].row)" @mouseenter="emit('row-mouse-enter', visibleRows[item.index].row, undefined, $event)" @mouseleave="emit('row-mouse-leave', visibleRows[item.index].row, undefined, $event)">
                 <td v-for="(column, columnIndex) in columns" :key="column.id" :class="cellClasses(visibleRows[item.index].row, item.index, column, columnIndex)" :style="cellStyles(visibleRows[item.index].row, item.index, column, columnIndex)" @click="emit('cell-click', visibleRows[item.index].row, column, $event.currentTarget, $event)" @dblclick="emit('cell-dblclick', visibleRows[item.index].row, column, $event.currentTarget, $event)">
-                  <div class="cell" :class="{ 'virtual-table-ellipsis': column.showOverflowTooltip }" :title="overflowText(visibleRows[item.index].row, column)">
+                  <div class="cell" :class="{ 'virtual-table-ellipsis': column.showOverflowTooltip, 'virtual-table-wrap': column.wrapContent, 'virtual-table-tree-cell': treeColumn?.id === column.id }" :title="overflowText(visibleRows[item.index].row, column)">
                     <el-checkbox v-if="column.type === 'selection'" :model-value="selected.has(item.key)" :disabled="!isSelectable(visibleRows[item.index].row, item.index)" aria-label="选择记录" @click.stop @change="value => selectRow(visibleRows[item.index].row, value)" />
                     <template v-else-if="column.type === 'expand'"><button v-if="!column.className?.includes('tbl-expand-hidden')" class="virtual-table-expand" type="button" :aria-expanded="expanded.has(item.key)" aria-label="展开详情" @click.stop="toggleRowExpansion(visibleRows[item.index].row)">{{ expanded.has(item.key) ? '▾' : '▸' }}</button></template>
                     <template v-else-if="column.type === 'index'">
@@ -63,12 +63,13 @@ import get from 'lodash/get.js'
 
 import { useVirtualRows } from '@/shared/libs/use_virtual_rows.js'
 import { measureTableAvailableHeight, tableViewportAncestors } from '@/shared/libs/table_viewport.js'
+import { createTableMeasurementCache } from '@/shared/libs/table_measurement_cache.js'
 import '@/shared/styles/virtual_table.css'
 import { beginTableRender } from '@/shared/libs/frontend_observability.js'
 import useAppStore, { MOBILE_WIDTH } from '@/admin/store/modules/app.js'
 import { useAdminDisplay } from '@/admin/libs/display.js'
-import { VIRTUAL_TABLE, flattenTableRows, sortTableRows, tableHeaderRows } from '@/admin/libs/virtual_table_model.js'
-import { measureDateTimeCell } from '@/admin/libs/virtual_table_layout.js'
+import { VIRTUAL_TABLE, flattenTableRows, resolveSortColumn, sortTableRows, tableHeaderRows } from '@/admin/libs/virtual_table_model.js'
+import { MAX_AUTO_SINGLE_LINE_WIDTH, measureActionCell, measureDateTimeCell, measureSingleLineCell } from '@/admin/libs/virtual_table_layout.js'
 import '@/admin/assets/styles/virtual_table_controls.scss'
 import VirtualTableCell from './virtual_table_cell.vue'
 import VirtualTableColumns from './virtual_table_columns.vue'
@@ -120,6 +121,7 @@ const viewportWidth = ref(window.innerWidth)
 const isMobile = computed(() => viewportWidth.value < MOBILE_WIDTH)
 const scrollbarWidth = ref(0)
 const scrollbarHeight = ref(0)
+const rootBorderWidth = ref(0)
 const rootBorderHeight = ref(0)
 const currentKey = ref(props.currentRowKey)
 const selected = shallowReactive(new Map())
@@ -173,24 +175,22 @@ const columns = computed(() => {
     const measured = measuredWidths.value.get(column.id) ?? 0
     const preferred = hidden ? 0 : Math.max(pixelWidth(column.width), pixelWidth(column.minWidth), column.width == null && column.minWidth == null ? fallback : 0, measured)
     const minimum = column.width != null && column.minWidth != null ? Math.max(pixelWidth(column.minWidth), measured) : preferred
-    return { ...column, preferred, minimum }
+    const hasExplicitWidth = column.width != null
+    const hasDeclaredWidth = column.width != null || column.minWidth != null
+    return { ...column, hasExplicitWidth, hasDeclaredWidth, preferred, minimum, measured, wrapContent: measured >= MAX_AUTO_SINGLE_LINE_WIDTH && !column.showOverflowTooltip }
   })
   const minimum = definitions.reduce((sum, column) => sum + column.minimum, 0)
   const preferred = definitions.reduce((sum, column) => sum + column.preferred, 0)
-  const target = Math.max(minimum, Math.min(availableWidth.value - scrollbarWidth.value, preferred))
+  const innerAvailableWidth = Math.max(0, availableWidth.value - rootBorderWidth.value - scrollbarWidth.value)
+  const target = Math.max(minimum, Math.min(innerAvailableWidth, preferred))
   const flexible = preferred - minimum
   const resolved = definitions.map(column => {
     const desktop = flexible ? column.minimum + Math.floor((target - minimum) * (column.preferred - column.minimum) / flexible) : column.preferred
-    return { ...column, realWidth: isMobile.value ? desktopWidths.value.get(column.id) ?? column.preferred : desktop }
+    const desktopSnapshot = desktopWidths.value.get(column.id)
+    return { ...column, realWidth: isMobile.value ? (desktopSnapshot != null ? Math.max(desktopSnapshot, column.measured) : column.preferred) : desktop }
   })
   if (!isMobile.value && resolved.length) {
     resolved.at(-1).realWidth += target - resolved.reduce((sum, column) => sum + column.realWidth, 0)
-    const extra = props.fit ? Math.max(0, availableWidth.value - scrollbarWidth.value - target) : 0
-    if (extra) {
-      const flexibleColumns = resolved.filter(column => column.width == null && column.type === 'default')
-      const grow = flexibleColumns.length ? flexibleColumns : resolved.filter(column => !['selection', 'expand', 'index'].includes(column.type))
-      grow.forEach((column, index) => { column.realWidth += Math.floor(extra / grow.length) + (index === grow.length - 1 ? extra % grow.length : 0) })
-    }
   }
   return resolved.map(column => ({ ...column, width: column.realWidth }))
 })
@@ -218,9 +218,10 @@ const getRowKey = (row, index) => {
   return rowIdentities.get(row)
 }
 const rows = computed(() => markRaw([...props.data]))
+const sortColumnId = ref(null)
 const sortProp = ref(props.defaultSort?.prop)
 const sortOrder = ref(props.defaultSort?.order ?? null)
-const sortColumn = computed(() => columns.value.find(column => column.property === sortProp.value))
+const sortColumn = computed(() => resolveSortColumn(columns.value, { columnId: sortColumnId.value, prop: sortProp.value, order: sortOrder.value }))
 const sortItems = items => sortTableRows(items, sortColumn.value, sortOrder.value, get)
 const visibleRows = computed(() => markRaw(flattenTableRows({ data: rows.value, childrenKey: props.treeProps?.children ?? (props.treeProps ? 'children' : undefined), expanded, getKey: getRowKey, sort: sortItems })))
 const allRows = computed(() => {
@@ -240,7 +241,7 @@ const rootStyle = computed(() => {
   const cap = isMobile.value ? Math.round(viewportHeight.value * .8) : availableHeight.value
   const height = props.height != null ? cssDimension(props.height) : props.maxHeight != null ? `min(${Math.ceil(naturalHeight.value)}px, ${cssDimension(props.maxHeight)})` : `${Math.min(Math.ceil(naturalHeight.value), cap)}px`
   const maxHeight = props.height == null && props.maxHeight != null ? cssDimension(props.maxHeight) : isMobile.value ? (props.maxHeight != null ? cssDimension(props.maxHeight) : undefined) : props.maxHeight != null ? `min(${cssDimension(props.maxHeight)}, ${availableHeight.value}px)` : `${availableHeight.value}px`
-  return { height, maxHeight, width: tableWidth.value ? `${tableWidth.value + scrollbarWidth.value + 1}px` : '100%', maxWidth: '100%' }
+  return { height, maxHeight, width: tableWidth.value ? `${tableWidth.value + scrollbarWidth.value + rootBorderWidth.value}px` : '100%', maxWidth: '100%' }
 })
 const isSelectable = (row, index) => !selectionColumn.value?.selectable || selectionColumn.value.selectable(row, index)
 const selectableRows = computed(() => allRows.value.filter(isSelectable))
@@ -269,14 +270,22 @@ const selectPage = value => {
 }
 const toggleAllSelection = () => selectPage(!allSelected.value)
 const sort = (prop, order) => {
+  const column = prop != null && prop !== '' ? columns.value.find(item => item.sortable && item.property === prop) : undefined
+  sortColumnId.value = order && column ? column.id : null
   sortProp.value = prop
   sortOrder.value = order
-  emit('sort-change', { column: columns.value.find(column => column.property === prop), prop, order })
+  emit('sort-change', { column, prop, order })
 }
-const clearSort = () => { sortProp.value = undefined; sortOrder.value = null }
+const clearSort = () => { sortColumnId.value = null; sortProp.value = undefined; sortOrder.value = null }
+const isColumnSorted = (column, order) => Boolean(column?.sortable) && sortColumn.value?.id === column.id && (order ? sortOrder.value === order : Boolean(sortOrder.value))
 const toggleSort = column => {
   const orders = column.sortOrders
-  sort(column.property, orders[(orders.indexOf(sortProp.value === column.property ? sortOrder.value : null) + 1) % orders.length])
+  const current = isColumnSorted(column) ? sortOrder.value : null
+  const nextOrder = orders[(orders.indexOf(current) + 1) % orders.length]
+  sortColumnId.value = nextOrder ? column.id : null
+  sortProp.value = nextOrder ? column.property : undefined
+  sortOrder.value = nextOrder
+  emit('sort-change', { column, prop: column.property, order: nextOrder })
 }
 const toggleRowExpansion = (row, value = !expanded.has(getRowKey(row))) => {
   const key = getRowKey(row)
@@ -310,7 +319,7 @@ const headerStyle = (column, rowIndex) => ({ ...columnStyle(column), textAlign: 
 const cellClasses = (row, rowIndex, column, columnIndex) => [columnClass(column), resolve(props.cellClassName, { row, rowIndex, column, columnIndex })]
 const cellStyles = (row, rowIndex, column, columnIndex) => ({ ...columnStyle(column), ...resolve(props.cellStyle, { row, rowIndex, column, columnIndex }) })
 const rowClasses = (record, rowIndex) => [resolve(props.rowClassName, { row: record.row, rowIndex }), { 'is-striped-row': rowIndex % 2, 'is-selected': selected.has(record.key), 'current-row': props.highlightCurrentRow && currentKey.value === record.key }]
-const ariaSort = column => column.sortable ? sortProp.value !== column.property || !sortOrder.value ? 'none' : sortOrder.value === 'ascending' ? 'ascending' : 'descending' : undefined
+const ariaSort = column => column.sortable ? !isColumnSorted(column) ? 'none' : sortOrder.value === 'ascending' ? 'ascending' : 'descending' : undefined
 const overflowText = (row, column) => column.showOverflowTooltip && column.property ? String(get(row, column.property) ?? '') : undefined
 const SummaryValue = defineComponent({ props: { value: null }, setup: value => () => value.value ?? '' })
 const summaryValues = computed(() => {
@@ -322,24 +331,106 @@ const summaryValues = computed(() => {
     return values.every(Number.isNaN) ? '' : values.reduce((sum, value) => Number.isNaN(value) ? sum : sum + value, 0)
   })
 })
-let observer, renderMeasurement, layoutFrame
+let sharedTextMeasureCtx = null
+const getTextMeasureCtx = () => {
+  if (!sharedTextMeasureCtx && typeof document !== 'undefined') {
+    sharedTextMeasureCtx = document.createElement('canvas').getContext('2d')
+  }
+  return sharedTextMeasureCtx
+}
+let observer, renderMeasurement, layoutFrame, cellMeasureFrame, updatedCellTimer
 let sbGeomSig = '', sbXFlips = 0, sbYFlips = 0, sbXLocked = 0, sbYLocked = 0
 let skipNextUpdatedLayout = false
-const measureLayout = () => {
+let headersDirty = true
+const cellMeasurements = createTableMeasurementCache((headerChanged) => {
+  if (headerChanged) { headersDirty = true; scheduleLayout() }
+  else scheduleCellMeasure()
+})
+
+const measureVisibleCells = (force = false) => cellMeasurements.measure(() => {
+  cellMeasureFrame = undefined
+  if (!root.value || !columns.value.length || root.value.getBoundingClientRect().width <= 0) return
+  const candidateRowGroups = [...root.value.querySelectorAll('.virtual-table-row-group')].filter((group) =>
+    group.closest('.virtual-table') === root.value && (force || !cellMeasurements.has(group)),
+  )
+  if (!candidateRowGroups.length) return
+  const textMeasure = getTextMeasureCtx()
+  const widths = new Map(measuredWidths.value)
+  let changed = false
+  let defaultActionGap
+  const getActionGap = () => {
+    if (defaultActionGap === undefined) {
+      defaultActionGap = parseFloat(getComputedStyle(root.value).getPropertyValue('--admin-action-gap')) || 4
+    }
+    return defaultActionGap
+  }
+  const AUTO_SINGLE_LINE_SELECTOR = '[data-inline-text], [data-inline-number], .truncate, .whitespace-nowrap, .el-select'
+  for (let colIndex = 0; colIndex < columns.value.length; colIndex++) {
+    const column = columns.value[colIndex]
+    if (column.className?.includes('tbl-expand-hidden') || ['selection', 'expand', 'index'].includes(column.type)) continue
+    const action = column.className?.includes('table-action-cell') || /^(?:操作|业务操作|查看|测试)$/.test(column.label ?? '')
+    const dateTime = column.className?.includes('audit-date-time') || /(?:time|date|At)$/i.test(column.property ?? '') || /时间|日期/.test(column.label ?? '')
+    const singleLine = column.className?.includes('table-single-line') || treeColumn.value?.id === column.id
+    const hasExplicitWidth = Boolean(column.hasExplicitWidth)
+    const autoSingleLine = !action && !dateTime && !singleLine && !hasExplicitWidth && column.type === 'default'
+    if (!dateTime && !action && !singleLine && !autoSingleLine) continue
+    let needed = widths.get(column.id) ?? 0
+    const cells = []
+    for (const group of candidateRowGroups) {
+      const rowEl = group.querySelector(':scope > .el-table__row')
+      const td = rowEl?.children[colIndex]
+      const cell = td?.querySelector(':scope > .cell')
+      if (cell) cells.push(cell)
+    }
+    if (dateTime) {
+      for (const cell of cells) needed = Math.max(needed, measureDateTimeCell(cell, textMeasure))
+    } else if (action) {
+      const fallbackGap = getActionGap()
+      const hasDeclaredWidth = Boolean(column.hasDeclaredWidth)
+      for (const cell of cells) needed = Math.max(needed, measureActionCell(cell, textMeasure, { hasDeclaredWidth, fallbackGap }))
+    } else if (singleLine || autoSingleLine) {
+      for (const cell of cells) {
+        if (!singleLine && !column.showOverflowTooltip && !cell.querySelector(AUTO_SINGLE_LINE_SELECTOR)) continue
+        needed = Math.max(needed, Math.min(MAX_AUTO_SINGLE_LINE_WIDTH, measureSingleLineCell(cell, textMeasure)))
+      }
+    }
+    if (needed !== (widths.get(column.id) ?? 0)) { widths.set(column.id, needed); changed = true }
+  }
+  for (const group of candidateRowGroups) cellMeasurements.mark(group)
+  if (changed) {
+    skipNextUpdatedLayout = true
+    measuredWidths.value = widths
+  }
+})
+
+const syncDesktopWidths = () => {
+  if (window.innerWidth < MOBILE_WIDTH) return
+  const snapshot = new Map(columns.value.map(column => [column.id, column.realWidth]))
+  if (snapshot.size !== desktopWidths.value.size || [...snapshot].some(([key, value]) => desktopWidths.value.get(key) !== value)) {
+    desktopWidths.value = snapshot
+  }
+}
+
+const measureLayout = (forceCells = false) => {
   if (!root.value || !scroller.value || !header.value) return
-  viewportWidth.value = window.innerWidth
-  viewportHeight.value = window.innerHeight
+  if (viewportWidth.value !== window.innerWidth) viewportWidth.value = window.innerWidth
+  if (viewportHeight.value !== window.innerHeight) viewportHeight.value = window.innerHeight
   const parent = root.value.parentElement
   if (!parent) return
   const style = getComputedStyle(parent)
   const rootStyleComputed = getComputedStyle(root.value)
-  rootBorderHeight.value = Math.ceil((parseFloat(rootStyleComputed.borderTopWidth) || 0) + (parseFloat(rootStyleComputed.borderBottomWidth) || 0))
-  availableWidth.value = Math.floor(parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
+  let layoutChanged = false
+  const nextBorderW = Math.ceil((parseFloat(rootStyleComputed.borderLeftWidth) || 0) + (parseFloat(rootStyleComputed.borderRightWidth) || 0))
+  const nextBorderH = Math.ceil((parseFloat(rootStyleComputed.borderTopWidth) || 0) + (parseFloat(rootStyleComputed.borderBottomWidth) || 0))
+  if (nextBorderW !== rootBorderWidth.value) { rootBorderWidth.value = nextBorderW; layoutChanged = true }
+  if (nextBorderH !== rootBorderHeight.value) { rootBorderHeight.value = nextBorderH; layoutChanged = true }
+  const nextAvailW = Math.floor(parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
+  if (nextAvailW !== availableWidth.value) { availableWidth.value = nextAvailW; layoutChanged = true }
   const nextAvailHeight = measureTableAvailableHeight(root.value, 8)
-  if (Math.abs(nextAvailHeight - availableHeight.value) > 1) availableHeight.value = nextAvailHeight
+  if (Math.abs(nextAvailHeight - availableHeight.value) > 1) { availableHeight.value = nextAvailHeight; layoutChanged = true }
   const rawSbW = Math.max(0, scroller.value.offsetWidth - scroller.value.clientWidth)
   const rawSbH = Math.max(0, scroller.value.offsetHeight - scroller.value.clientHeight)
-  const geomSig = `${availableWidth.value}:${rows.value.length}:${columns.value.length}`
+  const geomSig = `${availableWidth.value}:${tableWidth.value}:${rows.value.length}:${columns.value.length}`
   if (geomSig !== sbGeomSig) { sbGeomSig = geomSig; sbXFlips = 0; sbYFlips = 0; sbXLocked = 0; sbYLocked = 0 }
   let nextSbW = rawSbW
   if (sbXLocked) nextSbW = Math.max(sbXLocked, rawSbW)
@@ -347,61 +438,51 @@ const measureLayout = () => {
   let nextSbH = rawSbH
   if (sbYLocked) nextSbH = Math.max(sbYLocked, rawSbH)
   else if (rawSbH === 0 && scrollbarHeight.value > 0) { sbYFlips++; if (sbYFlips >= 2) { sbYLocked = scrollbarHeight.value; nextSbH = sbYLocked } }
-  scrollbarWidth.value = nextSbW
-  scrollbarHeight.value = nextSbH
+  if (nextSbW !== scrollbarWidth.value) { scrollbarWidth.value = nextSbW; layoutChanged = true }
+  if (nextSbH !== scrollbarHeight.value) { scrollbarHeight.value = nextSbH; layoutChanged = true }
   const nextHeaderHeight = Math.ceil(header.value.getBoundingClientRect().height)
-  if (nextHeaderHeight && nextHeaderHeight !== headerHeight.value) headerHeight.value = nextHeaderHeight
-  skipNextUpdatedLayout = true
-  const widths = new Map(measuredWidths.value)
-  const textMeasure = document.createElement('canvas').getContext('2d')
-  let changed = false
-  for (const column of columns.value) {
-    const action = column.className?.includes('table-action-cell') || /^(?:操作|业务操作|查看|测试)$/.test(column.label ?? '')
-    const dateTime = column.className?.includes('audit-date-time') || /(?:time|date|At)$/i.test(column.property ?? '') || /时间|日期/.test(column.label ?? '')
-    const selector = columns.value.indexOf(column) + 1
-    let needed = widths.get(column.id) ?? 0
-    for (const heading of header.value.querySelectorAll('th .cell')) {
-      if (column.className?.includes('tbl-expand-hidden')) continue
-      if (heading.closest('th').dataset.columnId !== column.id) continue
-      const headingStyle = getComputedStyle(heading)
-      const range = document.createRange()
-      range.selectNodeContents(heading)
-      needed = Math.max(needed, Math.ceil(range.getBoundingClientRect().width + parseFloat(headingStyle.paddingLeft) + parseFloat(headingStyle.paddingRight)))
-    }
-    if (!action && !dateTime) {
-      if (needed !== (widths.get(column.id) ?? 0)) { widths.set(column.id, needed); changed = true }
-      continue
-    }
-    const cells = [...root.value.querySelectorAll(`.virtual-table-row-group > .el-table__row > td:nth-child(${selector}) > .cell`)]
-    if (action) {
-      for (const cell of cells) {
-        const buttons = [...cell.querySelectorAll('button')].filter(button => !button.classList.contains('virtual-table-expand'))
-        if (!buttons.length) continue
-        const cellStyle = getComputedStyle(cell)
-        const gap = parseFloat(getComputedStyle(buttons[0].parentElement).columnGap) || parseFloat(getComputedStyle(root.value).getPropertyValue('--admin-action-gap')) || 4
-        const maxButton = Math.max(...buttons.map(button => button.getBoundingClientRect().width))
-        const count = Math.min(3, buttons.length)
-        needed = Math.max(needed, Math.ceil(maxButton * count + gap * (count - 1) + parseFloat(cellStyle.paddingLeft) + parseFloat(cellStyle.paddingRight) + 2))
+  if (nextHeaderHeight && nextHeaderHeight !== headerHeight.value) { headerHeight.value = nextHeaderHeight; layoutChanged = true }
+
+  if (headersDirty) {
+    const headerRect = header.value.getBoundingClientRect()
+    if (headerRect.width > 0 && columns.value.length) {
+      const widths = new Map(measuredWidths.value)
+      let changed = false
+      const headingMap = new Map()
+      for (const heading of header.value.querySelectorAll('th .cell')) {
+        const colId = heading.closest('th')?.dataset.columnId
+        if (colId) headingMap.set(colId, heading)
       }
-    }
-    if (dateTime) {
-      for (const cell of cells) {
-        needed = Math.max(needed, measureDateTimeCell(cell, textMeasure))
+      const textMeasure = getTextMeasureCtx()
+      for (const column of columns.value) {
+        if (column.className?.includes('tbl-expand-hidden')) continue
+        const heading = headingMap.get(column.id)
+        if (!heading) continue
+        const needed = Math.max(widths.get(column.id) ?? 0, Math.min(MAX_AUTO_SINGLE_LINE_WIDTH, measureSingleLineCell(heading, textMeasure)))
+        if (needed !== (widths.get(column.id) ?? 0)) { widths.set(column.id, needed); changed = true }
       }
+      headersDirty = false
+      if (changed) { measuredWidths.value = widths; layoutChanged = true }
     }
-    if (needed !== (widths.get(column.id) ?? 0)) { widths.set(column.id, needed); changed = true }
   }
-  if (changed) measuredWidths.value = widths
-  if (window.innerWidth >= MOBILE_WIDTH) {
-    const snapshot = new Map(columns.value.map(column => [column.id, column.realWidth]))
-    if (snapshot.size !== desktopWidths.value.size || [...snapshot].some(([key, value]) => desktopWidths.value.get(key) !== value)) desktopWidths.value = snapshot
-  }
+  if (layoutChanged) skipNextUpdatedLayout = true
+  measureVisibleCells(forceCells)
+  syncDesktopWidths()
 }
 const scheduleLayout = () => {
   if (layoutFrame) return
-  layoutFrame = requestAnimationFrame(() => { layoutFrame = undefined; measureLayout() })
+  layoutFrame = requestAnimationFrame(() => { layoutFrame = undefined; measureLayout(false) })
 }
-const doLayout = () => { measureLayout(); virtualizer.value.measure() }
+const scheduleCellMeasure = (force = false) => {
+  if (layoutFrame || cellMeasureFrame) return
+  cellMeasureFrame = requestAnimationFrame(() => measureVisibleCells(force))
+}
+const doLayout = () => {
+  headersDirty = true
+  cellMeasurements.reset()
+  measureLayout(true)
+  virtualizer.value.measure()
+}
 watch(() => props.currentRowKey, value => { currentKey.value = value })
 watch(() => props.expandRowKeys, value => { if (value) { expanded.clear(); value.forEach(key => expanded.add(key)) } })
 watch(allRows, value => {
@@ -420,34 +501,74 @@ watch(rows, value => {
   void renderMeasurement.end()
   scheduleLayout()
 }, { immediate: true })
-watch(() => [app.size, app.baseFontSize, preferences.fontFamily, preferences.fontWeight, preferences.interaction], () => {
+watch([rows, () => [app.size, app.baseFontSize, preferences.fontFamily, preferences.fontWeight, preferences.interaction]], () => {
+  headersDirty = true
+  cellMeasurements.reset()
   measuredWidths.value = new Map()
   desktopWidths.value = new Map()
   scheduleLayout()
 })
-watch([baseColumns, virtualRows], scheduleLayout, { flush: 'post' })
+let prevExpandedKeys = new Set()
+watch(() => (props.treeProps ? [...expanded] : null), (nextList) => {
+  const nextSet = nextList ? new Set(nextList) : new Set()
+  const collapsed = [...prevExpandedKeys].some(key => !nextSet.has(key))
+  prevExpandedKeys = nextSet
+  if (!nextList || !treeColumn.value || !root.value) return
+  if (collapsed) {
+    headersDirty = true
+    cellMeasurements.reset()
+    measuredWidths.value = new Map()
+    desktopWidths.value = new Map()
+    measureLayout(true)
+  } else {
+    cellMeasurements.reset()
+    scheduleCellMeasure(true)
+  }
+}, { flush: 'post', immediate: true })
+watch(baseColumns, () => {
+  headersDirty = true
+  cellMeasurements.reset()
+  scheduleLayout()
+}, { flush: 'post' })
+watch(virtualRows, () => {
+  scheduleCellMeasure(false)
+}, { flush: 'post' })
 onMounted(() => {
   orderColumns()
+  cellMeasurements.observe(scroller.value.querySelector(':scope > table'))
   observer = new ResizeObserver(scheduleLayout)
   for (const element of [root.value, root.value.parentElement, header.value, scroller.value]) observer.observe(element)
   for (const ancestor of tableViewportAncestors(root.value)) {
     observer.observe(ancestor)
-    for (const sibling of ancestor.children) if (!sibling.contains(root.value)) observer.observe(sibling)
+  }
+  const directParent = root.value.parentElement
+  if (directParent) {
+    for (const sibling of directParent.children) if (sibling !== root.value) observer.observe(sibling)
   }
   window.addEventListener('resize', scheduleLayout)
-  document.fonts.addEventListener('loadingdone', scheduleLayout)
-  measureLayout()
+  const onFontsLoaded = () => { headersDirty = true; cellMeasurements.reset(); scheduleLayout() }
+  document.fonts.addEventListener('loadingdone', onFontsLoaded)
+  root.value.__onFontsLoaded = onFontsLoaded
+  measureLayout(true)
 })
 onUpdated(() => {
   if (skipNextUpdatedLayout) { skipNextUpdatedLayout = false; return }
-  scheduleLayout()
+  if (!updatedCellTimer) {
+    updatedCellTimer = setTimeout(() => {
+      updatedCellTimer = undefined
+      scheduleCellMeasure(false)
+    }, 80)
+  }
 })
 onBeforeUnmount(() => {
   observer?.disconnect()
+  cellMeasurements.disconnect()
   renderMeasurement?.cancel()
   if (layoutFrame) cancelAnimationFrame(layoutFrame)
+  if (cellMeasureFrame) cancelAnimationFrame(cellMeasureFrame)
+  if (updatedCellTimer) clearTimeout(updatedCellTimer)
   window.removeEventListener('resize', scheduleLayout)
-  document.fonts.removeEventListener('loadingdone', scheduleLayout)
+  if (root.value?.__onFontsLoaded) document.fonts.removeEventListener('loadingdone', root.value.__onFontsLoaded)
 })
 defineExpose({
   columns, clearSelection, toggleRowSelection, getSelectionRows, toggleAllSelection, sort, clearSort, toggleRowExpansion, setCurrentRow, doLayout,
@@ -461,18 +582,23 @@ defineExpose({
 </script>
 
 <style scoped>
-.virtual-table { --virtual-checkbox-size: 32px; --virtual-checkbox-inner: 18px; min-height: 0; flex-shrink: 0; color: var(--el-text-color-regular); background: var(--el-table-bg-color, var(--el-bg-color)); }
-.virtual-table.el-table--default { --virtual-checkbox-size: 36px; --virtual-checkbox-inner: 20px; }
-.virtual-table.el-table--large { --virtual-checkbox-size: 40px; --virtual-checkbox-inner: 22px; }
+.virtual-table { --virtual-checkbox-size: 32px; --virtual-checkbox-inner: 18px; --virtual-header-padding: 6px; --virtual-header-height: 40px; min-height: 0; flex-shrink: 0; color: var(--el-text-color-regular); background: var(--el-table-bg-color, var(--el-bg-color)); }
+.virtual-table.el-table--default { --virtual-checkbox-size: 36px; --virtual-checkbox-inner: 20px; --virtual-header-padding: 6px; --virtual-header-height: 40px; }
+.virtual-table.el-table--large { --virtual-checkbox-size: 40px; --virtual-checkbox-inner: 22px; --virtual-header-padding: 8px; --virtual-header-height: 44px; }
 .virtual-table-columns { display: none; }
 .virtual-table-scroll { height: 100%; overflow: auto; overflow-anchor: none; }
 .virtual-table table { table-layout: fixed; border-collapse: separate; border-spacing: 0; font: inherit; }
 .virtual-table thead { position: sticky; top: 0; z-index: 4; background: var(--admin-table-header-bg, var(--el-fill-color-light)); }
-.virtual-table th, .virtual-table td { padding: var(--virtual-cell-padding, 12px) 0; vertical-align: middle; border-bottom: 1px solid var(--el-border-color-lighter); }
-.virtual-table.el-table--small { --virtual-cell-padding: 8px; }
-.virtual-table th { height: var(--t-table-header-height); color: var(--admin-table-header-text, var(--el-text-color-secondary)); font-size: var(--t-table-header-font-size); background: var(--admin-table-header-bg, var(--el-fill-color-light)); }
+.virtual-table td { padding: var(--virtual-cell-padding, 12px) 0; vertical-align: middle; border-bottom: 1px solid var(--el-border-color-lighter); }
+.virtual-table.el-table--small { --virtual-cell-padding: 8px; --virtual-header-padding: 4px; --virtual-header-height: 36px; }
+.virtual-table th { height: var(--virtual-header-height); padding: var(--virtual-header-padding) 0; vertical-align: middle; border-bottom: 1px solid var(--el-border-color-lighter); color: var(--admin-table-header-text, var(--el-text-color-secondary)); font-size: var(--t-table-header-font-size); background: var(--admin-table-header-bg, var(--el-fill-color-light)); }
+.virtual-table th .cell { line-height: 1.3; }
+.virtual-table th.el-table-column--selection { padding-block: 0; }
+.virtual-table th.el-table-column--selection .cell { padding-block: 1px; line-height: 0; }
 .virtual-table .cell { min-width: 0; padding-inline: 12px; overflow-wrap: anywhere; white-space: normal; overflow: visible; }
 .virtual-table .virtual-table-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.virtual-table .virtual-table-wrap { white-space: normal; overflow-wrap: anywhere; }
+.virtual-table .virtual-table-wrap :deep(.whitespace-nowrap:not(.truncate):not(.virtual-table-date-line)) { white-space: normal; overflow-wrap: anywhere; }
 .virtual-table tr { --virtual-row-background: var(--el-table-bg-color, var(--el-bg-color)); }
 .virtual-table.is-striped .is-striped-row { --virtual-row-background: var(--display-stripe, var(--el-fill-color-lighter)); }
 .virtual-table .el-table__row:hover, .virtual-table .el-table__row:focus-within, .virtual-table .current-row { --virtual-row-background: var(--el-table-row-hover-bg-color, var(--el-fill-color-light)); }
@@ -490,11 +616,12 @@ defineExpose({
 .virtual-table.el-table .el-table-column--selection :deep(.el-checkbox__input), .virtual-table.el-table .el-table-column--selection :deep(.el-checkbox__inner) { width: var(--virtual-checkbox-inner) !important; height: var(--virtual-checkbox-inner) !important; }
 .virtual-table.el-table .el-table-column--selection :deep(.el-checkbox__inner::after) { width: calc(var(--virtual-checkbox-inner) * .28) !important; height: calc(var(--virtual-checkbox-inner) * .56) !important; }
 .virtual-table :deep(.table-action-cell .el-button + .el-button) { margin-left: 0; }
-.virtual-table-sort { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-align: inherit; }
+.virtual-table-sort { display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; margin-inline: -6px; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 600; line-height: 1.3; vertical-align: middle; cursor: pointer; text-align: inherit; }
 .virtual-table-sort .sort-caret.ascending.active { border-bottom-color: var(--el-color-primary); }
 .virtual-table-sort .sort-caret.descending.active { border-top-color: var(--el-color-primary); }
-.virtual-table-expand { display: inline-flex; align-items: center; justify-content: center; width: 24px; min-height: 24px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; font: inherit; }
-.virtual-table-tree-indent, .virtual-table-tree-placeholder { display: inline-block; }
+.virtual-table .virtual-table-tree-cell { display: flex; align-items: center; }
+.virtual-table-expand { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 24px; min-height: 24px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.virtual-table-tree-indent, .virtual-table-tree-placeholder { display: inline-block; flex-shrink: 0; }
 .virtual-table-tree-placeholder { width: 24px; }
 .virtual-table .el-table__expanded-cell { padding: 12px; }
 .virtual-table .virtual-table-summary td { font-weight: 600; background: var(--admin-table-header-bg, var(--el-fill-color-light)); }

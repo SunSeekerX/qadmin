@@ -236,13 +236,13 @@ pipeline {
                         [name: 'rust',   need: env.NEED_RUST,   ok: env.DEPLOYED_RUST,   err: env.ERR_RUST],
                     ]
                     for (int i = 0; i < items.size(); i++) {
-                        def it = items[i]
-                        if (it.need != 'true') {
-                            skipList.add(it.name)
-                        } else if (it.ok == 'true') {
-                            okList.add("${it.name}✓")
+                        def item = items[i]
+                        if (item.need != 'true') {
+                            skipList.add(item.name)
+                        } else if (item.ok == 'true') {
+                            okList.add("${item.name}✓")
                         } else {
-                            errList.add("${it.name}✗(${it.err ?: '未知错误'})")
+                            errList.add("${item.name}✗(${item.err ?: '未知错误'})")
                         }
                     }
 
@@ -453,7 +453,7 @@ def deployTarget(String label, List<String> remoteEnv, int timeoutMin) {
             runRemote('deploy', remoteEnv)
         }
     }
-    def elapsed = Math.round((System.currentTimeMillis() - start) / 1000.0)
+    def elapsed = (long) ((System.currentTimeMillis() - start) / 1000)
     echo "=== [${label}] 部署完成 (${elapsed}s) ==="
 }
 

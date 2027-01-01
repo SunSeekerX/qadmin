@@ -44,7 +44,7 @@ pipeline {
                     script {
                         def start = System.currentTimeMillis()
                         runRemote('reset', ['REMOTE_TIMEOUT_SECONDS=600'])
-                        def elapsed = Math.round((System.currentTimeMillis() - start) / 1000.0)
+                        def elapsed = (long) ((System.currentTimeMillis() - start) / 1000)
                         currentBuild.description = "清空重建完成 (${env.HEAD_SHORT}, ${elapsed}s)"
                         echo "=== reset data: ${elapsed}s ==="
                     }

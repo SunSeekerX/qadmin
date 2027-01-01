@@ -280,29 +280,31 @@ pipeline {
 def checkTargetChange(String target, String paths) {
     def raw = sh(
         returnStdout: true,
-        script: """
-            set -eu
+        script: """#!/usr/bin/env bash
+            set -euo pipefail
             HEAD_SHA="\$(git rev-parse HEAD)"
+            HEAD_SHORT="\$(printf '%.7s' "\$HEAD_SHA")"
             SHA_FILE="\${STATE_DIR}/${target}.sha"
             if [ ! -f "\$SHA_FILE" ]; then
                 echo "NEED:首次运行(无历史部署记录)"
                 exit 0
             fi
             LAST_SHA="\$(tr -d '[:space:]' < "\$SHA_FILE")"
+            LAST_SHORT="\$(printf '%.7s' "\$LAST_SHA")"
             if [ -z "\$LAST_SHA" ] || ! git cat-file -e "\${LAST_SHA}^{commit}" 2>/dev/null; then
                 echo "NEED:历史提交失效(\${LAST_SHA:-empty})"
                 exit 0
             fi
             if [ "\$LAST_SHA" = "\$HEAD_SHA" ]; then
-                echo "SKIP:已是当前提交(\${HEAD_SHA:0:7})"
+                echo "SKIP:已是当前提交(\${HEAD_SHORT})"
                 exit 0
             fi
             CHANGED="\$(git diff --name-only "\$LAST_SHA" "\$HEAD_SHA" -- ${paths})"
             if [ -n "\$CHANGED" ]; then
                 CNT="\$(printf '%s\\n' "\$CHANGED" | wc -l | tr -d ' ')"
-                echo "NEED:变动 \${CNT} 个文件(\${LAST_SHA:0:7}..\${HEAD_SHA:0:7})"
+                echo "NEED:变动 \${CNT} 个文件(\${LAST_SHORT}..\${HEAD_SHORT})"
             else
-                echo "SKIP:目录无改动(\${LAST_SHA:0:7}..\${HEAD_SHA:0:7})"
+                echo "SKIP:目录无改动(\${LAST_SHORT}..\${HEAD_SHORT})"
             fi
         """
     ).trim()

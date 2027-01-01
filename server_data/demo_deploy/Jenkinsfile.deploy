@@ -1,0 +1,480 @@
+pipeline {
+    agent any
+
+    // ============================================================
+    // 开源演示站零参数主力发布流水线（qadmin/qadmin_demo）
+    //
+    // 设计原则：
+    //   1. 零构建参数：点击「立即构建」即发，不弹出参数表单；默认不清空数据
+    //      （清库重建由独立零参数任务 qadmin/qadmin_demo_reset 负责）。
+    //   2. 按端增量检测：各端独立记录上次成功部署的 commit SHA（存于
+    //      ${JENKINS_HOME}/qadmin_demo_state/<target>.sha），仅对有目录变动的端
+    //      执行构建与部署；单端失败不阻塞其他端上线，重跑自动跳过已成功端。
+    //   3. 构建并行 + 部署串行：Jenkins 侧三端并行构建（各端独占目录），目标机侧
+    //      严格串行部署（保护磁盘较慢的演示机），各端沿用原版 Docker 蓝绿回滚脚本。
+    //   4. 开源零泄露：SSH 主机/端口/凭据 ID 均由 Jenkins 全局或文件夹环境变量注入，
+    //      不在仓库中硬编码公网 IP、端口或主机指纹：
+    //        - QADMIN_DEMO_SSH_HOST（必填）
+    //        - QADMIN_DEMO_SSH_PORT（默认 22）
+    //        - QADMIN_DEMO_SSH_CREDENTIALS_ID（默认 qadmin-demo-deploy-ssh）
+    //        - QADMIN_DEMO_SSH_KNOWN_HOSTS_FILE_ID（默认 qadmin-demo-known-hosts）
+    // ============================================================
+
+    options {
+        disableConcurrentBuilds()
+        timestamps()
+        timeout(time: 90, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '10'))
+    }
+
+    tools {
+        nodejs 'v26'
+    }
+
+    environment {
+        TZ = 'Asia/Shanghai'
+        DEPLOY_ENV = 'production'
+        BASE_DIR = '/data/docker/qadmin'
+        // [go][source] 编译版本与 server_go Dockerfile 保持一致。
+        // 改 GO_VERSION 必须同步改 GO_SHA256（linux-amd64 tarball 官方 sha256，取自
+        // https://go.dev/dl/?mode=json 对应版本的 files[].sha256）
+        GO_VERSION = '1.27.5'
+        GO_SHA256 = '174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91'
+    }
+
+    stages {
+        stage('环境校验与增量判定') {
+            steps {
+                script {
+                    env.SSH_HOST = (env.QADMIN_DEMO_SSH_HOST ?: '').trim()
+                    env.SSH_PORT = (env.QADMIN_DEMO_SSH_PORT ?: '22').trim()
+                    env.SSH_CREDENTIALS_ID = (env.QADMIN_DEMO_SSH_CREDENTIALS_ID ?: 'qadmin-demo-deploy-ssh').trim()
+                    env.SSH_KNOWN_HOSTS_FILE_ID = (env.QADMIN_DEMO_SSH_KNOWN_HOSTS_FILE_ID ?: 'qadmin-demo-known-hosts').trim()
+                    if (!env.SSH_HOST) {
+                        error('缺少 Jenkins 环境变量 QADMIN_DEMO_SSH_HOST（请在 Manage Jenkins -> System -> Global properties 配置）')
+                    }
+
+                    env.HEAD_SHA = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
+                    env.HEAD_SHORT = env.HEAD_SHA.take(7)
+                    env.STATE_DIR = sh(returnStdout: true, script: '''
+                        set -eu
+                        DIR="${JENKINS_HOME:-${WORKSPACE}}/qadmin_demo_state"
+                        if mkdir -p "$DIR" 2>/dev/null && [ -w "$DIR" ]; then
+                            printf '%s' "$DIR"
+                        else
+                            mkdir -p "${WORKSPACE}/.demo_deploy_state"
+                            printf '%s' "${WORKSPACE}/.demo_deploy_state"
+                        fi
+                    ''').trim()
+
+                    def plan = [:]
+                    plan.nestjs = checkTargetChange('nestjs', 'server server_admin_ui')
+                    plan.go     = checkTargetChange('go',     'server_go')
+                    plan.rust   = checkTargetChange('rust',   'server_rust')
+
+                    env.NEED_NESTJS = plan.nestjs.need ? 'true' : 'false'
+                    env.NEED_GO     = plan.go.need     ? 'true' : 'false'
+                    env.NEED_RUST   = plan.rust.need   ? 'true' : 'false'
+
+                    env.BUILT_NESTJS = 'false'
+                    env.BUILT_GO     = 'false'
+                    env.BUILT_RUST   = 'false'
+                    env.DEPLOYED_NESTJS = 'false'
+                    env.DEPLOYED_GO     = 'false'
+                    env.DEPLOYED_RUST   = 'false'
+                    env.ERR_NESTJS = ''
+                    env.ERR_GO     = ''
+                    env.ERR_RUST   = ''
+
+                    echo """========================================
+提交: ${env.HEAD_SHORT} (${env.HEAD_SHA})
+状态目录: ${env.STATE_DIR}
+[nestjs+ui] ${plan.nestjs.need ? '发布' : '跳过'} - ${plan.nestjs.reason}
+[go]        ${plan.go.need ? '发布' : '跳过'} - ${plan.go.reason}
+[rust]      ${plan.rust.need ? '发布' : '跳过'} - ${plan.rust.reason}
+========================================"""
+
+                    def toDeploy = []
+                    if (plan.go.need) toDeploy.add('go')
+                    if (plan.nestjs.need) toDeploy.add('nestjs')
+                    if (plan.rust.need) toDeploy.add('rust')
+
+                    env.ANY_NEED = toDeploy.isEmpty() ? 'false' : 'true'
+                    if (toDeploy.isEmpty()) {
+                        currentBuild.displayName = "#${env.BUILD_NUMBER} skip ${env.HEAD_SHORT}"
+                        currentBuild.description = "无源码变更，跳过构建 (${env.HEAD_SHORT})"
+                    } else {
+                        currentBuild.displayName = "#${env.BUILD_NUMBER} ${toDeploy.join('+')} ${env.HEAD_SHORT}"
+                    }
+                }
+            }
+        }
+
+        stage('并行构建变更端') {
+            when { expression { env.ANY_NEED == 'true' } }
+            steps {
+                script {
+                    def branches = [:]
+
+                    if (env.NEED_GO == 'true') {
+                        branches['构建 Go (静态二进制)'] = {
+                            try {
+                                buildGoSource()
+                                env.BUILT_GO = 'true'
+                            } catch (err) {
+                                env.ERR_GO = "构建失败: ${err.message}"
+                                echo "ERROR: [go] ${env.ERR_GO}"
+                            }
+                        }
+                    }
+
+                    if (env.NEED_NESTJS == 'true') {
+                        branches['构建 NestJS + 前端'] = {
+                            try {
+                                buildNestjsSourceWithUi()
+                                env.BUILT_NESTJS = 'true'
+                            } catch (err) {
+                                env.ERR_NESTJS = "构建失败: ${err.message}"
+                                echo "ERROR: [nestjs] ${env.ERR_NESTJS}"
+                            }
+                        }
+                    }
+
+                    if (env.NEED_RUST == 'true') {
+                        branches['构建 Rust (镜像)'] = {
+                            try {
+                                buildRustImage()
+                                env.BUILT_RUST = 'true'
+                            } catch (err) {
+                                env.ERR_RUST = "构建失败: ${err.message}"
+                                echo "ERROR: [rust] ${env.ERR_RUST}"
+                            }
+                        }
+                    }
+
+                    branches.failFast = false
+                    parallel branches
+                }
+            }
+        }
+
+        stage('串行部署到演示机') {
+            when { expression { env.ANY_NEED == 'true' } }
+            steps {
+                script {
+                    // 目标机磁盘较慢，部署阶段严格串行：Go(最快) -> NestJS -> Rust
+                    if (env.BUILT_GO == 'true') {
+                        try {
+                            deployTarget('go', [
+                                "REMOTE_DIR=${BASE_DIR}/go",
+                                'DEPLOY_SOURCE_DIR=server_go',
+                                'DEPLOY_SCRIPT=deploy.sh',
+                                'DEPLOY_IMAGE=qadmin_go',
+                                'DEPLOY_MODE=source',
+                                'ARTIFACT=server_go/src_bundle.tar.gz',
+                                'REMOTE_TIMEOUT_SECONDS=600'
+                            ], 20)
+                            recordTargetSha('go')
+                            env.DEPLOYED_GO = 'true'
+                        } catch (err) {
+                            env.ERR_GO = "部署失败: ${err.message}"
+                            echo "ERROR: [go] ${env.ERR_GO}"
+                        }
+                    }
+
+                    if (env.BUILT_NESTJS == 'true') {
+                        try {
+                            deployTarget('nestjs', [
+                                "REMOTE_DIR=${BASE_DIR}/nest",
+                                'DEPLOY_SOURCE_DIR=server',
+                                'DEPLOY_SCRIPT=deploy_bun.sh',
+                                'DEPLOY_IMAGE=qadmin_nest_bun',
+                                'DEPLOY_MODE=source',
+                                'ARTIFACT=server/src_bundle.tar.gz',
+                                'REMOTE_TIMEOUT_SECONDS=1800'
+                            ], 40)
+                            recordTargetSha('nestjs')
+                            env.DEPLOYED_NESTJS = 'true'
+                        } catch (err) {
+                            env.ERR_NESTJS = "部署失败: ${err.message}"
+                            echo "ERROR: [nestjs] ${env.ERR_NESTJS}"
+                        }
+                    }
+
+                    if (env.BUILT_RUST == 'true') {
+                        try {
+                            deployTarget('rust', [
+                                "REMOTE_DIR=${BASE_DIR}/rust",
+                                'DEPLOY_SOURCE_DIR=server_rust',
+                                'DEPLOY_SCRIPT=deploy.sh',
+                                'DEPLOY_IMAGE=qadmin_rust',
+                                'DEPLOY_MODE=image',
+                                'ARTIFACT=server_rust/qadmin_rust.tar.zst',
+                                'REMOTE_TIMEOUT_SECONDS=900'
+                            ], 25)
+                            recordTargetSha('rust')
+                            env.DEPLOYED_RUST = 'true'
+                        } catch (err) {
+                            env.ERR_RUST = "部署失败: ${err.message}"
+                            echo "ERROR: [rust] ${env.ERR_RUST}"
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('发布汇总') {
+            steps {
+                script {
+                    def okList = []
+                    def skipList = []
+                    def errList = []
+
+                    def items = [
+                        [name: 'go',     need: env.NEED_GO,     ok: env.DEPLOYED_GO,     err: env.ERR_GO],
+                        [name: 'nestjs', need: env.NEED_NESTJS, ok: env.DEPLOYED_NESTJS, err: env.ERR_NESTJS],
+                        [name: 'rust',   need: env.NEED_RUST,   ok: env.DEPLOYED_RUST,   err: env.ERR_RUST],
+                    ]
+                    for (int i = 0; i < items.size(); i++) {
+                        def it = items[i]
+                        if (it.need != 'true') {
+                            skipList.add(it.name)
+                        } else if (it.ok == 'true') {
+                            okList.add("${it.name}✓")
+                        } else {
+                            errList.add("${it.name}✗(${it.err ?: '未知错误'})")
+                        }
+                    }
+
+                    def parts = []
+                    if (!okList.isEmpty()) parts.add("已发: ${okList.join(' ')}")
+                    if (!skipList.isEmpty()) parts.add("跳过: ${skipList.join(',')}")
+                    if (!errList.isEmpty()) parts.add("失败: ${errList.join('; ')}")
+                    def summary = "${parts.join(' | ')} (${env.HEAD_SHORT})"
+                    currentBuild.description = summary
+                    echo "=== ${summary} ==="
+
+                    if (!errList.isEmpty()) {
+                        error("演示站发布未完全成功：${errList.join('; ')}（已成功端已记入状态，重跑会自动跳过）")
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            sh '''
+                rm -f server/src_bundle.tar.gz
+                rm -rf server_go/qadmin_go server_go/_bundle
+                rm -f server_go/src_bundle.tar.gz
+                rm -f server_rust/qadmin_rust.tar.zst
+            '''
+            sh "docker rmi qadmin_rust:${BUILD_NUMBER} 2>/dev/null || true"
+        }
+        success { echo '演示站增量发布完成' }
+        failure { echo '演示站发布存在失败项，请查看汇总日志' }
+    }
+}
+
+def checkTargetChange(String target, String paths) {
+    def raw = sh(
+        returnStdout: true,
+        script: """
+            set -eu
+            HEAD_SHA="\$(git rev-parse HEAD)"
+            SHA_FILE="\${STATE_DIR}/${target}.sha"
+            if [ ! -f "\$SHA_FILE" ]; then
+                echo "NEED:首次运行(无历史部署记录)"
+                exit 0
+            fi
+            LAST_SHA="\$(tr -d '[:space:]' < "\$SHA_FILE")"
+            if [ -z "\$LAST_SHA" ] || ! git cat-file -e "\${LAST_SHA}^{commit}" 2>/dev/null; then
+                echo "NEED:历史提交失效(\${LAST_SHA:-empty})"
+                exit 0
+            fi
+            if [ "\$LAST_SHA" = "\$HEAD_SHA" ]; then
+                echo "SKIP:已是当前提交(\${HEAD_SHA:0:7})"
+                exit 0
+            fi
+            CHANGED="\$(git diff --name-only "\$LAST_SHA" "\$HEAD_SHA" -- ${paths})"
+            if [ -n "\$CHANGED" ]; then
+                CNT="\$(printf '%s\\n' "\$CHANGED" | wc -l | tr -d ' ')"
+                echo "NEED:变动 \${CNT} 个文件(\${LAST_SHA:0:7}..\${HEAD_SHA:0:7})"
+            else
+                echo "SKIP:目录无改动(\${LAST_SHA:0:7}..\${HEAD_SHA:0:7})"
+            fi
+        """
+    ).trim()
+    def idx = raw.indexOf(':')
+    def status = idx > 0 ? raw.substring(0, idx) : 'NEED'
+    def reason = idx > 0 ? raw.substring(idx + 1) : raw
+    return [need: status == 'NEED', reason: reason]
+}
+
+def recordTargetSha(String target) {
+    sh """
+        set -eu
+        printf '%s\\n' "\${HEAD_SHA}" > "\${STATE_DIR}/${target}.sha.tmp"
+        mv "\${STATE_DIR}/${target}.sha.tmp" "\${STATE_DIR}/${target}.sha"
+        echo "=== [${target}] 已记录成功提交: \${HEAD_SHORT} ==="
+    """
+}
+
+def buildNestjsSourceWithUi() {
+    sh 'rm -rf server/web && mkdir -p server/web && touch server/web/.gitkeep'
+    dir('server_admin_ui') {
+        sh 'command -v pnpm >/dev/null 2>&1 || npm install -g pnpm'
+        sh 'pnpm install --frozen-lockfile'
+        sh 'pnpm run build:prod'
+    }
+    sh 'cp -r server_admin_ui/dist/* server/web/'
+    dir('server') {
+        sh """
+            TAR_COMPRESS='gzip -1'
+            if command -v pigz >/dev/null 2>&1; then TAR_COMPRESS='pigz -1'; fi
+            tar --use-compress-program="\${TAR_COMPRESS}" -cf /tmp/src_bundle_nest_${BUILD_NUMBER}.tar.gz \
+                --exclude=node_modules --exclude=dist --exclude=coverage \
+                --exclude=data --exclude=logs --exclude=logs_dev --exclude='*.log' \
+                --exclude=.git --exclude='.env' --exclude='.env.*' \
+                --exclude='*.tar.zst' --exclude=src_bundle.tar.gz --exclude=_src .
+            mv /tmp/src_bundle_nest_${BUILD_NUMBER}.tar.gz src_bundle.tar.gz
+            echo "=== [nestjs] source bundle: \$(du -h src_bundle.tar.gz | cut -f1) ==="
+        """
+    }
+}
+
+def buildGoSource() {
+    sh '''
+        set -eu
+        GO_ROOT_DIR="${WORKSPACE}/.go"
+        GO_DIR="${GO_ROOT_DIR}/go${GO_VERSION}"
+        GO_TMP="${GO_ROOT_DIR}/_tmp"
+        TARBALL="go${GO_VERSION}.linux-amd64.tar.gz"
+        TARBALL_CACHE="${GO_ROOT_DIR}/${TARBALL}"
+
+        if command -v sha256sum >/dev/null 2>&1; then
+            SUM="sha256sum"
+        elif command -v shasum >/dev/null 2>&1; then
+            SUM="shasum -a 256"
+        else
+            echo "ERROR: 需要 sha256sum 或 shasum 校验 Go 工具链完整性"
+            exit 1
+        fi
+
+        verify_tarball() {
+            [ -f "${TARBALL_CACHE}" ] || return 1
+            echo "${GO_SHA256}  ${TARBALL_CACHE}" | ${SUM} -c - >/dev/null 2>&1
+        }
+
+        mkdir -p "${GO_ROOT_DIR}"
+
+        if verify_tarball; then
+            echo "=== [go] Cached tarball verified: ${TARBALL} ==="
+        else
+            if [ -f "${TARBALL_CACHE}" ]; then
+                rm -f "${TARBALL_CACHE}"
+            fi
+            if command -v curl >/dev/null 2>&1; then
+                DL="curl -fsSL -o"
+            elif command -v wget >/dev/null 2>&1; then
+                DL="wget -q -O"
+            else
+                echo "ERROR: 需要 curl 或 wget 下载 Go 工具链"
+                exit 1
+            fi
+            echo "=== [go] Downloading Go ${GO_VERSION} ==="
+            rm -rf "${GO_TMP}"; mkdir -p "${GO_TMP}"
+            ${DL} "${GO_TMP}/${TARBALL}" "https://go.dev/dl/${TARBALL}"
+            echo "${GO_SHA256}  ${GO_TMP}/${TARBALL}" | ${SUM} -c -
+            mv "${GO_TMP}/${TARBALL}" "${TARBALL_CACHE}"
+            rm -rf "${GO_TMP}"
+        fi
+
+        rm -rf "${GO_TMP}"; mkdir -p "${GO_TMP}"
+        if command -v pigz >/dev/null 2>&1; then
+            tar --use-compress-program='pigz -d' -C "${GO_TMP}" -xf "${TARBALL_CACHE}"
+        else
+            tar -C "${GO_TMP}" -xzf "${TARBALL_CACHE}"
+        fi
+        rm -rf "${GO_DIR}"
+        mv "${GO_TMP}/go" "${GO_DIR}"
+        rm -rf "${GO_TMP}"
+        "${GO_DIR}/bin/go" version
+
+        find "${GO_ROOT_DIR}" -maxdepth 1 -name 'go*.linux-amd64.tar.gz' ! -name "${TARBALL}" -exec rm -f {} + 2>/dev/null || true
+        find "${GO_ROOT_DIR}" -maxdepth 1 -type d -name 'go[0-9]*' ! -name "go${GO_VERSION}" -exec rm -rf {} + 2>/dev/null || true
+    '''
+    dir('server_go') {
+        sh """
+            export PATH="\${WORKSPACE}/.go/go\${GO_VERSION}/bin:\$PATH"
+            export GOCACHE="\${JENKINS_HOME:-\${WORKSPACE}}/.cache/go-build"
+            export GOMODCACHE="\${JENKINS_HOME:-\${WORKSPACE}}/.cache/go-mod"
+            mkdir -p "\$GOCACHE" "\$GOMODCACHE"
+            CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 go build \
+                -buildvcs=false \
+                -trimpath \
+                -tags=timetzdata \
+                -ldflags='-s -w' \
+                -o qadmin_go ./cmd/server
+            echo "=== [go] binary size: \$(du -h qadmin_go | cut -f1) ==="
+
+            rm -rf _bundle && mkdir -p _bundle
+            cp qadmin_go docker-entrypoint.sh _bundle/
+            cp Dockerfile.bin _bundle/Dockerfile
+            if command -v pigz >/dev/null 2>&1; then
+                tar --use-compress-program='pigz -1' -cf /tmp/src_bundle_go_${BUILD_NUMBER}.tar.gz -C _bundle .
+            else
+                GZIP=-1 tar -czf /tmp/src_bundle_go_${BUILD_NUMBER}.tar.gz -C _bundle .
+            fi
+            mv /tmp/src_bundle_go_${BUILD_NUMBER}.tar.gz src_bundle.tar.gz
+            rm -rf _bundle
+            echo "=== [go] bundle: \$(du -h src_bundle.tar.gz | cut -f1) ==="
+        """
+    }
+}
+
+def buildRustImage() {
+    dir('server_rust') {
+        sh """
+            DOCKER_BUILDKIT=1 docker build -t qadmin_rust:${BUILD_NUMBER} .
+            echo "=== [rust] image size: \$(docker images qadmin_rust:${BUILD_NUMBER} --format '{{.Size}}') ==="
+            command -v zstd >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq zstd) || apk add --no-cache zstd
+            docker save qadmin_rust:${BUILD_NUMBER} | zstd -3 -T0 > qadmin_rust.tar.zst
+            echo "=== [rust] compressed image: \$(du -h qadmin_rust.tar.zst | cut -f1) ==="
+        """
+    }
+}
+
+def deployTarget(String label, List<String> remoteEnv, int timeoutMin) {
+    def start = System.currentTimeMillis()
+    retry(2) {
+        timeout(time: timeoutMin, unit: 'MINUTES') {
+            runRemote('deploy', remoteEnv)
+        }
+    }
+    def elapsed = Math.round((System.currentTimeMillis() - start) / 1000.0)
+    echo "=== [${label}] 部署完成 (${elapsed}s) ==="
+}
+
+def runRemote(String action, List<String> remoteEnv) {
+    withEnv(remoteEnv + ["REMOTE_ACTION=${action}"]) {
+        withCredentials([
+            usernamePassword(
+                credentialsId: env.SSH_CREDENTIALS_ID,
+                usernameVariable: 'SSH_USER',
+                passwordVariable: 'SSHPASS'
+            ),
+            file(
+                credentialsId: env.SSH_KNOWN_HOSTS_FILE_ID,
+                variable: 'SSH_KNOWN_HOSTS_FILE'
+            )
+        ]) {
+            sh label: "SSH ${action}", script: '''#!/usr/bin/env bash
+set +x
+set -euo pipefail
+bash server_data/demo_deploy/jenkins_remote.sh "$REMOTE_ACTION"
+'''
+        }
+    }
+}

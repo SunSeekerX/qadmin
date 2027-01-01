@@ -1,0 +1,82 @@
+pipeline {
+    agent any
+
+    // ============================================================
+    // 开源演示站零参数数据重建流水线（qadmin/qadmin_demo_reset）
+    //
+    // 职责单一：清空 MySQL + Redis + ClickHouse 并从 init.sql / clickhouse_ddl.sql 重建，
+    // 不重编、不重启各后端镜像。SSH 连接信息由 Jenkins 全局或文件夹环境变量注入。
+    // ============================================================
+
+    options {
+        disableConcurrentBuilds()
+        timestamps()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+    }
+
+    environment {
+        TZ = 'Asia/Shanghai'
+        RESET_DIR = '/data/docker/qadmin/_reset'
+    }
+
+    stages {
+        stage('环境校验') {
+            steps {
+                script {
+                    env.SSH_HOST = (env.QADMIN_DEMO_SSH_HOST ?: '').trim()
+                    env.SSH_PORT = (env.QADMIN_DEMO_SSH_PORT ?: '22').trim()
+                    env.SSH_CREDENTIALS_ID = (env.QADMIN_DEMO_SSH_CREDENTIALS_ID ?: 'qadmin-demo-deploy-ssh').trim()
+                    env.SSH_KNOWN_HOSTS_FILE_ID = (env.QADMIN_DEMO_SSH_KNOWN_HOSTS_FILE_ID ?: 'qadmin-demo-known-hosts').trim()
+                    if (!env.SSH_HOST) {
+                        error('缺少 Jenkins 环境变量 QADMIN_DEMO_SSH_HOST（请在 Manage Jenkins -> System -> Global properties 配置）')
+                    }
+                    env.HEAD_SHORT = sh(returnStdout: true, script: 'git rev-parse --short=7 HEAD').trim()
+                    currentBuild.displayName = "#${env.BUILD_NUMBER} reset ${env.HEAD_SHORT}"
+                }
+            }
+        }
+
+        stage('清空 MySQL+Redis+CH 并从种子重建') {
+            steps {
+                // 刻意不加 retry：reset_data.sh 执行 DROP TABLE / FLUSHDB / DROP DATABASE，
+                // 不可回滚；远端已加 flock 兜住并发，超时应人工确认目标机状态。
+                timeout(time: 15, unit: 'MINUTES') {
+                    script {
+                        def start = System.currentTimeMillis()
+                        runRemote('reset', ['REMOTE_TIMEOUT_SECONDS=600'])
+                        def elapsed = Math.round((System.currentTimeMillis() - start) / 1000.0)
+                        currentBuild.description = "清空重建完成 (${env.HEAD_SHORT}, ${elapsed}s)"
+                        echo "=== reset data: ${elapsed}s ==="
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        success { echo '演示数据清空重建成功' }
+        failure { echo '演示数据清空重建失败，请确认目标机数据库状态' }
+    }
+}
+
+def runRemote(String action, List<String> remoteEnv) {
+    withEnv(remoteEnv + ["REMOTE_ACTION=${action}"]) {
+        withCredentials([
+            usernamePassword(
+                credentialsId: env.SSH_CREDENTIALS_ID,
+                usernameVariable: 'SSH_USER',
+                passwordVariable: 'SSHPASS'
+            ),
+            file(
+                credentialsId: env.SSH_KNOWN_HOSTS_FILE_ID,
+                variable: 'SSH_KNOWN_HOSTS_FILE'
+            )
+        ]) {
+            sh label: "SSH ${action}", script: '''#!/usr/bin/env bash
+set +x
+set -euo pipefail
+bash server_data/demo_deploy/jenkins_remote.sh "$REMOTE_ACTION"
+'''
+        }
+    }
+}

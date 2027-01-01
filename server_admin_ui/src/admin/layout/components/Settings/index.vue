@@ -129,7 +129,6 @@
 </template>
 
 <script setup>
-import { useDynamicTitle } from '@/admin/libs/dynamic_title.js'
 import DisplaySettings from '@/admin/components/display_settings.vue'
 import { TAGS_VIEW_MODE_OPTIONS, MENU_ITEM_HEIGHT } from '@/admin/settings.js'
 import useAppStore from '@/admin/store/modules/app.js'
@@ -197,7 +196,7 @@ const dynamicTitle = computed({
   set: (val) => {
     settingsStore.changeSetting({ key: 'dynamicTitle', value: val })
     // 动态设置网页标题
-    useDynamicTitle()
+    settingsStore.setTitle(settingsStore.title)
   },
 })
 // 菜单手风琴模式：同一时间只展开一个子菜单，与"展开全部"语义互斥，开启时关掉展开全部

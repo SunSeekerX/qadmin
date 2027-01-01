@@ -4,6 +4,8 @@ use tracing::warn;
 
 use qadmin_core::time_utils;
 
+use crate::parse_user_agent;
+
 // ========== 数据结构 ==========
 
 pub struct LoginLogParams<'a> {
@@ -134,13 +136,4 @@ async fn query_known_ip(
     ))
     .await?;
   Ok(!rows.is_empty())
-}
-
-// User-Agent 解析
-fn parse_user_agent(ua: &str) -> (String, String) {
-  let result = woothee::parser::Parser::new().parse(ua);
-  match result {
-    Some(r) => (r.name.to_string(), r.os.to_string()),
-    None => ("Unknown".to_string(), "Unknown".to_string()),
-  }
 }

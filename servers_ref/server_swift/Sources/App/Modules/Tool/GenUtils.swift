@@ -74,13 +74,6 @@ enum GenUtils {
         }
     }
 
-    // 解析 varchar(64) → 64
-    static func parseColumnLength(_ columnType: String) -> Int? {
-        guard let open = columnType.firstIndex(of: "("), let close = columnType.firstIndex(of: ")"), open < close else { return nil }
-        let inner = columnType[columnType.index(after: open)..<close]
-        return Int(inner)
-    }
-
     // 按列名 + Java 类型推断前端展示控件类型
     static func inferHtmlType(_ columnName: String, _ javaType: String, _ isText: Bool) -> String {
         let name = columnName.lowercased()

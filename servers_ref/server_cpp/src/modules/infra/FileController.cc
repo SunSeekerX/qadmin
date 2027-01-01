@@ -38,17 +38,6 @@ long pathId(const std::string& s, const std::string& lang) {
   }
 }
 
-// 取扩展名（小写，不含点）；无扩展名返回空
-std::string lowerExt(const std::string& name) {
-  size_t slash = name.find_last_of("/\\");
-  std::string base = slash == std::string::npos ? name : name.substr(slash + 1);
-  size_t dot = base.find_last_of('.');
-  if (dot == std::string::npos || dot == 0) return "";
-  std::string ext = base.substr(dot + 1);
-  std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return std::tolower(c); });
-  return ext;
-}
-
 // 复刻 JS encodeURIComponent：不转义 A-Za-z0-9 与 - _ . ! ~ * ' ( )
 std::string encodeUriComponent(const std::string& str) {
   static const std::string unreserved = "-_.!~*'()";
@@ -98,7 +87,7 @@ void FileController::upload(const HttpRequestPtr& req, std::function<void(const 
     const HttpFile& file = parser.getFiles()[0];
     std::string fileName = file.getFileName();
     // 扩展名白名单：非白名单一律拒绝（含无扩展名），防 XSS/钓鱼
-    std::string ext = lowerExt(fileName);
+    std::string ext = MimeUtil::lowerExt(fileName);
     if (allowedExts().find(ext) == allowedExts().end()) {
       throw ApiException("不支持的上传文件类型: " + (ext.empty() ? std::string("无扩展名") : "." + ext), 400);
     }

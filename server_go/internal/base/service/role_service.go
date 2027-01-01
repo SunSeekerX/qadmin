@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -99,6 +100,9 @@ func (s *RoleService) RoleKeyExists(roleKey string, excludeID int, tenantID *int
 
 // CreateWithMenus 在一个事务里创建角色并写菜单关联
 func (s *RoleService) CreateWithMenus(role *basemodel.SysRole, menuIDs []int) error {
+	if role.TenantID != 0 && strings.EqualFold(strings.TrimSpace(role.RoleKey), "admin") {
+		return fmt.Errorf("非超级管理员禁止设置权限字符 admin")
+	}
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
 		now := time.Now().UTC()
 		role.CreateTime = types.FlexTime{now}
@@ -276,13 +280,61 @@ func (s *RoleService) ChangeStatus(roleID int, status, updateBy string) error {
 	return nil
 }
 
+// assertRoleAndUsersInTenant 校验角色与目标用户均存在、未删除且属于当前租户，返回去重后的正整数用户 ID
+func (s *RoleService) assertRoleAndUsersInTenant(roleID int, userIDs []int, tenantID *int) ([]int, error) {
+	ok, err := s.RoleExistsInTenant(roleID, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("角色不存在或不属于当前租户")
+	}
+	uniqueUserIDs := make([]int, 0, len(userIDs))
+	seen := make(map[int]struct{}, len(userIDs))
+	for _, uid := range userIDs {
+		if uid <= 0 {
+			continue
+		}
+		if _, dup := seen[uid]; dup {
+			continue
+		}
+		seen[uid] = struct{}{}
+		uniqueUserIDs = append(uniqueUserIDs, uid)
+	}
+	if len(uniqueUserIDs) == 0 {
+		return uniqueUserIDs, nil
+	}
+	q := s.DB.Model(&basemodel.SysUser{}).Where("user_id IN ? AND del_flag = '0'", uniqueUserIDs)
+	if tenantID != nil {
+		q = q.Where("tenant_id = ?", *tenantID)
+	}
+	var matched int64
+	if err := q.Count(&matched).Error; err != nil {
+		return nil, err
+	}
+	if matched != int64(len(uniqueUserIDs)) {
+		return nil, fmt.Errorf("存在无效或不属于当前租户的用户")
+	}
+	return uniqueUserIDs, nil
+}
+
 // AllocatedUserList 查询角色下已分配的用户
-func (s *RoleService) AllocatedUserList(roleID int, userName, phonenumber string, pageNum, pageSize int) ([]basemodel.SysUser, int64, error) {
+func (s *RoleService) AllocatedUserList(roleID int, userName, phonenumber string, pageNum, pageSize int, tenantID *int) ([]basemodel.SysUser, int64, error) {
+	ok, err := s.RoleExistsInTenant(roleID, tenantID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !ok {
+		return nil, 0, fmt.Errorf("角色不存在或不属于当前租户")
+	}
 	var users []basemodel.SysUser
 	var total int64
 	q := s.DB.Table("sys_user u").
 		Joins("INNER JOIN sys_user_role ur ON ur.user_id = u.user_id").
 		Where("ur.role_id = ? AND u.del_flag = '0'", roleID)
+	if tenantID != nil {
+		q = q.Where("u.tenant_id = ?", *tenantID)
+	}
 	if userName != "" {
 		q = q.Where("u.user_name LIKE ?", "%"+userName+"%")
 	}
@@ -292,16 +344,26 @@ func (s *RoleService) AllocatedUserList(roleID int, userName, phonenumber string
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	err := q.Select("u.*").Offset((pageNum - 1) * pageSize).Limit(pageSize).Find(&users).Error
+	err = q.Select("u.*").Offset((pageNum - 1) * pageSize).Limit(pageSize).Find(&users).Error
 	return users, total, err
 }
 
 // UnallocatedUserList 查询角色下未分配的用户
-func (s *RoleService) UnallocatedUserList(roleID int, userName, phonenumber string, pageNum, pageSize int) ([]basemodel.SysUser, int64, error) {
+func (s *RoleService) UnallocatedUserList(roleID int, userName, phonenumber string, pageNum, pageSize int, tenantID *int) ([]basemodel.SysUser, int64, error) {
+	ok, err := s.RoleExistsInTenant(roleID, tenantID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !ok {
+		return nil, 0, fmt.Errorf("角色不存在或不属于当前租户")
+	}
 	var users []basemodel.SysUser
 	var total int64
 	q := s.DB.Table("sys_user u").
 		Where("u.del_flag = '0' AND u.user_id NOT IN (SELECT user_id FROM sys_user_role WHERE role_id = ?)", roleID)
+	if tenantID != nil {
+		q = q.Where("u.tenant_id = ?", *tenantID)
+	}
 	if userName != "" {
 		q = q.Where("u.user_name LIKE ?", "%"+userName+"%")
 	}
@@ -311,32 +373,46 @@ func (s *RoleService) UnallocatedUserList(roleID int, userName, phonenumber stri
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	err := q.Select("u.*").Offset((pageNum - 1) * pageSize).Limit(pageSize).Find(&users).Error
+	err = q.Select("u.*").Offset((pageNum - 1) * pageSize).Limit(pageSize).Find(&users).Error
 	return users, total, err
 }
 
 // CancelAuthUser 取消用户角色授权
-func (s *RoleService) CancelAuthUser(roleID int, userIDs []int) error {
+func (s *RoleService) CancelAuthUser(roleID int, userIDs []int, tenantID *int) error {
+	uniqueUserIDs, err := s.assertRoleAndUsersInTenant(roleID, userIDs, tenantID)
+	if err != nil {
+		return err
+	}
 	if s.isSuperAdminRole(roleID) {
 		return fmt.Errorf("超级管理员角色成员受保护，不允许变更")
 	}
-	if err := s.DB.Exec("DELETE FROM sys_user_role WHERE role_id = ? AND user_id IN ?", roleID, userIDs).Error; err != nil {
+	if len(uniqueUserIDs) == 0 {
+		return nil
+	}
+	if err := s.DB.Exec("DELETE FROM sys_user_role WHERE role_id = ? AND user_id IN ?", roleID, uniqueUserIDs).Error; err != nil {
 		return err
 	}
 	// 取消授权后清除受影响用户缓存
 	if s.UserSvc != nil {
-		return s.UserSvc.ClearAllUserCacheBatch(userIDs)
+		return s.UserSvc.ClearAllUserCacheBatch(uniqueUserIDs)
 	}
 	return nil
 }
 
 // SelectAllAuthUser 给角色批量分配用户
-func (s *RoleService) SelectAllAuthUser(roleID int, userIDs []int) error {
+func (s *RoleService) SelectAllAuthUser(roleID int, userIDs []int, tenantID *int) error {
+	uniqueUserIDs, err := s.assertRoleAndUsersInTenant(roleID, userIDs, tenantID)
+	if err != nil {
+		return err
+	}
 	if s.isSuperAdminRole(roleID) {
 		return fmt.Errorf("超级管理员角色成员受保护，不允许变更")
 	}
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
-		for _, uid := range userIDs {
+	if len(uniqueUserIDs) == 0 {
+		return nil
+	}
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		for _, uid := range uniqueUserIDs {
 			if err := tx.Exec("INSERT IGNORE INTO sys_user_role (user_id, role_id) VALUES (?, ?)", uid, roleID).Error; err != nil {
 				return err
 			}
@@ -348,7 +424,7 @@ func (s *RoleService) SelectAllAuthUser(roleID int, userIDs []int) error {
 	}
 	// 分配角色后清除受影响用户缓存
 	if s.UserSvc != nil {
-		return s.UserSvc.ClearAllUserCacheBatch(userIDs)
+		return s.UserSvc.ClearAllUserCacheBatch(uniqueUserIDs)
 	}
 	return nil
 }

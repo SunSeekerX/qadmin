@@ -5,7 +5,7 @@
       <el-tab-pane
         v-for="set in ICON_SETS"
         :key="set.prefix"
-        :label="`${set.label} (${set.names.length})`"
+        :label="set.loaded ? `${set.label} (${set.names.length})` : set.label"
         :name="set.prefix"
       />
     </el-tabs>
@@ -22,7 +22,10 @@
         <svg-icon v-else :icon-class="name" style="width: 22px; height: 22px" />
         <span class="w-full line-clamp-2 break-all text-center text-sm leading-tight">{{ name }}</span>
       </div>
-      <p v-if="!filteredNames.length" class="w-full py-6 text-center text-sm text-[var(--el-text-color-secondary)]">
+      <p v-if="currentSet.loading" class="w-full py-6 text-center text-sm text-[var(--el-text-color-secondary)]">
+        正在加载图标集...
+      </p>
+      <p v-else-if="!filteredNames.length" class="w-full py-6 text-center text-sm text-[var(--el-text-color-secondary)]">
         无匹配图标
       </p>
     </div>
@@ -43,7 +46,7 @@
 <script setup>
 import { Icon } from '@iconify/vue'
 
-import { ICON_SETS } from './iconSets.js'
+import { ensureIconSet, ICON_SETS } from './iconSets.js'
 
 defineProps({
   activeIcon: { type: String, default: '' },
@@ -69,7 +72,10 @@ const shownNames = computed(() => {
   return filteredNames.value.slice(start, start + pageSize.value)
 })
 
-// 切分类或改搜索词时回到第一页并滚回顶部
+// 切分类时按需懒加载对应图标集，并回到第一页滚回顶部
+watch(activeSet, (prefix) => {
+  if (visible.value) ensureIconSet(prefix)
+})
 watch([activeSet, keyword], () => {
   currentPage.value = 1
   scrollToTop()
@@ -95,6 +101,7 @@ const open = () => {
   activeSet.value = ICON_SETS[0].prefix
   currentPage.value = 1
   visible.value = true
+  ensureIconSet(activeSet.value)
 }
 
 defineExpose({ open })

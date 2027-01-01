@@ -1,15 +1,12 @@
 package com.qadmin.modules.system.post.excel;
 
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.alibaba.excel.EasyExcel;
-import com.qadmin.common.ApiException;
+import com.qadmin.common.ExcelResponseUtil;
 import com.qadmin.modules.system.dict.entity.DictData;
 import com.qadmin.modules.system.post.entity.Post;
 import jakarta.servlet.http.HttpServletResponse;
@@ -42,7 +39,7 @@ public final class PostExcelUtil {
       row.add(statusLabel.getOrDefault(post.getStatus(), ""));
       rows.add(row);
     }
-    write(response, "post", buildHead(EXPORT_NAMES), rows);
+    ExcelResponseUtil.write(response, "post", buildHead(EXPORT_NAMES), rows, log);
   }
 
   // 单行表头转 easyexcel 的 List<List<String>>
@@ -50,20 +47,5 @@ public final class PostExcelUtil {
     List<List<String>> head = new ArrayList<>();
     for (String name : names) head.add(Collections.singletonList(name));
     return head;
-  }
-
-  // 写 xlsx 到响应流（@Keep 端点自写响应，不走统一包装）
-  private static void write(HttpServletResponse response, String fileName, List<List<String>> head, List<List<Object>> data) {
-    try {
-      response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-      response.setCharacterEncoding("utf-8");
-      String name = URLEncoder.encode(fileName, StandardCharsets.UTF_8).replace("+", "%20");
-      response.setHeader("Content-Disposition", "attachment;filename*=utf-8''" + name + ".xlsx");
-      EasyExcel.write(response.getOutputStream()).head(head).sheet("表格1").doWrite(data);
-    } catch (Exception e) {
-      // 导出失败打印完整堆栈
-      log.error("excel export failed", e);
-      throw new ApiException("导出失败：" + e.getMessage());
-    }
   }
 }

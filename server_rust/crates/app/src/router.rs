@@ -13,7 +13,7 @@ use qadmin_middleware::{
   data_scope::data_scope_middleware, demo_guard::demo_guard_middleware,
   error_handler::{method_not_allowed_to_not_found, not_found_handler, unprocessable_to_validation},
   jwt_auth::jwt_auth_middleware,
-  i18n::i18n_middleware,
+  i18n_middleware,
   operation_log::operation_log_middleware,
   permission_guard::permission_guard_middleware,
   repeat_submit::repeat_submit_middleware, request_log::request_log_middleware,
@@ -27,7 +27,11 @@ pub async fn build_router(
 ) -> (Router, Arc<qadmin_mod_biz_proxy_pool::proxy_pool_sync::ProxyPoolState>) {
   // 初始化代理池共享状态
   let proxy_pool = Arc::new(
-    qadmin_mod_biz_proxy_pool::proxy_pool_sync::ProxyPoolState::new(state.redis.clone(), state.db.clone()),
+    qadmin_mod_biz_proxy_pool::proxy_pool_sync::ProxyPoolState::new(
+      state.redis.clone(),
+      state.db.clone(),
+      state.config.clickhouse.clone(),
+    ),
   );
   proxy_pool.initialize().await;
   qadmin_mod_biz_proxy_pool::proxy_pool_sync::start_proxy_pool_timers(proxy_pool.clone(), state.config.app.disable_cron);
@@ -50,6 +54,8 @@ pub async fn build_router(
     .merge(qadmin_mod_biz_isay::public_routes(state.clone()))
     .merge(qadmin_mod_base_tenant::public_routes(state.clone()))
     .merge(qadmin_mod_base_social::public_routes(state.clone()))
+    // 租户上下文：覆盖 login 等公开路由，从 header tenant-id 建立 task_local 租户 store
+    .layer(from_fn(tenant_context_middleware))
     .layer(from_fn_with_state(state.clone(), throttle_middleware))
     .layer(from_fn(request_log_middleware));
 

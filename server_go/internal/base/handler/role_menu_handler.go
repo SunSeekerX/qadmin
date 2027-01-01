@@ -79,6 +79,20 @@ func (h *RoleHandler) GetByID(c *gin.Context) {
 	response.Ok(c, role)
 }
 
+func isReservedAdminRoleKey(roleKey string) bool {
+	return strings.EqualFold(strings.TrimSpace(roleKey), "admin")
+}
+
+func isSuperAdminOperator(c *gin.Context) bool {
+	if middleware.GetUserID(c) != 1 || middleware.GetTenantID(c) != tenant.SystemTenantID {
+		return false
+	}
+	if tid, ok := tenant.TenantIDForWrite(c); ok && tid != tenant.SystemTenantID {
+		return false
+	}
+	return true
+}
+
 func (h *RoleHandler) Create(c *gin.Context) {
 	var req dto.CreateRoleReq
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -91,6 +105,10 @@ func (h *RoleHandler) Create(c *gin.Context) {
 	}
 	if len(req.RoleName) > 30 || len(req.RoleKey) > 100 {
 		response.ValidationFailed(c, "字段长度超出限制")
+		return
+	}
+	if isReservedAdminRoleKey(req.RoleKey) && !isSuperAdminOperator(c) {
+		response.Fail(c, "非超级管理员禁止设置权限字符 admin")
 		return
 	}
 	// roleKey 唯一性校验（对齐 NestJS findByRoleKey）
@@ -144,6 +162,16 @@ func (h *RoleHandler) Update(c *gin.Context) {
 	if ok, _ := h.RoleSvc.RoleExistsInTenant(req.RoleID, tenant.TenantFilter(c)); !ok {
 		response.Fail(c, "角色不存在或不属于当前租户")
 		return
+	}
+	if isReservedAdminRoleKey(req.RoleKey) && !isSuperAdminOperator(c) {
+		response.Fail(c, "非超级管理员禁止设置权限字符 admin")
+		return
+	}
+	if req.RoleKey != "" {
+		if dup, _ := h.RoleSvc.RoleKeyExists(req.RoleKey, req.RoleID, tenant.TenantFilter(c)); dup {
+			response.Fail(c, "角色权限字符已存在")
+			return
+		}
 	}
 	// 角色菜单越权校验（对齐 NestJS assertMenusInTenantPackage）
 	if req.MenuIds != nil {
@@ -295,9 +323,9 @@ func (h *RoleHandler) AllocatedList(c *gin.Context) {
 	roleID, _ := strconv.Atoi(c.Query("roleId"))
 	pageNum, _ := strconv.Atoi(c.DefaultQuery("pageNum", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("pageSize", "10"))
-	users, total, err := h.RoleSvc.AllocatedUserList(roleID, c.Query("userName"), c.Query("phonenumber"), pageNum, pageSize)
+	users, total, err := h.RoleSvc.AllocatedUserList(roleID, c.Query("userName"), c.Query("phonenumber"), pageNum, pageSize, tenant.TenantFilter(c))
 	if err != nil {
-		response.Fail(c, "查询失败")
+		response.Fail(c, err.Error())
 		return
 	}
 	response.OkPage(c, users, total)
@@ -308,9 +336,9 @@ func (h *RoleHandler) UnallocatedList(c *gin.Context) {
 	roleID, _ := strconv.Atoi(c.Query("roleId"))
 	pageNum, _ := strconv.Atoi(c.DefaultQuery("pageNum", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("pageSize", "10"))
-	users, total, err := h.RoleSvc.UnallocatedUserList(roleID, c.Query("userName"), c.Query("phonenumber"), pageNum, pageSize)
+	users, total, err := h.RoleSvc.UnallocatedUserList(roleID, c.Query("userName"), c.Query("phonenumber"), pageNum, pageSize, tenant.TenantFilter(c))
 	if err != nil {
-		response.Fail(c, "查询失败")
+		response.Fail(c, err.Error())
 		return
 	}
 	response.OkPage(c, users, total)
@@ -323,8 +351,8 @@ func (h *RoleHandler) CancelAuthUser(c *gin.Context) {
 		response.ValidationFailed(c, "参数错误")
 		return
 	}
-	if err := h.RoleSvc.CancelAuthUser(req.RoleID, []int{req.UserID}); err != nil {
-		response.Fail(c, "操作失败")
+	if err := h.RoleSvc.CancelAuthUser(req.RoleID, []int{req.UserID}, tenant.TenantFilter(c)); err != nil {
+		response.Fail(c, err.Error())
 		return
 	}
 	response.Ok(c)
@@ -341,8 +369,8 @@ func (h *RoleHandler) CancelAllAuthUser(c *gin.Context) {
 			userIDs = append(userIDs, id)
 		}
 	}
-	if err := h.RoleSvc.CancelAuthUser(roleID, userIDs); err != nil {
-		response.Fail(c, "操作失败")
+	if err := h.RoleSvc.CancelAuthUser(roleID, userIDs, tenant.TenantFilter(c)); err != nil {
+		response.Fail(c, err.Error())
 		return
 	}
 	response.Ok(c)
@@ -359,8 +387,8 @@ func (h *RoleHandler) SelectAllAuthUser(c *gin.Context) {
 			userIDs = append(userIDs, id)
 		}
 	}
-	if err := h.RoleSvc.SelectAllAuthUser(roleID, userIDs); err != nil {
-		response.Fail(c, "操作失败")
+	if err := h.RoleSvc.SelectAllAuthUser(roleID, userIDs, tenant.TenantFilter(c)); err != nil {
+		response.Fail(c, err.Error())
 		return
 	}
 	response.Ok(c)
@@ -374,14 +402,6 @@ func menuIsFrame(s types.FlexString) int {
 		return 0
 	}
 	return 1
-}
-
-// derefMenuStr 解引用 *string，nil 返回空字符串（对齐 NestJS 返回 "" 而非 null）
-func derefMenuStr(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
 }
 
 // ptrStrOrNil 解引用 *string，nil 返回 nil（JSON null），非 nil 空字符串也返回 nil（对齐 NestJS nullable 语义）

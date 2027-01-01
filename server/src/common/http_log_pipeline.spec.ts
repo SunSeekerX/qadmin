@@ -12,7 +12,6 @@ import { LogInterceptor, OperationLogInterceptor } from './interceptors'
 import { briefInterceptorAccessCols, formatBriefAccessMessage, formatBriefBodyMessages, logHttpExchange } from './http_logger'
 
 jest.mock('src/shared/shared.service', () => ({ SharedService: class {} }))
-jest.mock('src/modules/monitor/mon_log.service', () => ({ LogService: class {} }))
 jest.mock('./env', () => {
   Object.assign(process.env, {
     APP_ENV: 'development', DB_HOST: '127.0.0.1', DB_PORT: '1', DB_USER: 'fixture', DB_DATABASE: 'fixture',

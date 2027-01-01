@@ -10,8 +10,8 @@ import { SharedService } from 'src/shared/shared.service'
 import { bizError } from 'src/common/i18n/error_code'
 import * as tenantContext from 'src/common/tenant_context'
 import { TenantService } from 'src/modules/system/sys_tenant.service'
+import { env } from 'src/common/env'
 import { AuthService } from './sys_auth.service'
-import { jwtConstants } from './sys_auth.constants'
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(JwtStrategyBase) {
@@ -19,7 +19,7 @@ export class JwtStrategy extends PassportStrategy(JwtStrategyBase) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: jwtConstants.secret,
+      secretOrKey: env.jwtSecret,
       passReqToCallback: true,
     })
   }

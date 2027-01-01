@@ -18,7 +18,6 @@ type proxyRuntimeDriver interface {
 	FlushStatsToClickHouse()
 	SyncProxyStatsToMySQL()
 	CheckVersionDrift()
-	BackupBindingsToDB()
 }
 
 type proxyHealthDriver interface {
@@ -84,7 +83,6 @@ func (p *proxyCron) Start() {
 		if time.Now().Unix()/60%5 == 0 {
 			p.runLockedPerMinute("proxy.checkVersionDrift", p.runtime.CheckVersionDrift)
 		}
-		p.runLockedPerMinute("proxy.backupBindingsToDB", p.runtime.BackupBindingsToDB)
 	})
 	// 120s：全后端健康检查（global-once，分布式锁，对齐 llysc 每 2 分钟）
 	go p.tick(120*time.Second, func() {

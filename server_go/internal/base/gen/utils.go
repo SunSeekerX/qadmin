@@ -2,7 +2,6 @@ package gen
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -82,35 +81,6 @@ func javaToGoType(javaType string) string {
 	default:
 		return "string"
 	}
-}
-
-// 类型标识 → TypeScript 类型
-func javaToTsType(javaType string) string {
-	switch javaType {
-	case "Long", "Integer", "Double", "BigDecimal":
-		return "number"
-	case "Boolean":
-		return "boolean"
-	case "Date":
-		return "Date"
-	default:
-		return "string"
-	}
-}
-
-var lenRe = regexp.MustCompile(`\((\d+)\)`)
-
-// 解析 varchar(64) → 64；无则 0
-func parseColumnLength(columnType string) int {
-	m := lenRe.FindStringSubmatch(columnType)
-	if m == nil {
-		return 0
-	}
-	n, err := strconv.Atoi(m[1])
-	if err != nil {
-		return 0
-	}
-	return n
 }
 
 var (

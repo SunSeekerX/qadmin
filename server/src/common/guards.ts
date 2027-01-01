@@ -1,14 +1,13 @@
 import Redis from 'ioredis'
 import { InjectRedis } from '@nestjs-modules/ioredis'
-import { Injectable, CanActivate, ExecutionContext } from '@nestjs/common'
+import { Injectable, Inject, CanActivate, ExecutionContext, Logger } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import { AuthGuard } from '@nestjs/passport'
 import { Observable } from 'rxjs'
 import { Request } from 'express'
 
-import { LogService } from 'src/modules/monitor/mon_log.service'
-import { SharedService } from 'src/shared/shared.service'
-import { AdminKeys } from 'src/modules/sys_redis_keys'
+import { AUDIT_LOG_SINK, type AuditLogSink } from './audit_log_sink'
+import { AdminKeys } from './sys_redis_keys'
 import { env } from 'src/common/env'
 import * as constants from './constants'
 import { ApiException, LogicalEnum } from './types'
@@ -41,25 +40,22 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
 
 @Injectable()
 export class LocalAuthGuard extends AuthGuard('local') {
-  constructor(
-    private readonly logService: LogService,
-    private readonly sharedService: SharedService,
-    @InjectRedis() private readonly redis: Redis,
-  ) {
+  private readonly logger = new Logger(LocalAuthGuard.name)
+
+  constructor(@Inject(AUDIT_LOG_SINK) private readonly logService: AuditLogSink) {
     super()
   }
-  context: ExecutionContext
-  canActivate(context: ExecutionContext): boolean | Promise<boolean> | Observable<boolean> {
-    this.context = context
-    return super.canActivate(context)
-  }
 
-  handleRequest(err, user, info) {
+  handleRequest(err: any, user: any, _info: any, context: ExecutionContext) {
     if (err || !user) {
-      const request = this.context.switchToHttp().getRequest()
+      const request = context.switchToHttp().getRequest()
       request.user = user
-      this.logService.addLogininfor(request, err.response)
-      throw err || new ApiException(err)
+      const rawMsg = err?.response ?? (err instanceof Error ? err.message : err)
+      const msg = typeof rawMsg === 'string' && rawMsg ? rawMsg : '登录失败'
+      this.logService.addLogininfor(request, msg).catch((e) => {
+        this.logger.warn(`记录登录失败日志异常: ${e instanceof Error ? e.message : String(e)}`)
+      })
+      throw err || new ApiException(msg)
     }
     return user
   }
@@ -139,7 +135,7 @@ export class RepeatSubmitGuard implements CanActivate {
     if (!repeatSubmitOption) return true
     const request: Request = context.switchToHttp().getRequest()
     const userId = (request as any).user?.userId ?? 'anon'
-    const repeatKey = `repeat_submit:${userId}:${request.method}:${request.url}`
+    const repeatKey = AdminKeys.repeatSubmit(`${userId}:${request.method}:${request.url}`)
     const data = {
       body: request.body,
       prams: request.params,

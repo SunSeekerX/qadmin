@@ -2,6 +2,7 @@
 // 逐字对齐 NestJS sys_user.controller.ts + sys_user.service.ts
 // 路由经 register_user_routes 接入主 router；每个端点：auth_guard(JWT) 已在入口跑 → authz_require 判权限 → 调 db_user_*
 #include "handlers.h"
+#include "common/crypto.h"
 #include "common/authz.h"
 #include "common/db_rbac.h"
 #include "modules/system/db_tenant.h"
@@ -88,13 +89,6 @@ static void bcrypt_hash(const char *plain, char *out, int out_size) {
   snprintf(out, out_size, "%s", hashed);
 }
 
-// 角色变更后失效相关用户登录态（按角色集合反查用户 id）
-static void clear_sessions_by_roles(const long *role_ids, int role_count) {
-  long uids[512];
-  int n = db_user_ids_by_roles(role_ids, role_count, uids, 512);
-  for (int i = 0; i < n; i++) authz_clear_user_session_cache(uids[i]);
-}
-
 // ===== 头像上传 multipart 解析 + 落盘（对齐 common.c / file.c 自包含实现）=====
 
 #define AVATAR_MAX_FILE_SIZE (20 * 1024 * 1024)
@@ -114,21 +108,6 @@ static void avatar_lower_ext(const char *filename, char *out, int size) {
   int o = 0;
   for (const char *p = dot + 1; *p && o < size - 1; p++) out[o++] = (char)tolower((unsigned char)*p);
   out[o] = '\0';
-}
-
-static void avatar_gen_uuid(char *out, int size) {
-  static const char *hex = "0123456789abcdef";
-  int n = size - 1 < 32 ? size - 1 : 32;
-  FILE *f = fopen("/dev/urandom", "rb");
-  if (f) {
-    for (int i = 0; i < n; i++) { int c = fgetc(f); out[i] = hex[(c < 0 ? 0 : c) & 0xF]; }
-    fclose(f);
-  } else {
-    static int seeded = 0;
-    if (!seeded) { srand((unsigned)(time(NULL) ^ (long)(size_t)&seeded)); seeded = 1; }
-    for (int i = 0; i < n; i++) out[i] = hex[rand() & 0xF];
-  }
-  out[n] = '\0';
 }
 
 static void avatar_date_prefix(char *out, int size) {
@@ -553,7 +532,7 @@ static enum MHD_Result h_avatar(struct MHD_Connection *conn, http_ctx_t *ctx) {
 
   char date[16], uuid[40];
   avatar_date_prefix(date, sizeof(date));
-  avatar_gen_uuid(uuid, sizeof(uuid));
+  crypto_gen_uuid(uuid, sizeof(uuid));
   char storage_path[128];
   snprintf(storage_path, sizeof(storage_path), "%s/%s.%s", date, uuid, ext);
   char full[1280];

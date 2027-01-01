@@ -47,7 +47,7 @@ _loop_lag_ms = 0.0
 
 
 # ---------- /proc 读取（Linux/WSL；非 Linux 回退 0）----------
-def _read_rss_bytes() -> int:
+def read_self_rss_bytes() -> int:
     try:
         with open("/proc/self/status") as f:
             for line in f:
@@ -150,7 +150,7 @@ async def _cleanup_zombies() -> None:
 async def _sample() -> None:
     global _sample_count
     now_ms = int(utc_now().timestamp() * 1000)
-    rss = _read_rss_bytes()
+    rss = read_self_rss_bytes()
     _memory_history.append({"timestamp": now_ms, "rss": rss})
 
     el = {"timestamp": now_ms, "mean": _loop_lag_ms, "p50": _loop_lag_ms, "p99": _loop_lag_ms, "max": _loop_lag_ms}

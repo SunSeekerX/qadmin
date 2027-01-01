@@ -38,22 +38,6 @@ static long json_num(cJSON *body, const char *key, long def) {
   return def;
 }
 
-// 解析逗号分隔 id 串到 out（最多 max），返回数量
-static int parse_id_list(const char *s, long *out, int max) {
-  int n = 0;
-  if (!s) return 0;
-  const char *p = s;
-  while (*p && n < max) {
-    char *end;
-    long v = strtol(p, &end, 10);
-    if (end == p) break;
-    out[n++] = v;
-    p = end;
-    while (*p == ',') p++;
-  }
-  return n;
-}
-
 // 校验 invoke_target 是否为已注册的 cron handler（对齐 NestJS analysisinvokeTarget）。
 // cron.c 的注册表为私有且不可改，此处镜像其注册的命名 handler 集合（启动期 cron_start 只注册 "demo"，
 // 其余 resource/api_log/proxy_health 为独立 pthread cron，非具名 invoke_target）。新增 handler 时两处同步
@@ -198,7 +182,7 @@ static enum MHD_Result do_job_delete(struct MHD_Connection *conn, http_ctx_t *ct
   if (err) return http_send_biz_error(conn, lang, err);
 
   long job_ids[256];
-  int count = parse_id_list(ids_str, job_ids, 256);
+  int count = http_parse_id_list(ids_str, job_ids, 256);
   if (count <= 0) return http_send_biz_error(conn, lang, "VALIDATION_FAILED");
   db_result_t r = db_job_delete(job_ids, count);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);
@@ -253,7 +237,7 @@ static enum MHD_Result do_log_delete(struct MHD_Connection *conn, http_ctx_t *ct
   if (err) return http_send_biz_error(conn, lang, err);
 
   long log_ids[1024];
-  int count = parse_id_list(ids_str, log_ids, 1024);
+  int count = http_parse_id_list(ids_str, log_ids, 1024);
   if (count <= 0) return http_send_biz_error(conn, lang, "VALIDATION_FAILED");
   db_result_t r = db_job_log_delete(log_ids, count);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);

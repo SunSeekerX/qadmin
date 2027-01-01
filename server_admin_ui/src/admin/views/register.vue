@@ -80,6 +80,7 @@
 import { ElMessageBox } from 'element-plus'
 
 import { getCodeImg, register } from '@/admin/libs/http_api.js'
+import { normalizeCaptchaHtml } from '@/admin/libs/auth.js'
 
 const router = useRouter()
 const { proxy } = getCurrentInstance()
@@ -183,12 +184,6 @@ async function getCode() {
     codeUrl.value = ''
     registerForm.value.uuid = ''
   }
-}
-
-function normalizeCaptchaHtml(img) {
-  if (!img) return ''
-  const raw = String(img)
-  return raw.includes('<svg') ? raw : `<img src="data:image/png;base64,${raw}" alt="captcha" />`
 }
 
 getCode()

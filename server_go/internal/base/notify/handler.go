@@ -2,44 +2,36 @@ package notify
 
 import (
 	"strconv"
-	"strings"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 
+	"server_go/internal/base/httputil"
 	"server_go/internal/base/middleware"
 	"server_go/internal/base/notify/model"
 	"server_go/pkg/response"
 )
+
+// SendTestReq 发送测试站内信请求
+type SendTestReq struct {
+	TemplateCode string         `json:"templateCode"`
+	UserID       int            `json:"userId"`
+	Params       map[string]any `json:"params"`
+}
+
+// ReadReq 标记已读请求
+type ReadReq struct {
+	IDs []int `json:"ids"`
+}
 
 // Handler 站内信控制器，对齐 NestJS NotifyController（/system/notify）
 type Handler struct{ Svc *NotifyService }
 
 func NewHandler(svc *NotifyService) *Handler { return &Handler{Svc: svc} }
 
-func page(c *gin.Context) (int, int) {
-	pageNum, _ := strconv.Atoi(c.DefaultQuery("pageNum", "1"))
-	pageSize, _ := strconv.Atoi(c.DefaultQuery("pageSize", "10"))
-	if pageNum < 1 {
-		pageNum = 1
-	}
-	return (pageNum - 1) * pageSize, pageSize
-}
-
-func parseIDs(raw string) []int {
-	var out []int
-	for _, p := range strings.Split(raw, ",") {
-		if n, err := strconv.Atoi(strings.TrimSpace(p)); err == nil {
-			out = append(out, n)
-		}
-	}
-	return out
-}
-
 // ========== 模板管理 ==========
 
 func (h *Handler) TemplateList(c *gin.Context) {
-	skip, take := page(c)
+	skip, take := httputil.Page(c)
 	rows, total, err := h.Svc.TemplateList(c.Query("name"), c.Query("code"), c.Query("status"), skip, take)
 	if err != nil {
 		response.Fail(c, "查询失败")
@@ -85,7 +77,7 @@ func (h *Handler) UpdateTemplate(c *gin.Context) {
 }
 
 func (h *Handler) DeleteTemplate(c *gin.Context) {
-	if err := h.Svc.DeleteTemplate(parseIDs(c.Param("ids"))); err != nil {
+	if err := h.Svc.DeleteTemplate(httputil.ParseIDs(c.Param("ids"))); err != nil {
 		response.Fail(c, err.Error())
 		return
 	}
@@ -108,7 +100,7 @@ func (h *Handler) SendTest(c *gin.Context) {
 // ========== 我的消息 ==========
 
 func (h *Handler) MyList(c *gin.Context) {
-	skip, take := page(c)
+	skip, take := httputil.Page(c)
 	rows, total, err := h.Svc.MyList(middleware.GetUserID(c), c.Query("readStatus"), skip, take)
 	if err != nil {
 		response.Fail(c, "查询失败")
@@ -148,7 +140,7 @@ func (h *Handler) ReadAll(c *gin.Context) {
 }
 
 func (h *Handler) DeleteMessage(c *gin.Context) {
-	if err := h.Svc.DeleteMessage(middleware.GetUserID(c), parseIDs(c.Param("ids"))); err != nil {
+	if err := h.Svc.DeleteMessage(middleware.GetUserID(c), httputil.ParseIDs(c.Param("ids"))); err != nil {
 		response.Fail(c, err.Error())
 		return
 	}
@@ -156,8 +148,8 @@ func (h *Handler) DeleteMessage(c *gin.Context) {
 }
 
 // RegisterRoutes 注册站内信路由（auth 为已套 JWTAuth 的组）
-func RegisterRoutes(auth *gin.RouterGroup, db *gorm.DB, perm func(string) gin.HandlerFunc) {
-	h := NewHandler(NewNotifyService(db))
+func RegisterRoutes(auth *gin.RouterGroup, svc *NotifyService, perm func(string) gin.HandlerFunc) {
+	h := NewHandler(svc)
 	g := auth.Group("/system/notify")
 	// 模板（注意 template/:id 兜底放具体路由后）
 	g.GET("/template/list", perm("system:notify-template:query"), h.TemplateList)

@@ -33,7 +33,7 @@ impl SocialService {
       ("state", oauth_state),
     ]
     .iter()
-    .map(|(k, v)| format!("{}={}", k, urlencode(v)))
+    .map(|(k, v)| format!("{}={}", k, urlencoding::encode(v)))
     .collect::<Vec<_>>()
     .join("&");
     Ok(format!("{}?{}", c.authorize_url, query))
@@ -228,21 +228,4 @@ fn field_str(m: &HashMap<String, Value>, key: &str) -> String {
     Some(v) => v.to_string().trim_matches('"').to_string(),
     None => String::new(),
   }
-}
-
-// 掩码占位或空（编辑时不覆盖真实密钥）
-pub fn is_masked_or_empty(s: &str) -> bool {
-  s.is_empty() || s.chars().all(|c| c == '*')
-}
-
-// 简单 URL 编码（query 参数值），仅转义非字母数字与少量安全字符
-fn urlencode(s: &str) -> String {
-  let mut out = String::with_capacity(s.len());
-  for b in s.bytes() {
-    match b {
-      b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
-      _ => out.push_str(&format!("%{:02X}", b)),
-    }
-  }
-  out
 }

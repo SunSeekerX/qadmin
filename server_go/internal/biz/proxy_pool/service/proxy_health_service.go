@@ -23,6 +23,7 @@ import (
 	"server_go/pkg/logger"
 	rds "server_go/pkg/redis"
 	"server_go/pkg/tlsfingerprint"
+	"server_go/pkg/utils"
 )
 
 var healthLog = logger.Named("ProxyHealth")
@@ -405,7 +406,7 @@ func (s *ProxyHealthService) QualityCheck(proxyID int) (*QualityCheckResult, err
 				_, status, err := s.fetchViaProxy(p.URL, u.url, u.method, 10*time.Second, u.body, u.headers)
 				latency := time.Since(start).Milliseconds()
 				if err != nil {
-					return QualityCheckItem{Status: "fail", LatencyMs: latency, Message: truncate(err.Error(), 200)}
+					return QualityCheckItem{Status: "fail", LatencyMs: latency, Message: utils.Truncate(err.Error(), 200)}
 				}
 				return judgeUpstream(status, latency, u.allowed)
 			})
@@ -892,12 +893,4 @@ func maskProxyURL(rawURL string) string {
 		u.User = url.UserPassword("***", "***")
 	}
 	return u.String()
-}
-
-// truncate 截断字符串
-func truncate(s string, maxLen int) string {
-	if len(s) <= maxLen {
-		return s
-	}
-	return s[:maxLen]
 }

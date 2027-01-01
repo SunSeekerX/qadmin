@@ -1,15 +1,14 @@
 use axum::extract::{Path, Query, State};
 use axum::{Extension, Json};
-use fred::prelude::*;
 use validator::Validate;
 
 use crate::entities::{monitor_job, monitor_job_log};
 use qadmin_core::auth::CurrentUser;
 use qadmin_core::error::{AppError, AppResult};
 use qadmin_core::extract::{QsForm, QsQuery};
-use qadmin_core::redis_keys;
 use qadmin_core::response::{ApiResponse, PageData};
 use qadmin_infra::app_state::AppState;
+use qadmin_middleware::auth_cache::get_admin_user_name as get_user_name;
 
 use crate::monitor_dto::{
   ChangeStatusBody, CreateJobBody, JobListQuery, JobLogListQuery, JobRunBody, UpdateJobBody,
@@ -193,14 +192,4 @@ pub async fn job_log_export(
     filename: "job_logs.csv".to_string(),
     data,
   })
-}
-
-async fn get_user_name(state: &AppState, user_id: i64) -> String {
-  let key = redis_keys::admin_name(user_id);
-  state
-    .redis
-    .get::<Option<String>, _>(&key)
-    .await
-    .unwrap_or(None)
-    .unwrap_or_else(|| "admin".to_string())
 }

@@ -13,4 +13,7 @@ char *crypto_encrypt_field(const char *plain);
 // 解密 base64 密文 → 明文。空串原样返回；解析/校验失败原样返回（历史明文兼容）
 char *crypto_decrypt_field(const char *stored);
 
+// 生成 32 位十六进制随机 UUID（优先读取 /dev/urandom）
+void crypto_gen_uuid(char *out, int size);
+
 #endif

@@ -3,7 +3,6 @@ import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger'
 
 import * as decorators from 'src/common/decorators'
 import { PaginationPipe } from 'src/common/pipes'
-import { PaginationDto } from 'src/common/base_dto'
 import { NavService } from './nav.service'
 import * as dtoMod from './nav.dto'
 import * as navDataType from './nav.types'
@@ -37,8 +36,8 @@ export class NavController {
   @Get('categories')
   @ApiOperation({ summary: '分页获取分类列表' })
   @decorators.ApiDataResponse(decorators.typeEnum.objectArr, navDataType.CategoryResponse)
-  async getCategoriesPaging(@Query(PaginationPipe) paginationDto: PaginationDto) {
-    const categories = await this.navService.getCategoriesPaging(paginationDto)
+  async getCategoriesPaging(@Query(PaginationPipe) query: dtoMod.CategoryListDto) {
+    const categories = await this.navService.getCategoriesPaging(query)
     return {
       rows: categories[0],
       total: categories[1],
@@ -126,9 +125,9 @@ export class NavController {
   @decorators.ApiDataResponse(decorators.typeEnum.objectArr, navDataType.WebsiteResponse)
   async getWebsitesByCategoryPaging(
     @Param('categoryId', ParseIntPipe) categoryId: number,
-    @Query(PaginationPipe) paginationDto: PaginationDto,
+    @Query(PaginationPipe) query: dtoMod.WebsiteListDto,
   ) {
-    const websites = await this.navService.getWebsitesByCategoryPaging(categoryId, paginationDto)
+    const websites = await this.navService.getWebsitesByCategoryPaging(categoryId, query)
     return {
       rows: websites[0],
       total: websites[1],

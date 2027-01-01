@@ -61,17 +61,6 @@ enum ProxyStatus {
 }
 
 enum ProxyPoolCore {
-    // 清洗 transportConfig：去掉 nil 字段；全空返回 nil（不存数据库/Redis）。
-    // Swift Codable encode(.iso8601) 不输出 nil 字段（Optional 编码即跳过），此处仅判定「是否全空」。
-    static func isTransportConfigEmpty(_ tc: TransportConfig?) -> Bool {
-        guard let tc else { return true }
-        return tc.tcpNoDelay == nil && tc.tcpKeepAlive == nil && tc.tcpKeepAliveInitialDelay == nil
-            && tc.connections == nil && tc.pipelining == nil && tc.allowH2 == nil
-            && tc.keepAliveTimeout == nil && tc.keepAliveMaxTimeout == nil && tc.headersTimeout == nil
-            && tc.bodyTimeout == nil && tc.socksTimeout == nil && tc.maxCachedSessions == nil
-            && tc.tlsFingerprintProfileId == nil && tc.socksTlsVerify == nil
-    }
-
     // 批量创建 URL 校验（与 NestJS urlPattern / Go 逐字一致；socks4 已移除，仅 socks5 家族）
     // [人工决策-2026-06-08 03:13:58]
     static func isValidProxyUrl(_ url: String) -> Bool {

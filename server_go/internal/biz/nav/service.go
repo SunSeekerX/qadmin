@@ -1,19 +1,18 @@
 package nav
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sort"
-	"strconv"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"server_go/internal/biz/nav/model"
+	"server_go/pkg/ssrfguard"
 	"server_go/pkg/types"
 )
 
@@ -33,13 +32,20 @@ func (s *NavService) GetCategories() ([]model.BizNavCategory, error) {
 	return list, err
 }
 
-func (s *NavService) GetCategoriesPaging(skip, take int) ([]model.BizNavCategory, int64, error) {
+func (s *NavService) GetCategoriesPaging(name, remark string, skip, take int) ([]model.BizNavCategory, int64, error) {
 	var list []model.BizNavCategory
 	var total int64
-	if err := s.DB.Model(&model.BizNavCategory{}).Count(&total).Error; err != nil {
+	q := s.DB.Model(&model.BizNavCategory{})
+	if name != "" {
+		q = q.Where("name LIKE ?", "%"+name+"%")
+	}
+	if remark != "" {
+		q = q.Where("remark LIKE ?", "%"+remark+"%")
+	}
+	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	err := s.DB.Order("sort ASC, create_time ASC").Offset(skip).Limit(take).Find(&list).Error
+	err := q.Order("sort ASC, create_time ASC").Offset(skip).Limit(take).Find(&list).Error
 	return list, total, err
 }
 
@@ -133,10 +139,16 @@ func (s *NavService) GetWebsitesByCategory(categoryID int) ([]model.BizNavWebsit
 	return list, err
 }
 
-func (s *NavService) GetWebsitesByCategoryPaging(categoryID, skip, take int) ([]model.BizNavWebsite, int64, error) {
+func (s *NavService) GetWebsitesByCategoryPaging(categoryID int, name, rawURL string, skip, take int) ([]model.BizNavWebsite, int64, error) {
 	var list []model.BizNavWebsite
 	var total int64
 	q := s.DB.Model(&model.BizNavWebsite{}).Where("categoryId = ?", categoryID)
+	if name != "" {
+		q = q.Where("name LIKE ?", "%"+name+"%")
+	}
+	if rawURL != "" {
+		q = q.Where("url LIKE ?", "%"+rawURL+"%")
+	}
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
@@ -248,52 +260,21 @@ func (s *NavService) GetFullNavData() ([]NavDataItem, error) {
 	return result, nil
 }
 
-var ipv4Re = regexp.MustCompile(`^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$`)
-
-// isBlockedSsrfHost 拦截指向本机/内网/云元数据的 host，防 SSRF（按字面量判断，不做 DNS 解析）
-// 对齐 NestJS isBlockedSsrfHost；[人工决策-2026-06-15 11:57:21] 仅字面量黑名单+超时的轻量防护
-func isBlockedSsrfHost(hostname string) bool {
-	host := strings.ToLower(strings.Trim(hostname, "[]"))
-	if host == "localhost" || host == "::1" || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
-		return true
-	}
-	m := ipv4Re.FindStringSubmatch(host)
-	if m == nil {
-		return false
-	}
-	a, _ := strconv.Atoi(m[1])
-	b, _ := strconv.Atoi(m[2])
-	if a == 0 || a == 127 || a == 10 {
-		return true
-	}
-	if a == 172 && b >= 16 && b <= 31 {
-		return true
-	}
-	if a == 192 && b == 168 {
-		return true
-	}
-	if a == 169 && b == 254 {
-		return true
-	}
-	return false
+// isReachableProbeStatus 判断 HEAD 探测响应码是否代表站点可达（对齐 NestJS ssrfSafeProbe）
+func isReachableProbeStatus(status int) bool {
+	return (status >= 200 && status < 400) || status == http.StatusMethodNotAllowed || status == http.StatusNotImplemented
 }
 
-// CheckURL 检查 URL 是否有效（用户输入边界：拦截 SSRF + 5s 超时 + 不跟随重定向）
+// CheckURL 检查 URL 是否有效（完整 SSRF 防护：scheme 白名单 + DNS A/AAAA 全量校验 + 连接期 IP Pin 防 DNS Rebinding + 禁重定向 + 5s 超时）
 func (s *NavService) CheckURL(rawURL string) bool {
-	target, err := url.Parse(rawURL)
-	if err != nil || target.Host == "" {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, _, err := ssrfguard.ValidateURL(ctx, rawURL); err != nil {
 		return false
 	}
-	if isBlockedSsrfHost(target.Hostname()) {
-		return false
-	}
-	client := &http.Client{
-		Timeout: 5 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			return http.ErrUseLastResponse // 不跟随重定向防绕过
-		},
-	}
-	req, err := http.NewRequest(http.MethodHead, rawURL, nil)
+	client := ssrfguard.SafeHTTPClient(5 * time.Second)
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, rawURL, nil)
 	if err != nil {
 		return false
 	}
@@ -302,7 +283,7 @@ func (s *NavService) CheckURL(rawURL string) bool {
 		return false
 	}
 	defer resp.Body.Close()
-	return resp.StatusCode >= 200 && resp.StatusCode < 300
+	return isReachableProbeStatus(resp.StatusCode)
 }
 
 // GetFavicon 返回 google favicon 服务地址（对齐 NestJS getFavicon）

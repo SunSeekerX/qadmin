@@ -6,6 +6,8 @@ use serde::Serialize;
 use qadmin_core::error::{AppError, AppResult};
 use qadmin_infra::app_state::AppState;
 
+use crate::parse_redis_info_value;
+
 // ========== MySQL 状态 ==========
 
 #[derive(Debug, Serialize)]
@@ -137,19 +139,6 @@ pub struct RedisInfo {
   pub maxmemory_human: String,
   pub instantaneous_input_kbps: String,
   pub instantaneous_output_kbps: String,
-}
-
-// 从 INFO 输出中提取指定 key 的值
-fn parse_redis_info_value(info: &str, key: &str) -> String {
-  for line in info.lines() {
-    let line = line.trim();
-    if let Some(rest) = line.strip_prefix(key) {
-      if let Some(val) = rest.strip_prefix(':') {
-        return val.trim().to_string();
-      }
-    }
-  }
-  String::new()
 }
 
 impl DashboardService {

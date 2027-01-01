@@ -4,6 +4,7 @@
 // 基路径 /system/mail；子路径 account/* template/* log/list send-test
 // 敏感字段 password 编辑时为脱敏占位/空（^\*+$ 或空）→ 保留原值（对齐 NestJS isMaskedOrEmpty）
 #include "handlers.h"
+#include "common/http.h"
 #include "common/authz.h"
 #include "modules/system/db_mail.h"
 
@@ -35,22 +36,6 @@ static long json_num(cJSON *body, const char *key, long def) {
 // body 中 key 必须是字符串（对齐 @IsString 必填）
 static bool req_str(cJSON *body, const char *key) {
   return cJSON_IsString(cJSON_GetObjectItem(body, key));
-}
-
-// 解析逗号分隔 id 串到 out（最多 max），返回数量
-static int parse_id_list(const char *s, long *out, int max) {
-  int n = 0;
-  if (!s) return 0;
-  const char *p = s;
-  while (*p && n < max) {
-    char *end;
-    long v = strtol(p, &end, 10);
-    if (end == p) break;
-    out[n++] = v;
-    p = end;
-    while (*p == ',') p++;
-  }
-  return n;
 }
 
 // 脱敏占位/空判定（对齐 isMaskedOrEmpty：空串或纯 * 串视为「不修改」）
@@ -129,7 +114,7 @@ static enum MHD_Result account_delete(struct MHD_Connection *conn, http_ctx_t *c
   const char *err = authz_require(ctx, &perm, 1, AUTHZ_OR);
   if (err) return http_send_biz_error(conn, lang, err);
   long ids[256];
-  int count = parse_id_list(ids_str, ids, 256);
+  int count = http_parse_id_list(ids_str, ids, 256);
   if (count <= 0) return http_send_biz_error(conn, lang, "VALIDATION_FAILED");
   db_result_t r = db_mail_account_delete(ids, count);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);
@@ -201,7 +186,7 @@ static enum MHD_Result template_delete(struct MHD_Connection *conn, http_ctx_t *
   const char *err = authz_require(ctx, &perm, 1, AUTHZ_OR);
   if (err) return http_send_biz_error(conn, lang, err);
   long ids[256];
-  int count = parse_id_list(ids_str, ids, 256);
+  int count = http_parse_id_list(ids_str, ids, 256);
   if (count <= 0) return http_send_biz_error(conn, lang, "VALIDATION_FAILED");
   db_result_t r = db_mail_template_delete(ids, count);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);

@@ -117,32 +117,6 @@ func (a Uint16Slice) Value() (driver.Value, error) {
 	return json.Marshal(a)
 }
 
-// StringArray 用于 simple_array 类型列
-type StringArray []string
-
-func (s *StringArray) Scan(value interface{}) error {
-	if value == nil {
-		*s = nil
-		return nil
-	}
-	bytes, ok := value.([]byte)
-	if !ok {
-		str, ok := value.(string)
-		if !ok {
-			return nil
-		}
-		bytes = []byte(str)
-	}
-	return json.Unmarshal(bytes, s)
-}
-
-func (s StringArray) Value() (driver.Value, error) {
-	if s == nil {
-		return nil, nil
-	}
-	return json.Marshal(s)
-}
-
 // BigIntStr 是 int64 类型但 JSON 序列化为 string（对齐 TypeORM bigint 行为）
 type BigIntStr int64
 
@@ -218,37 +192,6 @@ func (d DecimalStr) Value() (driver.Value, error) {
 func (d DecimalStr) Float64() float64 {
 	v, _ := strconv.ParseFloat(string(d), 64)
 	return v
-}
-
-// DecimalStrFromFloat 从 float64 创建 DecimalStr
-func DecimalStrFromFloat(f float64) DecimalStr {
-	return DecimalStr(strconv.FormatFloat(f, 'f', -1, 64))
-}
-
-// Float64Str 是 float64 类型但 JSON 序列化为 string（对齐 TypeORM decimal 行为）
-// 适用于需要参与算术运算但 JSON 输出需要字符串的 decimal 列
-type Float64Str float64
-
-func (f Float64Str) MarshalJSON() ([]byte, error) {
-	return json.Marshal(strconv.FormatFloat(float64(f), 'f', -1, 64))
-}
-
-func (f *Float64Str) UnmarshalJSON(data []byte) error {
-	var s string
-	if err := json.Unmarshal(data, &s); err == nil {
-		v, err := strconv.ParseFloat(s, 64)
-		if err != nil {
-			return err
-		}
-		*f = Float64Str(v)
-		return nil
-	}
-	var n float64
-	if err := json.Unmarshal(data, &n); err != nil {
-		return err
-	}
-	*f = Float64Str(n)
-	return nil
 }
 
 // FlexInt 底层 int，JSON 反序列化兼容 number 和 string（如 74 或 "74"）

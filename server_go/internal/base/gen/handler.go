@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"server_go/internal/base/gen/model"
+	"server_go/internal/base/httputil"
 	"server_go/pkg/response"
 )
 
@@ -15,21 +16,9 @@ type GenHandler struct{ Svc *GenService }
 
 func NewGenHandler(svc *GenService) *GenHandler { return &GenHandler{Svc: svc} }
 
-func parsePage(c *gin.Context) (int, int) {
-	pageNum, _ := strconv.Atoi(c.DefaultQuery("pageNum", "1"))
-	pageSize, _ := strconv.Atoi(c.DefaultQuery("pageSize", "10"))
-	if pageNum < 1 {
-		pageNum = 1
-	}
-	if pageSize < 1 {
-		pageSize = 10
-	}
-	return (pageNum - 1) * pageSize, pageSize
-}
-
 // List 已导入生成表分页
 func (h *GenHandler) List(c *gin.Context) {
-	skip, take := parsePage(c)
+	skip, take := httputil.Page(c)
 	rows, total, err := h.Svc.List(c.Query("tableName"), c.Query("tableComment"), skip, take)
 	if err != nil {
 		response.Fail(c, "查询失败")
@@ -40,7 +29,7 @@ func (h *GenHandler) List(c *gin.Context) {
 
 // DbList 数据库待导入表分页
 func (h *GenHandler) DbList(c *gin.Context) {
-	skip, take := parsePage(c)
+	skip, take := httputil.Page(c)
 	rows, total, err := h.Svc.ListDbTables(c.Query("tableName"), c.Query("tableComment"), skip, take)
 	if err != nil {
 		response.Fail(c, "查询失败")
@@ -141,15 +130,27 @@ func (h *GenHandler) Update(c *gin.Context) {
 
 // Delete 删除生成配置（tableIds=a,b）
 func (h *GenHandler) Delete(c *gin.Context) {
-	var ids []int
-	for _, p := range strings.Split(c.Param("tableIds"), ",") {
-		if n, err := strconv.Atoi(strings.TrimSpace(p)); err == nil {
-			ids = append(ids, n)
-		}
-	}
-	if err := h.Svc.Delete(ids); err != nil {
+	if err := h.Svc.Delete(httputil.ParseIDs(c.Param("tableIds"))); err != nil {
 		response.Fail(c, err.Error())
 		return
 	}
 	response.Ok(c)
+}
+
+// RegisterRoutes 注册代码生成路由，对齐 NestJS GenController（/tool/gen）。
+// auth 为已套 JWTAuth 的组；perm 为权限中间件工厂。注意 :tableId 兜底路由须放在具体路由之后。
+func RegisterRoutes(auth *gin.RouterGroup, svc *GenService, perm func(string) gin.HandlerFunc) {
+	h := NewGenHandler(svc)
+	g := auth.Group("/tool/gen")
+	g.GET("/list", perm("tool:gen:list"), h.List)
+	g.GET("/db/list", perm("tool:gen:list"), h.DbList)
+	g.GET("/preview/:tableId", perm("tool:gen:preview"), h.Preview)
+	g.GET("/genCode/:tableName", perm("tool:gen:code"), h.GenCode)
+	g.GET("/synchDb/:tableName", perm("tool:gen:edit"), h.SynchDb)
+	g.GET("/batchGenCode", perm("tool:gen:code"), h.BatchGenCode)
+	g.POST("/importTable", perm("tool:gen:import"), h.ImportTable)
+	g.PUT("", perm("tool:gen:edit"), h.Update)
+	g.DELETE("/:tableIds", perm("tool:gen:remove"), h.Delete)
+	// 兜底详情路由放最后，避免吞掉 list/db 等
+	g.GET("/:tableId", perm("tool:gen:query"), h.GetInfo)
 }

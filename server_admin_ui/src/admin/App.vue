@@ -71,7 +71,7 @@ onUnmounted(() => stopKeepalive?.())
 </template>
 
 <style lang="scss">
-@import url('@/admin/assets/fonts/inter/inter_local.css');
+@import url('@/shared/fonts/inter/inter_local.css');
 
 /* 全局字体 - 由 token 驱动，仅管理系统页面生效 */
 html[data-admin-theme] {

@@ -1,8 +1,6 @@
 package com.qadmin.modules.system.user.excel;
 
 import java.io.IOException;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -11,6 +9,7 @@ import java.util.Map;
 
 import com.alibaba.excel.EasyExcel;
 import com.qadmin.common.ApiException;
+import com.qadmin.common.ExcelResponseUtil;
 import com.qadmin.modules.system.dict.entity.DictData;
 import com.qadmin.modules.system.user.entity.User;
 import jakarta.servlet.http.HttpServletResponse;
@@ -56,7 +55,7 @@ public final class UserExcelUtil {
       row.add(statusLabel.getOrDefault(user.getStatus(), ""));
       rows.add(row);
     }
-    write(response, "user", buildHead(EXPORT_NAMES), rows);
+    ExcelResponseUtil.write(response, "user", buildHead(EXPORT_NAMES), rows, log);
   }
 
   // 下载导入模板：两行表头（propertyKey 行 + 中文名行），无数据行
@@ -72,7 +71,7 @@ public final class UserExcelUtil {
     List<List<String>> head = new ArrayList<>();
     head.add(keyRow);
     head.add(nameRow);
-    write(response, "user_template", head, Collections.emptyList());
+    ExcelResponseUtil.write(response, "user_template", head, Collections.emptyList(), log);
   }
 
   // 解析导入文件为 User 列表（第1行 propertyKey，第2行中文名，第3行起为数据）
@@ -174,20 +173,5 @@ public final class UserExcelUtil {
     List<String> list = new ArrayList<>();
     Collections.addAll(list, arr);
     return list;
-  }
-
-  // 写 xlsx 到响应流（@Keep 端点自写响应，不走统一包装）
-  private static void write(HttpServletResponse response, String fileName, List<List<String>> head, List<List<Object>> data) {
-    try {
-      response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-      response.setCharacterEncoding("utf-8");
-      String name = URLEncoder.encode(fileName, StandardCharsets.UTF_8).replace("+", "%20");
-      response.setHeader("Content-Disposition", "attachment;filename*=utf-8''" + name + ".xlsx");
-      EasyExcel.write(response.getOutputStream()).head(head).sheet("表格1").doWrite(data);
-    } catch (Exception e) {
-      // 导出失败打印完整堆栈
-      log.error("excel export failed", e);
-      throw new ApiException("导出失败：" + e.getMessage());
-    }
   }
 }

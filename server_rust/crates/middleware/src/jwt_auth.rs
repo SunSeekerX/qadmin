@@ -1,5 +1,5 @@
 use axum::body::Body;
-use axum::extract::{MatchedPath, State};
+use axum::extract::State;
 use axum::http::{Request, header::AUTHORIZATION};
 use axum::middleware::Next;
 use axum::response::Response;
@@ -7,9 +7,8 @@ use fred::interfaces::LuaInterface;
 use sea_orm::{DatabaseBackend, FromQueryResult, Statement};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use qadmin_core::auth::{AdminClaims, CurrentUser, RouteMetadata};
+use qadmin_core::auth::{AdminClaims, CurrentUser};
 use qadmin_core::error::{AppError, IntoCacheError, IntoDatabaseError};
-use qadmin_core::perm_registry;
 use qadmin_core::redis_keys;
 use qadmin_infra::app_state::AppState;
 
@@ -69,17 +68,7 @@ pub async fn jwt_auth_middleware(
   mut req: Request<Body>,
   next: Next,
 ) -> Result<Response, AppError> {
-  // 优先读 per-route Extension，读不到则从全局 registry 按 MatchedPath 查找
-  let meta = req
-    .extensions()
-    .get::<RouteMetadata>()
-    .cloned()
-    .unwrap_or_else(|| {
-      let method = req.method().as_str();
-      let matched = req.extensions().get::<MatchedPath>().map(|p| p.as_str()).unwrap_or("");
-      let path = matched.strip_prefix("/api").unwrap_or(matched);
-      perm_registry::lookup(&perm_registry::make_key(method, path)).unwrap_or_default()
-    });
+  let meta = crate::resolve_route_meta(&req, &state.config.app.api_prefix);
 
   // @Public 跳过
   if meta.is_public {

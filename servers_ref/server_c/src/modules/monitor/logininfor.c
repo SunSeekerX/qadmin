@@ -19,22 +19,6 @@ static const char *q(struct MHD_Connection *conn, const char *key) {
   return MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, key);
 }
 
-// 解析逗号分隔 id 串到 out（最多 max），返回数量
-static int parse_id_list(const char *s, long *out, int max) {
-  int n = 0;
-  if (!s) return 0;
-  const char *p = s;
-  while (*p && n < max) {
-    char *end;
-    long v = strtol(p, &end, 10);
-    if (end == p) break;
-    out[n++] = v;
-    p = end;
-    while (*p == ',') p++;
-  }
-  return n;
-}
-
 // GET /monitor/logininfor/list 分页查询
 static enum MHD_Result do_list(struct MHD_Connection *conn, http_ctx_t *ctx) {
   const char *lang = ctx->accept_language;
@@ -78,7 +62,7 @@ static enum MHD_Result do_delete(struct MHD_Connection *conn, http_ctx_t *ctx, c
   if (err) return http_send_biz_error(conn, lang, err);
 
   long info_ids[1024];
-  int count = parse_id_list(ids_str, info_ids, 1024);
+  int count = http_parse_id_list(ids_str, info_ids, 1024);
   if (count <= 0) return http_send_biz_error(conn, lang, "VALIDATION_FAILED");
   db_result_t r = db_logininfor_delete(info_ids, count);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);

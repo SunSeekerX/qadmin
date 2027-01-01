@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, OnModuleInit, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common'
+import { BadRequestException, Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { InjectRedis } from '@nestjs-modules/ioredis'
 import { DataSource } from 'typeorm'
@@ -9,13 +9,14 @@ import { performance } from 'node:perf_hooks'
 
 import * as access from 'src/common/api_access'
 import { env } from 'src/common/env'
-import { WORKER_ID } from 'src/common/constants'
+import { WORKER_ID } from 'src/common/worker'
 import { attachRedisConnLog } from 'src/common/redis_conn_log'
 import { scrubSensitiveData } from 'src/common/log_scrub'
 import { getReqIP } from 'src/common/api_log_context'
 import { ApiAccessKeys } from 'src/modules/sys_redis_keys'
 import { ClickHouseService } from 'src/shared/clickhouse.service'
-import { ApiAccessConfigEntity } from './api_access_config.entity'
+import { ApiAccessConfigEntity } from '../monitor.entities'
+import { ChBatchWriter, mutateChLogs } from './ch_batch_writer'
 import * as dtos from './api_log.dto'
 
 const TABLE = 'mon_api_access_log'
@@ -51,28 +52,32 @@ interface AccessCursor { timestamp: number; eventId: string; duration: number; s
 @Injectable()
 export class ApiAccessService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ApiAccessService.name)
-  private readonly buffer: ApiAccessRow[] = []
-  private flushing: Promise<void> | null = null
+  private readonly writer: ChBatchWriter<ApiAccessRow>
   private refreshing: Promise<access.ApiAccessConfig> | null = null
   private subscriber: Redis
-  private flushTimer: ReturnType<typeof setInterval>
   private configTimer: ReturnType<typeof setInterval>
-  private closed = false
-  private retryAt = 0
-  private overflowLogAt = 0
-  private dropped = 0
   private configVersion = 0
 
   constructor(
     @InjectDataSource() private readonly db: DataSource,
     @InjectRedis() private readonly redis: Redis,
     private readonly ch: ClickHouseService,
-  ) {}
+  ) {
+    this.writer = new ChBatchWriter<ApiAccessRow>(this.ch, this.logger, {
+      table: TABLE,
+      label: 'API 访问日志',
+      batchSize: BATCH_SIZE,
+      maxBuffer: MAX_BUFFER,
+      dropStep: BATCH_SIZE,
+      flushIntervalMs: 1000,
+      flushOnBatchFull: true,
+    })
+  }
 
   async onModuleInit(): Promise<void> {
     await this.getConfig()
     this.subscriber = this.redis.duplicate()
-    attachRedisConnLog(this.subscriber, 'api-access-config')
+    attachRedisConnLog(this.subscriber, 'api-access-config', { skipError: true })
     this.subscriber.on('error', (error) => this.logger.error('API 访问配置订阅失败', error.stack))
     await this.subscriber.subscribe(ApiAccessKeys.configUpdatedChannel)
     this.subscriber.on('message', (_channel, payload) => {
@@ -83,7 +88,7 @@ export class ApiAccessService implements OnModuleInit, OnModuleDestroy {
         }
       } catch (error) { this.logFailure('配置广播解析失败', error) }
     })
-    this.flushTimer = setInterval(() => { void this.flush().catch((error) => this.logFailure('日志刷新失败', error)) }, 1000)
+    this.writer.start()
     this.configTimer = setInterval(() => { void this.getConfig().catch((error) => this.logFailure('配置刷新失败', error)) }, 10000)
   }
 
@@ -96,7 +101,7 @@ export class ApiAccessService implements OnModuleInit, OnModuleDestroy {
         try {
           if (finished) return
           finished = true
-          if (this.closed || !access.getApiAccessConfig().enabled) return
+          if (this.writer.isClosed || !access.getApiAccessConfig().enabled) return
           const path = access.apiAccessPath(originalUrl)
           if (!this.isApiPath(originalUrl)) return
           const route = typeof request.route?.path === 'string' ? access.apiAccessMatchedRoute(access.apiAccessPath(request.route.path)) : path
@@ -114,16 +119,7 @@ export class ApiAccessService implements OnModuleInit, OnModuleDestroy {
             trace_id: access.apiAccessText(String(response.locals?._traceId ?? response.getHeader('X-Request-Id') ?? ''), 128),
             client_request_id: access.apiAccessText(request.get('x-client-request-id') ?? '', 128),
           }
-          if (this.buffer.length >= MAX_BUFFER) {
-            this.buffer.splice(0, BATCH_SIZE)
-            this.dropped += BATCH_SIZE
-            if (Date.now() - this.overflowLogAt >= 60000) {
-              this.overflowLogAt = Date.now()
-              this.logger.warn(`API 访问日志队列已满 max=${MAX_BUFFER},累计丢弃 ${this.dropped} 条`)
-            }
-          }
-          this.buffer.push(row)
-          if (this.buffer.length >= BATCH_SIZE) void this.flush().catch((error) => this.logFailure('日志刷新失败', error))
+          this.writer.enqueue(row)
         } catch (error) { this.logFailure('采集访问日志失败', error) }
       }
       response.once('finish', record)
@@ -224,39 +220,13 @@ export class ApiAccessService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async mutateLogs(sql: string, params?: Record<string, unknown>): Promise<void> {
-    try {
-      await this.ch.command(sql, { params, signal: AbortSignal.timeout(30000) })
-    } catch (error) {
-      this.logFailure('日志清理失败', error)
-      throw new ServiceUnavailableException('日志清理结果未确认,请刷新核对')
-    }
-  }
-
-  private flush(timeoutMs = 5000): Promise<void> {
-    if (this.flushing) return this.flushing
-    if (!this.buffer.length || Date.now() < this.retryAt) return Promise.resolve()
-    const batch = this.buffer.splice(0, BATCH_SIZE)
-    this.flushing = this.ch.insert(TABLE, batch, timeoutMs).catch((error) => {
-      this.retryAt = Date.now() + 5000
-      this.logFailure(`批量写入失败 rows=${batch.length},本批不重放`, error)
-    }).finally(() => {
-      this.flushing = null
-      if (!this.closed && this.buffer.length >= BATCH_SIZE && Date.now() >= this.retryAt) {
-        setImmediate(() => { void this.flush().catch((error) => this.logFailure('日志刷新失败', error)) })
-      }
-    })
-    return this.flushing
+    await mutateChLogs(this.ch, this.logger, 'API 访问日志', sql, params)
   }
 
   async onModuleDestroy(): Promise<void> {
-    this.closed = true
-    clearInterval(this.flushTimer)
     clearInterval(this.configTimer)
     this.subscriber?.disconnect()
-    const deadline = Date.now() + 5000
-    if (this.flushing) await this.flushing
-    while (this.buffer.length && Date.now() < deadline && Date.now() >= this.retryAt) await this.flush(Math.max(1, deadline - Date.now()))
-    if (this.buffer.length) this.logger.warn(`API 访问日志关停预算耗尽,未写入 ${this.buffer.length} 条`)
+    await this.writer.shutdown()
   }
 
   private isApiPath(url: string): boolean {

@@ -165,10 +165,10 @@ impl FileService {
   }
 }
 
-fn is_masked_or_empty(v: Option<&Value>) -> bool {
+fn is_masked_or_empty_value(v: Option<&Value>) -> bool {
   match v {
     None | Some(Value::Null) => true,
-    Some(Value::String(s)) => s.is_empty() || s.chars().all(|c| c == '*'),
+    Some(Value::String(s)) => qadmin_core::crypto::is_masked_or_empty(s),
     _ => false,
   }
 }
@@ -190,7 +190,7 @@ fn merge_config_secrets(incoming: Value, existing: &Value) -> Value {
   let mut out = incoming.as_object().cloned().unwrap_or_default();
   let existing_obj = existing.as_object();
   for key in ["accessKey", "secretKey", "password"] {
-    if is_masked_or_empty(out.get(key)) {
+    if is_masked_or_empty_value(out.get(key)) {
       if let Some(v) = existing_obj.and_then(|o| o.get(key)) {
         out.insert(key.to_string(), v.clone());
       }

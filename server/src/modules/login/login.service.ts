@@ -153,8 +153,9 @@ export class LoginService {
     // 用户自身资料按 userId（全局唯一）读取，忽略租户过滤：保证超管访问其他租户时仍能加载本人信息与权限
     const user: SysUser = await tenantContext.runIgnore(() => this.userService.findOneUserAllById(userId))
     if (!user) throw bizError('USER_INFO_CHANGED')
-    const deptId = user.dept ? user.dept.deptId : ''
-    const deptName = user.dept ? user.dept.deptName : ''
+    const hasDept = !!(user.dept && Number(user.dept.deptId) > 0)
+    const deptId = hasDept ? String(user.dept.deptId) : ''
+    const deptName = hasDept ? (user.dept.deptName ?? '') : ''
     const roleKeyArr: string[] = user.roles.map((role) => role.roleKey)
     let permissions = []
     if (!roleKeyArr.length) {
@@ -167,13 +168,35 @@ export class LoginService {
         permissions = await this.menuService.getAllPermissionsByRoles(roleIdArr)
       }
     }
-    /* 将用户信息、权限数组、角色数组 存放进入缓存（pipeline 1 RTT + TTL 对齐 token） */
-    const keys = redisKeys.adminCacheKeys(userId)
+    /* 将用户信息、权限数组、角色数组 存放进入缓存（pipeline 1 RTT + TTL 对齐 token）；无部门时显式清理 dept_id/dept_name 键，对齐 Go/Rust 跨栈契约 */
+    const keys = [
+      redisKeys.AdminKeys.name(userId),
+      redisKeys.AdminKeys.nickName(userId),
+      redisKeys.AdminKeys.permissions(userId),
+      redisKeys.AdminKeys.roleKeys(userId),
+      redisKeys.AdminKeys.roles(userId),
+    ]
+    const values: Array<string | number> = [
+      user.userName,
+      user.nickName,
+      JSON.stringify(permissions),
+      JSON.stringify(roleKeyArr),
+      JSON.stringify(user.roles),
+    ]
+    if (hasDept) {
+      keys.push(redisKeys.AdminKeys.deptId(userId), redisKeys.AdminKeys.deptName(userId))
+      values.push(deptId, deptName)
+    }
     await this.redis.eval(
-      redisKeys.setAdminCacheLua, keys.length, ...keys, redisKeys.SysRedisKeyTTL.ADMIN_TOKEN,
-      user.userName, user.nickName, deptId, deptName,
-      JSON.stringify(permissions), JSON.stringify(roleKeyArr), JSON.stringify(user.roles),
+      redisKeys.setAdminCacheLua,
+      keys.length,
+      ...keys,
+      redisKeys.SysRedisKeyTTL.ADMIN_TOKEN,
+      ...values,
     )
+    if (!hasDept) {
+      await this.redis.del(redisKeys.AdminKeys.deptId(userId), redisKeys.AdminKeys.deptName(userId))
+    }
     return {
       permissions,
       roles: roleKeyArr,

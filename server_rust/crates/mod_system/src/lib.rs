@@ -44,6 +44,18 @@ use qadmin_core::auth::{
 };
 use qadmin_infra::app_state::AppState;
 
+pub(crate) async fn get_user_name(state: &AppState, user_id: i64) -> String {
+  qadmin_middleware::auth_cache::get_admin_user_name(state, user_id).await
+}
+
+pub(crate) fn parse_user_agent(ua: &str) -> (String, String) {
+  let result = woothee::parser::Parser::new().parse(ua);
+  match result {
+    Some(r) => (r.name.to_string(), r.os.to_string()),
+    None => ("Unknown".to_string(), "Unknown".to_string()),
+  }
+}
+
 pub fn public_routes(state: AppState) -> Router {
   Router::new()
     .route("/login", post(login_handler::login))

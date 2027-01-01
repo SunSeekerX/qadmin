@@ -73,13 +73,14 @@ async fn main() {
   // 初始化配置
   let config = AppConfig::from_env();
 
-  // 初始化业务时区（日志时间戳显示用，需在 tracing 初始化前设置）
+  // 初始化业务时区（日志时间戳与业务日期解析统一从 AppConfig 注入，需在 tracing 初始化前设置）
   qadmin_core::pretty_log::init_biz_timezone(&config.app.biz_timezone);
+  qadmin_core::time_utils::init_biz_timezone(&config.app.biz_timezone);
 
   // 初始化日志
   let is_dev = config.is_dev();
   qadmin_core::colors::init(is_dev);
-  qadmin_core::http_logger::init(is_dev);
+  qadmin_core::http_logger::init(is_dev, &config.app.http_log_style);
 
   let log_filter = format!(
     "qadmin_app={level},qadmin_middleware={level},qadmin_mod_system={level},qadmin_mod_monitor={level},qadmin_mod_biz_proxy_pool={level},tower_http=off,sea_orm={level},fred={level},sqlx::query=warn",

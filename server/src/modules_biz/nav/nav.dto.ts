@@ -2,6 +2,18 @@ import { ApiProperty } from '@nestjs/swagger'
 import { IsNotEmpty, IsNumber, IsOptional, IsString, Length, IsUrl, Matches } from 'class-validator'
 import { Type } from 'class-transformer'
 
+import { PaginationDto } from 'src/common/base_dto'
+
+export class CategoryListDto extends PaginationDto {
+  @ApiProperty({ description: '分类名称', required: false }) @IsOptional() @IsString() name?: string
+  @ApiProperty({ description: '备注', required: false }) @IsOptional() @IsString() remark?: string
+}
+
+export class WebsiteListDto extends PaginationDto {
+  @ApiProperty({ description: '网站名称', required: false }) @IsOptional() @IsString() name?: string
+  @ApiProperty({ description: '网址', required: false }) @IsOptional() @IsString() url?: string
+}
+
 export class CreateCategoryDto {
   @ApiProperty({ description: '分类名称' }) @IsString() @IsNotEmpty({ message: '分类名称不能为空' }) @Length(2, 50, { message: '分类名称长度必须在2-50个字符之间' }) name: string
   @ApiProperty({ description: '排序', required: false }) @IsNumber() @IsOptional() @Type(() => Number) sort?: number

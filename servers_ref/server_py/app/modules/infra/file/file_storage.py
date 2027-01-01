@@ -18,19 +18,6 @@ class FileStorage(Protocol):
     async def get_content(self, storage_path: str) -> bytes: ...
 
 
-# 拼接远程路径：base_path + storage_path（POSIX 风格，对齐 joinPosix）
-def _join_posix(base_path: str | None, storage_path: str) -> str:
-    base = (base_path or "").rstrip("/")
-    rel = storage_path.lstrip("/")
-    return f"{base}/{rel}" if base else rel
-
-
-# 拼接访问 URL：domain + storage_path（对齐 buildUrl）
-def _build_url(config: dict, storage_path: str) -> str:
-    domain = (config.get("domain") or "").rstrip("/")
-    return f"{domain}/{storage_path}"
-
-
 # 本地磁盘存储：basePath 缺省落到 settings.upload_path（对齐主控配置目录）
 class LocalStorage:
     def __init__(self, config: dict):

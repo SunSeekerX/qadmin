@@ -64,7 +64,7 @@ class ResourceMonitorService
 
     # ========== Redis 内存采集 ==========
     def collect_redis_memory
-      info = parse_info(redis.info('memory'))
+      info = RedisConn.parse_info(redis.info('memory'))
       dbsize = redis.dbsize
       used_memory = info['used_memory'].to_i
       used_memory_human = info['used_memory_human'] || '0B'
@@ -183,24 +183,6 @@ class ResourceMonitorService
         'id' => s.id, 'snapshotAt' => s.snapshot_at, 'tableName' => s.table_name,
         'tableRows' => s.table_rows, 'dataSizeMb' => s.data_size_mb, 'indexSizeMb' => s.index_size_mb
       }
-    end
-
-    def parse_info(info)
-      result = {}
-      if info.is_a?(Hash)
-        info.each { |k, v| result[k.to_s] = v.to_s }
-        return result
-      end
-      info.to_s.each_line do |line|
-        trimmed = line.strip
-        next if trimmed.empty? || trimmed.start_with?('#')
-
-        idx = trimmed.index(':')
-        next if idx.nil?
-
-        result[trimmed[0...idx]] = trimmed[(idx + 1)..]
-      end
-      result
     end
   end
 end

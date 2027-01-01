@@ -41,7 +41,7 @@ final class ApiLogCleanupCron: @unchecked Sendable {
         cal.timeZone = TimeZone(identifier: Env.shared.bizTimezone) ?? TimeZone(identifier: "UTC")!
         let comps = cal.dateComponents([.hour, .minute], from: Date())
         guard comps.hour == 2 && comps.minute == 0 else { return }
-        await runLocked(app, name: "infra.apiLogCleanup") {
+        await RedisService.runCronLocked(app, name: "infra.apiLogCleanup") {
             let accessDays = Env.shared.apiAccessLogRetentionDays
             let errorDays = Env.shared.apiErrorLogRetentionDays
             app.logger.debug("[apiLogCleanup] start accessDays=\(accessDays) errorDays=\(errorDays)")
@@ -53,19 +53,6 @@ final class ApiLogCleanupCron: @unchecked Sendable {
                 let deleted = try await ApiLogService.cleanErrorBefore(app.sql, cutoff: utcStringDaysAgo(errorDays))
                 app.logger.info("[apiLogCleanup] error deleted=\(deleted)")
             }
-        }
-    }
-
-    // cron tracker 锁（跨后端契约；TTL 2min，同一分钟窗口触发故恰好执行一次）
-    private func runLocked(_ app: Application, name: String, _ fn: () async throws -> Void) async {
-        let key = "qadmin:lock:cron:tracker:\(name)"
-        do {
-            let token = UUID().uuidString
-            let result = try await app.redis.set(RedisKey(key), to: token, onCondition: .keyDoesNotExist, expiration: .milliseconds(120_000)).get()
-            guard case .ok = result else { return }
-            try await fn()
-        } catch {
-            app.logger.report(error: error)
         }
     }
 }

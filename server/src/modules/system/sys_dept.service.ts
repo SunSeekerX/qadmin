@@ -55,11 +55,11 @@ export class DeptService {
       if (saved.mpath !== newMpath) {
         await manager.update(SysDept, saved.deptId, { mpath: newMpath })
       }
-      // 改父级时同步刷新所有子孙的 mpath 前缀
+      // 改父级时同步刷新所有子孙的 mpath 精确前缀（禁止 REPLACE 全局子串替换，防 1.21. 被误改为 9.1.29.1.）
       if (isUpdate && oldMpath && oldMpath !== newMpath) {
         await manager.query(
-          'UPDATE sys_dept SET mpath = REPLACE(mpath, ?, ?) WHERE mpath LIKE ? AND dept_id != ?',
-          [oldMpath, newMpath, oldMpath + '%', saved.deptId],
+          'UPDATE sys_dept SET mpath = CONCAT(?, SUBSTRING(mpath, CHAR_LENGTH(?) + 1)) WHERE mpath LIKE ? AND dept_id != ?',
+          [newMpath, oldMpath, oldMpath + '%', saved.deptId],
         )
       }
     })

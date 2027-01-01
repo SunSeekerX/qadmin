@@ -77,6 +77,7 @@ func matchField(field string, value, min, max int) bool {
 
 func matchRange(part string, value, min, max int) bool {
 	step := 1
+	hasStep := false
 	rangePart := part
 	if idx := strings.Index(part, "/"); idx >= 0 {
 		s, err := strconv.Atoi(part[idx+1:])
@@ -84,6 +85,7 @@ func matchRange(part string, value, min, max int) bool {
 			return false
 		}
 		step = s
+		hasStep = true
 		rangePart = part[:idx]
 	}
 	lo, hi := min, max
@@ -103,8 +105,8 @@ func matchRange(part string, value, min, max int) bool {
 		if err != nil {
 			return false
 		}
-		// 单值无步长：精确匹配；带步长(如 5/15)：从 v 起按步长到 max
-		if step == 1 {
+		// 单值无步长：精确匹配；显式带步长(如 0/1、5/15)：从 v 起按步长到 max
+		if !hasStep {
 			return v == value
 		}
 		lo = v

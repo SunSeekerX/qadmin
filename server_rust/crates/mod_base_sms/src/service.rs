@@ -1,16 +1,13 @@
-use regex::Regex;
 use sea_orm::*;
 use serde_json::Value;
-use std::sync::LazyLock;
 
 use qadmin_core::error::{AppError, AppResult, IntoDatabaseError};
+use qadmin_core::text_utils::{render_template, truncate_utf8};
 use qadmin_core::time_utils;
 use qadmin_infra::app_state::AppState;
 
 use crate::entities::{sms_channel, sms_log, sms_template};
 use crate::sender;
-
-static PLACEHOLDER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{(\w+)\}").unwrap());
 
 fn strip_order_meta(params: &Value) -> Value {
   let Some(obj) = params.as_object() else { return params.clone() };
@@ -22,24 +19,6 @@ fn strip_order_meta(params: &Value) -> Value {
     cleaned.insert(key.clone(), value.clone());
   }
   Value::Object(cleaned)
-}
-
-fn render(content: &str, params: &Value) -> String {
-  let Some(obj) = params.as_object() else { return content.to_string() };
-  PLACEHOLDER_RE
-    .replace_all(content, |caps: &regex::Captures| {
-      let key = &caps[1];
-      match obj.get(key) {
-        Some(Value::String(s)) => s.clone(),
-        Some(v) => v.to_string(),
-        None => format!("{{{key}}}"),
-      }
-    })
-    .into_owned()
-}
-
-pub fn is_masked_or_empty(s: &str) -> bool {
-  s.is_empty() || s.chars().all(|c| c == '*')
 }
 
 pub struct SmsService;
@@ -60,14 +39,11 @@ impl SmsService {
       .await
       .db_err()?
       .ok_or_else(|| AppError::BadRequest("短信渠道不存在或已停用".into()))?;
-    let content = render(&tpl.content, params);
+    let content = render_template(&tpl.content, Some(params));
     let clean_params = strip_order_meta(params);
     let result = sender::send(&channel, mobile, &content, &tpl.api_template_id, params).await;
     let params_str = if Value::is_null(&clean_params) { None } else { Some(clean_params.to_string()) };
-    let mut err_msg = result.error.clone().unwrap_or_default();
-    if err_msg.len() > 512 {
-      err_msg.truncate(512);
-    }
+    let err_msg = truncate_utf8(result.error.as_deref().unwrap_or(""), 512).to_string();
     let log = sms_log::ActiveModel {
       channel_id: Set(channel.id as i32),
       template_id: Set(tpl.id as i32),

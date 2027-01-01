@@ -1,4 +1,6 @@
+require 'json'
 require 'securerandom'
+require 'uri'
 
 # 代理池核心 —— 纯函数 + 纯数据（无 DB/Redis 依赖）。逐行对齐 NestJS proxy_pool_core.ts 的纯函数部分
 # Ruby 为参考实现，不承载业务流量，故仅含管理层需要的纯逻辑（配置清洗 / 静态配置构建 / URL 校验 / 三级合并）
@@ -98,5 +100,27 @@ module ProxyPoolCore
       end
     end
     [valid, errors]
+  end
+
+  # JSON 列解析（AR 读出可能是字符串或已解析 Hash/Array，统一成解析结果或 nil）
+  def parse_json(val)
+    return nil if val.nil?
+    return val if val.is_a?(Hash) || val.is_a?(Array)
+
+    JSON.parse(val.to_s)
+  rescue JSON::ParserError => e
+    warn e.full_message
+    nil
+  end
+
+  # 脱敏代理 URL（去凭据）。对齐 NestJS maskProxyUrl
+  def mask_proxy_url(url)
+    u = URI.parse(url)
+    u.user = '***' if u.user
+    u.password = '***' if u.password
+    u.to_s
+  rescue StandardError => e
+    warn e.full_message
+    url
   end
 end

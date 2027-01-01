@@ -1,14 +1,13 @@
 use axum::extract::{Path, Query, State};
 use axum::{Extension, Json};
-use fred::prelude::*;
 use validator::Validate;
 
 use qadmin_core::auth::CurrentUser;
 use qadmin_core::error::{AppError, AppResult};
 use qadmin_core::pagination::PaginationParams;
-use qadmin_core::redis_keys;
 use qadmin_core::response::{ApiResponse, PageData};
 use qadmin_infra::app_state::AppState;
+use qadmin_middleware::auth_cache::get_admin_user_name as get_user_name;
 
 use crate::isay_dto::{CreateIsayBody, UpdateIsayBody};
 use crate::isay_service::{IsayService, PublicItem};
@@ -78,10 +77,4 @@ pub async fn delete(
   }
   IsayService::delete_batch(&state, id_list).await?;
   Ok(ApiResponse::success(()))
-}
-
-async fn get_user_name(state: &AppState, user_id: i64) -> String {
-  let key = redis_keys::admin_name(user_id);
-  let result: Option<String> = state.redis.get(&key).await.unwrap_or(None);
-  result.unwrap_or_else(|| "admin".to_string())
 }

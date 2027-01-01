@@ -1,8 +1,6 @@
 package base
 
 import (
-	"time"
-
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
@@ -13,7 +11,6 @@ import (
 	handler "server_go/internal/base/handler"
 	"server_go/internal/base/mail"
 	"server_go/internal/base/middleware"
-	basemodel "server_go/internal/base/model"
 	"server_go/internal/base/notify"
 	"server_go/internal/base/observability"
 	"server_go/internal/base/sensitiveword"
@@ -22,8 +19,6 @@ import (
 	"server_go/internal/base/social"
 	"server_go/internal/base/tenant"
 	rds "server_go/pkg/redis"
-	"server_go/pkg/types"
-	"server_go/pkg/utils"
 )
 
 // RegisterRoutes 注册系统管理基础路由，返回 auth 路由组和 shutdown hook。
@@ -87,10 +82,11 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 	// ========== 多租户 ==========
 	tenantPkgSvc := tenant.NewPackageService(db)
 	tenantSvc := tenant.NewTenantService(db, tenantPkgSvc)
+	authH.TenantSvc = tenantSvc
 	// 建租户时在新租户号下建管理员角色+用户（回调注入，tenant_id 显式落库）
 	tenantSvc.Deps = tenant.TenantDeps{
-		CreateTenantAdmin:    makeCreateTenantAdmin(db),
-		UpdateTenantRoleMenu: makeUpdateTenantRoleMenu(db),
+		CreateTenantAdmin:    svc.MakeCreateTenantAdmin(),
+		UpdateTenantRoleMenu: svc.MakeUpdateTenantRoleMenu(db),
 	}
 	tenantH := tenant.NewTenantHandler(tenantSvc, tenantPkgSvc)
 
@@ -338,22 +334,22 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 	tenant.RegisterRoutes(api, auth, tenantH, tenantSvc, perm)
 
 	// ========== 代码生成 ==========
-	gen.RegisterRoutes(auth, db, perm)
+	gen.RegisterRoutes(auth, gen.NewGenService(db), perm)
 
 	// ========== 敏感词 ==========
-	sensitiveword.RegisterRoutes(auth, db, perm)
+	sensitiveword.RegisterRoutes(auth, sensitiveword.NewSensitiveWordService(db), perm)
 
 	// ========== 邮件 ==========
-	mail.RegisterRoutes(auth, db, perm)
+	mail.RegisterRoutes(auth, mail.NewMailService(db), perm)
 
 	// ========== API 日志 ==========
 	apilog.RegisterRoutesWith(auth, apiLogSvc, perm)
 
 	// ========== 站内信 ==========
-	notify.RegisterRoutes(auth, db, perm)
+	notify.RegisterRoutes(auth, notify.NewNotifyService(db), perm)
 
 	// ========== 社交登录 ==========
-	social.RegisterRoutes(api, auth, db, perm, func(userID int, ip, userAgent string) (string, error) {
+	social.RegisterRoutes(api, auth, social.NewSocialService(db), perm, func(userID int, ip, userAgent string) (string, error) {
 		res, err := authSvc.IssueTokenForUser(userID, ip, userAgent)
 		if err != nil {
 			return "", err
@@ -362,10 +358,10 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 	})
 
 	// ========== 短信 ==========
-	sms.RegisterRoutes(auth, db, perm)
+	sms.RegisterRoutes(auth, sms.NewSmsService(db), perm)
 
 	// ========== 文件管理 ==========
-	file.RegisterRoutes(auth, db, perm)
+	file.RegisterRoutes(auth, file.NewFileService(db), perm)
 
 	// WebSocket 不在此注册：ws 挂服务根 /ws（不带 api 前缀），统一由 internal/app/router.go 注册一次。
 	// 曾在此对 api 组重复注册一次（即 /api-go/ws）——nginx/vite 的 /ws-go 只反代到服务根 /ws，
@@ -390,110 +386,4 @@ func RegisterRoutes(api *gin.RouterGroup, db *gorm.DB) (*gin.RouterGroup, func()
 		}
 	}
 	return auth, shutdown, monitorSvc
-}
-
-// makeCreateTenantAdmin 返回建租户管理员的回调：在指定租户号下建 tenant_admin 角色+管理员用户，返回用户 ID
-// 对齐 NestJS createTenant 的第 2 步；tenant_id 显式落库（租户隔离列）
-func makeCreateTenantAdmin(db *gorm.DB) func(tenantID int, username, password, createBy string, menuIDs []int) (int, error) {
-	return func(tenantID int, username, password, createBy string, menuIDs []int) (int, error) {
-		var userID int
-		err := db.Transaction(func(tx *gorm.DB) error {
-			now := time.Now().UTC()
-			role := basemodel.SysRole{
-				RoleName:          "租户管理员",
-				RoleKey:           "tenant_admin", // 非 admin：避免登录态 *:*:* 全局旁路，权限限定本租户套餐菜单
-				RoleSort:          0,
-				DataScope:         "1",
-				MenuCheckStrictly: true,
-				DeptCheckStrictly: true,
-				Status:            "0",
-				DelFlag:           "0",
-				TenantID:          tenantID,
-			}
-			role.CreateBy, role.UpdateBy = createBy, createBy
-			role.CreateTime = types.FlexTime{Time: now}
-			role.UpdateTime = types.FlexTime{Time: now}
-			if err := tx.Create(&role).Error; err != nil {
-				return err
-			}
-			for _, mid := range menuIDs {
-				if err := tx.Exec("INSERT INTO sys_role_menu (role_id, menu_id) VALUES (?, ?)", role.RoleID, mid).Error; err != nil {
-					return err
-				}
-			}
-			salt := ""
-			hashed, err := utils.HashBcrypt(password)
-			if err != nil {
-				return err
-			}
-			user := basemodel.SysUser{
-				UserName: username,
-				NickName: username,
-				Password: hashed,
-				Salt:     salt,
-				Status:   "0",
-				DelFlag:  "0",
-				TenantID: tenantID,
-			}
-			user.CreateBy, user.UpdateBy = createBy, createBy
-			user.CreateTime = types.FlexTime{Time: now}
-			user.UpdateTime = types.FlexTime{Time: now}
-			if err := tx.Create(&user).Error; err != nil {
-				return err
-			}
-			if err := tx.Exec("INSERT INTO sys_user_role (user_id, role_id) VALUES (?, ?)", user.UserID, role.RoleID).Error; err != nil {
-				return err
-			}
-			userID = user.UserID
-			return nil
-		})
-		return userID, err
-	}
-}
-
-// makeUpdateTenantRoleMenu 返回套餐菜单变更时级联更新某租户角色权限的回调
-// 对齐 NestJS updateTenantRoleMenu：tenant_admin 角色替换为套餐菜单，其他角色取交集
-func makeUpdateTenantRoleMenu(db *gorm.DB) func(tenantID int, menuIDs []int) error {
-	return func(tenantID int, menuIDs []int) error {
-		allowed := make(map[int]bool, len(menuIDs))
-		for _, m := range menuIDs {
-			allowed[m] = true
-		}
-		var roles []basemodel.SysRole
-		if err := db.Where("tenant_id = ? AND del_flag = '0'", tenantID).Find(&roles).Error; err != nil {
-			return err
-		}
-		return db.Transaction(func(tx *gorm.DB) error {
-			for _, role := range roles {
-				var newMenus []int
-				if role.RoleKey == "tenant_admin" {
-					newMenus = menuIDs
-				} else {
-					// 其他角色：保留与套餐菜单的交集
-					var existing []int
-					if err := tx.Raw("SELECT menu_id FROM sys_role_menu WHERE role_id = ?", role.RoleID).Scan(&existing).Error; err != nil {
-						return err
-					}
-					for _, m := range existing {
-						if allowed[m] {
-							newMenus = append(newMenus, m)
-						}
-					}
-				}
-				if err := tx.Exec("DELETE FROM sys_role_menu WHERE role_id = ?", role.RoleID).Error; err != nil {
-					return err
-				}
-				for _, m := range newMenus {
-					if err := tx.Exec("INSERT INTO sys_role_menu (role_id, menu_id) VALUES (?, ?)", role.RoleID, m).Error; err != nil {
-						return err
-					}
-				}
-				if err := tx.Model(&basemodel.SysRole{}).Where("role_id = ?", role.RoleID).
-					Update("update_time", time.Now().UTC()).Error; err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-	}
 }

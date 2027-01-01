@@ -378,13 +378,14 @@
 </template>
 
 <script setup name="Dashboard">
-import { ref, watch, onMounted, computed, onUnmounted, onActivated, onDeactivated } from 'vue'
+import { ref, computed } from 'vue'
 
 
 import { getDashboardApi } from '@/admin/libs/http_api.js'
 import { useDashboardStream } from '@/admin/libs/use_dashboard_stream.js'
 import useDashboardUserStore from '@/admin/store/modules/user.js'
 import { backendId, getBaseApi } from '@/shared/libs/backend_config.js'
+import { useDashboardRefPolling } from './dashboard_ref_polling.js'
 
 
 import { hasPermiOr } from '@/admin/libs/permission.js'
@@ -759,28 +760,10 @@ const { state: streamState, label: streamLabel } = useDashboardStream(applyDashb
 })
 
 // 参考后端沿用既有 5 秒读取契约;主线 Go/Nest/Rust 只使用 SSE。
-let referenceTimer, referenceActive = true, referenceController
-const loadReference = async () => {
-  if (referenceController) return
-  const current = new AbortController()
-  referenceController = current
-  try {
-    const res = await getDashboardApi({ signal: current.signal })
-    if (res && !current.signal.aborted) applyDashboard(res.data, 'snapshot')
-  } finally {
-    if (referenceController === current) referenceController = undefined
-  }
-}
-const stopReference = () => { clearInterval(referenceTimer); referenceTimer = undefined; referenceController?.abort(); referenceController = undefined }
-const startReference = () => {
-  if (!hasDashboardPerm || streamingBackend.value || !referenceActive || document.hidden || !dashboardUser.token || referenceTimer) return
-  void loadReference()
-  referenceTimer = setInterval(() => void loadReference(), 5000)
-}
-const referenceVisibility = () => { if (document.hidden) stopReference(); else startReference() }
-watch([backendId, getBaseApi, () => dashboardUser.token], () => { stopReference(); startReference() })
-onMounted(() => { document.addEventListener('visibilitychange', referenceVisibility); startReference() })
-onActivated(() => { referenceActive = true; startReference() })
-onDeactivated(() => { referenceActive = false; stopReference() })
-onUnmounted(() => { referenceActive = false; stopReference(); document.removeEventListener('visibilitychange', referenceVisibility) })
+useDashboardRefPolling({
+  enabled: () => hasDashboardPerm && !streamingBackend.value && Boolean(dashboardUser.token),
+  sources: [backendId, getBaseApi, () => dashboardUser.token],
+  fetchData: getDashboardApi,
+  onSnapshot: applyDashboard,
+})
 </script>

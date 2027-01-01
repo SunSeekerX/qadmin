@@ -7,6 +7,7 @@
 #include <drogon/HttpResponse.h>
 #include <json/json.h>
 
+#include <regex>
 #include <string>
 
 #include "common/Env.h"
@@ -66,6 +67,30 @@ constexpr long kUploadBodyMargin = 1024 * 1024;  // multipart 头/boundary 开�
 inline void guardUploadSize(const drogon::HttpRequestPtr& req, long maxBytes) {
   if (static_cast<long>(req->getBody().size()) > maxBytes + kUploadBodyMargin)
     throw ApiException("上传文件超过大小限制(20MB)", 400);
+}
+
+// 纯函数：模板渲染 {key} → params[key]，缺失或复合类型保留原占位符
+inline std::string renderTemplate(const std::string& content, const Json::Value& params) {
+  if (!params.isObject()) return content;
+  static const std::regex re("\\{(\\w+)\\}");
+  std::string out;
+  auto begin = std::sregex_iterator(content.begin(), content.end(), re);
+  auto end = std::sregex_iterator();
+  size_t last = 0;
+  for (auto it = begin; it != end; ++it) {
+    const std::smatch& m = *it;
+    out += content.substr(last, m.position() - last);
+    std::string key = m[1].str();
+    if (params.isMember(key) && !params[key].isNull()) {
+      const Json::Value& v = params[key];
+      out += (v.isObject() || v.isArray()) ? m.str() : v.asString();
+    } else {
+      out += m.str();
+    }
+    last = m.position() + m.length();
+  }
+  out += content.substr(last);
+  return out;
 }
 
 }  // namespace Common

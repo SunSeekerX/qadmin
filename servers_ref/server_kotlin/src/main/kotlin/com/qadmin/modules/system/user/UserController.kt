@@ -1,6 +1,7 @@
 package com.qadmin.modules.system.user
 
 import com.qadmin.common.AjaxResult
+import com.qadmin.common.writeExcel
 import com.qadmin.common.ApiException
 import com.qadmin.common.BusinessType
 import com.qadmin.common.DataObj
@@ -29,8 +30,6 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
 import java.io.File
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -299,26 +298,6 @@ class UserController(
     private fun cellText(row: org.apache.poi.ss.usermodel.Row, index: Int): String =
         row.getCell(index)?.toString()?.trim() ?: ""
 
-    // 简单 POI 导出：表头 + 行数据 → xlsx 写入响应流
-    private fun writeExcel(response: HttpServletResponse, fileName: String, headers: List<String>, rows: List<List<String>>) {
-        response.contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        val encoded = URLEncoder.encode(fileName, StandardCharsets.UTF_8).replace("+", "%20")
-        response.setHeader("Content-Disposition", "attachment; filename=\"$fileName\"; filename*=UTF-8''$encoded")
-        val workbook: Workbook = XSSFWorkbook()
-        try {
-            val sheet = workbook.createSheet("Sheet1")
-            val headerRow = sheet.createRow(0)
-            headers.forEachIndexed { i, h -> headerRow.createCell(i).setCellValue(h) }
-            rows.forEachIndexed { r, row ->
-                val excelRow = sheet.createRow(r + 1)
-                row.forEachIndexed { c, value -> excelRow.createCell(c).setCellValue(value) }
-            }
-            workbook.write(response.outputStream)
-            response.outputStream.flush()
-        } finally {
-            workbook.close()
-        }
-    }
 
     companion object {
         private val DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd")

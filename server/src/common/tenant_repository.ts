@@ -29,14 +29,3 @@ export const tenantWhere = (): { tenantId?: number } => {
   if (tenantId === undefined) return {}
   return { tenantId }
 }
-
-// 同租户校验：传入对象的 tenantId 必须等于当前租户，否则抛错（防跨租户绑定）
-// isIgnore 或平台超管上下文跳过
-export const assertSameTenant = (entities: { tenantId?: number }[], message: string): void => {
-  if (tenantContext.isIgnore()) return
-  const tenantId = tenantContext.getTenantId()
-  if (tenantId === undefined) return
-  for (const entity of entities) {
-    if (entity && entity.tenantId !== tenantId) throw new Error(message)
-  }
-}

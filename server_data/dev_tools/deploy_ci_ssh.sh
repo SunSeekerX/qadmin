@@ -2,7 +2,7 @@
 set +x
 set -euo pipefail
 
-# qadmin 正式流水线 SSH 发布脚本：通过 Jenkins withCredentials(us_1_2243_root) + pinned known_hosts 发布，不依赖 Publish Over SSH。
+# qadmin 正式流水线 SSH 发布脚本：通过 Jenkins withCredentials + pinned known_hosts(SSH_KNOWN_HOSTS_FILE) 发布，不依赖 Publish Over SSH。
 : "${SSH_HOST:?缺少 SSH_HOST}" "${SSH_PORT:?缺少 SSH_PORT}"
 : "${SSH_USER:?需要 Jenkins SSH 用户名}" "${SSHPASS:?需要 Jenkins SSH 密码}"
 : "${REMOTE_DIR:?缺少 REMOTE_DIR}" "${DEPLOY_COMPONENT:?缺少 DEPLOY_COMPONENT}"
@@ -10,7 +10,7 @@ REMOTE_TIMEOUT_SECONDS=${REMOTE_TIMEOUT_SECONDS:-600}
 export SSHPASS
 
 cd "$(dirname -- "${BASH_SOURCE[0]}")/../.."
-known_hosts="$PWD/server_data/demo_deploy/jenkins_known_hosts"
+known_hosts="${SSH_KNOWN_HOSTS_FILE:-$PWD/server_data/demo_deploy/jenkins_known_hosts}"
 prepared="$PWD/ci_artifacts/prepared"
 
 for tool in ssh scp timeout; do
@@ -28,6 +28,10 @@ if ! command -v sshpass >/dev/null 2>&1; then
 fi
 
 test -s "$known_hosts" || { echo "ERROR: 缺少固定主机指纹文件: $known_hosts" >&2; exit 1; }
+if ! grep -Eq '^[[:space:]]*[^#[:space:]]' "$known_hosts"; then
+    echo "ERROR: 固定主机指纹文件不含任何有效主机密钥（仅含注释或空行）: $known_hosts；请在 Jenkins 凭据 SSH_KNOWN_HOSTS_FILE 中配置 ssh-keyscan 生成的真实指纹" >&2
+    exit 1
+fi
 [[ $REMOTE_DIR == /* && $REMOTE_DIR != / && $REMOTE_DIR != *'..'* ]] || { echo "ERROR: 非法 REMOTE_DIR: $REMOTE_DIR" >&2; exit 2; }
 
 case "$DEPLOY_COMPONENT" in

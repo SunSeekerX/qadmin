@@ -73,7 +73,6 @@ pub mod entities {
   }
 }
 
-pub mod middleware;
 pub mod cleanup;
 
 use axum::extract::{Path, Query, State};
@@ -86,6 +85,7 @@ use qadmin_core::auth::{perm, RouteMetadata};
 use qadmin_core::error::{AppError, AppResult, IntoDatabaseError};
 use qadmin_core::pagination::PaginationParams;
 use qadmin_core::response::{ApiResponse, PageData};
+use qadmin_core::time_utils;
 use qadmin_infra::app_state::AppState;
 
 use entities::{api_access_log, api_error_log};
@@ -109,11 +109,14 @@ impl ApiLogService {
     if let Some(uid) = user_id.filter(|v| *v > 0) {
       q = q.filter(api_access_log::Column::UserId.eq(uid));
     }
-    if let (Some(b), Some(e)) = (begin_time.filter(|s| !s.is_empty()), end_time.filter(|s| !s.is_empty())) {
-      if let (Ok(bt), Ok(et)) = (parse_dt(b), parse_dt(e)) {
-        q = q
-          .filter(api_access_log::Column::CreateTime.gte(bt))
-          .filter(api_access_log::Column::CreateTime.lt(et + chrono::Duration::days(1)));
+    if let Some(b) = begin_time.filter(|s| !s.is_empty()) {
+      if let Some(bt) = time_utils::biz_begin_to_utc(b) {
+        q = q.filter(api_access_log::Column::CreateTime.gte(bt));
+      }
+    }
+    if let Some(e) = end_time.filter(|s| !s.is_empty()) {
+      if let Some(et) = time_utils::biz_end_exclusive_to_utc(e) {
+        q = q.filter(api_access_log::Column::CreateTime.lt(et));
       }
     }
     let total = q.clone().count(&state.db_admin).await.db_err()?;
@@ -153,10 +156,6 @@ impl ApiLogService {
     api_access_log::Entity::delete_many().exec(&state.db_admin).await.db_err()?;
     Ok(())
   }
-}
-
-fn parse_dt(s: &str) -> Result<chrono::NaiveDateTime, chrono::ParseError> {
-  chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S")
 }
 
 // ========== handlers ==========

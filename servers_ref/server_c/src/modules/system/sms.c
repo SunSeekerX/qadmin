@@ -4,6 +4,7 @@
 // 基路径 /system/sms；子路径 channel/* template/* log/list send-test
 // 敏感字段 apiKey/apiSecret 编辑时为脱敏占位/空 → 各自保留原值（对齐 NestJS isMaskedOrEmpty）
 #include "handlers.h"
+#include "common/http.h"
 #include "common/authz.h"
 #include "modules/system/db_sms.h"
 
@@ -27,21 +28,6 @@ static long json_num(cJSON *body, const char *key, long def) {
   if (cJSON_IsNumber(it)) return (long)it->valuedouble;
   if (cJSON_IsString(it) && it->valuestring[0]) return atol(it->valuestring);
   return def;
-}
-
-static int parse_id_list(const char *s, long *out, int max) {
-  int n = 0;
-  if (!s) return 0;
-  const char *p = s;
-  while (*p && n < max) {
-    char *end;
-    long v = strtol(p, &end, 10);
-    if (end == p) break;
-    out[n++] = v;
-    p = end;
-    while (*p == ',') p++;
-  }
-  return n;
 }
 
 static bool is_masked_or_empty(const char *v) {
@@ -117,7 +103,7 @@ static enum MHD_Result channel_delete(struct MHD_Connection *conn, http_ctx_t *c
   const char *err = authz_require(ctx, &perm, 1, AUTHZ_OR);
   if (err) return http_send_biz_error(conn, lang, err);
   long ids[256];
-  int count = parse_id_list(ids_str, ids, 256);
+  int count = http_parse_id_list(ids_str, ids, 256);
   if (count <= 0) return http_send_biz_error(conn, lang, "VALIDATION_FAILED");
   db_result_t r = db_sms_channel_delete(ids, count);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);
@@ -184,7 +170,7 @@ static enum MHD_Result template_delete(struct MHD_Connection *conn, http_ctx_t *
   const char *err = authz_require(ctx, &perm, 1, AUTHZ_OR);
   if (err) return http_send_biz_error(conn, lang, err);
   long ids[256];
-  int count = parse_id_list(ids_str, ids, 256);
+  int count = http_parse_id_list(ids_str, ids, 256);
   if (count <= 0) return http_send_biz_error(conn, lang, "VALIDATION_FAILED");
   db_result_t r = db_sms_template_delete(ids, count);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);

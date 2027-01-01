@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common'
-import * as CryptoJS from 'crypto-js'
-import { customAlphabet, nanoid } from 'nanoid'
+import { nanoid } from 'nanoid'
 import { Request } from 'express'
 import * as iconv from 'iconv-lite'
 import { isIP } from 'net'
@@ -74,22 +73,6 @@ export class SharedService {
     )
   }
 
-  /* 判断IP是不是内网 */
-  IsLAN(ip: string) {
-    ip.toLowerCase()
-    if (ip == 'localhost') return true
-    let a_ip = 0
-    if (ip == '') return false
-    const aNum = ip.split('.')
-    if (aNum.length != 4) return false
-    a_ip += parseInt(aNum[0]) << 24
-    a_ip += parseInt(aNum[1]) << 16
-    a_ip += parseInt(aNum[2]) << 8
-    a_ip += parseInt(aNum[3]) << 0
-    a_ip = (a_ip >> 16) & 0xffff
-    return a_ip >> 8 == 0x7f || a_ip >> 8 == 0xa || a_ip == 0xc0a8 || (a_ip >= 0xac10 && a_ip <= 0xac1f)
-  }
-
   /* 通过ip获取地理位置 */
   async getLocation(ip: string) {
     if (!isIP(ip)) return '未知'
@@ -112,54 +95,11 @@ export class SharedService {
   }
 
   /**
-   * @description: AES加密
-   * @param {string} msg
-   * @param {string} secret
-   * @return {*}
-   */
-  aesEncrypt(msg: string, secret: string): string {
-    return CryptoJS.AES.encrypt(msg, secret).toString()
-  }
-
-  /**
-   * @description: AES解密
-   * @param {string} encrypted
-   * @param {string} secret
-   * @return {*}
-   */
-  aesDecrypt(encrypted: string, secret: string): string {
-    return CryptoJS.AES.decrypt(encrypted, secret).toString(CryptoJS.enc.Utf8)
-  }
-
-  /**
-   * @description: md5加密
-   * @param {string} msg
-   * @return {*}
-   */
-  md5(msg: string): string {
-    return CryptoJS.MD5(msg).toString()
-  }
-
-  /**
    * @description: 生成一个UUID
    * @param {*}
    * @return {*}
    */
   generateUUID(): string {
     return nanoid()
-  }
-
-  /**
-   * @description: 生成随机数
-   * @param {number} length
-   * @param {*} placeholder
-   * @return {*}
-   */
-  generateRandomValue(
-    length: number,
-    placeholder = '1234567890qwertyuiopasdfghjklzxcvbnmQWERTYUIOPASDFGHJKLZXCVBNM',
-  ): string {
-    const customNanoid = customAlphabet(placeholder, length)
-    return customNanoid()
   }
 }

@@ -7,18 +7,7 @@ import { InjectDataSource } from '@nestjs/typeorm'
 import { DataSource } from 'typeorm'
 import Redis from 'ioredis'
 
-// Redis INFO 扁平解析（同 mon_dashboard.service，避免引入 redis-info 依赖）
-const parseRedisInfo = (text: string): Record<string, string> => {
-  const result: Record<string, string> = {}
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith('#')) continue
-    const idx = trimmed.indexOf(':')
-    if (idx === -1) continue
-    result[trimmed.slice(0, idx)] = trimmed.slice(idx + 1)
-  }
-  return result
-}
+import { parseRedisInfo } from './mon_dashboard.service'
 
 // 系统级进程指标
 export interface SystemProcessMetrics {

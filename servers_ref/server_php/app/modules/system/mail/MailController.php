@@ -161,11 +161,7 @@ class MailController
             'remark' => is_string($request->post('remark')) ? $request->post('remark') : '',
         ];
         if ($isUpdate) {
-            $id = $request->post('id');
-            if (!is_numeric($id)) {
-                throw new ApiException('参数校验失败', 400);
-            }
-            $dto['id'] = (int) $id;
+            $dto['id'] = $request->requirePostInt('id');
         }
         return $dto;
     }
@@ -191,11 +187,7 @@ class MailController
             'remark' => is_string($request->post('remark')) ? $request->post('remark') : '',
         ];
         if ($isUpdate) {
-            $id = $request->post('id');
-            if (!is_numeric($id)) {
-                throw new ApiException('参数校验失败', 400);
-            }
-            $dto['id'] = (int) $id;
+            $dto['id'] = $request->requirePostInt('id');
         }
         return $dto;
     }

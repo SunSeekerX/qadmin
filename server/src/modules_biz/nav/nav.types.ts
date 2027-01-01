@@ -26,7 +26,3 @@ export class NavDataItem {
   @ApiProperty({ description: '排序' }) sort: number
   @ApiProperty({ description: '网站列表', type: [WebsiteResponse] }) items: WebsiteResponse[]
 }
-
-export class NavResponse {
-  @ApiProperty({ description: '导航数据', type: [NavDataItem] }) data: NavDataItem[]
-}

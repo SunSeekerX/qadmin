@@ -256,12 +256,12 @@ import TableMetric from '@/admin/components/table_metric/index.vue'
 import TimeColumnProbe from '@/admin/components/time_column_probe.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
-import { clearObservabilityErrorsApi, deleteObservabilityErrorsApi, getObservabilityErrorsApi } from '@/admin/libs/api_observability.js'
+import { clearObservabilityErrorsApi, deleteObservabilityErrorsApi, getObservabilityErrorsApi } from '@/admin/libs/http_api.js'
 import { copyToClipboard } from '@/admin/libs/modal.js'
 import * as monitorTable from '@/admin/libs/monitor_table.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import { hasPermi } from '@/admin/libs/permission.js'
-import { useTablePopper } from '@/admin/libs/table_popper.js'
+import { useTablePopper, createRowActionHandler } from '@/admin/libs/table_popper.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
 import { tableValueClass } from '@/shared/libs/table_value.js'
@@ -505,11 +505,7 @@ const actionHandlers = {
   detail: (row) => openDetail(row),
 }
 
-const onActionClick = (event, row) => {
-  const actEl = event.target.closest('[data-act]')
-  if (!actEl || actEl.classList.contains('is-disabled')) return
-  actionHandlers[actEl.dataset.act]?.(row, actEl)
-}
+const onActionClick = createRowActionHandler(actionHandlers)
 
 onMounted(() => {
   void load()

@@ -1,12 +1,11 @@
 use axum::extract::{Path, Query, State};
 use axum::{Extension, Json};
-use fred::prelude::*;
 use validator::Validate;
 
 use crate::entities::{sys_dict_data, sys_dict_type};
+use crate::get_user_name;
 use qadmin_core::auth::CurrentUser;
 use qadmin_core::error::{AppError, AppResult};
-use qadmin_core::redis_keys;
 use qadmin_core::response::{ApiResponse, PageData};
 use qadmin_infra::app_state::AppState;
 
@@ -209,14 +208,4 @@ pub async fn export_dict_data(
     filename: "dict_data.csv".to_string(),
     data,
   })
-}
-
-async fn get_user_name(state: &AppState, user_id: i64) -> String {
-  let key = redis_keys::admin_name(user_id);
-  state
-    .redis
-    .get::<Option<String>, _>(&key)
-    .await
-    .unwrap_or(None)
-    .unwrap_or_else(|| "admin".to_string())
 }

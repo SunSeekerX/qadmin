@@ -66,12 +66,7 @@ pub async fn regenerate_diag_key(
       .map(|byte| format!("{byte:02x}"))
       .collect::<String>(),
   );
-  let operator: String = state
-    .redis
-    .get::<Option<String>, _>(&qadmin_core::redis_keys::admin_name(user.user_id))
-    .await
-    .unwrap_or(None)
-    .unwrap_or_else(|| "admin".to_string());
+  let operator = qadmin_middleware::auth_cache::get_admin_user_name(&state, user.user_id).await;
   let now = qadmin_core::time_utils::now_utc();
   let existing: Option<sys_config::Model> = sys_config::Entity::find()
     .filter(sys_config::Column::ConfigKey.eq(DIAG_KEY_CONFIG))

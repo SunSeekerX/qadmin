@@ -467,14 +467,14 @@ export class ReqSysSocialBindDto extends ReqSysSocialLoginDto {}
 
 /* 新增租户 */
 export class ReqAddSysTenantDto extends OmitType(entities.SysTenant, ['tenantId', 'contactUserId'] as const) {
-  @ApiProperty({ description: '管理员账号' }) @IsString() username: string
-  @ApiProperty({ description: '管理员密码' }) @IsString() password: string
+  @ApiProperty({ description: '管理员账号' }) @IsString() @IsNotEmpty() @MaxLength(30) username: string
+  @ApiProperty({ description: '管理员密码' }) @IsString() @IsNotEmpty() password: string
 }
 
 // ========== ReqUpdateSysTenantDto ==========
 
 /* 编辑租户 */
-export class ReqUpdateSysTenantDto extends ReqAddSysTenantDto {
+export class ReqUpdateSysTenantDto extends OmitType(entities.SysTenant, ['tenantId', 'contactUserId'] as const) {
   @ApiProperty({ description: '租户编号' }) @Type() @IsNumber() tenantId: number
 }
 
@@ -482,13 +482,13 @@ export class ReqUpdateSysTenantDto extends ReqAddSysTenantDto {
 
 /* 租户自助注册（公开，无需登录） */
 export class ReqRegisterSysTenantDto {
-  @ApiProperty({ description: '验证码 uuid' }) @IsString() uuid: string
-  @ApiProperty({ description: '验证码' }) @IsString() code: string
-  @ApiProperty({ description: '租户名' }) @IsString() name: string
+  @ApiProperty({ description: '验证码 uuid' }) @IsString() @IsNotEmpty() uuid: string
+  @ApiProperty({ description: '验证码' }) @IsString() @IsNotEmpty() code: string
+  @ApiProperty({ description: '租户名' }) @IsString() @IsNotEmpty() @MaxLength(30) name: string
   @ApiProperty({ description: '联系人', required: false }) @IsOptional() @IsString() contactName?: string
   @ApiProperty({ description: '联系手机', required: false }) @IsOptional() @IsString() contactMobile?: string
-  @ApiProperty({ description: '管理员账号' }) @IsString() username: string
-  @ApiProperty({ description: '管理员密码' }) @IsString() password: string
+  @ApiProperty({ description: '管理员账号' }) @IsString() @IsNotEmpty() @MaxLength(30) username: string
+  @ApiProperty({ description: '管理员密码' }) @IsString() @IsNotEmpty() password: string
 }
 
 // ========== ReqSysTenantListDto ==========

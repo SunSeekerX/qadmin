@@ -1,7 +1,6 @@
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use serde::de::DeserializeOwned;
-use validator::Validate;
 
 use crate::error::AppError;
 
@@ -42,29 +41,5 @@ where
     let value: T = serde_qs::from_str(body_str)
       .map_err(|e| AppError::BadRequest(format!("表单参数解析失败: {e}")))?;
     Ok(QsForm(value))
-  }
-}
-
-// ValidatedJson: 反序列化 JSON body + validator 校验，失败统一返回 HTTP 400 + VALIDATION_FAILED
-// 替代 `Json<T>` + 手动 `body.validate()` 的模式
-pub struct ValidatedJson<T>(pub T);
-
-impl<S, T> axum::extract::FromRequest<S> for ValidatedJson<T>
-where
-  T: DeserializeOwned + Validate,
-  S: Send + Sync,
-{
-  type Rejection = AppError;
-
-  async fn from_request(req: axum::http::Request<axum::body::Body>, _state: &S) -> Result<Self, Self::Rejection> {
-    let bytes = axum::body::to_bytes(req.into_body(), 10 * 1024 * 1024)
-      .await
-      .map_err(|e| AppError::Validation(format!("读取请求体失败: {e}")))?;
-    let value: T = serde_json::from_slice(&bytes)
-      .map_err(|e| AppError::Validation(format!("请求体解析失败: {e}")))?;
-    value
-      .validate()
-      .map_err(|e| AppError::Validation(e.to_string()))?;
-    Ok(ValidatedJson(value))
   }
 }

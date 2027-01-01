@@ -13,14 +13,13 @@ import { addCollection, Icon } from '@iconify/vue'
 import 'element-plus/dist/index.css'
 import 'element-plus/theme-chalk/dark/css-vars.css'
 import '@/admin/assets/styles/index.scss' // global css
-import 'element-plus/theme-chalk/index.css'
 import 'virtual:uno.css'
 
-import { ICON_SETS } from '@/admin/components/IconSelect/iconSets.js'
+import { PRELOAD_ICON_COLLECTIONS } from 'virtual:preload-icons'
 import { download } from '@/admin/libs/request.js'
+import * as epIcons from '@element-plus/icons-vue'
 import SvgIcon from '@/admin/components/SvgIcon/index.vue'
 import MenuIcon from '@/admin/components/MenuIcon/index.vue'
-import elementIcons from '@/admin/components/SvgIcon/svgicon.js'
 import { useDict } from '@/admin/libs/dict.js'
 import * as utils from '@/admin/libs/utils.js'
 import { startVersionCheck } from '@/shared/libs/version_check.js'
@@ -30,12 +29,6 @@ import Pagination from '@/admin/components/Pagination/index.vue'
 import RightToolbar from '@/admin/components/RightToolbar/index.vue'
 // 富文本组件
 import Editor from '@/admin/components/Editor/index.vue'
-// 文件上传组件
-import FileUpload from '@/admin/components/FileUpload/index.vue'
-// 图片上传组件
-import ImageUpload from '@/admin/components/ImageUpload/index.vue'
-// 图片预览组件
-import ImagePreview from '@/admin/components/ImagePreview/index.vue'
 // 自定义树选择组件
 import TreeSelect from '@/admin/components/TreeSelect/index.vue'
 // 字典标签组件
@@ -57,8 +50,8 @@ import { installPermissions } from './permission.js'
 
 const app = createApp(App)
 
-// 离线注册 iconify 图标集, 让 <Icon icon="prefix:name" /> 不走网络
-ICON_SETS.filter((set) => set.json).forEach((set) => addCollection(set.json))
+// 离线预注册项目高频 iconify 图标子集（构建期静态提取，完整图标集在 IconSelect 或自定义菜单图标时按需懒加载）
+PRELOAD_ICON_COLLECTIONS.forEach((collection) => addCollection(collection))
 
 // 全局方法挂载
 app.config.globalProperties.useDict = useDict
@@ -74,9 +67,6 @@ app.config.globalProperties.selectDictLabels = utils.selectDictLabels
 app.component('DictTag', DictTag)
 app.component('Pagination', Pagination)
 app.component('TreeSelect', TreeSelect)
-app.component('FileUpload', FileUpload)
-app.component('ImageUpload', ImageUpload)
-app.component('ImagePreview', ImagePreview)
 app.component('RightToolbar', RightToolbar)
 app.component('Editor', Editor)
 
@@ -84,7 +74,10 @@ configureFrontendObservability({ app, router, appName: 'admin', getBase: getBase
 installPermissions()
 app.use(router)
 app.use(store)
-app.use(elementIcons)
+for (const key in epIcons) {
+  const componentConfig = epIcons[key]
+  app.component(componentConfig.name, componentConfig)
+}
 app.component('svg-icon', SvgIcon)
 app.component('menu-icon', MenuIcon)
 app.component('Icon', Icon)

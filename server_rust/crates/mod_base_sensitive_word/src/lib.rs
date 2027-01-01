@@ -119,11 +119,10 @@ use validator::Validate;
 use qadmin_core::auth::{perm, CurrentUser, RouteMetadata};
 use qadmin_core::error::{AppError, AppResult, IntoDatabaseError};
 use qadmin_core::pagination::PaginationParams;
-use qadmin_core::redis_keys;
 use qadmin_core::response::{ApiResponse, PageData};
 use qadmin_core::time_utils;
 use qadmin_infra::app_state::AppState;
-use fred::prelude::*;
+use qadmin_middleware::auth_cache::get_admin_user_name as user_name;
 
 // L1 进程内 DFA（全局，对齐 NestJS 进程内 trie）。写后重建；多实例靠各自写/重启自愈
 static TRIE: LazyLock<RwLock<trie::TrieNode>> = LazyLock::new(|| RwLock::new(trie::build(&[])));
@@ -287,18 +286,9 @@ async fn update(State(state): State<AppState>, Extension(user): Extension<Curren
 }
 
 async fn remove(State(state): State<AppState>, Path(ids): Path<String>) -> AppResult<ApiResponse<()>> {
-  let id_list: Vec<i64> = ids.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+  let id_list = qadmin_core::pagination::split_ids(&ids);
   SensitiveWordService::delete(&state, id_list).await?;
   Ok(ApiResponse::ok())
-}
-
-async fn user_name(state: &AppState, user_id: i64) -> String {
-  state
-    .redis
-    .get::<Option<String>, _>(&redis_keys::admin_name(user_id))
-    .await
-    .unwrap_or(None)
-    .unwrap_or_else(|| "admin".to_string())
 }
 
 // 路由，对齐 NestJS（/system/sensitive-word）；test 无权限要求

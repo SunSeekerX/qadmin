@@ -1,21 +1,17 @@
 package handler
 
 // 文件上传 handler
-// 对标 NestJS common/upload.controller.ts
+// 对标 NestJS common/upload.controller.ts，统一走 pkg/uploadguard 执行大小、扩展名白名单、魔数与安全路径校验。
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
-	"time"
+	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"server_go/config"
 	"server_go/pkg/response"
-	"server_go/pkg/utils"
+	"server_go/pkg/uploadguard"
 )
 
 type UploadHandler struct{}
@@ -26,34 +22,56 @@ func NewUploadHandler() *UploadHandler {
 
 // Upload POST /common/upload — 单文件上传
 func (h *UploadHandler) Upload(c *gin.Context) {
+	if c.Request.ContentLength > uploadguard.MaxSingleBodySize {
+		response.FailStatus(c, http.StatusRequestEntityTooLarge, 413, "文件大小超过 20MB 限制")
+		return
+	}
+	uploadguard.LimitRequestBody(c, uploadguard.MaxSingleBodySize)
+
 	file, err := c.FormFile("file")
 	if err != nil {
+		if uploadguard.IsBodyTooLarge(err) {
+			response.FailStatus(c, http.StatusRequestEntityTooLarge, 413, "文件大小超过 20MB 限制")
+			return
+		}
 		response.Fail(c, "请选择文件")
 		return
 	}
 
-	savePath, urlPath, err := saveFile(file.Filename, file.Header.Get("Content-Type"))
+	vf, err := uploadguard.ReadAndValidate(file, uploadguard.KindCommon, uploadguard.MaxUploadSize)
 	if err != nil {
-		response.Fail(c, "创建目录失败")
+		response.Fail(c, err.Error())
 		return
 	}
 
-	if err := c.SaveUploadedFile(file, savePath); err != nil {
+	_, urlPath, err := uploadguard.SaveValidatedToLocal(config.C.App.UploadPath, vf)
+	if err != nil {
 		response.Fail(c, "保存文件失败")
 		return
 	}
 
 	response.Ok(c, map[string]interface{}{
 		"fileName":     urlPath,
-		"originalname": file.Filename,
-		"mimetype":     file.Header.Get("Content-Type"),
+		"originalname": vf.OriginalName,
+		"mimetype":     vf.SafeMIME,
+		"size":         len(vf.Content),
 	})
 }
 
 // Uploads POST /common/uploads — 多文件上传
 func (h *UploadHandler) Uploads(c *gin.Context) {
+	if c.Request.ContentLength > uploadguard.MaxBatchBodySize {
+		response.FailStatus(c, http.StatusRequestEntityTooLarge, 413, "批量上传请求体超出大小限制")
+		return
+	}
+	uploadguard.LimitRequestBody(c, uploadguard.MaxBatchBodySize)
+
 	form, err := c.MultipartForm()
 	if err != nil {
+		if uploadguard.IsBodyTooLarge(err) {
+			response.FailStatus(c, http.StatusRequestEntityTooLarge, 413, "批量上传请求体超出大小限制")
+			return
+		}
 		response.Fail(c, "请选择文件")
 		return
 	}
@@ -63,54 +81,35 @@ func (h *UploadHandler) Uploads(c *gin.Context) {
 		response.Fail(c, "请选择文件")
 		return
 	}
+	if len(files) > uploadguard.MaxBatchFiles {
+		response.Fail(c, fmt.Sprintf("单次最多上传 %d 个文件", uploadguard.MaxBatchFiles))
+		return
+	}
 
-	var results []map[string]interface{}
+	validated := make([]*uploadguard.ValidatedFile, 0, len(files))
 	for _, file := range files {
-		savePath, urlPath, err := saveFile(file.Filename, file.Header.Get("Content-Type"))
+		vf, err := uploadguard.ReadAndValidate(file, uploadguard.KindCommon, uploadguard.MaxUploadSize)
 		if err != nil {
-			continue
+			response.Fail(c, err.Error())
+			return
 		}
-		if err := c.SaveUploadedFile(file, savePath); err != nil {
-			continue
+		validated = append(validated, vf)
+	}
+
+	results := make([]map[string]interface{}, 0, len(validated))
+	for _, vf := range validated {
+		_, urlPath, err := uploadguard.SaveValidatedToLocal(config.C.App.UploadPath, vf)
+		if err != nil {
+			response.Fail(c, "保存文件失败")
+			return
 		}
 		results = append(results, map[string]interface{}{
 			"fileName":     urlPath,
-			"originalname": file.Filename,
-			"mimetype":     file.Header.Get("Content-Type"),
+			"originalname": vf.OriginalName,
+			"mimetype":     vf.SafeMIME,
+			"size":         len(vf.Content),
 		})
 	}
 
 	response.Ok(c, results)
-}
-
-// saveFile 生成保存路径和 URL 路径
-// 对齐 NestJS upload.util.ts: 无扩展名时用 mimetype 推导
-func saveFile(originalName string, contentType string) (savePath, urlPath string, err error) {
-	uploadDir := config.C.App.UploadPath
-	if uploadDir == "" {
-		uploadDir = "uploads"
-	}
-
-	// 按日期分目录
-	dateDir := time.Now().Format(utils.TimeFormatDate)
-	dir := filepath.Join(uploadDir, dateDir)
-	if err = os.MkdirAll(dir, 0755); err != nil {
-		return
-	}
-
-	ext := strings.ToLower(filepath.Ext(originalName))
-	if ext == "" && contentType != "" {
-		// 对齐 NestJS upload.util.ts: new MIMEType(file.mimetype).subtype
-		// image/jpeg -> .jpeg, image/png -> .png
-		mediaType := strings.SplitN(contentType, ";", 2)[0]
-		parts := strings.SplitN(strings.TrimSpace(mediaType), "/", 2)
-		if len(parts) == 2 && parts[1] != "" {
-			ext = "." + parts[1]
-		}
-	}
-	fileName := strings.ReplaceAll(uuid.New().String(), "-", "") + ext
-
-	savePath = filepath.Join(dir, fileName)
-	urlPath = fmt.Sprintf("/upload/%s/%s", dateDir, fileName)
-	return
 }

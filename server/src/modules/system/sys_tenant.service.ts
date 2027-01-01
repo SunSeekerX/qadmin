@@ -5,6 +5,8 @@ import { InjectRepository } from '@nestjs/typeorm'
 import { DataSource, FindOptionsWhere, In, Like, Repository } from 'typeorm'
 
 import { PaginatedDto } from 'src/common/base_dto'
+import { env } from 'src/common/env'
+import { DateTime } from 'src/common/libs'
 import { ApiException } from 'src/common/types'
 import { bizError } from 'src/common/i18n/error_code'
 import { SharedService } from 'src/shared/shared.service'
@@ -15,6 +17,56 @@ import { SysConfigService } from './sys_config.service'
 import { AuthService } from './sys_auth.service'
 import { TenantPackageService } from './sys_tenant_package.service'
 import * as dtos from './system.dto'
+
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/
+const NAIVE_DATETIME_RE = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$/
+const RFC3339_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i
+
+/* 解析租户过期时间：未传(set=false) / 显式 null 或空串(set=true,value=null) / 纯日期按业务时区 23:59:59 转 UTC / 带时区转 UTC / 无时区按业务时区转 UTC / 非法格式抛 400 */
+export function parseTenantExpireTime(input: unknown): { set: boolean; value: Date | null } {
+  if (input === undefined) return { set: false, value: null }
+  if (input === null) return { set: true, value: null }
+  if (input instanceof Date) {
+    if (Number.isNaN(input.getTime())) throw new ApiException('过期时间格式不正确', 400, 'VALIDATION_FAILED')
+    return { set: true, value: new Date(Math.floor(input.getTime() / 1000) * 1000) }
+  }
+  if (typeof input !== 'string') throw new ApiException('过期时间格式不正确', 400, 'VALIDATION_FAILED')
+  const raw = input.trim()
+  if (raw === '') return { set: true, value: null }
+  if (DATE_ONLY_RE.test(raw)) {
+    const dt = DateTime.fromFormat(raw, 'yyyy-MM-dd', { zone: env.bizTimezone })
+    if (!dt.isValid) throw new ApiException('过期时间格式不正确', 400, 'VALIDATION_FAILED')
+    return { set: true, value: dt.set({ hour: 23, minute: 59, second: 59, millisecond: 0 }).toUTC().toJSDate() }
+  }
+  if (RFC3339_RE.test(raw)) {
+    const dt = DateTime.fromISO(raw, { setZone: true })
+    if (!dt.isValid) throw new ApiException('过期时间格式不正确', 400, 'VALIDATION_FAILED')
+    return { set: true, value: dt.set({ millisecond: 0 }).toUTC().toJSDate() }
+  }
+  if (NAIVE_DATETIME_RE.test(raw)) {
+    const fmt = raw.includes('T') ? "yyyy-MM-dd'T'HH:mm:ss" : 'yyyy-MM-dd HH:mm:ss'
+    const dt = DateTime.fromFormat(raw, fmt, { zone: env.bizTimezone })
+    if (!dt.isValid) throw new ApiException('过期时间格式不正确', 400, 'VALIDATION_FAILED')
+    return { set: true, value: dt.toUTC().toJSDate() }
+  }
+  throw new ApiException('过期时间格式不正确', 400, 'VALIDATION_FAILED')
+}
+
+const TENANT_REMARK_MAX_CHARS = 255
+
+export function appendDeletedWebsiteRemark(remark: string | null | undefined, website: string | null | undefined): string {
+  const domain = (website ?? '').trim()
+  const base = (remark ?? '').trim()
+  if (!domain) return remark ?? ''
+  const note = `[已删释放域名:${domain}]`
+  if (!base) return [...note].slice(0, TENANT_REMARK_MAX_CHARS).join('')
+  const combined = `${base} ${note}`
+  if ([...combined].length <= TENANT_REMARK_MAX_CHARS) return combined
+  const noteChars = [...note]
+  const maxPrefix = TENANT_REMARK_MAX_CHARS - noteChars.length - 1
+  if (maxPrefix <= 0) return noteChars.slice(0, TENANT_REMARK_MAX_CHARS).join('')
+  return `${[...base].slice(0, maxPrefix).join('')} ${note}`
+}
 
 @Injectable()
 export class TenantService {
@@ -105,80 +157,87 @@ export class TenantService {
     return this.createTenant(addDto, 'register')
   }
 
-  /* 新增租户：建租户 → 在租户上下文内建管理员角色 + 管理员用户 → 回填 contactUserId */
+  /* 新增租户：同一事务内建租户 → 建管理员角色 + 管理员用户 → 回填 contactUserId */
   async createTenant(dto: dtos.ReqAddSysTenantDto, createBy: string) {
+    if (!dto.name || [...dto.name].length > 30) throw new ApiException('租户名长度应为1-30', 400, 'VALIDATION_FAILED')
+    if (!dto.username || [...dto.username].length > 30) throw new ApiException('管理员账号长度应为1-30', 400, 'VALIDATION_FAILED')
+    if (!dto.password) throw new ApiException('管理员密码不能为空', 400, 'VALIDATION_FAILED')
+    const parsedExpire = parseTenantExpireTime(dto.expireTime)
     await this.validNameDuplicate(dto.name)
     await this.validWebsiteDuplicate(dto.website)
     const pkg = await this.packageService.validPackage(dto.packageId)
+    const menus = await this.menuService.listByIdArr(pkg.menuIds)
+    const hashedPassword = await bcrypt.hash(dto.password, 10)
 
-    // 1. 建租户记录
-    const tenant = Object.assign(new SysTenant(), {
-      name: dto.name,
-      contactName: dto.contactName,
-      contactMobile: dto.contactMobile,
-      website: dto.website || null,
-      status: dto.status ?? '0',
-      packageId: dto.packageId,
-      expireTime: dto.expireTime,
-      accountCount: dto.accountCount,
-    })
-    tenant.createBy = tenant.updateBy = createBy
-    tenant.createTime = tenant.updateTime = new Date()
-    let saved: SysTenant
     try {
-      saved = await this.tenantRepository.save(tenant)
+      return await this.dataSource.transaction(async (manager) => {
+        const now = new Date()
+        // 1. 建租户记录
+        const tenant = Object.assign(new SysTenant(), {
+          name: dto.name,
+          contactName: dto.contactName,
+          contactMobile: dto.contactMobile,
+          website: dto.website || null,
+          status: dto.status ?? '0',
+          packageId: dto.packageId,
+          expireTime: parsedExpire.value,
+          accountCount: dto.accountCount,
+        })
+        tenant.createBy = tenant.updateBy = createBy
+        tenant.createTime = tenant.updateTime = now
+        const saved = await manager.save(SysTenant, tenant)
+        const tenantId = saved.tenantId
+
+        // 2. 在同一事务与新租户上下文内建管理员角色 + 用户 + 关联 + 回填 contactUserId
+        await tenantContext.runWithTenant(tenantId, async () => {
+          const role = Object.assign(new SysRole(), {
+            roleName: '租户管理员',
+            // 用 tenant_admin 而非 admin：admin 在登录态会被授予 *:*:* 全局旁路，
+            // 租户管理员的权限必须由套餐菜单计算，限定在本租户可用范围内
+            roleKey: 'tenant_admin',
+            roleSort: 0,
+            dataScope: '1',
+            menuCheckStrictly: true,
+            deptCheckStrictly: true,
+            status: '0',
+            delFlag: '0',
+            remark: '系统自动生成',
+            tenantId,
+          })
+          role.createBy = role.updateBy = createBy
+          role.createTime = role.updateTime = now
+          const savedRole = await manager.save(SysRole, role)
+          if (menus.length) {
+            await manager.query(
+              `INSERT INTO sys_role_menu (role_id, menu_id) VALUES ${menus.map(() => '(?, ?)').join(',')}`,
+              menus.flatMap((m) => [savedRole.roleId, m.menuId]),
+            )
+          }
+
+          const user = Object.assign(new SysUser(), {
+            userName: dto.username,
+            nickName: dto.username,
+            password: hashedPassword,
+            salt: '',
+            status: '0',
+            delFlag: '0',
+            tenantId,
+          })
+          user.createBy = user.updateBy = createBy
+          user.createTime = user.updateTime = now
+          const savedUser = await manager.save(SysUser, user)
+          await manager.query('INSERT INTO sys_user_role (user_id, role_id) VALUES (?, ?)', [savedUser.userId, savedRole.roleId])
+
+          // 3. 回填租户管理员用户编号
+          await manager.update(SysTenant, { tenantId }, { contactUserId: savedUser.userId, updateTime: new Date() })
+        })
+        return tenantId
+      })
     } catch (e) {
       // 并发下应用层 validWebsiteDuplicate 漏判时，由 DB 唯一索引(uk_website)兜底，转友好提示
       if (e?.code === 'ER_DUP_ENTRY' || e?.errno === 1062) throw new ApiException('该域名已被其他租户绑定，请更换')
       throw e
     }
-    const tenantId = saved.tenantId
-
-    // 2. 在新租户上下文内建管理员角色 + 用户（subscriber 自动填 tenantId）
-    await tenantContext.runWithTenant(tenantId, async () => {
-      const menus = await this.menuService.listByIdArr(pkg.menuIds)
-      const role = Object.assign(new SysRole(), {
-        roleName: '租户管理员',
-        // 用 tenant_admin 而非 admin：admin 在登录态会被授予 *:*:* 全局旁路，
-        // 租户管理员的权限必须由套餐菜单计算，限定在本租户可用范围内
-        roleKey: 'tenant_admin',
-        roleSort: 0,
-        dataScope: '1',
-        menuCheckStrictly: true,
-        deptCheckStrictly: true,
-        status: '0',
-        delFlag: '0',
-        remark: '系统自动生成',
-      })
-      role.createBy = role.updateBy = createBy
-      role.createTime = role.updateTime = new Date()
-      const savedRole = await this.roleRepository.save(role)
-      // 角色-菜单关联手工写入关联表
-      if (menus.length) {
-        await this.dataSource.query(
-          `INSERT INTO sys_role_menu (role_id, menu_id) VALUES ${menus.map(() => '(?, ?)').join(',')}`,
-          menus.flatMap((m) => [savedRole.roleId, m.menuId]),
-        )
-      }
-
-      const user = Object.assign(new SysUser(), {
-        userName: dto.username,
-        nickName: dto.username,
-        password: await bcrypt.hash(dto.password, 10),
-        salt: '',
-        status: '0',
-        delFlag: '0',
-      })
-      user.createBy = user.updateBy = createBy
-      user.createTime = user.updateTime = new Date()
-      const savedUser = await this.userRepository.save(user)
-      // 用户-角色关联手工写入关联表
-      await this.dataSource.query('INSERT INTO sys_user_role (user_id, role_id) VALUES (?, ?)', [savedUser.userId, savedRole.roleId])
-
-      // 3. 回填租户管理员用户编号
-      await this.tenantRepository.update({ tenantId }, { contactUserId: savedUser.userId, updateTime: new Date() })
-    })
-    return tenantId
   }
 
   /* 编辑租户；套餐变化时级联更新该租户角色权限 */
@@ -186,25 +245,24 @@ export class TenantService {
     const old = await this.tenantRepository.findOneBy({ tenantId: dto.tenantId, delFlag: '0' })
     if (!old) throw new ApiException('租户不存在')
     if (old.packageId === SysTenant.PACKAGE_ID_SYSTEM) throw new ApiException('系统租户不允许修改')
+    const parsedExpire = parseTenantExpireTime(dto.expireTime)
     await this.validNameDuplicate(dto.name, dto.tenantId)
     await this.validWebsiteDuplicate(dto.website, dto.tenantId)
     const pkg = await this.packageService.validPackage(dto.packageId)
+    const updateFields: Partial<SysTenant> = {
+      name: dto.name,
+      contactName: dto.contactName,
+      contactMobile: dto.contactMobile,
+      website: dto.website || null,
+      status: dto.status,
+      packageId: dto.packageId,
+      accountCount: dto.accountCount,
+      updateBy,
+      updateTime: new Date(),
+    }
+    if (parsedExpire.set) updateFields.expireTime = parsedExpire.value
     try {
-      await this.tenantRepository.update(
-        { tenantId: dto.tenantId },
-        {
-          name: dto.name,
-          contactName: dto.contactName,
-          contactMobile: dto.contactMobile,
-          website: dto.website || null,
-          status: dto.status,
-          packageId: dto.packageId,
-          expireTime: dto.expireTime,
-          accountCount: dto.accountCount,
-          updateBy,
-          updateTime: new Date(),
-        },
-      )
+      await this.tenantRepository.update({ tenantId: dto.tenantId }, updateFields)
     } catch (e) {
       // 并发下应用层 validWebsiteDuplicate 漏判时，由 DB 唯一索引(uk_website)兜底，转友好提示
       if (e?.code === 'ER_DUP_ENTRY' || e?.errno === 1062) throw new ApiException('该域名已被其他租户绑定，请更换')
@@ -213,18 +271,31 @@ export class TenantService {
     if (old.packageId !== dto.packageId) await this.updateTenantRoleMenu(dto.tenantId, pkg.menuIds)
   }
 
-  /* 删除租户（系统租户禁删） */
+  /* 删除租户（系统租户禁删；软删时释放 website 并在 remark 归档历史域名） */
   async deleteTenant(tenantIdArr: number[], updateBy: string) {
-    for (const tenantId of tenantIdArr) {
-      const tenant = await this.tenantRepository.findOneBy({ tenantId, delFlag: '0' })
-      if (tenant && tenant.packageId === SysTenant.PACKAGE_ID_SYSTEM) throw new ApiException('系统租户不允许删除')
-    }
-    return this.tenantRepository
-      .createQueryBuilder()
-      .update()
-      .set({ delFlag: '2', updateBy, updateTime: new Date() })
-      .where({ tenantId: In(tenantIdArr) })
-      .execute()
+    if (!tenantIdArr.length) return
+    const now = new Date()
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(SysTenant)
+      const tenants = await repo.find({ where: { tenantId: In(tenantIdArr) } })
+      for (const tenant of tenants) {
+        if (tenant.packageId === SysTenant.PACKAGE_ID_SYSTEM) throw new ApiException('系统租户不允许删除')
+      }
+      for (const tenant of tenants) {
+        const releasedWebsite = tenant.website?.trim()
+        if (tenant.delFlag === '2' && !releasedWebsite) continue
+        const patch: Partial<SysTenant> = {
+          delFlag: '2',
+          website: null,
+          updateBy,
+          updateTime: now,
+        }
+        if (releasedWebsite) {
+          patch.remark = appendDeletedWebsiteRemark(tenant.remark, releasedWebsite)
+        }
+        await repo.update({ tenantId: tenant.tenantId }, patch)
+      }
+    })
   }
 
   /* 套餐菜单变更时级联更新某租户的角色权限：管理员角色替换为套餐菜单，其他角色取交集 */
@@ -290,10 +361,10 @@ export class TenantService {
     if (exist && exist.tenantId !== excludeId) throw new ApiException('租户名已存在，请更换')
   }
 
-  // 校验绑定域名唯一（空域名不参与，允许多租户不绑定）；防止域名定位路由到任意租户
+  // 校验绑定域名唯一（空域名不参与，允许多租户不绑定）；与 DB 唯一索引 uk_website 保持一致
   private async validWebsiteDuplicate(website?: string, excludeId?: number) {
     if (!website) return
-    const exist = await this.tenantRepository.findOne({ where: { website, delFlag: '0' } })
+    const exist = await this.tenantRepository.findOne({ where: { website } })
     if (exist && exist.tenantId !== excludeId) throw new ApiException('该域名已被其他租户绑定，请更换')
   }
 }

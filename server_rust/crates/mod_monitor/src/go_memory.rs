@@ -50,8 +50,12 @@ pub async fn get_config(State(state): State<AppState>) -> AppResult<ApiResponse<
 
 // Rust 仅维护共享配置并广播,由 Go 进程调用自身 runtime 应用软上限.
 async fn persist(state: &AppState, user: &CurrentUser, config: &GoMemoryConfig) -> AppResult<()> {
-  let operator: Option<String> = state.redis.get(redis_keys::admin_name(user.user_id)).await.cache_err()?;
-  let operator = operator.unwrap_or_else(|| format!("user#{}", user.user_id));
+  let operator = qadmin_middleware::auth_cache::get_admin_user_name_or(
+    state,
+    user.user_id,
+    || format!("user#{}", user.user_id),
+  )
+  .await;
   let row = sys_config::Entity::find()
     .filter(sys_config::Column::ConfigKey.eq(CONFIG_KEY))
     .one(&state.db_admin).await.db_err()?;

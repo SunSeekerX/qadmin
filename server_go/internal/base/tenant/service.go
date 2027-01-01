@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-redis/redis/v8"
 	"gorm.io/gorm"
@@ -28,8 +29,8 @@ type TenantService struct {
 
 // TenantDeps 建租户时所需的跨模块能力（回调注入，避免租户与身份模块循环依赖）
 type TenantDeps struct {
-	// CreateTenantAdmin 在指定租户号下建管理员角色+用户，返回新用户 ID
-	CreateTenantAdmin func(tenantID int, username, password, createBy string, menuIDs []int) (int, error)
+	// CreateTenantAdmin 在事务内为指定租户号建管理员角色+用户，返回新用户 ID
+	CreateTenantAdmin func(tx *gorm.DB, tenantID int, username, password, createBy string, menuIDs []int) (int, error)
 	// UpdateTenantRoleMenu 套餐菜单变更时级联更新某租户角色权限
 	UpdateTenantRoleMenu func(tenantID int, menuIDs []int) error
 }
@@ -218,8 +219,17 @@ func (s *TenantService) FindByID(tenantID int) (*model.SysTenant, error) {
 	return &t, nil
 }
 
-// CreateTenant 新增租户：建租户 → 在租户上下文内建管理员角色+用户 → 回填 contactUserId
+// CreateTenant 新增租户：同一事务内建租户 → 建管理员角色+用户 → 回填 contactUserId
 func (s *TenantService) CreateTenant(in CreateTenantInput, createBy string) (int, error) {
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > 30 {
+		return 0, errors.New("租户名长度应为1-30")
+	}
+	if in.Username == "" || utf8.RuneCountInString(in.Username) > 30 {
+		return 0, errors.New("管理员账号长度应为1-30")
+	}
+	if in.Password == "" {
+		return 0, errors.New("管理员密码不能为空")
+	}
 	if err := s.validNameDuplicate(in.Name, 0); err != nil {
 		return 0, err
 	}
@@ -249,21 +259,29 @@ func (s *TenantService) CreateTenant(in CreateTenantInput, createBy string) (int
 	tenant.UpdateBy = createBy
 	tenant.CreateTime = types.FlexTime{Time: now}
 	tenant.UpdateTime = types.FlexTime{Time: now}
-	if err := s.DB.Create(&tenant).Error; err != nil {
-		return 0, err
-	}
-	tenantID := tenant.TenantID
 
-	// 在新租户号下建管理员角色+用户（回调注入跨模块能力）
-	if s.Deps.CreateTenantAdmin != nil {
-		userID, err := s.Deps.CreateTenantAdmin(tenantID, in.Username, in.Password, createBy, pkg.MenuIDs)
-		if err != nil {
-			return 0, err
+	var tenantID int
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&tenant).Error; err != nil {
+			return err
 		}
-		if err := s.DB.Model(&model.SysTenant{}).Where("tenant_id = ?", tenantID).
-			Updates(map[string]any{"contact_user_id": userID, "update_time": time.Now().UTC()}).Error; err != nil {
-			return 0, err
+		tenantID = tenant.TenantID
+
+		// 在同一事务内建管理员角色+用户并回填 contact_user_id，任一步失败整体回滚
+		if s.Deps.CreateTenantAdmin != nil {
+			userID, err := s.Deps.CreateTenantAdmin(tx, tenantID, in.Username, in.Password, createBy, pkg.MenuIDs)
+			if err != nil {
+				return err
+			}
+			if err := tx.Model(&model.SysTenant{}).Where("tenant_id = ?", tenantID).
+				Updates(map[string]any{"contact_user_id": userID, "update_time": time.Now().UTC()}).Error; err != nil {
+				return err
+			}
 		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
 	}
 	return tenantID, nil
 }
@@ -301,8 +319,12 @@ func (s *TenantService) UpdateTenant(in UpdateTenantInput, updateBy string) erro
 		"update_by":      updateBy,
 		"update_time":    time.Now().UTC(),
 	}
-	if in.ExpireTime != nil {
-		fields["expire_time"] = *in.ExpireTime
+	if in.ExpireTimeSet {
+		if in.ExpireTime != nil {
+			fields["expire_time"] = *in.ExpireTime
+		} else {
+			fields["expire_time"] = nil
+		}
 	}
 	if err := s.DB.Model(&model.SysTenant{}).Where("tenant_id = ?", in.TenantID).Updates(fields).Error; err != nil {
 		return err
@@ -313,19 +335,80 @@ func (s *TenantService) UpdateTenant(in UpdateTenantInput, updateBy string) erro
 	return nil
 }
 
-// DeleteTenant 删除租户（系统租户禁删，软删 del_flag=2）
+const tenantRemarkMaxRunes = 255
+
+func appendDeletedWebsiteRemark(remark, website string) string {
+	domain := strings.TrimSpace(website)
+	if domain == "" {
+		return remark
+	}
+	note := "[已删释放域名:" + domain + "]"
+	base := strings.TrimSpace(remark)
+	if base == "" {
+		return truncateRunes(note, tenantRemarkMaxRunes)
+	}
+	combined := base + " " + note
+	if utf8.RuneCountInString(combined) <= tenantRemarkMaxRunes {
+		return combined
+	}
+	noteLen := utf8.RuneCountInString(note)
+	maxPrefix := tenantRemarkMaxRunes - noteLen - 1
+	if maxPrefix <= 0 {
+		return truncateRunes(note, tenantRemarkMaxRunes)
+	}
+	return truncateRunes(base, maxPrefix) + " " + note
+}
+
+func truncateRunes(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	return string(runes[:maxRunes])
+}
+
+// DeleteTenant 删除租户（系统租户禁删，软删 del_flag=2 并释放 website、归档历史域名至 remark）
 func (s *TenantService) DeleteTenant(tenantIDs []int, updateBy string) error {
-	for _, id := range tenantIDs {
-		t, err := s.FindByID(id)
-		if err != nil {
+	if len(tenantIDs) == 0 {
+		return nil
+	}
+	now := time.Now().UTC()
+	return s.DB.Transaction(func(tx *gorm.DB) error {
+		var tenants []model.SysTenant
+		if err := tx.Where("tenant_id IN ?", tenantIDs).Find(&tenants).Error; err != nil {
 			return err
 		}
-		if t != nil && t.PackageID == model.PackageIDSystem {
-			return errors.New("系统租户不允许删除")
+		for _, t := range tenants {
+			if t.PackageID == model.PackageIDSystem {
+				return errors.New("系统租户不允许删除")
+			}
 		}
-	}
-	return s.DB.Model(&model.SysTenant{}).Where("tenant_id IN ?", tenantIDs).
-		Updates(map[string]any{"del_flag": "2", "update_by": updateBy, "update_time": time.Now().UTC()}).Error
+		for _, t := range tenants {
+			releasedWebsite := ""
+			if t.Website != nil {
+				releasedWebsite = strings.TrimSpace(*t.Website)
+			}
+			if t.DelFlag == "2" && releasedWebsite == "" {
+				continue
+			}
+			fields := map[string]any{
+				"del_flag":    "2",
+				"website":     nil,
+				"update_by":   updateBy,
+				"update_time": now,
+			}
+			if releasedWebsite != "" {
+				fields["remark"] = appendDeletedWebsiteRemark(t.Remark, releasedWebsite)
+			}
+			if err := tx.Model(&model.SysTenant{}).Where("tenant_id = ?", t.TenantID).Updates(fields).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // CountByPackageID 统计仍在用某套餐的租户数（删套餐前校验）
@@ -390,7 +473,8 @@ func (s *TenantService) validWebsiteDuplicate(website string, excludeID int) err
 		return nil
 	}
 	var t model.SysTenant
-	err := s.DB.Where("website = ? AND del_flag = '0'", website).First(&t).Error
+	// 与 DB 唯一索引 uk_website (website) 保持一致，不忽略 del_flag='2'
+	err := s.DB.Where("website = ?", website).First(&t).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}
@@ -451,6 +535,7 @@ type UpdateTenantInput struct {
 	Website       string
 	Status        string
 	PackageID     int
+	ExpireTimeSet bool
 	ExpireTime    *time.Time
 	AccountCount  int
 }

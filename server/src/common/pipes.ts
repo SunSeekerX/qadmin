@@ -2,8 +2,8 @@ import Redis from 'ioredis'
 import { InjectRedis } from '@nestjs-modules/ioredis'
 import { PipeTransform, Injectable, ArgumentMetadata } from '@nestjs/common'
 
-import { AdminKeys } from 'src/modules/sys_redis_keys'
-import { UserEnum } from './decorators/user.decorator'
+import { AdminKeys } from './sys_redis_keys'
+import { UserEnum } from './decorators'
 
 // ========== PaginationPipe ==========
 

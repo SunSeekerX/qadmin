@@ -2,42 +2,19 @@ package mail
 
 import (
 	"errors"
-	"fmt"
-	"regexp"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
 
 	"server_go/internal/base/mail/model"
 	"server_go/pkg/types"
+	"server_go/pkg/utils"
 )
 
 // MailService 邮件服务，对齐 NestJS MailService（账号/模板/日志 + 发信）
 type MailService struct{ DB *gorm.DB }
 
 func NewMailService(db *gorm.DB) *MailService { return &MailService{DB: db} }
-
-var placeholderRe = regexp.MustCompile(`\{(\w+)\}`)
-
-// render 模板占位替换（对齐 NestJS render）
-func render(content string, params map[string]any) string {
-	if params == nil {
-		return content
-	}
-	return placeholderRe.ReplaceAllStringFunc(content, func(m string) string {
-		key := m[1 : len(m)-1]
-		if v, ok := params[key]; ok {
-			return toStr(v)
-		}
-		return m
-	})
-}
-
-// isMaskedOrEmpty 判断是否为掩码占位或空（编辑账号时不覆盖真实密码），对齐 NestJS isMaskedOrEmpty
-func isMaskedOrEmpty(s string) bool {
-	return s == "" || strings.Trim(s, "*") == ""
-}
 
 // Send 按模板编码发邮件，落发送日志，返回结果
 func (s *MailService) Send(to, templateCode string, params map[string]any) (SendResult, error) {
@@ -49,8 +26,8 @@ func (s *MailService) Send(to, templateCode string, params map[string]any) (Send
 	if err := s.DB.Where("id = ? AND status = '0'", tpl.AccountID).First(&account).Error; err != nil {
 		return SendResult{}, errors.New("邮箱账号不存在或已停用")
 	}
-	title := render(tpl.Title, params)
-	content := render(tpl.Content, params)
+	title := utils.RenderTemplate(tpl.Title, params)
+	content := utils.RenderTemplate(tpl.Content, params)
 	result := sendMail(&account, to, title, content, tpl.Nickname)
 	log := model.MailLog{
 		AccountID: account.ID, TemplateID: tpl.ID, TemplateCode: templateCode,
@@ -62,7 +39,7 @@ func (s *MailService) Send(to, templateCode string, params map[string]any) (Send
 	} else {
 		log.SendStatus = "2"
 	}
-	log.ErrorMsg = truncate(result.Error, 512)
+	log.ErrorMsg = utils.Truncate(result.Error, 512)
 	if err := s.DB.Create(&log).Error; err != nil {
 		return result, err
 	}
@@ -88,7 +65,7 @@ func (s *MailService) UpdateAccount(a *model.MailAccount, operator string) error
 		return errors.New("账号不存在")
 	}
 	password := a.Password
-	if isMaskedOrEmpty(password) {
+	if utils.IsMaskedOrEmpty(password) {
 		password = exist.Password // 掩码占位：保留原密码
 	}
 	return s.DB.Model(&model.MailAccount{}).Where("id = ?", a.ID).Updates(map[string]any{
@@ -222,18 +199,4 @@ func (s *MailService) LogList(toMail, sendStatus string, skip, take int) ([]mode
 	}
 	err := q.Order("id DESC").Offset(skip).Limit(take).Find(&rows).Error
 	return rows, total, err
-}
-
-func toStr(v any) string {
-	if s, ok := v.(string); ok {
-		return s
-	}
-	return fmt.Sprintf("%v", v)
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
 }

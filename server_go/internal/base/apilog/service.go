@@ -7,22 +7,13 @@ import (
 	"gorm.io/gorm"
 
 	"server_go/internal/base/apilog/model"
+	"server_go/pkg/utils"
 )
 
 // ApiLogService API 日志服务，对齐 NestJS ApiLogService
 type ApiLogService struct{ DB *gorm.DB }
 
 func NewApiLogService(db *gorm.DB) *ApiLogService { return &ApiLogService{DB: db} }
-
-// AddAccessLog 写访问日志（热路径，调用方 fire-and-forget）
-func (s *ApiLogService) AddAccessLog(log *model.ApiAccessLog) error {
-	return s.DB.Create(log).Error
-}
-
-// AddErrorLog 写错误日志（热路径，调用方 fire-and-forget）
-func (s *ApiLogService) AddErrorLog(log *model.ApiErrorLog) error {
-	return s.DB.Create(log).Error
-}
 
 // AccessList 分页查询访问日志（requestUrl 模糊 + userId + 时间范围）
 func (s *ApiLogService) AccessList(requestURL string, userID int, beginTime, endTime string, skip, take int) ([]model.ApiAccessLog, int64, error) {
@@ -35,11 +26,14 @@ func (s *ApiLogService) AccessList(requestURL string, userID int, beginTime, end
 	if userID > 0 {
 		q = q.Where("user_id = ?", userID)
 	}
-	if beginTime != "" && endTime != "" {
-		if b, err := time.Parse("2006-01-02 15:04:05", beginTime); err == nil {
-			if e, err2 := time.Parse("2006-01-02 15:04:05", endTime); err2 == nil {
-				q = q.Where("create_time BETWEEN ? AND ?", b.UTC(), e.UTC().Add(24*time.Hour))
-			}
+	if beginTime != "" {
+		if bt, ok := utils.BizBeginToUtc(beginTime); ok {
+			q = q.Where("create_time >= ?", bt)
+		}
+	}
+	if endTime != "" {
+		if et, ok := utils.BizEndExclusiveToUtc(endTime); ok {
+			q = q.Where("create_time < ?", et)
 		}
 	}
 	if err := q.Count(&total).Error; err != nil {

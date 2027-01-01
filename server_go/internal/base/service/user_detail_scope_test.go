@@ -50,7 +50,7 @@ func TestAdminSessionCreationAndPolicy(t *testing.T) {
 		t.Helper()
 		mock.ExpectQuery("SELECT DISTINCT r.role_key").WillReturnRows(sqlmock.NewRows([]string{"role_key"}))
 		mock.ExpectQuery("SELECT r.role_id, r.role_key").WillReturnRows(sqlmock.NewRows([]string{"role_id"}))
-		mock.ExpectQuery("SELECT DISTINCT m.perms").WillReturnRows(sqlmock.NewRows([]string{"perms"}))
+		mock.ExpectQuery("SELECT m.menu_id, m.parent_menu_id").WillReturnRows(sqlmock.NewRows([]string{"menu_id", "parent_id", "status", "perms"}))
 		token, err := auth.createAdminSession(t.Context(), &basemodel.SysUser{UserID: 7, TenantID: 4}, "", "")
 		if err != nil {
 			t.Fatal(err)

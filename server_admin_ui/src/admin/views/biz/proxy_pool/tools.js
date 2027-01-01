@@ -30,12 +30,6 @@ export const ProxyStatus = {
   FAULT: 3,
 }
 
-export const ProxyStatusMap = {
-  [ProxyStatus.ENABLED]: { label: '启用', type: 'success' },
-  [ProxyStatus.DISABLED]: { label: '禁用', type: 'info' },
-  [ProxyStatus.FAULT]: { label: '故障', type: 'danger' },
-}
-
 // 代理等级映射
 export const TierMap = {
   1: { label: '金牌', type: 'warning', color: '#f59e0b' },
@@ -50,12 +44,6 @@ export const CircuitStateMap = {
   half_open: { label: '半开', type: 'warning' },
 }
 
-// 格式化权重
-export const formatWeight = (weight) => {
-  if (weight === undefined || weight === null) return '-'
-  return String(weight)
-}
-
 // 错误类型映射
 export const ErrorTypeMap = {
   timeout: { label: '超时', color: '#f59e0b' },
@@ -63,14 +51,6 @@ export const ErrorTypeMap = {
   '5xx': { label: '5xx错误', color: '#dc2626' },
   connect: { label: '连接失败', color: '#9333ea' },
   other: { label: '其他', color: '#6b7280' },
-}
-
-// 时间范围映射
-export const TimeRangeMap = {
-  '1h': '最近1小时',
-  '6h': '最近6小时',
-  '24h': '最近24小时',
-  '7d': '最近7天',
 }
 
 // 切换来源映射

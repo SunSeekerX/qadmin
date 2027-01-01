@@ -170,6 +170,12 @@ export const createCellDelegate = (handlers, rowOf) => (event) => {
   handler(row, actEl, event)
 }
 
+export const createRowActionHandler = (handlers) => (event, row) => {
+  const actEl = event.target.closest('[data-act]')
+  if (!actEl || actEl.classList.contains('is-disabled')) return
+  handlers[actEl.dataset.act]?.(row, actEl)
+}
+
 // hover 委托：进出带 data-tip 的元素时开关共用 tooltip。
 // 用 mouseover/mouseout（冒泡）而非 mouseenter/mouseleave（不冒泡，委托拿不到）
 export const createTipDelegate = (resolveTip) => ({

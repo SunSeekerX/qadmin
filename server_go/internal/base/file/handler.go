@@ -1,63 +1,57 @@
 package file
 
 import (
-	"io"
+	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 
 	"server_go/internal/base/file/model"
+	"server_go/internal/base/httputil"
 	"server_go/internal/base/middleware"
 	"server_go/pkg/response"
+	"server_go/pkg/types"
+	"server_go/pkg/uploadguard"
 )
+
+// ConfigBody 存储配置新增/编辑请求
+type ConfigBody struct {
+	ID      int           `json:"id"`
+	Name    string        `json:"name"`
+	Storage string        `json:"storage"`
+	Config  types.JSONMap `json:"config"`
+	Master  string        `json:"master"`
+}
 
 // Handler 文件管理控制器，对齐 NestJS FileController（/infra/file）
 type Handler struct{ Svc *FileService }
 
 func NewHandler(svc *FileService) *Handler { return &Handler{Svc: svc} }
 
-func page(c *gin.Context) (int, int) {
-	pageNum, _ := strconv.Atoi(c.DefaultQuery("pageNum", "1"))
-	pageSize, _ := strconv.Atoi(c.DefaultQuery("pageSize", "10"))
-	if pageNum < 1 {
-		pageNum = 1
-	}
-	return (pageNum - 1) * pageSize, pageSize
-}
-
-func ids(raw string) []int {
-	var out []int
-	for _, p := range strings.Split(raw, ",") {
-		if n, err := strconv.Atoi(strings.TrimSpace(p)); err == nil {
-			out = append(out, n)
-		}
-	}
-	return out
-}
-
 // Upload 上传文件（multipart 字段名 file）
 func (h *Handler) Upload(c *gin.Context) {
+	if c.Request.ContentLength > uploadguard.MaxSingleBodySize {
+		response.FailStatus(c, http.StatusRequestEntityTooLarge, 413, "文件大小超过 20MB 限制")
+		return
+	}
+	uploadguard.LimitRequestBody(c, uploadguard.MaxSingleBodySize)
+
 	fh, err := c.FormFile("file")
 	if err != nil {
+		if uploadguard.IsBodyTooLarge(err) {
+			response.FailStatus(c, http.StatusRequestEntityTooLarge, 413, "文件大小超过 20MB 限制")
+			return
+		}
 		response.Fail(c, "未接收到上传文件")
 		return
 	}
-	f, err := fh.Open()
+	vf, err := uploadguard.ReadAndValidate(fh, uploadguard.KindCommon, uploadguard.MaxUploadSize)
 	if err != nil {
-		response.Fail(c, "读取文件失败")
+		response.Fail(c, err.Error())
 		return
 	}
-	defer f.Close()
-	content, err := io.ReadAll(f)
-	if err != nil {
-		response.Fail(c, "读取文件失败")
-		return
-	}
-	mime := fh.Header.Get("Content-Type")
-	rec, err := h.Svc.Upload(fh.Filename, content, mime, int(fh.Size), middleware.GetUserName(c))
+	rec, err := h.Svc.Upload(vf.OriginalName, vf.Content, vf.SafeMIME, len(vf.Content), middleware.GetUserName(c))
 	if err != nil {
 		response.Fail(c, err.Error())
 		return
@@ -77,15 +71,18 @@ func (h *Handler) Download(c *gin.Context) {
 	if ct == "" {
 		ct = "application/octet-stream"
 	}
+	safeName := uploadguard.SanitizeFilename(rec.Name)
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Content-Security-Policy", "default-src 'none'; sandbox")
 	c.Header("Content-Type", ct)
-	c.Header("Content-Disposition", "attachment; filename=\""+url.QueryEscape(rec.Name)+"\"")
+	c.Header("Content-Disposition", "attachment; filename=\""+url.QueryEscape(safeName)+"\"")
 	c.Data(200, ct, content)
 }
 
 // ========== 存储配置 ==========
 
 func (h *Handler) ConfigList(c *gin.Context) {
-	skip, take := page(c)
+	skip, take := httputil.Page(c)
 	rows, total, err := h.Svc.ConfigList(c.Query("name"), skip, take)
 	if err != nil {
 		response.Fail(c, "查询失败")
@@ -136,7 +133,7 @@ func (h *Handler) SetMaster(c *gin.Context) {
 }
 
 func (h *Handler) DeleteConfig(c *gin.Context) {
-	if err := h.Svc.DeleteConfig(ids(c.Param("ids"))); err != nil {
+	if err := h.Svc.DeleteConfig(httputil.ParseIDs(c.Param("ids"))); err != nil {
 		response.Fail(c, err.Error())
 		return
 	}
@@ -146,7 +143,7 @@ func (h *Handler) DeleteConfig(c *gin.Context) {
 // ========== 文件 ==========
 
 func (h *Handler) List(c *gin.Context) {
-	skip, take := page(c)
+	skip, take := httputil.Page(c)
 	rows, total, err := h.Svc.FileList(c.Query("name"), skip, take)
 	if err != nil {
 		response.Fail(c, "查询失败")
@@ -156,7 +153,7 @@ func (h *Handler) List(c *gin.Context) {
 }
 
 func (h *Handler) Delete(c *gin.Context) {
-	if err := h.Svc.DeleteFile(ids(c.Param("ids"))); err != nil {
+	if err := h.Svc.DeleteFile(httputil.ParseIDs(c.Param("ids"))); err != nil {
 		response.Fail(c, err.Error())
 		return
 	}
@@ -165,8 +162,8 @@ func (h *Handler) Delete(c *gin.Context) {
 
 // RegisterRoutes 注册文件管理路由（auth 为已套 JWTAuth 的组）。
 // config/* 须在 :ids 兜底前声明，避免段冲突。
-func RegisterRoutes(auth *gin.RouterGroup, db *gorm.DB, perm func(string) gin.HandlerFunc) {
-	h := NewHandler(NewFileService(db))
+func RegisterRoutes(auth *gin.RouterGroup, svc *FileService, perm func(string) gin.HandlerFunc) {
+	h := NewHandler(svc)
 	g := auth.Group("/infra/file")
 	g.POST("/upload", perm("infra:file:add"), h.Upload)
 	g.GET("/download/:id", perm("infra:file:query"), h.Download)

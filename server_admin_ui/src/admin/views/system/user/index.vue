@@ -94,7 +94,7 @@
           :disabled="single || loading"
           @click="handleUpdate()"
         >修改</el-button>
-        <el-popconfirm v-if="hasPermiOr(['system:user:remove'])" :title="`是否确认删除用户编号为&quot;${ids}&quot;的数据项？`" width="320" @confirm="handleDelete()">
+        <el-popconfirm v-if="hasPermiOr(['system:user:remove'])" :title="batchDeleteConfirmTitle" width="340" @confirm="handleDelete()">
           <template #reference>
             <el-button type="danger" plain icon="Delete" :disabled="multiple || loading">删除</el-button>
           </template>
@@ -129,7 +129,7 @@
           :height="isMobile ? '80dvh' : '100%'"
           @selection-change="handleSelectionChange"
         >
-          <VirtualTableColumn type="selection" width="48" align="center" />
+          <VirtualTableColumn type="selection" width="48" align="center" :selectable="isUserRowSelectable" />
           <VirtualTableColumn v-if="columns[0].visible" key="account" label="用户账号 / 昵称" prop="userName" min-width="195">
             <template #default="{ row }">
               <div class="flex flex-col items-start gap-0.5 min-w-0 py-0.5">
@@ -238,6 +238,7 @@
       :close-on-click-modal="false"
       :close-on-press-escape="!submitting"
       :show-close="!submitting"
+      @close="handleDialogClose"
     >
       <el-form ref="userRef" :model="form" :rules="rules" :disabled="submitting" label-position="top">
         <div class="admin-form-grid">
@@ -262,10 +263,10 @@
           <el-form-item label="邮箱" prop="email">
             <el-input v-model="form.email" placeholder="请输入邮箱" maxlength="50" />
           </el-form-item>
-          <el-form-item v-if="form.userId == undefined" label="用户名称" prop="userName">
+          <el-form-item v-if="dialogMode === 'add'" label="用户名称" prop="userName">
             <el-input v-model="form.userName" placeholder="请输入用户名称" maxlength="30" />
           </el-form-item>
-          <el-form-item v-if="form.userId == undefined" label="用户密码" prop="password">
+          <el-form-item v-if="dialogMode === 'add'" label="用户密码" prop="password">
             <el-input
               v-model="form.password"
               placeholder="请输入用户密码"
@@ -323,38 +324,7 @@
     </el-dialog>
 
     <!-- 用户导入对话框 -->
-    <el-dialog :title="upload.title" v-model="upload.open" width="min(480px, calc(100vw - 24px))" align-center append-to-body :close-on-click-modal="false" :close-on-press-escape="!upload.isUploading" :show-close="!upload.isUploading">
-      <el-upload
-        ref="uploadRef"
-        :limit="1"
-        accept=".xlsx, .xls"
-        :headers="upload.headers"
-        :action="uploadImportUrl + '?updateSupport=' + upload.updateSupport"
-        :disabled="upload.isUploading"
-        :on-progress="handleFileUploadProgress"
-        :on-success="handleFileSuccess"
-        :auto-upload="false"
-        drag
-      >
-        <el-icon class="el-icon--upload"><upload-filled /></el-icon>
-        <div class="el-upload__text">将文件拖到此处，或<em>点击上传</em></div>
-        <template #tip>
-          <div class="mt-3 flex flex-col items-center gap-2 text-center">
-            <el-checkbox v-model="upload.updateSupport" :true-value="1" :false-value="0">是否更新已经存在的用户数据</el-checkbox>
-            <div class="flex flex-wrap items-center justify-center gap-2 text-[var(--el-text-color-secondary)]">
-              <span>仅允许导入 xls、xlsx 格式文件</span>
-              <el-button type="primary" plain :loading="templateLoading" @click="importTemplate">下载模板</el-button>
-            </div>
-          </div>
-        </template>
-      </el-upload>
-      <template #footer>
-        <div class="dialog-footer">
-          <el-button type="primary" :loading="upload.isUploading" @click="submitFileForm">确 定</el-button>
-          <el-button :disabled="upload.isUploading" @click="upload.open = false">取 消</el-button>
-        </div>
-      </template>
-    </el-dialog>
+    <UserImportDialog v-model="importOpen" title="用户导入" @imported="getList" />
 
     <!-- 分配角色含表格弹窗 -->
     <el-dialog
@@ -390,19 +360,19 @@ import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import TimeColumnProbe from '@/admin/components/time_column_probe.vue'
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
-import { getToken } from '@/admin/libs/auth.js'
 import * as user from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
-import { useTablePopper } from '@/admin/libs/table_popper.js'
+import { useTablePopper, createRowActionHandler } from '@/admin/libs/table_popper.js'
 import useAppStore from '@/admin/store/modules/app.js'
-import { getBaseApi } from '@/shared/libs/backend_config.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
+import UserImportDialog from './user_import_dialog.vue'
 import UserRolesPanel from './user_roles_panel.vue'
 
 const PHONE_PATTERN = /^$|^1[3-9]\d{9}$/
 const isProtectedUser = (row) => Number(row?.userId) === 1
+const isUserRowSelectable = (row) => !isProtectedUser(row)
 const canEditUser = (row) => !isProtectedUser(row) && hasPermiOr(['system:user:edit'])
 
 const { proxy } = getCurrentInstance()
@@ -431,11 +401,7 @@ const actionHandlers = {
   delete: (row, el) => openConfirm(el, `是否确认删除用户编号为"${row.userId}"的数据项？`, () => handleDelete(row), { width: 320 }),
 }
 
-const onActionClick = (event, row) => {
-  const actEl = event.target.closest('[data-act]')
-  if (!actEl || actEl.classList.contains('is-disabled')) return
-  actionHandlers[actEl.dataset.act]?.(row, actEl)
-}
+const onActionClick = createRowActionHandler(actionHandlers)
 
 const userList = ref([])
 const open = ref(false)
@@ -443,9 +409,16 @@ const loading = ref(true)
 const listError = ref('')
 const listRunner = createLatestRequestRunner()
 const submitting = ref(false)
+const selectedUsers = ref([])
 const ids = ref([])
 const single = ref(true)
 const multiple = ref(true)
+const batchDeleteConfirmTitle = computed(() => {
+  const accounts = selectedUsers.value.map((item) => (item.userName ? `${item.userName}(#${item.userId})` : `#${item.userId}`))
+  if (!accounts.length) return '当前未选择可删除的普通账号'
+  const preview = accounts.length > 8 ? `${accounts.slice(0, 8).join('、')} 等共 ${accounts.length} 个账号` : accounts.join('、')
+  return `确认删除以下 ${accounts.length} 个普通账号：${preview}？`
+})
 const total = ref(0)
 const title = ref('')
 const dateRange = ref([])
@@ -455,14 +428,7 @@ const initPassword = ref(undefined)
 const postOptions = ref([])
 const roleOptions = ref([])
 
-const upload = reactive({
-  open: false,
-  title: '',
-  isUploading: false,
-  updateSupport: 0,
-  headers: { Authorization: 'Bearer ' + getToken() },
-})
-const uploadImportUrl = computed(() => getBaseApi() + '/system/user/importData')
+const importOpen = ref(false)
 
 const columns = ref([
   { key: 0, label: '用户账号 / 昵称', visible: true },
@@ -573,20 +539,33 @@ const resetQuery = () => {
 }
 
 const handleSelectionChange = (selection) => {
-  ids.value = selection.map((item) => item.userId)
-  single.value = selection.length !== 1
-  multiple.value = !selection.length
+  const selectable = selection.filter((item) => !isProtectedUser(item))
+  selectedUsers.value = selectable
+  ids.value = selectable.map((item) => item.userId)
+  single.value = selectable.length !== 1
+  multiple.value = !selectable.length
 }
 
 const clearSelection = () => {
   tableRef.value?.clearSelection()
+  selectedUsers.value = []
   ids.value = []
   single.value = true
   multiple.value = true
 }
 
 const handleDelete = async (row) => {
-  const userIds = row?.userId ?? ids.value
+  if (row) {
+    if (isProtectedUser(row)) return
+    const res = await user.delUser(row.userId)
+    if (!res) return
+    clearSelection()
+    getList()
+    modal.msgSuccess('删除成功')
+    return
+  }
+  const userIds = ids.value.filter((id) => Number(id) !== 1)
+  if (!userIds.length) return
   const res = await user.delUser(userIds)
   if (!res) return
   clearSelection()
@@ -629,12 +608,10 @@ const flatDeptOptions = computed(() => {
   return options
 })
 
-const deptNameMap = computed(() => new Map(flatDeptOptions.value.map((option) => [option.value, option.rawLabel])))
 const currentDeptId = (row) => {
   const id = row.deptId ?? row.dept?.deptId
   return id == null || id === '' ? undefined : Number(id)
 }
-const deptNameOf = (row, value) => (value != null ? deptNameMap.value.get(value) : undefined) ?? row.dept?.deptName ?? ''
 
 const saveUserField = (row, patch) => queueEntitySave(`system:user:${row.userId}`, async (assertContext) => {
   if (isProtectedUser(row)) return false
@@ -731,36 +708,7 @@ const handleResetPwd = async (row) => {
 }
 
 const handleImport = () => {
-  upload.title = '用户导入'
-  upload.open = true
-}
-
-const templateLoading = ref(false)
-const importTemplate = () => {
-  templateLoading.value = true
-  proxy.download('system/user/importTemplate', {}, `user_template_${new Date().getTime()}.xlsx`).finally(() => {
-    templateLoading.value = false
-  })
-}
-
-const handleFileUploadProgress = () => {
-  upload.isUploading = true
-}
-
-const handleFileSuccess = (response, file) => {
-  upload.open = false
-  upload.isUploading = false
-  proxy.$refs.uploadRef?.handleRemove(file)
-  proxy.$alert(
-    "<div style='overflow: auto;overflow-x: hidden;max-height: 70vh;padding: 10px 20px 0;'>" + response.msg + '</div>',
-    '导入结果',
-    { dangerouslyUseHTMLString: true },
-  )
-  getList()
-}
-
-const submitFileForm = () => {
-  proxy.$refs.uploadRef?.submit()
+  importOpen.value = true
 }
 
 const reset = () => {
@@ -781,15 +729,29 @@ const reset = () => {
   proxy.resetForm('userRef')
 }
 
+let dialogRequestSeq = 0
+const dialogMode = ref('add')
+
+const handleDialogClose = () => {
+  dialogRequestSeq += 1
+}
+
 const cancel = () => {
+  dialogRequestSeq += 1
   open.value = false
   reset()
 }
 
 const handleAdd = async () => {
+  const seq = ++dialogRequestSeq
   reset()
+  dialogMode.value = 'add'
+  form.value.userId = undefined
   const response = await user.getUserOptionsApi()
-  if (!response) return
+  if (seq !== dialogRequestSeq || !response) return
+  reset()
+  dialogMode.value = 'add'
+  form.value.userId = undefined
   postOptions.value = response.data.posts
   roleOptions.value = response.data.roles
   open.value = true
@@ -798,11 +760,14 @@ const handleAdd = async () => {
 }
 
 const handleUpdate = async (row) => {
+  const seq = ++dialogRequestSeq
   reset()
+  dialogMode.value = 'edit'
   const userId = row?.userId ?? ids.value[0]
   if (userId == null) return
   const response = await user.getUser(userId)
-  if (!response) return
+  if (seq !== dialogRequestSeq || !response) return
+  dialogMode.value = 'edit'
   form.value = { ...response.data.user, postIds: response.data.postIds, roleIds: response.data.roleIds, password: '' }
   postOptions.value = response.data.posts
   roleOptions.value = response.data.roles
@@ -813,14 +778,17 @@ const handleUpdate = async (row) => {
 const submitForm = () => {
   proxy.$refs.userRef.validate(async (valid) => {
     if (!valid || submitting.value) return
+    const isEdit = dialogMode.value === 'edit'
+    if (isEdit && form.value.userId == null) return
+    if (!isEdit && dialogMode.value !== 'add') return
     submitting.value = true
     try {
-      if (form.value.userId != undefined) {
+      if (isEdit) {
         const res = await user.updateUser(form.value)
         if (!res) return
         modal.msgSuccess('修改成功')
       } else {
-        const res = await user.addUser(form.value)
+        const res = await user.addUser({ ...form.value, userId: undefined })
         if (!res) return
         modal.msgSuccess('新增成功')
       }

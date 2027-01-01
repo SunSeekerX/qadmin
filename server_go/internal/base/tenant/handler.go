@@ -1,15 +1,74 @@
 package tenant
 
 import (
+	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 
+	"server_go/internal/base/httputil"
 	"server_go/internal/base/middleware"
 	"server_go/pkg/response"
+	"server_go/pkg/utils"
 )
+
+// OptionalString 区分 JSON 字段「未传」(Set=false)、「显式 null」(Set=true, Value=nil)、「字符串」(Set=true, Value!=nil)
+type OptionalString struct {
+	Set   bool
+	Value *string
+}
+
+func (o *OptionalString) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	if strings.TrimSpace(string(data)) == "null" {
+		o.Value = nil
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	o.Value = &s
+	return nil
+}
+
+// TenantBody 租户新增/编辑请求
+type TenantBody struct {
+	TenantID      int            `json:"tenantId"`
+	Name          string         `json:"name"`
+	ContactName   string         `json:"contactName"`
+	ContactMobile string         `json:"contactMobile"`
+	Website       string         `json:"website"`
+	Status        string         `json:"status"`
+	PackageID     int            `json:"packageId"`
+	ExpireTime    OptionalString `json:"expireTime"`
+	AccountCount  int            `json:"accountCount"`
+	Username      string         `json:"username"`
+	Password      string         `json:"password"`
+}
+
+// PackageBody 套餐新增/编辑请求
+type PackageBody struct {
+	PackageID int    `json:"packageId"`
+	Name      string `json:"name"`
+	Status    string `json:"status"`
+	MenuIDs   []int  `json:"menuIds"`
+}
+
+// TenantRegisterReq 租户注册请求
+type TenantRegisterReq struct {
+	Name          string `json:"name"`
+	ContactName   string `json:"contactName"`
+	ContactMobile string `json:"contactMobile"`
+	Username      string `json:"username"`
+	Password      string `json:"password"`
+	Code          string `json:"code"`
+	UUID          string `json:"uuid"`
+}
 
 // TenantHandler 租户管理控制器（薄壳），对齐 NestJS TenantController（/system/tenant）
 type TenantHandler struct {
@@ -56,6 +115,14 @@ func (h *TenantHandler) Register(c *gin.Context) {
 		response.ValidationFailed(c, "参数错误")
 		return
 	}
+	if utf8.RuneCountInString(body.Name) > 30 {
+		response.ValidationFailed(c, "租户名长度应为1-30")
+		return
+	}
+	if utf8.RuneCountInString(body.Username) > 30 {
+		response.ValidationFailed(c, "管理员账号长度应为1-30")
+		return
+	}
 	tenantID, err := h.Svc.RegisterTenant(RegisterTenantInput{
 		Name:          body.Name,
 		ContactName:   body.ContactName,
@@ -100,14 +167,27 @@ func (h *TenantHandler) Get(c *gin.Context) {
 
 func (h *TenantHandler) Add(c *gin.Context) {
 	var body TenantBody
-	if c.ShouldBindJSON(&body) != nil || body.Name == "" {
+	if c.ShouldBindJSON(&body) != nil || body.Name == "" || body.Username == "" || body.Password == "" {
 		response.ValidationFailed(c, "参数错误")
+		return
+	}
+	if utf8.RuneCountInString(body.Name) > 30 {
+		response.ValidationFailed(c, "租户名长度应为1-30")
+		return
+	}
+	if utf8.RuneCountInString(body.Username) > 30 {
+		response.ValidationFailed(c, "管理员账号长度应为1-30")
+		return
+	}
+	_, expireTime, err := parseExpire(body.ExpireTime)
+	if err != nil {
+		response.ValidationFailed(c, err.Error())
 		return
 	}
 	in := CreateTenantInput{
 		Name: body.Name, ContactName: body.ContactName, ContactMobile: body.ContactMobile,
 		Website: body.Website, Status: body.Status, PackageID: body.PackageID,
-		ExpireTime: parseExpire(body.ExpireTime), AccountCount: body.AccountCount,
+		ExpireTime: expireTime, AccountCount: body.AccountCount,
 		Username: body.Username, Password: body.Password,
 	}
 	if _, err := h.Svc.CreateTenant(in, middleware.GetUserName(c)); err != nil {
@@ -119,14 +199,23 @@ func (h *TenantHandler) Add(c *gin.Context) {
 
 func (h *TenantHandler) Update(c *gin.Context) {
 	var body TenantBody
-	if c.ShouldBindJSON(&body) != nil || body.TenantID == 0 {
+	if c.ShouldBindJSON(&body) != nil || body.TenantID == 0 || body.Name == "" {
 		response.ValidationFailed(c, "参数错误")
+		return
+	}
+	if utf8.RuneCountInString(body.Name) > 30 {
+		response.ValidationFailed(c, "租户名长度应为1-30")
+		return
+	}
+	expireSet, expireTime, err := parseExpire(body.ExpireTime)
+	if err != nil {
+		response.ValidationFailed(c, err.Error())
 		return
 	}
 	in := UpdateTenantInput{
 		TenantID: body.TenantID, Name: body.Name, ContactName: body.ContactName,
 		ContactMobile: body.ContactMobile, Website: body.Website, Status: body.Status,
-		PackageID: body.PackageID, ExpireTime: parseExpire(body.ExpireTime), AccountCount: body.AccountCount,
+		PackageID: body.PackageID, ExpireTimeSet: expireSet, ExpireTime: expireTime, AccountCount: body.AccountCount,
 	}
 	if err := h.Svc.UpdateTenant(in, middleware.GetUserName(c)); err != nil {
 		response.Fail(c, err.Error())
@@ -136,7 +225,7 @@ func (h *TenantHandler) Update(c *gin.Context) {
 }
 
 func (h *TenantHandler) Delete(c *gin.Context) {
-	ids := parseIDs(c.Param("ids"))
+	ids := httputil.ParseIDs(c.Param("ids"))
 	if err := h.Svc.DeleteTenant(ids, middleware.GetUserName(c)); err != nil {
 		response.Fail(c, err.Error())
 		return
@@ -207,7 +296,7 @@ func (h *TenantHandler) PackageUpdate(c *gin.Context) {
 }
 
 func (h *TenantHandler) PackageDelete(c *gin.Context) {
-	ids := parseIDs(c.Param("ids"))
+	ids := httputil.ParseIDs(c.Param("ids"))
 	err := h.Pkg.Delete(ids, middleware.GetUserName(c), h.Svc.CountByPackageID)
 	if err != nil {
 		response.Fail(c, err.Error())
@@ -216,27 +305,70 @@ func (h *TenantHandler) PackageDelete(c *gin.Context) {
 	response.Ok(c)
 }
 
-// parseIDs 解析逗号分隔的 id 串
-func parseIDs(raw string) []int {
-	var ids []int
-	for _, part := range strings.Split(raw, ",") {
-		if n, err := strconv.Atoi(strings.TrimSpace(part)); err == nil {
-			ids = append(ids, n)
-		}
-	}
-	return ids
+// RegisterRoutes 注册租户/套餐管理路由，对齐 NestJS TenantController + TenantPackageController。
+// 整组 @TenantIgnore（自身不隔离）+ PlatformAdminGuard（仅 tenantId=0）；simple-list 等公开。
+// public: api 根组；auth: 已套 JWTAuth 的组；perm: 权限中间件工厂
+func RegisterRoutes(public, auth *gin.RouterGroup, h *TenantHandler, svc *TenantService, perm func(string) gin.HandlerFunc) {
+	// 公开：登录页下拉/定位（须在 :id 路由前）
+	public.GET("/system/tenant/simple-list", middleware.Public(), h.SimpleList)
+	public.GET("/system/tenant/get-id-by-website", middleware.Public(), h.GetIDByWebsite)
+	public.GET("/system/tenant/get-id-by-name", middleware.Public(), h.GetIDByName)
+	public.POST("/system/tenant/register", middleware.Public(), h.Register)
+
+	// 租户管理：平台超管 + 忽略租户过滤
+	t := auth.Group("/system/tenant", TenantIgnore(), PlatformAdminGuard())
+	t.GET("/list", perm("system:tenant:query"), h.List)
+	t.GET("/:id", perm("system:tenant:query"), h.Get)
+	t.POST("", perm("system:tenant:add"), h.Add)
+	t.PUT("", perm("system:tenant:edit"), h.Update)
+	t.DELETE("/:ids", perm("system:tenant:remove"), h.Delete)
+
+	// 套餐管理：平台超管 + 忽略租户过滤（权限字符复用 system:tenant:*）
+	p := auth.Group("/system/tenant-package", TenantIgnore(), PlatformAdminGuard())
+	p.GET("/enabled-list", h.PackageListEnabled)
+	p.GET("/list", perm("system:tenant:query"), h.PackageList)
+	p.GET("/:id", perm("system:tenant:query"), h.PackageGet)
+	p.POST("", perm("system:tenant:add"), h.PackageAdd)
+	p.PUT("", perm("system:tenant:edit"), h.PackageUpdate)
+	p.DELETE("/:ids", perm("system:tenant:remove"), h.PackageDelete)
 }
 
-// parseExpire 解析过期时间字符串（业务时区时间 → UTC 由统一函数处理；空返回 nil）
-func parseExpire(s *string) *time.Time {
-	if s == nil || *s == "" {
-		return nil
+// parseExpire 解析租户过期时间：
+// - 未传：set=false, val=nil, err=nil（新增存 NULL，编辑保持原值）
+// - 显式 null / 空串：set=true, val=nil, err=nil（新增存 NULL，编辑清空到期日）
+// - 纯日期 YYYY-MM-DD：按业务时区当天 23:59:59 转 UTC
+// - 带时区 RFC3339 / RFC3339Nano：转 UTC（截断到秒，对齐 MySQL datetime）
+// - 无时区日期时间 YYYY-MM-DD HH:mm:ss / YYYY-MM-DDTHH:mm:ss：按业务时区转 UTC
+// - 其他非法格式：返回校验错误
+func parseExpire(opt OptionalString) (bool, *time.Time, error) {
+	if !opt.Set {
+		return false, nil, nil
 	}
-	for _, layout := range []string{"2006-01-02 15:04:05", time.RFC3339, "2006-01-02T15:04:05"} {
-		if t, err := time.Parse(layout, *s); err == nil {
-			utc := t.UTC()
-			return &utc
+	if opt.Value == nil {
+		return true, nil, nil
+	}
+	raw := strings.TrimSpace(*opt.Value)
+	if raw == "" {
+		return true, nil, nil
+	}
+	if len(raw) == 10 {
+		if d, err := time.ParseInLocation(utils.TimeFormatDate, raw, utils.BizLoc); err == nil {
+			utc := time.Date(d.Year(), d.Month(), d.Day(), 23, 59, 59, 0, utils.BizLoc).UTC()
+			return true, &utc, nil
+		}
+		return false, nil, errors.New("过期时间格式不正确")
+	}
+	for _, layout := range []string{time.RFC3339, time.RFC3339Nano} {
+		if t, err := time.Parse(layout, raw); err == nil {
+			utc := t.UTC().Truncate(time.Second)
+			return true, &utc, nil
 		}
 	}
-	return nil
+	for _, layout := range []string{utils.TimeFormatDateTime, "2006-01-02T15:04:05"} {
+		if t, err := time.ParseInLocation(layout, raw, utils.BizLoc); err == nil {
+			utc := t.UTC()
+			return true, &utc, nil
+		}
+	}
+	return false, nil, errors.New("过期时间格式不正确")
 }

@@ -5,6 +5,7 @@
 // 路由接入：本文件导出 register_config_routes(conn, ctx, &matched)，匹配 /system/config* 则内部跑
 // auth_guard(JWT 守卫) + 权限串守卫并返回响应、置 *matched=true；主控在 router.c 统一调用
 #include "handlers.h"
+#include "common/http.h"
 #include "common/authz.h"
 #include "modules/system/db_config.h"
 #include "modules/monitor/db_monlog.h"
@@ -42,22 +43,6 @@ static long path_tail_id(const char *path, const char *prefix) {
   size_t plen = strlen(prefix);
   if (strncmp(path, prefix, plen) != 0) return 0;
   return atol(path + plen);
-}
-
-// 解析逗号分隔 id 串到 out（最多 max），返回数量
-static int parse_id_list(const char *s, long *out, int max) {
-  int n = 0;
-  if (!s) return 0;
-  const char *p = s;
-  while (*p && n < max) {
-    char *end;
-    long v = strtol(p, &end, 10);
-    if (end == p) break;
-    out[n++] = v;
-    p = end;
-    while (*p == ',') p++;
-  }
-  return n;
 }
 
 // 删配置缓存键（单个 configKey），key 空串跳过
@@ -217,7 +202,7 @@ static enum MHD_Result do_delete(struct MHD_Connection *conn, http_ctx_t *ctx, c
   if (errc) return http_send_biz_error(conn, lang, errc);
 
   long ids[256];
-  int count = parse_id_list(ids_str, ids, 256);
+  int count = http_parse_id_list(ids_str, ids, 256);
   char keys[256][128];
   int nkeys = db_config_delete(ids, count, keys, 256);
   for (int i = 0; i < nkeys; i++) del_config_cache(keys[i]);

@@ -183,16 +183,6 @@ pub fn sys_dict(dict_type: &str) -> String {
   format!("{SYS_DICT_PREFIX}:{}", dict_type.trim_end_matches(' ').to_lowercase())
 }
 
-// String: JSON -- Web 用户配置
-pub fn sys_web_config(user_id: i64) -> String {
-  format!("{SYS_PREFIX}web_config:{user_id}")
-}
-
-// String: JSON -- 表格列配置
-pub fn sys_table_config(user_id: i64, table_name: &str) -> String {
-  format!("{SYS_PREFIX}table_config:{user_id}:{table_name}")
-}
-
 // Redis 内存快照 -- List: JSON snapshot
 // 跨后端契约：与 NestJS SysKeys.redisMemSnapshot 逐字一致
 pub const SYS_MEM_SNAPSHOT: &str = concatcp!(SYS_PREFIX, "mem_snapshot");

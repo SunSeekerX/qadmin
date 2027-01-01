@@ -4,12 +4,10 @@ import { InjectRedis } from '@nestjs-modules/ioredis'
 import { Cron } from '@nestjs/schedule'
 import { Repository, In, Like } from 'typeorm'
 import Redis from 'ioredis'
-import { HttpsProxyAgent } from 'https-proxy-agent'
-import { SocksProxyAgent } from 'socks-proxy-agent'
-import { ProxyAgent as UndiciProxyAgent, Agent as UndiciAgent, buildConnector } from 'undici'
-import { SocksClient } from 'socks'
-import * as os from 'os'
-import * as https from 'https'
+import type { HttpsProxyAgent } from 'https-proxy-agent'
+import type { SocksProxyAgent } from 'socks-proxy-agent'
+import type { ProxyAgent as UndiciProxyAgent, Agent as UndiciAgent } from 'undici'
+import type * as https from 'https'
 
 import { WORKER_ID } from 'src/common/worker'
 import { parseBizTime } from 'src/common/env'
@@ -17,17 +15,16 @@ import * as tenantContext from 'src/common/tenant_context'
 import { bizError } from 'src/common/i18n/error_code'
 import { attachRedisConnLog } from 'src/common/redis_conn_log'
 import { DistributedLockService } from 'src/shared/distributed_lock.service'
+import { LUA_LOCK_RELEASE, LUA_LOCK_RENEW_SEC } from 'src/shared/lua_scripts'
 import * as proxyPool from './shared'
+import { SHARD_ID } from './shared/proxy_pool_utils'
 import * as proxyEntities from './proxy.entities'
 import * as proxyDtos from './proxy.dto'
 import * as proxyRedisKeys from './proxy_redis_keys'
 import * as proxyPoolCore from './proxy_pool_core'
 import { ProxyStatsChService } from './proxy_stats_ch.service'
 import { TlsFingerprintService } from './tls_fingerprint.service'
-
-// proxy_pool 专用分片 ID：跨实例全局唯一（hostname 区分实例）
-// 全局 WORKER_ID 仅保证单机 PM2 唯一，stats Hash field 需要跨实例唯一
-const SHARD_ID = `${os.hostname()}_${process.env.NODE_APP_INSTANCE ?? '0'}_${process.pid}`
+import { ProxyAgentCacheService } from './proxy_agent_cache.service'
 
 @Injectable()
 export class ProxyPoolService extends proxyPool.AbstractProxyPoolService implements OnModuleInit, OnApplicationShutdown {
@@ -54,10 +51,6 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   private tenantTransportConfigs = new Map<number, proxyPool.TransportConfig>()
   private groupTransportConfigs = new Map<number, proxyPool.TransportConfig>()
   private proxyTransportConfigs = new Map<number, proxyPool.TransportConfig>()
-
-  // Agent 缓存 (key = "proxyId:groupId", value 含 configHash 用于失效判断)
-  private agentCache = new Map<string, { agent: HttpsProxyAgent<string> | SocksProxyAgent | https.Agent; configHash: string }>()
-  private undiciDispatcherCache = new Map<string, { dispatcher: UndiciProxyAgent | UndiciAgent; configHash: string }>()
 
   // 配置变更回调（远程 worker 收到 pub/sub 后触发，用于其他 service 搭车同步）
   private configChangedCallbacks: (() => void)[] = []
@@ -86,6 +79,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     private proxyStatsChService: ProxyStatsChService,
     private lockService: DistributedLockService,
     private tlsFingerprintService: TlsFingerprintService,
+    private agentCacheService: ProxyAgentCacheService,
   ) { super() }
 
   private tenantWhere(): { tenantId?: number } {
@@ -780,7 +774,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
       // half_open 探测时仍需释放 Redis probe 锁
       if (oldCircuitState === 'half_open') {
         const probeKey = `${proxyRedisKeys.ProxyPoolKeys.stats(proxyId, contextKey)}:probe`
-        this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, probeKey, SHARD_ID).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
+        this.redis.eval(LUA_LOCK_RELEASE, 1, probeKey, SHARD_ID).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
       }
       return
     }
@@ -804,7 +798,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     // half_open 探测完成（无论成功失败），清理 Redis probe 锁（仅删自己的）
     if (oldCircuitState === 'half_open') {
       const probeKey = `${proxyRedisKeys.ProxyPoolKeys.stats(proxyId, contextKey)}:probe`
-      this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, probeKey, SHARD_ID).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
+      this.redis.eval(LUA_LOCK_RELEASE, 1, probeKey, SHARD_ID).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }
 
     // half_open 试探成功 → closed + 启动慢启动（文档要求平滑恢复）
@@ -857,7 +851,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     if (cb.state === 'half_open' && cb.probeInFlight) {
       cb.probeInFlight = false
       const probeKey = `${proxyRedisKeys.ProxyPoolKeys.stats(proxyId, contextKey)}:probe`
-      this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, probeKey, SHARD_ID).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
+      this.redis.eval(LUA_LOCK_RELEASE, 1, probeKey, SHARD_ID).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
       this.writeThroughState(stateKey, state)
     }
   }
@@ -867,7 +861,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     const state = this.proxyStates.get(`${proxyId}:${contextKey}`)
     if (!state?.circuitBreaker.probeInFlight) return
     const probeKey = `${proxyRedisKeys.ProxyPoolKeys.stats(proxyId, contextKey)}:probe`
-    this.redis.eval(proxyRedisKeys.RENEW_LOCK_LUA, 1, probeKey, SHARD_ID, '120').catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
+    this.redis.eval(LUA_LOCK_RENEW_SEC, 1, probeKey, SHARD_ID, '120').catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
   }
 
   // ========== 对外接口：静态配置查询（不涉及 per-context） ==========
@@ -1075,7 +1069,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     })
   }
 
-  async getInitData(healthService: { getConfig(): any }) {
+  async getInitBase() {
     const [proxies, groups, rels] = await Promise.all([
       this.proxyRepo.find({ where: this.tenantWhere(), order: { id: 'DESC' } }),
       this.groupRepo.find({ where: this.tenantWhere(), order: { sort: 'ASC', id: 'ASC' } }),
@@ -1090,7 +1084,6 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
       proxies: { rows: proxies, total: proxies.length },
       groups: { rows: groups },
       proxyGroups,
-      healthCheckConfig: healthService.getConfig(),
       transportConfig: this.getTransportConfig(),
     }
   }
@@ -1355,28 +1348,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   getProxyAgent(proxyUrl: string, proxyId?: number, groupId?: number): HttpsProxyAgent<string> | SocksProxyAgent | https.Agent {
     const cacheKey = this.makeAgentCacheKey(proxyUrl, proxyId, groupId)
     const config = this.resolveEffectiveConfig(proxyId, groupId)
-    const configHash = proxyPoolCore.computeTransportConfigHash(config)
-    const cached = this.agentCache.get(cacheKey)
-    if (cached && cached.configHash === configHash) return cached.agent
-
-    if (cached) cached.agent.destroy()
-    const fpOpts = this.tlsFingerprintService.toTlsConnectOptions(config.tlsFingerprintProfileId)
-    const normalizedUrl = proxyPool.normalizeProxyUrl(proxyUrl)
-    const hasFp = Object.keys(fpOpts).length > 0
-    const isSocks = normalizedUrl.startsWith('socks')
-    let agent: HttpsProxyAgent<string> | SocksProxyAgent | https.Agent
-    if (isSocks) {
-      const isTls = proxyPool.isSocksTlsUrl(normalizedUrl)
-      agent = hasFp
-        ? proxyPool.createSocksTlsFpAgent(normalizedUrl, fpOpts, config.socksTlsVerify)
-        : isTls ? proxyPool.createSocksTlsAgent(normalizedUrl, fpOpts, config.socksTlsVerify) : new SocksProxyAgent(normalizedUrl, { timeout: config.socksTimeout })
-    } else {
-      agent = hasFp
-        ? proxyPool.createHttpProxyTlsFpAgent(normalizedUrl, fpOpts)
-        : new HttpsProxyAgent(normalizedUrl, { keepAlive: config.tcpKeepAlive, timeout: config.headersTimeout })
-    }
-    this.agentCache.set(cacheKey, { agent, configHash })
-    return agent
+    return this.agentCacheService.getProxyAgent(proxyUrl, cacheKey, config)
   }
 
   getUndiciDispatcher(proxyUrl: string, proxyId?: number, groupId?: number, channelTlsFpOverride?: number): UndiciProxyAgent | UndiciAgent {
@@ -1384,149 +1356,21 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     // 渠道级 TLS 指纹覆写：优先于代理/分组/全局配置
     if (channelTlsFpOverride && channelTlsFpOverride !== 0) config.tlsFingerprintProfileId = channelTlsFpOverride
     const cacheKey = channelTlsFpOverride ? `${this.makeAgentCacheKey(proxyUrl, proxyId, groupId)}:fp${channelTlsFpOverride}` : this.makeAgentCacheKey(proxyUrl, proxyId, groupId)
-    const configHash = proxyPoolCore.computeTransportConfigHash(config)
-    const cached = this.undiciDispatcherCache.get(cacheKey)
-    if (cached && cached.configHash === configHash) return cached.dispatcher
-
-    if (cached) this.closeUndiciDispatcher(cached.dispatcher)
-
-    const normalizedUrl = proxyPool.normalizeProxyUrl(proxyUrl)
-    const isSocks = normalizedUrl.startsWith('socks')
-    const dispatcher = isSocks
-      ? this.createSocksDispatcher(normalizedUrl, config)
-      : this.createHttpProxyDispatcher(proxyUrl, config)
-
-    this.undiciDispatcherCache.set(cacheKey, { dispatcher, configHash })
-    return dispatcher
-  }
-
-  private closeUndiciDispatcher(dispatcher: UndiciProxyAgent | UndiciAgent): void {
-    const closable = dispatcher as (UndiciProxyAgent | UndiciAgent) & { close?: () => Promise<unknown>; destroy?: () => void }
-    if (typeof closable.close === 'function') {
-      closable.close().catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
-      return
-    }
-    if (typeof closable.destroy === 'function') {
-      try { closable.destroy() } catch (e) { this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)) }
-    }
-  }
-
-  private createSocksDispatcher(proxyUrl: string, config: Required<proxyPool.TransportConfig>): UndiciAgent {
-    const parsed = new URL(proxyUrl)
-    const useTls = parsed.protocol === 'socks5+tls:'
-    const proxyType: 4 | 5 = 5 // socks4 已移除，仅 socks5 家族
-    const proxyHost = parsed.hostname
-    const proxyPort = Number(parsed.port)
-    if (!proxyPort) throw new Error(`SOCKS 代理 URL 缺少端口: ${proxyUrl}`)
-    const userId = decodeURIComponent(parsed.username)
-    const password = decodeURIComponent(parsed.password)
-    const fpOpts = this.tlsFingerprintService.toTlsConnectOptions(config.tlsFingerprintProfileId)
-    const upstreamConnector = buildConnector({
-      maxCachedSessions: config.maxCachedSessions,
-      allowH2: config.allowH2,
-      ...fpOpts,
-    })
-
-    return new UndiciAgent({
-      connections: config.connections,
-      pipelining: config.pipelining,
-      keepAliveTimeout: config.keepAliveTimeout,
-      keepAliveMaxTimeout: config.keepAliveMaxTimeout,
-      headersTimeout: config.headersTimeout,
-      bodyTimeout: config.bodyTimeout,
-      allowH2: config.allowH2,
-      connect: async (opts, cb) => {
-        try {
-          const targetHost = opts.hostname
-          const targetPort = opts.port ? Number(opts.port) : (opts.protocol === 'https:' ? 443 : 80)
-          const destination = { host: targetHost, port: targetPort }
-          const socket = useTls
-            ? await proxyPool.connectSocksThroughTls(parsed, destination, { timeout: config.socksTimeout, rejectUnauthorized: config.socksTlsVerify ?? false })
-            : (await SocksClient.createConnection({
-                proxy: { host: proxyHost, port: proxyPort, type: proxyType, userId: userId || undefined, password: password || undefined },
-                command: 'connect',
-                destination,
-                timeout: config.socksTimeout,
-              })).socket
-          socket.setNoDelay(config.tcpNoDelay)
-          if (config.tcpKeepAlive) socket.setKeepAlive(true, config.tcpKeepAliveInitialDelay)
-          if (opts.protocol === 'https:') {
-            upstreamConnector({ ...opts, httpSocket: socket }, cb)
-          } else {
-            cb(null, socket)
-          }
-        } catch (err) {
-          this.logger.warn(err instanceof Error ? (err.stack || err.message) : String(err))
-          cb(err, null)
-        }
-      },
-    })
-  }
-
-  private createHttpProxyDispatcher(proxyUrl: string, config: Required<proxyPool.TransportConfig>): UndiciProxyAgent {
-    const fpOpts = this.tlsFingerprintService.toTlsConnectOptions(config.tlsFingerprintProfileId)
-    const tlsOpts: Parameters<typeof buildConnector>[0] = {
-      maxCachedSessions: config.maxCachedSessions,
-      allowH2: config.allowH2,
-      keepAlive: config.tcpKeepAlive,
-      keepAliveInitialDelay: config.tcpKeepAlive ? config.tcpKeepAliveInitialDelay : undefined,
-      ...fpOpts,
-    }
-    return new UndiciProxyAgent({
-      uri: proxyUrl,
-      connections: config.connections,
-      pipelining: config.pipelining,
-      keepAliveTimeout: config.keepAliveTimeout,
-      keepAliveMaxTimeout: config.keepAliveMaxTimeout,
-      headersTimeout: config.headersTimeout,
-      bodyTimeout: config.bodyTimeout,
-      allowH2: config.allowH2,
-      requestTls: tlsOpts,
-      proxyTls: tlsOpts,
-    })
+    return this.agentCacheService.getUndiciDispatcher(proxyUrl, cacheKey, config)
   }
 
   // ========== Agent 缓存失效 ==========
 
   private invalidateProxyAgents(proxyId: number): void {
-    const pid = String(proxyId)
-    for (const [key, entry] of this.undiciDispatcherCache) {
-      const [pidStr] = key.split(':')
-      if (pidStr === pid) {
-        this.closeUndiciDispatcher(entry.dispatcher)
-        this.undiciDispatcherCache.delete(key)
-      }
-    }
-    for (const [key, entry] of this.agentCache) {
-      const [pidStr] = key.split(':')
-      if (pidStr === pid) {
-        entry.agent.destroy()
-        this.agentCache.delete(key)
-      }
-    }
+    this.agentCacheService.invalidateProxyAgents(proxyId)
   }
 
   private invalidateGroupAgents(groupId: number): void {
-    const suffix = `:${groupId}`
-    for (const [key, entry] of this.undiciDispatcherCache) {
-      if (key.endsWith(suffix)) {
-        this.closeUndiciDispatcher(entry.dispatcher)
-        this.undiciDispatcherCache.delete(key)
-      }
-    }
-    for (const [key, entry] of this.agentCache) {
-      if (key.endsWith(suffix)) {
-        entry.agent.destroy()
-        this.agentCache.delete(key)
-      }
-    }
+    this.agentCacheService.invalidateGroupAgents(groupId)
   }
 
   private invalidateAllAgents(): void {
-    for (const entry of this.undiciDispatcherCache.values()) this.closeUndiciDispatcher(entry.dispatcher)
-    this.undiciDispatcherCache.clear()
-    for (const entry of this.agentCache.values()) entry.agent.destroy()
-    this.agentCache.clear()
+    this.agentCacheService.invalidateAllAgents()
   }
 
   // ========== 全局传输配置 CRUD ==========
@@ -1614,7 +1458,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
     try {
       return await fn()
     } finally {
-      await this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, lockKey, lockToken).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
+      await this.redis.eval(LUA_LOCK_RELEASE, 1, lockKey, lockToken).catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }
   }
 
@@ -1726,7 +1570,7 @@ export class ProxyPoolService extends proxyPool.AbstractProxyPoolService impleme
   // ========== 调试 ==========
 
   getMemoryUsage(): { proxies: number; agents: number; dirty: number } {
-    return { proxies: this.proxyConfigs.size, agents: this.agentCache.size, dirty: this.statsDirty.size }
+    return { proxies: this.proxyConfigs.size, agents: this.agentCacheService.size, dirty: this.statsDirty.size }
   }
 
   getRouteStats() {

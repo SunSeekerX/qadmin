@@ -12,6 +12,7 @@
 #include "common/TimeUtil.h"
 #include "common/DbUtil.h"
 #include "common/I18nCatalog.h"
+#include "modules_biz/proxy_pool/ProxyJsonUtil.h"
 #include "modules_biz/proxy_pool/ProxyRedisKeys.h"
 #include "modules_biz/proxy_pool/TlsFingerprintService.h"
 
@@ -34,15 +35,7 @@ std::string toCompactJson(const Json::Value& v) {
   return Json::writeString(b, v);
 }
 
-// 解析 DB json 列字符串（缺失/非法返回 null）
-Json::Value parseJsonCol(const drogon::orm::Field& f) {
-  if (f.isNull()) return Json::Value(Json::nullValue);
-  Json::Value root;
-  Json::Reader reader;
-  std::string raw = f.as<std::string>();
-  if (raw.empty() || !reader.parse(raw, root)) return Json::Value(Json::nullValue);
-  return root;
-}
+using ProxyPool::parseJsonCol;
 
 // 代理行 → 完整 JSON（列表/详情用，字段 camelCase 对齐 NestJS 实体）
 Json::Value proxyRowToJson(const Row& row) {

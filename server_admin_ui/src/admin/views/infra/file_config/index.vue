@@ -151,7 +151,7 @@ import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import * as modal from '@/admin/libs/modal.js'
 import useAppStore from '@/admin/store/modules/app.js'
-import { useTablePopper } from '@/admin/libs/table_popper.js'
+import { useTablePopper, createRowActionHandler } from '@/admin/libs/table_popper.js'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
 
@@ -173,12 +173,7 @@ const actionHandlers = {
   delete: (row, el) => openConfirm(el, `是否确认删除配置"${row.name}"？`, () => handleDelete(row), { width: 280 }),
 }
 
-const onActionClick = (event, row) => {
-  const actEl = event.target.closest('[data-act]')
-  if (!actEl) return
-  if (actEl.classList.contains('is-disabled')) return
-  actionHandlers[actEl.dataset.act]?.(row, actEl)
-}
+const onActionClick = createRowActionHandler(actionHandlers)
 
 const storageLabels = { local: '本地', s3: 'S3 兼容', ftp: 'FTP', sftp: 'SFTP' }
 

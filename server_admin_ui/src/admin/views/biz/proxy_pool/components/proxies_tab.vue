@@ -299,142 +299,16 @@
     </el-dialog>
 
     <!-- 健康检查历史弹窗 -->
-    <el-dialog v-model="healthHistoryVisible" :width="isMobile ? '95%' : '700px'" destroy-on-close>
-      <template #header>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span>健康检查历史 - {{ healthHistoryProxyName }}</span>
-          <el-button v-if="healthHistoryList.length && hasPermiOr(['biz:proxy:remove'])" type="danger" plain @click="handleClearHealthHistory">清除历史</el-button>
-        </div>
-      </template>
-      <div>
-        <div v-if="healthHistoryLoading" class="text-center py-8">
-          <el-icon class="is-loading text-2xl"><Refresh /></el-icon>
-        </div>
-        <div v-else-if="healthHistoryLoadError" class="text-center py-8 text-red-400">加载失败</div>
-        <div v-else-if="!healthHistoryList.length" class="text-center py-8 text-t-muted">暂无检查记录</div>
-        <el-timeline v-else>
-          <el-timeline-item v-for="(item, idx) in healthHistoryList" :key="idx" :timestamp="formatTime(item.time)" placement="top" :type="item.healthy ? 'success' : 'danger'">
-            <div class="flex items-center gap-2">
-              <el-tag :type="item.healthy ? 'success' : 'danger'">{{ item.healthy ? '健康' : '异常' }}</el-tag>
-              <span v-if="item.latencyMs" class="text-sm text-t-secondary">{{ item.latencyMs }}ms</span>
-              <el-tag v-if="item.statusCode" type="info">{{ item.statusCode }}</el-tag>
-            </div>
-            <div v-if="item.error" class="text-sm text-red-500 mt-1">{{ item.error }}</div>
-            <div v-if="item.request" class="text-sm text-t-muted mt-1">{{ item.request.method }} {{ item.request.url }} via {{ item.request.proxy }}</div>
-          </el-timeline-item>
-        </el-timeline>
-      </div>
-    </el-dialog>
+    <ProxyHealthHistoryDialog ref="healthHistoryDialogRef" :is-mobile="isMobile" />
 
     <!-- 质量检测报告弹窗 -->
-    <el-dialog v-model="qualityDialogVisible" :title="`质量检测报告 - ${qualityProxyName}`" :width="isMobile ? '95%' : '700px'" destroy-on-close>
-      <div v-if="qualityLoading" class="text-center py-12">
-        <el-icon class="is-loading text-3xl"><Refresh /></el-icon>
-        <div class="text-t-muted mt-3">正在检测中，请稍候...</div>
-      </div>
-      <div v-else-if="qualityError" class="text-center py-12">
-        <div class="text-red-400 text-lg">检测失败</div>
-        <div class="text-t-muted mt-2">{{ qualityError }}</div>
-      </div>
-      <div v-else-if="qualityResult">
-        <!-- 头部信息卡片 -->
-        <div class="flex items-center justify-between p-4 bg-t-surface-alt rounded-lg mb-4">
-          <div>
-            <div class="text-lg font-bold">{{ qualityResult.summary }}</div>
-            <div class="text-sm text-t-secondary mt-1">
-              <span v-if="qualityResult.exitIp" class="cursor-pointer" @click="copy(qualityResult.exitIp)" title="点击复制">出口 IP: {{ qualityResult.exitIp }}</span>
-              <span v-if="qualityResult.exitRegion" class="ml-3 cursor-pointer" @click="copy(qualityResult.exitRegion)" title="点击复制">地区: {{ qualityResult.exitRegion }}</span>
-              <span v-if="qualityResult.baseLatencyMs" class="ml-3">基础延迟: {{ qualityResult.baseLatencyMs }}ms</span>
-            </div>
-            <div class="text-sm text-t-muted mt-1">检测时间: {{ formatTime(qualityResult.checkedAt) }}</div>
-          </div>
-          <div class="text-center">
-            <div class="text-4xl font-bold" :class="gradeColorClass">{{ qualityResult.grade }}</div>
-            <div class="text-lg text-t-secondary">{{ qualityResult.score }} 分</div>
-          </div>
-        </div>
-        <!-- 检测项表格 -->
-        <VirtualTable :data="qualityResult.items" border max-height="min(400px, 50dvh)">
-          <VirtualTableColumn prop="target" label="检测项" width="160">
-            <template #default="{ row }">{{ qualityTargetLabels[row.target] }}</template>
-          </VirtualTableColumn>
-          <VirtualTableColumn label="状态" width="100">
-            <template #default="{ row }">
-              <span :class="tag({ type: qualityStatusType[row.status] })">{{ qualityStatusLabel[row.status] }}</span>
-            </template>
-          </VirtualTableColumn>
-          <VirtualTableColumn label="HTTP" width="80">
-            <template #default="{ row }">
-              <span v-if="row.httpStatus">{{ row.httpStatus }}</span>
-              <span v-else class="text-t-muted">-</span>
-            </template>
-          </VirtualTableColumn>
-          <VirtualTableColumn semantic="duration" label="延迟" width="100">
-            <template #default="{ row }">{{ row.latencyMs }}ms</template>
-          </VirtualTableColumn>
-          <VirtualTableColumn prop="message" label="说明" show-overflow-tooltip />
-        </VirtualTable>
-      </div>
-    </el-dialog>
+    <ProxyQualityDialog ref="qualityDialogRef" :is-mobile="isMobile" />
 
     <!-- 压测弹窗 -->
     <StressTestDialog v-model="stressDialogVisible" :proxy-id="stressProxyId" :proxy-name="stressProxyName" />
 
     <!-- 单代理统计弹窗 -->
-    <el-dialog v-model="statsDialogVisible" :title="`代理统计 - ${statsProxyName}`" width="min(900px, 95vw)" destroy-on-close>
-      <div class="mb-4 flex items-center gap-2">
-        <span class="text-sm text-t-secondary">时间范围:</span>
-        <el-radio-group v-model="statsTimeRange" @change="loadProxyStats">
-          <el-radio-button value="1h">1小时</el-radio-button>
-          <el-radio-button value="6h">6小时</el-radio-button>
-          <el-radio-button value="24h">24小时</el-radio-button>
-          <el-radio-button value="7d">7天</el-radio-button>
-        </el-radio-group>
-        <el-button :icon="Refresh" :loading="statsLoading" @click="loadProxyStats">刷新</el-button>
-      </div>
-      <!-- 统计不可用提示（ClickHouse 不可用等）：避免空图表伪装成无数据 -->
-      <el-alert
-        v-if="statsUnavailable"
-        title="统计暂不可用（ClickHouse）"
-        description="延迟趋势与 Context 历史数据当前无法获取，请稍后重试"
-        type="warning"
-        show-icon
-        :closable="false"
-      />
-      <template v-else>
-      <!-- 延迟趋势 -->
-      <div class="bg-t-surface border rounded-lg p-4 mb-4">
-        <h4 class="text-base font-medium mb-2">延迟趋势</h4>
-        <div ref="proxyLatencyRef" class="h-64" />
-      </div>
-      <!-- 请求走势 -->
-      <div class="bg-t-surface border rounded-lg p-4 mb-4">
-        <h4 class="text-base font-medium mb-2">请求走势</h4>
-        <div ref="proxyRequestsRef" class="h-48" />
-      </div>
-      <!-- Context 维度统计 -->
-      <div class="bg-t-surface border rounded-lg p-4">
-        <h4 class="text-base font-medium mb-2">Context 维度</h4>
-        <VirtualTable :data="statsContextData" border v-loading="statsLoading" max-height="min(400px, 50dvh)">
-          <VirtualTableColumn prop="context_key" label="Context" width="160">
-            <template #default="{ row }"><span class="cursor-pointer" @click="copy(row.context_key)" title="点击复制">{{ row.context_key }}</span></template>
-          </VirtualTableColumn>
-          <VirtualTableColumn semantic="count" label="请求数" width="100">
-            <template #default="{ row }">{{ tools.formatNumber(Number(row.requests)) }}</template>
-          </VirtualTableColumn>
-          <VirtualTableColumn semantic="rate" label="成功率" width="100">
-            <template #default="{ row }">{{ (Number(row.success_rate) * 100).toFixed(1) }}%</template>
-          </VirtualTableColumn>
-          <VirtualTableColumn semantic="duration" label="平均延迟" width="100">
-            <template #default="{ row }">{{ tools.formatLatency(Math.round(Number(row.avg_latency))) }}</template>
-          </VirtualTableColumn>
-          <VirtualTableColumn label="错误数" width="100">
-            <template #default="{ row }">{{ Number(row.errors) }}</template>
-          </VirtualTableColumn>
-        </VirtualTable>
-      </div>
-      </template>
-    </el-dialog>
+    <ProxyStatsDialog ref="statsDialogRef" />
 
     <!-- 整表共用的 1 个 tooltip + 1 个 popconfirm。必须在 v-for 之外只挂一份 -->
     <TablePopperHost />
@@ -442,21 +316,20 @@
 </template>
 
 <script setup>
-import { ref, computed, nextTick, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onBeforeUnmount, watch } from 'vue'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 import VirtualTable from '@/admin/components/virtual_table.vue'
 import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
-import { echarts, chartDarkMode, getChartColors } from '@/shared/libs/echarts.js'
-import { formatDateTime, formatDateTimeShort } from '@/shared/libs/lib.js'
+import { formatDateTime } from '@/shared/libs/lib.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
-import { useTableExpand, TBL_SELECTION_WIDTH, TBL_EXPAND_ID_WIDTH, TBL_EXPAND_HIDDEN_CLASS, TBL_EXPAND_ID_CLASS } from '@/admin/libs/table_expand.js'
-import TableExpandId from '@/admin/components/TableExpandId/index.vue'
+import { useTableExpand, TBL_SELECTION_WIDTH, TBL_EXPAND_ID_WIDTH, TBL_EXPAND_HIDDEN_CLASS, TBL_EXPAND_ID_CLASS } from './table_expand.js'
+import TableExpandId from './table_expand_id.vue'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { useConfigDiff } from '@/admin/libs/config_diff.js'
-import { useTablePopper } from '@/admin/libs/table_popper.js'
+import { useTablePopper, createRowActionHandler } from '@/admin/libs/table_popper.js'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import * as httpApis from '../http_api.js'
 import { useProxyPoolStore } from '../store.js'
@@ -464,6 +337,9 @@ import * as tools from '../tools.js'
 import { copy } from '../tools.js'
 import TransportConfigForm from './transport_config_form.vue'
 import StressTestDialog from './stress_test_dialog.vue'
+import ProxyHealthHistoryDialog from './proxy_health_history_dialog.vue'
+import ProxyQualityDialog from './proxy_quality_dialog.vue'
+import ProxyStatsDialog from './proxy_stats_dialog.vue'
 
 const store = useProxyPoolStore()
 const appStore = useAppStore()
@@ -492,12 +368,7 @@ const actionHandlers = {
   delete: (row, el) => openConfirm(el, '确定删除？', () => handleDelete(row.id), { width: 150, confirmButtonType: 'danger' }),
 }
 
-const onActionClick = (event, row) => {
-  const actEl = event.target.closest('[data-act]')
-  if (!actEl) return
-  if (actEl.classList.contains('is-disabled')) return
-  actionHandlers[actEl.dataset.act]?.(row, actEl)
-}
+const onActionClick = createRowActionHandler(actionHandlers)
 
 const selectedRows = ref([])
 const checkingAll = ref(false)
@@ -827,8 +698,6 @@ const handleReset = () => {
   store.refreshInit()
 }
 
-const formatTime = formatDateTime
-
 const handleToggleStatus = async (row, val) => {
   row._statusLoading = true
   const newStatus = val ? 1 : 2
@@ -845,75 +714,14 @@ const handleRecoverProxy = async (row) => {
   store.patchProxy(row.id, { status: 1 })
 }
 
-// 健康检查历史
-const healthHistoryVisible = ref(false)
-const healthHistoryLoading = ref(false)
-const healthHistoryList = ref([])
-const healthHistoryProxyName = ref('')
-const healthHistoryProxyId = ref(null)
+// 健康检查历史 / 质量检测 / 单代理统计（已拆分为独立子弹窗组件）
+const healthHistoryDialogRef = ref(null)
+const qualityDialogRef = ref(null)
+const statsDialogRef = ref(null)
 
-const healthHistoryLoadError = ref(false)
-
-const showHealthHistory = async (row) => {
-  healthHistoryProxyName.value = row.name
-  healthHistoryProxyId.value = row.id
-  healthHistoryVisible.value = true
-  healthHistoryLoading.value = true
-  healthHistoryLoadError.value = false
-  healthHistoryList.value = []
-  const res = await httpApis.getProxyHealthHistoryApi(row.id)
-  healthHistoryLoading.value = false
-  if (res.code === 200) {
-    healthHistoryList.value = res.data ?? []
-  } else {
-    healthHistoryLoadError.value = true
-  }
-}
-
-const handleClearHealthHistory = async () => {
-  const res = await httpApis.clearProxyHealthHistoryApi(healthHistoryProxyId.value)
-  if (res.code === 200) {
-    healthHistoryList.value = []
-    ElMessage.success('已清除')
-  }
-}
-
-// 质量检测
-const qualityDialogVisible = ref(false)
-const qualityProxyName = ref('')
-const qualityResult = ref(null)
-const qualityLoading = ref(false)
-const qualityError = ref('')
-let qualitySeq = 0
-
-const qualityTargetLabels = { base_connectivity: '基础连通性', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', codex: 'Codex' }
-const qualityStatusType = { pass: 'success', warn: 'warning', fail: 'danger' }
-const qualityStatusLabel = { pass: '通过', warn: '告警', fail: '失败' }
-
-const gradeColorClass = computed(() => {
-  const g = qualityResult.value?.grade
-  if (g === 'A') return 'text-green-500'
-  if (g === 'B') return 'text-blue-500'
-  if (g === 'C') return 'text-yellow-500'
-  return 'text-red-500'
-})
-
-const handleQualityCheck = async (row) => {
-  const seq = ++qualitySeq
-  qualityProxyName.value = row.name
-  qualityResult.value = null
-  qualityError.value = ''
-  qualityLoading.value = true
-  qualityDialogVisible.value = true
-  const res = await httpApis.checkProxyQualityApi(row.id)
-  if (seq !== qualitySeq) return
-  qualityLoading.value = false
-  if (res.data) {
-    qualityResult.value = res.data
-  } else {
-    qualityError.value = res.msg ?? '质量检测失败'
-  }
-}
+const showHealthHistory = (row) => healthHistoryDialogRef.value?.open(row)
+const handleQualityCheck = (row) => qualityDialogRef.value?.open(row)
+const openStatsDialog = (row) => statsDialogRef.value?.open(row)
 
 // per-context 统计（API 返回 { workerId, stats }）
 const loadContextStats = async (row) => {
@@ -947,116 +755,8 @@ const loadContextHistory = async (row) => {
   row._contextHistory = res.data ?? []
 }
 
-// ========== 单代理统计弹窗 ==========
-const statsDialogVisible = ref(false)
-const statsProxyName = ref('')
-const statsProxyId = ref(0)
-const statsTimeRange = ref('1h')
-const statsLoading = ref(false)
-const statsUnavailable = ref(false)
-const statsContextData = ref([])
-const proxyLatencyRef = ref(null)
-const proxyRequestsRef = ref(null)
-let proxyLatencyChart = null
-let proxyRequestsChart = null
-
-const formatMinuteLabel = (minute, timeRange) => {
-  const local = formatDateTimeShort(minute)
-  if (timeRange === '7d') return local.slice(5, 13)
-  if (timeRange === '24h') return local.slice(5, 16)
-  return local.slice(11, 16)
-}
-
-const openStatsDialog = async (row) => {
-  statsProxyName.value = row.name
-  statsProxyId.value = row.id
-  statsTimeRange.value = '1h'
-  statsUnavailable.value = false
-  statsDialogVisible.value = true
-  await nextTick()
-  loadProxyStats()
-}
-
-const loadProxyStats = async () => {
-  statsLoading.value = true
-  const [trendRes, ctxRes] = await Promise.all([
-    httpApis.getProxyLatencyTrendApi(statsProxyId.value, { timeRange: statsTimeRange.value }),
-    httpApis.getProxyContextHistoryApi(statsProxyId.value, { timeRange: statsTimeRange.value }),
-  ])
-  statsLoading.value = false
-  // 任一统计请求失败即视为不可用：不伪装空数据，显示不可用提示
-  if (trendRes.code !== 200 || ctxRes.code !== 200) {
-    statsUnavailable.value = true
-    statsContextData.value = []
-    // 图表区被 v-else 移除，销毁旧实例避免恢复后引用已脱离的 DOM
-    proxyLatencyChart?.dispose(); proxyLatencyChart = null
-    proxyRequestsChart?.dispose(); proxyRequestsChart = null
-    return
-  }
-  statsUnavailable.value = false
-  statsContextData.value = ctxRes.data ?? []
-  await nextTick()
-  renderProxyLatency(trendRes.data ?? [])
-  renderProxyRequests(trendRes.data ?? [])
-}
-
-const renderProxyLatency = (data) => {
-  if (!proxyLatencyRef.value) return
-  const { textColor, gridColor, tooltipBg, tooltipText } = getChartColors()
-  if (!proxyLatencyChart) proxyLatencyChart = echarts.init(proxyLatencyRef.value)
-  if (!data.length) { proxyLatencyChart.setOption({ title: { text: '暂无数据', left: 'center', top: 'center', textStyle: { color: textColor, fontSize: 14 } }, xAxis: { show: false }, yAxis: { show: false }, series: [] }, true); return }
-  const times = data.map(d => formatMinuteLabel(d.minute, statsTimeRange.value))
-  proxyLatencyChart.setOption({
-    tooltip: { trigger: 'axis', backgroundColor: tooltipBg, textStyle: { color: tooltipText, fontSize: 14 } },
-    legend: { data: ['平均', 'P95', 'P99'], textStyle: { color: textColor, fontSize: 14 }, top: 0 },
-    grid: { left: 50, right: 20, top: 35, bottom: 25 },
-    xAxis: { type: 'category', data: times, axisLabel: { color: textColor, fontSize: 14 }, axisLine: { lineStyle: { color: gridColor } } },
-    yAxis: { type: 'value', name: 'ms', axisLabel: { color: textColor, fontSize: 14 }, splitLine: { lineStyle: { color: gridColor } } },
-    series: [
-      { name: '平均', type: 'line', data: data.map(d => Math.round(Number(d.avg_latency))), smooth: true, lineStyle: { width: 2 }, areaStyle: { opacity: 0.1 } },
-      { name: 'P95', type: 'line', data: data.map(d => Math.round(Number(d.p95))), smooth: true, lineStyle: { width: 1, type: 'dashed' } },
-      { name: 'P99', type: 'line', data: data.map(d => Math.round(Number(d.p99))), smooth: true, lineStyle: { width: 1, type: 'dotted' } },
-    ],
-  }, true)
-}
-
-const renderProxyRequests = (data) => {
-  if (!proxyRequestsRef.value) return
-  const { textColor, gridColor, tooltipBg, tooltipText } = getChartColors()
-  if (!proxyRequestsChart) proxyRequestsChart = echarts.init(proxyRequestsRef.value)
-  if (!data.length) { proxyRequestsChart.setOption({ title: { text: '暂无数据', left: 'center', top: 'center', textStyle: { color: textColor, fontSize: 14 } }, xAxis: { show: false }, yAxis: { show: false }, series: [] }, true); return }
-  const times = data.map(d => formatMinuteLabel(d.minute, statsTimeRange.value))
-  proxyRequestsChart.setOption({
-    tooltip: { trigger: 'axis', backgroundColor: tooltipBg, textStyle: { color: tooltipText, fontSize: 14 } },
-    legend: { data: ['请求数', '错误数'], textStyle: { color: textColor, fontSize: 14 }, top: 0 },
-    grid: { left: 50, right: 20, top: 35, bottom: 25 },
-    xAxis: { type: 'category', data: times, axisLabel: { color: textColor, fontSize: 14 }, axisLine: { lineStyle: { color: gridColor } } },
-    yAxis: { type: 'value', axisLabel: { color: textColor, fontSize: 14 }, splitLine: { lineStyle: { color: gridColor } } },
-    series: [
-      { name: '请求数', type: 'bar', data: data.map(d => Number(d.requests)), itemStyle: { color: '#409eff' } },
-      { name: '错误数', type: 'bar', data: data.map(d => Number(d.errors)), itemStyle: { color: '#f56c6c' } },
-    ],
-  }, true)
-}
-
-watch(statsDialogVisible, (val) => {
-  if (!val) {
-    proxyLatencyChart?.dispose(); proxyLatencyChart = null
-    proxyRequestsChart?.dispose(); proxyRequestsChart = null
-  }
-})
-
-watch(chartDarkMode, () => {
-  if (!statsDialogVisible.value) return
-  proxyLatencyChart?.dispose(); proxyLatencyChart = null
-  proxyRequestsChart?.dispose(); proxyRequestsChart = null
-  nextTick(loadProxyStats)
-})
-
 onBeforeUnmount(() => {
   endImportSession()
-  proxyLatencyChart?.dispose()
-  proxyRequestsChart?.dispose()
 })
 
 // ========== 压测 ==========

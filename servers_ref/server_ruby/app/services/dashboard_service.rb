@@ -36,7 +36,7 @@ class DashboardService
 
     # Redis 状态（精选展示字段）
     def get_redis_info
-      info = parse_info(redis.info)
+      info = RedisConn.parse_info(redis.info)
       {
         'dbSize' => redis.dbsize,
         'commandStats' => [
@@ -64,23 +64,5 @@ class DashboardService
       row ? row['Value'] : nil
     end
     alias variable_value status_value
-
-    def parse_info(info)
-      result = {}
-      if info.is_a?(Hash)
-        info.each { |k, v| result[k.to_s] = v.to_s }
-        return result
-      end
-      info.to_s.each_line do |line|
-        trimmed = line.strip
-        next if trimmed.empty? || trimmed.start_with?('#')
-
-        idx = trimmed.index(':')
-        next if idx.nil?
-
-        result[trimmed[0...idx]] = trimmed[(idx + 1)..]
-      end
-      result
-    end
   end
 end

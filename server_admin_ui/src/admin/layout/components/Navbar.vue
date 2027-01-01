@@ -175,7 +175,7 @@ import TagsView from './TagsView/index.vue'
 import { isDark, toggleDark } from '@/admin/libs/dark_mode.js'
 import { getTenantSimpleList } from '@/admin/libs/http_api.js'
 import { myNotifyList, notifyUnreadCount, readAllNotify } from '@/admin/libs/http_api.js'
-import { connectWebsocket, onWsEvent } from '@/admin/libs/websocket.js'
+import { connectWebsocket, isWsConnected, onWsEvent, onWsStatusChange } from '@/admin/libs/websocket.js'
 import { createRealtimeUpdater } from '@/shared/libs/realtime_flash.js'
 import { storage, SysKeys } from '@/shared/libs/storage/index.js'
 import { env } from '@/shared/libs/env.js'
@@ -187,17 +187,37 @@ const settingsStore = useSettingsStore()
 const router = useRouter()
 const tagsInline = computed(() => settingsStore.tagsViewPlacement === 'inline')
 
-// 站内信未读提醒：未读数轮询 + 下拉看最近 5 条
+// 站内信未读提醒：优先 WS 推送，WS 未连通时降级为 60s 轮询 + 下拉看最近 5 条
 const unreadCount = ref(0)
 const notifyVisible = ref(false)
 const recentList = ref([])
 let notifyTimer = null
+let loadingUnread = false
 const updateUnread = createRealtimeUpdater()
 
 function loadUnread() {
-  notifyUnreadCount().then((res) => {
-    updateUnread(() => { unreadCount.value = res.data || 0 })
-  })
+  if (loadingUnread) return
+  loadingUnread = true
+  notifyUnreadCount()
+    .then((res) => {
+      updateUnread(() => { unreadCount.value = res.data || 0 })
+    })
+    .finally(() => {
+      loadingUnread = false
+    })
+}
+
+function syncNotifyPolling(connected) {
+  if (connected) {
+    if (notifyTimer) {
+      clearInterval(notifyTimer)
+      notifyTimer = null
+    }
+    return
+  }
+  if (!notifyTimer) {
+    notifyTimer = setInterval(loadUnread, 60000)
+  }
 }
 
 function loadRecent() {
@@ -219,11 +239,13 @@ function goNotify() {
 }
 
 let offWsNotify = null
+let offWsStatus = null
 
 onMounted(() => {
   loadUnread()
-  notifyTimer = setInterval(loadUnread, 60000)
-  // WebSocket 实时推送：收到 notify 即刷新未读（后端未启用 WS 时退回轮询）
+  // WebSocket 实时推送：仅在 WS 未连通或后端不支持 WS 时降级启用 60s 轮询
+  offWsStatus = onWsStatusChange(syncNotifyPolling)
+  syncNotifyPolling(isWsConnected())
   connectWebsocket()
   offWsNotify = onWsEvent('notify', () => {
     loadUnread()
@@ -232,8 +254,12 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  if (notifyTimer) clearInterval(notifyTimer)
+  if (notifyTimer) {
+    clearInterval(notifyTimer)
+    notifyTimer = null
+  }
   if (offWsNotify) offWsNotify()
+  if (offWsStatus) offWsStatus()
 })
 
 // 超管租户切换（仅 admin 且多租户开启时显示）：切到目标租户后整页重载，使后续请求都带该 tenant-id

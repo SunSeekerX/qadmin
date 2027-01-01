@@ -42,11 +42,6 @@ export const ProxyPoolKeys = {
 
 // ========== Lua 脚本 ==========
 
-// compare-and-delete: 仅当锁的 owner 匹配时才 DEL（防止误删其他 worker 的锁）
-export const RELEASE_LOCK_LUA = `if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) else return 0 end`
-// compare-and-expire: 仅当锁的 owner 匹配时才续租
-export const RENEW_LOCK_LUA = `if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('expire',KEYS[1],ARGV[2]) else return 0 end`
-
 // KEYS: stats hash、按代理索引；ARGV: shard、JSON（恢复索引时留空）、TTL秒。
 export const WRITE_STATS_LUA = `
 if ARGV[2] ~= '' then
@@ -109,17 +104,6 @@ export interface ProxyBindingFields {
   [keyId: string]: string // keyId → proxyId
 }
 
-export const ProxyBindingKeys = {
-  // Hash: ProxyBindingFields
-  binding: (channelId: number) => `qadmin:proxy:binding:${channelId}`,
-  // Set: member = "{channelId}:{keyId}"
-  proxyKeys: (proxyId: number) => `qadmin:proxy:keys:${proxyId}`,
-  // 裸前缀（传给 Lua 脚本拼接 :{proxyId}）
-  proxyKeysPrefix: 'qadmin:proxy:keys',
-  // Set: member = "{channelId}:{keyId}"
-  dirty: 'qadmin:proxy:binding:dirty',
-} as const
-
 // ========== 代理池分布式锁（跨后端契约，与 Go/Rust 逐字一致）==========
 
 export const ProxyLockKeys = {
@@ -133,10 +117,4 @@ export const ProxyLockKeys = {
   seedLock: 'qadmin:lock:proxy:seed',
   // reconcile 增量同步分布式锁
   reconcileLock: 'qadmin:lock:proxy:reconcile',
-} as const
-
-export const ProxyLockTTL = {
-  MAIN_SYNC_MS: 30_000,        // 30s
-  GROUP_WRITE_LOCK_MS: 10_000, // 10s
-  SYNC_LOCK_MS: 30_000,        // 30s（seed/reconcile）
 } as const

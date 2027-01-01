@@ -5,7 +5,7 @@ use sea_orm::*;
 use sea_orm::prelude::Expr;
 
 use crate::entities::{sys_dept, sys_post, sys_role, sys_user, sys_user_post, sys_user_role};
-use qadmin_core::crypto::{check_bcrypt, hash_bcrypt};
+use qadmin_core::crypto::{check_bcrypt_async, hash_bcrypt_async};
 use qadmin_core::error::{AppError, AppResult, IntoCacheError, IntoDatabaseError};
 use qadmin_core::redis_keys;
 use qadmin_core::response::PageData;
@@ -464,6 +464,77 @@ impl UserService {
     Ok(())
   }
 
+  fn dedupe_positive_ids(ids: &[i64]) -> Vec<i64> {
+    let mut unique = Vec::with_capacity(ids.len());
+    let mut seen = HashSet::with_capacity(ids.len());
+    for &id in ids {
+      if id > 0 && seen.insert(id) {
+        unique.push(id);
+      }
+    }
+    unique
+  }
+
+  // 校验用户关联的部门、角色、岗位均存在、未删除且属于当前租户
+  async fn validate_user_relations_in_tenant(
+    state: &AppState,
+    dept_id: Option<i64>,
+    role_ids: Option<&[i64]>,
+    post_ids: Option<&[i64]>,
+  ) -> AppResult<(Option<Vec<i64>>, Option<Vec<i64>>)> {
+    let tid = tenant_context::tenant_filter_id();
+
+    if let Some(did) = dept_id.filter(|&id| id > 0) {
+      let mut dept_q = sys_dept::Entity::find_by_id(did)
+        .filter(sys_dept::Column::DelFlag.eq("0"));
+      if let Some(t) = tid {
+        dept_q = dept_q.filter(sys_dept::Column::TenantId.eq(t));
+      }
+      if dept_q.one(&state.db_admin).await.db_err()?.is_none() {
+        return Err(AppError::BadRequest("部门不存在或不属于当前租户".into()));
+      }
+    }
+
+    let validated_roles = if let Some(ids) = role_ids {
+      let unique = Self::dedupe_positive_ids(ids);
+      if !unique.is_empty() {
+        let mut role_q = sys_role::Entity::find()
+          .filter(sys_role::Column::RoleId.is_in(unique.clone()))
+          .filter(sys_role::Column::DelFlag.eq("0"));
+        if let Some(t) = tid {
+          role_q = role_q.filter(sys_role::Column::TenantId.eq(t));
+        }
+        let matched = role_q.count(&state.db_admin).await.db_err()?;
+        if matched != unique.len() as u64 {
+          return Err(AppError::BadRequest("存在无效或不属于当前租户的角色".into()));
+        }
+      }
+      Some(unique)
+    } else {
+      None
+    };
+
+    let validated_posts = if let Some(ids) = post_ids {
+      let unique = Self::dedupe_positive_ids(ids);
+      if !unique.is_empty() {
+        let mut post_q = sys_post::Entity::find()
+          .filter(sys_post::Column::PostId.is_in(unique.clone()));
+        if let Some(t) = tid {
+          post_q = post_q.filter(sys_post::Column::TenantId.eq(t));
+        }
+        let matched = post_q.count(&state.db_admin).await.db_err()?;
+        if matched != unique.len() as u64 {
+          return Err(AppError::BadRequest("存在无效或不属于当前租户的岗位".into()));
+        }
+      }
+      Some(unique)
+    } else {
+      None
+    };
+
+    Ok((validated_roles, validated_posts))
+  }
+
   pub async fn add(state: &AppState, body: CreateUserBody, create_by: &str) -> AppResult<()> {
     // 检查用户名唯一
     let exists = sys_user::Entity::find()
@@ -478,18 +549,16 @@ impl UserService {
         body.user_name
       )));
     }
-    if let Some(dept_id) = body.dept_id {
-      let dept_exists = sys_dept::Entity::find_by_id(dept_id)
-        .one(&state.db_admin)
-        .await
-        .db_err()?;
-      if dept_exists.is_none() {
-        return Err(AppError::BadRequest("部门不存在".into()));
-      }
-    }
 
     Self::assert_no_super_admin_role(state, body.role_ids.as_deref().unwrap_or(&[])).await?;
-    let hashed = hash_bcrypt(&body.password).map_err(|e| AppError::Internal(e.into()))?;
+    let (validated_roles, validated_posts) = Self::validate_user_relations_in_tenant(
+      state,
+      body.dept_id,
+      body.role_ids.as_deref(),
+      body.post_ids.as_deref(),
+    )
+    .await?;
+    let hashed = hash_bcrypt_async(body.password.clone()).await.map_err(|e| AppError::Internal(e.into()))?;
     let salt = String::new();
     let now = time_utils::now_utc();
 
@@ -502,7 +571,7 @@ impl UserService {
       phonenumber: Set(body.phonenumber),
       sex: Set(body.sex.unwrap_or_else(|| "0".to_string())),
       status: Set(body.status.unwrap_or_else(|| "0".to_string())),
-      dept_id: Set(body.dept_id.map(|dept_id| dept_id as i32)),
+      dept_id: Set(body.dept_id.filter(|&id| id > 0).map(|dept_id| dept_id as i32)),
       allow_multi_session: Set(Some(body.allow_multi_session.unwrap_or(0))),
       del_flag: Set("0".to_string()),
       tenant_id: Set(tenant_context::tenant_for_insert()),
@@ -521,7 +590,7 @@ impl UserService {
     let new_user_id = result.last_insert_id;
 
     // 关联角色
-    if let Some(role_ids) = body.role_ids {
+    if let Some(role_ids) = validated_roles {
       for role_id in role_ids {
         let ur = sys_user_role::ActiveModel {
           user_id: Set(new_user_id),
@@ -535,7 +604,7 @@ impl UserService {
     }
 
     // 关联岗位
-    if let Some(post_ids) = body.post_ids {
+    if let Some(post_ids) = validated_posts {
       for post_id in post_ids {
         let up = sys_user_post::ActiveModel {
           user_id: Set(new_user_id),
@@ -556,9 +625,10 @@ impl UserService {
     if body.user_id == 1 {
       return Err(AppError::BadRequest("超级管理员账号受保护，不允许该操作".into()));
     }
-    // 角色校验放在任何落库前，避免"用户字段已更新、角色校验才报错"的半成功状态
+    // 角色与关联实体校验放在任何落库前，避免"用户字段已更新、关联校验才报错"的半成功状态
     Self::assert_no_super_admin_role(state, body.role_ids.as_deref().unwrap_or(&[])).await?;
-    let mut find = sys_user::Entity::find_by_id(body.user_id);
+    let mut find = sys_user::Entity::find_by_id(body.user_id)
+      .filter(sys_user::Column::DelFlag.eq("0"));
     if let Some(tid) = tenant_context::tenant_filter_id() {
       find = find.filter(sys_user::Column::TenantId.eq(tid));
     }
@@ -567,6 +637,13 @@ impl UserService {
       .await
       .db_err()?
       .ok_or_else(|| AppError::NotFound("用户不存在".into()))?;
+    let (validated_roles, validated_posts) = Self::validate_user_relations_in_tenant(
+      state,
+      body.dept_id,
+      body.role_ids.as_deref(),
+      body.post_ids.as_deref(),
+    )
+    .await?;
     let old_allow_multi_session = user.allow_multi_session;
     let old_dept_id = user.dept_id;
     let old_status = user.status.clone();
@@ -578,15 +655,6 @@ impl UserService {
       .into_iter()
       .map(|relation| relation.role_id)
       .collect();
-    if let Some(dept_id) = body.dept_id {
-      let dept_exists = sys_dept::Entity::find_by_id(dept_id)
-        .one(&state.db_admin)
-        .await
-        .db_err()?;
-      if dept_exists.is_none() {
-        return Err(AppError::BadRequest("部门不存在".into()));
-      }
-    }
 
     let now = time_utils::now_utc();
     let mut active: sys_user::ActiveModel = user.into();
@@ -620,7 +688,7 @@ impl UserService {
     active.update(&state.db_admin).await.db_err()?;
 
     // 重建角色关联
-    if let Some(role_ids) = body.role_ids.as_ref() {
+    if let Some(role_ids) = validated_roles.as_ref() {
       sys_user_role::Entity::delete_many()
         .filter(sys_user_role::Column::UserId.eq(body.user_id))
         .exec(&state.db_admin)
@@ -639,7 +707,7 @@ impl UserService {
     }
 
     // 重建岗位关联
-    if let Some(post_ids) = body.post_ids {
+    if let Some(post_ids) = validated_posts {
       sys_user_post::Entity::delete_many()
         .filter(sys_user_post::Column::UserId.eq(body.user_id))
         .exec(&state.db_admin)
@@ -657,7 +725,7 @@ impl UserService {
       }
     }
 
-    let role_changed = if let Some(role_ids) = &body.role_ids {
+    let role_changed = if let Some(role_ids) = &validated_roles {
       let new_role_ids: std::collections::HashSet<i64> = role_ids.iter().copied().collect();
       let old_role_ids: std::collections::HashSet<i64> = old_role_ids.into_iter().collect();
       new_role_ids != old_role_ids
@@ -885,11 +953,11 @@ impl UserService {
       .db_err()?
       .ok_or_else(|| AppError::NotFound("用户不存在".into()))?;
 
-    if !check_bcrypt(&body.old_password, &user.password) {
+    if !check_bcrypt_async(body.old_password.clone(), user.password.clone()).await {
       return Err(AppError::BadRequest("旧密码错误".into()));
     }
 
-    let hashed = hash_bcrypt(&body.new_password).map_err(|e| AppError::Internal(e.into()))?;
+    let hashed = hash_bcrypt_async(body.new_password.clone()).await.map_err(|e| AppError::Internal(e.into()))?;
     let now = time_utils::now_utc();
     let mut active: sys_user::ActiveModel = user.into();
     active.password = Set(hashed);
@@ -923,7 +991,7 @@ impl UserService {
       .db_err()?
       .ok_or_else(|| AppError::NotFound("用户不存在".into()))?;
 
-    let hashed = hash_bcrypt(password).map_err(|e| AppError::Internal(e.into()))?;
+    let hashed = hash_bcrypt_async(password.to_string()).await.map_err(|e| AppError::Internal(e.into()))?;
     let now = time_utils::now_utc();
     let mut active: sys_user::ActiveModel = user.into();
     active.password = Set(hashed);
@@ -993,7 +1061,7 @@ impl UserService {
     })
   }
 
-  // 给用户分配角色
+  // 给用户分配角色（校验用户与全部角色均存在、未删除且属于当前租户）
   pub async fn update_auth_role(
     state: &AppState,
     user_id: i64,
@@ -1004,7 +1072,8 @@ impl UserService {
       return Err(AppError::BadRequest("超级管理员账号受保护，不允许该操作".into()));
     }
     Self::assert_no_super_admin_role(state, &role_ids).await?;
-    let mut find = sys_user::Entity::find_by_id(user_id);
+    let mut find = sys_user::Entity::find_by_id(user_id)
+      .filter(sys_user::Column::DelFlag.eq("0"));
     if let Some(tid) = tenant_context::tenant_filter_id() {
       find = find.filter(sys_user::Column::TenantId.eq(tid));
     }
@@ -1012,7 +1081,28 @@ impl UserService {
       .one(&state.db_admin)
       .await
       .db_err()?
-      .ok_or_else(|| AppError::NotFound("用户不存在".into()))?;
+      .ok_or_else(|| AppError::NotFound("用户不存在或不属于当前租户".into()))?;
+
+    // 去重并校验全部角色均存在、未删除且属于当前租户（含外租户或无效角色则拒绝）
+    let mut unique_role_ids = Vec::with_capacity(role_ids.len());
+    let mut seen = HashSet::with_capacity(role_ids.len());
+    for role_id in role_ids {
+      if role_id > 0 && seen.insert(role_id) {
+        unique_role_ids.push(role_id);
+      }
+    }
+    if !unique_role_ids.is_empty() {
+      let mut role_query = sys_role::Entity::find()
+        .filter(sys_role::Column::RoleId.is_in(unique_role_ids.clone()))
+        .filter(sys_role::Column::DelFlag.eq("0"));
+      if let Some(tid) = tenant_context::tenant_filter_id() {
+        role_query = role_query.filter(sys_role::Column::TenantId.eq(tid));
+      }
+      let matched = role_query.count(&state.db_admin).await.db_err()?;
+      if matched != unique_role_ids.len() as u64 {
+        return Err(AppError::BadRequest("存在无效或不属于当前租户的角色".into()));
+      }
+    }
 
     let now = time_utils::now_utc();
     let mut active: sys_user::ActiveModel = user.into();
@@ -1026,7 +1116,7 @@ impl UserService {
       .exec(&state.db_admin)
       .await
       .db_err()?;
-    for role_id in role_ids {
+    for role_id in unique_role_ids {
       let ur = sys_user_role::ActiveModel {
         user_id: Set(user_id),
         role_id: Set(role_id),

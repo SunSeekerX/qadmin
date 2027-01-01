@@ -36,15 +36,6 @@ func FormatBizTime(t time.Time) string {
 	return t.In(BizLoc).Format(TimeFormatDateTime)
 }
 
-// 业务时区字符串转 UTC time.Time
-func ParseBizTime(s string) (time.Time, error) {
-	t, err := time.ParseInLocation(TimeFormatDateTime, s, BizLoc)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return t.UTC(), nil
-}
-
 // 兼容多格式的时间字符串解析：RFC3339 自带时区直接转 UTC，无时区字符串按业务时区解析转 UTC，解析失败返回 nil
 func ParseTimeString(s string) *time.Time {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {

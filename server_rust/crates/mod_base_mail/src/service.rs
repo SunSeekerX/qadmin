@@ -1,40 +1,15 @@
 // 邮件服务，对齐 NestJS MailService（账号/模板/日志 + 发信）
-use std::sync::LazyLock;
-
-use regex::Regex;
 use sea_orm::*;
 use serde_json::Value;
 
+use qadmin_core::crypto::is_masked_or_empty;
 use qadmin_core::error::{AppError, AppResult, IntoDatabaseError};
+use qadmin_core::text_utils::render_template as render;
 use qadmin_core::time_utils;
 use qadmin_infra::app_state::AppState;
 
 use crate::entities::{mail_account, mail_log, mail_template};
 use crate::sender::{send_mail, SendResult};
-
-static PLACEHOLDER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{(\w+)\}").unwrap());
-
-// 模板占位替换（对齐 NestJS render）
-fn render(content: &str, params: Option<&Value>) -> String {
-  let Some(params) = params.and_then(|v| v.as_object()) else {
-    return content.to_string();
-  };
-  PLACEHOLDER_RE
-    .replace_all(content, |caps: &regex::Captures| {
-      let key = &caps[1];
-      match params.get(key) {
-        Some(Value::String(s)) => s.clone(),
-        Some(v) => v.to_string(),
-        None => format!("{{{key}}}"),
-      }
-    })
-    .into_owned()
-}
-
-// 是否为掩码占位或空（编辑账号时不覆盖真实密码），对齐 NestJS isMaskedOrEmpty
-fn is_masked_or_empty(s: &str) -> bool {
-  s.is_empty() || s.chars().all(|c| c == '*')
-}
 
 pub struct MailService;
 

@@ -32,3 +32,20 @@ func TestMemoryCapacityReadsCurrentSystem(t *testing.T) {
 	}
 	t.Logf("effective total = %d MiB, available = %d MiB", capacity.Total>>20, capacity.Available>>20)
 }
+
+func TestIsPlaceholderSecret(t *testing.T) {
+	for _, s := range []string{
+		"CHANGE_ME_TO_RANDOM_SECRET",
+		"  change_me_to_random_secret  ",
+		"dev-only-please-change-to-random-secret",
+		"qadmin-dev-shared-jwt-secret",
+		"  QAdmin-Dev-Shared-JWT-Secret \n",
+	} {
+		if !isPlaceholderSecret(s) {
+			t.Fatalf("expected placeholder secret %q to be blocked", s)
+		}
+	}
+	if isPlaceholderSecret("prod-strong-random-secret-3f8a9c12b4e6") {
+		t.Fatal("strong random secret must not be treated as placeholder")
+	}
+}

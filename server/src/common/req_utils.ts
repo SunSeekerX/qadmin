@@ -1,10 +1,4 @@
-import { Request } from 'express'
-
 import { ApiException } from 'src/common/types'
-
-// 取客户端真实 IP：优先 X-Forwarded-For（经 nginx 反代），回退 socket 远端地址，去掉 IPv4-mapped 前缀
-export const getReqIP = (req: Request): string =>
-  ((req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '').replace('::ffff:', '')
 
 // 可选正整数 query 参数解析：缺省/空串→undefined，非法→400（不静默退回"全部"）。
 // [人工决策-2026-08-05 10:52:31] 自 llysc 同步。只接受纯 ASCII 十进制数字串（/^\d+$/ 的 \d 即 [0-9]，
@@ -24,12 +18,6 @@ export const TrimQuery = ({ value }: { value: unknown }): string | undefined => 
   if (typeof value !== 'string') return value as string | undefined
   const trimmed = value.trim()
   return trimmed === '' ? undefined : trimmed
-}
-
-// 同 TrimQuery 再降小写：给大小写不敏感比较的枚举字段（如 sortOrder）用
-export const TrimLowerQuery = ({ value }: { value: unknown }): string | undefined => {
-  const trimmed = TrimQuery({ value })
-  return trimmed?.toLowerCase()
 }
 
 // DTO 版：给 query 里的可选正整数字段用 @Transform(PositiveIntQuery('roleId')) @IsOptional() 装上同一判据。

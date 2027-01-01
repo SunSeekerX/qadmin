@@ -48,7 +48,6 @@ export const getDbCreateSqlApi = (tableName) => request({ url: `/monitor/databas
 export const getDbSchemaDiffApi = () => request({ url: '/monitor/database/schema-diff', method: 'GET', timeout: 30000 })
 
 // ========== 监控-资源 ==========
-export const getMonTableSizesApi = () => request({ url: '/monitor/resource/table-sizes', method: 'GET' })
 export const getMonTableSizeTrendApi = (tableName, days) => request({ url: '/monitor/resource/table-sizes/trend', method: 'GET', params: { tableName, days } })
 export const getMonRedisMemoryApi = () => request({ url: '/monitor/resource/redis-memory', method: 'GET' })
 export const getMonRedisMemoryHistoryApi = (limit) => request({ url: '/monitor/resource/redis-memory/history', method: 'GET', params: { limit } })
@@ -56,7 +55,6 @@ export const getMonRedisMemoryHistoryApi = (limit) => request({ url: '/monitor/r
 // ========== 监控-性能诊断 ==========
 export const runMonCpuProfileApi = (params) => request({ url: '/monitor/diagnostics/cpu-profile', method: 'GET', params, timeout: (Number(params?.seconds) || 10) * 1000 + 20000 })
 export const getMonRealtimeStatsApi = () => request({ url: '/monitor/diagnostics/realtime', method: 'GET', timeout: 10000 })
-export const getMonDiagReportApi = () => request({ url: '/monitor/diagnostics/report', method: 'GET', timeout: 15000 })
 export const getMonDiagKeyApi = () => request({ url: '/monitor/diagnostics/diag-key', method: 'GET' })
 export const regenerateMonDiagKeyApi = () => request({ url: '/monitor/diagnostics/diag-key/regenerate', method: 'POST' })
 export const getMonDiagWorkersApi = () => request({ url: '/monitor/diagnostics/workers', method: 'GET' })
@@ -77,7 +75,8 @@ export const addJob = (data) => request({ url: '/monitor/job', method: 'POST', d
 export const updateJob = (data) => request({ url: '/monitor/job', method: 'PUT', data })
 export const delJob = (jobId) => request({ url: `/monitor/job/${jobId}`, method: 'DELETE' })
 export const changeJobStatus = (jobId, status) => request({ url: '/monitor/job/changeStatus', method: 'PUT', data: { jobId, status } })
-export const runJob = (jobId, jobGroup) => request({ url: '/monitor/job/run', method: 'PUT', data: { jobId, jobGroup } })
+export const runJob = (jobId, jobGroup, config = {}) =>
+  request({ url: '/monitor/job/run', method: 'PUT', data: { jobId, jobGroup }, timeout: 30000, ...config })
 
 // ========== 监控-调度日志 ==========
 export const listJobLog = (params) => request({ url: '/monitor/jobLog/list', method: 'GET', params })
@@ -101,7 +100,6 @@ export const cleanOperlog = () => request({ url: '/monitor/operlog/clean', metho
 // ========== 系统-参数配置 ==========
 export const listConfig = (params) => request({ url: '/system/config/list', method: 'GET', params })
 export const getConfig = (configId) => request({ url: `/system/config/${configId}`, method: 'GET' })
-export const getConfigKey = (configKey) => request({ url: `/system/config/configKey/${configKey}`, method: 'GET' })
 export const addConfig = (data) => request({ url: '/system/config', method: 'POST', data })
 export const updateConfig = (data) => request({ url: '/system/config', method: 'PUT', data })
 export const delConfig = (configId) => request({ url: `/system/config/${configId}`, method: 'DELETE' })
@@ -165,7 +163,6 @@ export const changeRoleStatus = (roleId, status) => request({ url: '/system/role
 export const delRole = (roleId) => request({ url: `/system/role/${roleId}`, method: 'DELETE' })
 export const allocatedUserList = (params) => request({ url: '/system/role/authUser/allocatedList', method: 'GET', params })
 export const unallocatedUserList = (params) => request({ url: '/system/role/authUser/unallocatedList', method: 'GET', params })
-export const authUserCancel = (data) => request({ url: '/system/role/authUser/cancel', method: 'PUT', data })
 export const authUserCancelAll = (data) => request({ url: '/system/role/authUser/cancelAll', method: 'PUT', params: data })
 export const authUserSelectAll = (data) => request({ url: '/system/role/authUser/selectAll', method: 'PUT', params: data })
 // 角色：根据角色ID查询部门树（后端 dept.controller 的 roleDeptTreeselect，返回 { depts, checkedKeys }）
@@ -212,8 +209,6 @@ export const getSocialClient = (id) => request({ url: `/system/social/client/${i
 export const addSocialClient = (data) => request({ url: '/system/social/client', method: 'POST', data })
 export const updateSocialClient = (data) => request({ url: '/system/social/client', method: 'PUT', data })
 export const delSocialClient = (ids) => request({ url: `/system/social/client/${ids}`, method: 'DELETE' })
-export const mySocialBinds = () => request({ url: '/system/social/my-binds', method: 'GET' })
-export const unbindSocial = (type) => request({ url: `/system/social/unbind/${type}`, method: 'DELETE' })
 
 // ========== 系统-邮件 ==========
 export const listMailAccount = (params) => request({ url: '/system/mail/account/list', method: 'GET', params })
@@ -291,6 +286,16 @@ export const getChDdlContentApi = () => request({ url: '/monitor/clickhouse/ddl-
 export const getChSchemaSnapshotApi = () => request({ url: '/monitor/clickhouse/schema-snapshot', method: 'GET' })
 export const getChSchemaDiffApi = () => request({ url: '/monitor/clickhouse/schema-diff', method: 'GET' })
 export const executeChDdlApi = () => request({ url: '/monitor/clickhouse/execute-ddl', method: 'POST' })
+
+// ========== 监控-API 访问与错误观测 ==========
+export const getApiAccessLogsApi = (params) => request({ url: '/monitor/api-access/logs', params })
+export const getApiAccessConfigApi = () => request({ url: '/monitor/api-access/config' })
+export const updateApiAccessConfigApi = (data) => request({ url: '/monitor/api-access/config', method: 'PUT', data })
+export const deleteApiAccessLogsApi = (records) => request({ url: '/monitor/api-access/logs/batch-delete', method: 'POST', data: { records } })
+export const clearApiAccessLogsApi = () => request({ url: '/monitor/api-access/logs', method: 'DELETE' })
+export const getObservabilityErrorsApi = (params) => request({ url: '/monitor/errors/logs', params })
+export const deleteObservabilityErrorsApi = (records) => request({ url: '/monitor/errors/logs/batch-delete', method: 'POST', data: { records } })
+export const clearObservabilityErrorsApi = () => request({ url: '/monitor/errors/logs', method: 'DELETE' })
 
 // ========== 工具-代码生成 ==========
 export const listTable = (params) => request({ url: '/tool/gen/list', method: 'GET', params })

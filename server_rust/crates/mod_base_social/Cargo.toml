@@ -17,3 +17,4 @@ chrono = { workspace = true }
 tokio = { workspace = true }
 reqwest = { workspace = true }
 fred = { workspace = true }
+urlencoding = { workspace = true }

@@ -61,6 +61,7 @@
 
 <script setup>
 import { getCodeImg, checkCaptchaRequired, getTenantSimpleList, getTenantIdByWebsite } from '@/admin/libs/http_api.js'
+import { normalizeCaptchaHtml } from '@/admin/libs/auth.js'
 import { storage, LoginKeys } from '@/shared/libs/storage/index.js'
 import { encrypt, decrypt } from '@/admin/libs/jsencrypt.js'
 import useUserStore from '@/admin/store/modules/user.js'
@@ -195,12 +196,6 @@ async function getCode() {
     codeUrl.value = ''
     loginForm.value.uuid = ''
   }
-}
-
-function normalizeCaptchaHtml(img) {
-  if (!img) return ''
-  const raw = String(img)
-  return raw.includes('<svg') ? raw : `<img src="data:image/png;base64,${raw}" alt="captcha" />`
 }
 
 function getCookie() {

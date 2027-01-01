@@ -18,24 +18,9 @@ import (
 	"server_go/internal/base/rediskey"
 	"server_go/pkg/logger"
 	rds "server_go/pkg/redis"
+	"server_go/pkg/response"
 	"server_go/pkg/utils"
 )
-
-// responseCapture 捕获响应体的 ResponseWriter 包装
-type responseCapture struct {
-	gin.ResponseWriter
-	body *bytes.Buffer
-}
-
-func (w *responseCapture) Write(b []byte) (int, error) {
-	w.body.Write(b)
-	return w.ResponseWriter.Write(b)
-}
-
-func (w *responseCapture) WriteString(s string) (int, error) {
-	w.body.WriteString(s)
-	return w.ResponseWriter.WriteString(s)
-}
 
 // OperationLog 操作日志中间件
 // businessType 对齐 NestJS decorators.ts:53: "2"=新增 "3"=修改 "4"=删除 "5"=授权 "6"=导出 "7"=导入 "8"=强退 "9"=清空
@@ -49,14 +34,19 @@ func OperationLog(db *gorm.DB, title string, businessType string) gin.HandlerFun
 		}
 		c.Request.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 
-		// 包装 ResponseWriter 捕获响应体
-		capture := &responseCapture{body: &bytes.Buffer{}, ResponseWriter: c.Writer}
+		// 包装 ResponseWriter 捕获响应体（64KB 上限 + Unwrap 兼容）
+		capture := response.NewCaptureWriter(c.Writer, response.DefaultCaptureLimit)
 		c.Writer = capture
 
 		c.Next()
 
-		// 异步写入日志
-		respBody := capture.body.String()
+		// 异步写入日志前同步提取所有请求/上下文值，严禁在后台协程中触碰已归还 sync.Pool 的 *gin.Context
+		uid := GetUserID(c)
+		rawQuery := ""
+		if c.Request != nil && c.Request.URL != nil {
+			rawQuery = c.Request.URL.RawQuery
+		}
+		respBody := capture.Body.String()
 		statusCode := c.Writer.Status()
 		clientIP := c.ClientIP()
 		urlPath := c.Request.URL.Path
@@ -65,19 +55,19 @@ func OperationLog(db *gorm.DB, title string, businessType string) gin.HandlerFun
 		errs := c.Errors.String()
 
 		go func() {
-			userID, _ := c.Get(CtxUserID)
-			uid, _ := userID.(int)
-
 			// 从 Redis pipeline 批量取操作人信息（1 RTT，对齐 NestJS interceptors.ts:151-156）
-			ctx := context.Background()
-			pipe := rds.Client.Pipeline()
-			nameCmd := pipe.Get(ctx, rediskey.AdminName(uid))
-			deptCmd := pipe.Get(ctx, rediskey.AdminDeptName(uid))
-			if _, err := pipe.Exec(ctx); err != nil {
-				logger.L.Errorf("[OperationLog] load operator info failed uid=%d err=%v", uid, err)
+			var operName, deptName string
+			if rds.Client != nil {
+				ctx := context.Background()
+				pipe := rds.Client.Pipeline()
+				nameCmd := pipe.Get(ctx, rediskey.AdminName(uid))
+				deptCmd := pipe.Get(ctx, rediskey.AdminDeptName(uid))
+				if _, err := pipe.Exec(ctx); err != nil {
+					logger.L.Errorf("[OperationLog] load operator info failed uid=%d err=%v", uid, err)
+				}
+				operName, _ = nameCmd.Result()
+				deptName, _ = deptCmd.Result()
 			}
-			operName, _ := nameCmd.Result()
-			deptName, _ := deptCmd.Result()
 
 			status := 0
 			errorMsg := ""
@@ -88,21 +78,16 @@ func OperationLog(db *gorm.DB, title string, businessType string) gin.HandlerFun
 
 			paramJSON, err := json.Marshal(map[string]interface{}{
 				"body":  json.RawMessage(utils.ScrubSensitiveJSON(bodyBytes)),
-				"query": utils.ScrubQueryString(c.Request.URL.RawQuery),
+				"query": utils.ScrubQueryString(rawQuery),
 			})
 			if err != nil {
 				logger.L.Errorf("[OperationLog] marshal request snapshot failed url=%s method=%s err=%v", urlPath, method, err)
 				paramJSON = []byte("{}")
 			}
 
-			// 响应体截断到 2000 字符（与数据库字段长度一致）
-			jsonResult := respBody
-			if len(jsonResult) > 2000 {
-				jsonResult = jsonResult[:2000]
-			}
-			if len(errorMsg) > 2000 {
-				errorMsg = errorMsg[:2000]
-			}
+			// 响应体截断到 2000 字节（UTF-8 安全边界，防 MySQL utf8mb4 写入失败）
+			jsonResult := utils.Truncate(respBody, 2000)
+			errorMsg = utils.Truncate(errorMsg, 2000)
 
 			log := basemodel.SysOperLog{
 				Title:         title,

@@ -39,22 +39,6 @@ static const char *json_str(cJSON *body, const char *key, const char *def) {
   return (cJSON_IsString(it) && it->valuestring) ? it->valuestring : def;
 }
 
-// 解析逗号分隔 id 串到 out（最多 max），返回数量
-static int parse_id_list(const char *s, long *out, int max) {
-  int n = 0;
-  if (!s) return 0;
-  const char *p = s;
-  while (*p && n < max) {
-    char *end;
-    long v = strtol(p, &end, 10);
-    if (end == p) break;
-    out[n++] = v;
-    p = end;
-    while (*p == ',') p++;
-  }
-  return n;
-}
-
 // 取 body 中数字数组到 out（数字/字符串元素都接受），返回数量
 static int json_id_array(cJSON *arr, long *out, int max) {
   if (!cJSON_IsArray(arr)) return 0;
@@ -251,7 +235,7 @@ static enum MHD_Result do_delete_many(struct MHD_Connection *conn, http_ctx_t *c
   const char *err = authz_require(ctx, &perm, 1, AUTHZ_OR);
   if (err) return http_send_biz_error(conn, lang, err);
   long ids[256];
-  int count = parse_id_list(ids_str, ids, 256);
+  int count = http_parse_id_list(ids_str, ids, 256);
   if (count <= 0) return http_send_biz_error(conn, lang, "VALIDATION_FAILED");
 
   char token[128];

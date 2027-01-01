@@ -18,7 +18,7 @@ const { build } = await import(pathToFileURL(load.resolve('vite')).href)
 const { default: vue } = await import(pathToFileURL(load.resolve('@vitejs/plugin-vue')).href)
 const { default: autoImport } = await import(pathToFileURL(load.resolve('unplugin-auto-import/vite')).href)
 const dir = 'src/admin/views/monitor/frontend_performance/'
-const filenames = ['index.vue', 'config_dialog.vue', 'trend_panel.vue', 'layout.js', 'model.js', 'http_api.js']
+const filenames = ['index.vue', 'config_dialog.vue', 'trend_panel.vue', 'model.js', 'http_api.js']
 const sources = await Promise.all(filenames.map(file => readFile(path.join(ui, dir, file), 'utf8')))
 const sharedFiles = ['src/admin/components/CopyText/index.vue', 'src/admin/components/Pagination/index.vue', 'src/admin/components/table_metric/index.vue', 'src/admin/libs/composables.js', 'src/admin/assets/styles/tokens/index.scss', 'src/admin/assets/styles/element_ui.scss', 'src/admin/assets/styles/utils.scss']
 const sharedSources = await Promise.all(sharedFiles.map(file => readFile(path.join(ui, file), 'utf8')))

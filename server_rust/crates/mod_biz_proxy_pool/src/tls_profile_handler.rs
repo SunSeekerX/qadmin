@@ -11,10 +11,10 @@ use fred::prelude::*;
 
 use qadmin_core::auth::CurrentUser;
 use qadmin_core::error::{AppError, AppResult, IntoDatabaseError};
-use qadmin_core::redis_keys;
 use qadmin_core::response::{ApiResponse, PageData};
 use qadmin_core::time_utils;
 use qadmin_infra::app_state::AppState;
+use qadmin_middleware::auth_cache::get_admin_user_name as get_user_name;
 use qadmin_mod_base_tenant::tenant_context;
 
 use std::sync::Arc;
@@ -230,15 +230,34 @@ pub async fn delete(
 pub async fn test_profile(
   Json(body): Json<TestTlsProfileBody>,
 ) -> AppResult<ApiResponse<serde_json::Value>> {
-  if body.host.as_ref().map_or(true, |s| s.is_empty()) {
+  let raw_host = body.host.as_deref().unwrap_or("").trim();
+  if raw_host.is_empty() {
     return Err(AppError::Validation("host 不能为空".to_string()));
   }
-  let host = body.host.unwrap();
-  let port = body.port.unwrap_or_else(|| 443);
-  let target = format!("https://{host}:{port}");
+  let port = body.port.unwrap_or(443);
+  if port == 0 {
+    return Err(AppError::Validation("port 必须在 1-65535 之间".to_string()));
+  }
 
-  let client = reqwest::Client::builder()
+  let (clean_host, addrs) = qadmin_core::ssrf_guard::resolve_and_validate_host(raw_host, port)
+    .await
+    .map_err(AppError::BadRequest)?;
+
+  let url_host = if clean_host.contains(':') {
+    format!("[{clean_host}]")
+  } else {
+    clean_host.clone()
+  };
+  let target = format!("https://{url_host}:{port}");
+
+  let mut builder = reqwest::Client::builder()
     .timeout(std::time::Duration::from_secs(10))
+    .redirect(reqwest::redirect::Policy::none())
+    .no_proxy();
+  if clean_host.parse::<std::net::IpAddr>().is_err() {
+    builder = builder.resolve_to_addrs(&clean_host, &addrs);
+  }
+  let client = builder
     .build()
     .map_err(|e| AppError::Internal(format!("HTTP client 创建失败: {e}")))?;
 
@@ -393,16 +412,6 @@ async fn notify_tls_fp_changed(redis: &fred::clients::Pool) {
   // unwrap_or(1) 仅用于 Redis 缺席兜底（运行态可丢，非配置默认值），对齐 proxy_pool sync_single_proxy_config
   let version: u64 = redis.incr(crate::redis_keys::tls_fp_version()).await.unwrap_or(1);
   let _: Result<i64, _> = redis.next().publish(crate::redis_keys::tls_fp_changed_channel(), version.to_string().as_str()).await;
-}
-
-async fn get_user_name(state: &AppState, user_id: i64) -> String {
-  let key = redis_keys::admin_name(user_id);
-  state
-    .redis
-    .get::<Option<String>, _>(&key)
-    .await
-    .unwrap_or(None)
-    .unwrap_or_else(|| "admin".to_string())
 }
 
 fn u16_vec_to_json(val: Option<Vec<u16>>) -> Option<serde_json::Value> {

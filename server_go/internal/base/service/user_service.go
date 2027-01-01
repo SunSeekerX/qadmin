@@ -142,8 +142,73 @@ func (s *UserService) Create(user *basemodel.SysUser) error {
 	return s.DB.Create(user).Error
 }
 
+func dedupePositiveInts(ids []int) []int {
+	unique := make([]int, 0, len(ids))
+	seen := make(map[int]struct{}, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	return unique
+}
+
+// validateUserRelationsInTenant 校验用户绑定的部门、角色、岗位均存在、未删除且属于当前租户
+func (s *UserService) validateUserRelationsInTenant(deptID *int, roleIDs, postIDs []int, tenantID *int) ([]int, []int, error) {
+	if deptID != nil && *deptID > 0 {
+		q := s.DB.Model(&basemodel.SysDept{}).Where("dept_id = ? AND del_flag = '0'", *deptID)
+		if tenantID != nil {
+			q = q.Where("tenant_id = ?", *tenantID)
+		}
+		var count int64
+		if err := q.Count(&count).Error; err != nil {
+			return nil, nil, err
+		}
+		if count == 0 {
+			return nil, nil, fmt.Errorf("部门不存在或不属于当前租户")
+		}
+	}
+
+	uniqueRoleIDs := dedupePositiveInts(roleIDs)
+	if len(uniqueRoleIDs) > 0 {
+		q := s.DB.Model(&basemodel.SysRole{}).Where("role_id IN ? AND del_flag = '0'", uniqueRoleIDs)
+		if tenantID != nil {
+			q = q.Where("tenant_id = ?", *tenantID)
+		}
+		var matched int64
+		if err := q.Count(&matched).Error; err != nil {
+			return nil, nil, err
+		}
+		if matched != int64(len(uniqueRoleIDs)) {
+			return nil, nil, fmt.Errorf("存在无效或不属于当前租户的角色")
+		}
+	}
+
+	uniquePostIDs := dedupePositiveInts(postIDs)
+	if len(uniquePostIDs) > 0 {
+		q := s.DB.Model(&basemodel.SysPost{}).Where("post_id IN ?", uniquePostIDs)
+		if tenantID != nil {
+			q = q.Where("tenant_id = ?", *tenantID)
+		}
+		var matched int64
+		if err := q.Count(&matched).Error; err != nil {
+			return nil, nil, err
+		}
+		if matched != int64(len(uniquePostIDs)) {
+			return nil, nil, fmt.Errorf("存在无效或不属于当前租户的岗位")
+		}
+	}
+
+	return uniqueRoleIDs, uniquePostIDs, nil
+}
+
 // CreateWithRelations 新增用户 + 写 sys_user_post/sys_user_role 关联（对齐 NestJS sys_user.service.ts:160-174）
-func (s *UserService) CreateWithRelations(req *dto.CreateUserReq) error {
+func (s *UserService) CreateWithRelations(req *dto.CreateUserReq, tenantID *int) error {
 	// 检查用户名是否已存在
 	var count int64
 	if err := s.DB.Model(&basemodel.SysUser{}).Where("user_name = ? AND del_flag = '0'", req.User.UserName).Count(&count).Error; err != nil {
@@ -153,6 +218,10 @@ func (s *UserService) CreateWithRelations(req *dto.CreateUserReq) error {
 		return fmt.Errorf("该用户名已存在，请更换")
 	}
 	if err := s.assertNoSuperAdminRole(req.RoleIds); err != nil {
+		return err
+	}
+	uniqueRoleIDs, uniquePostIDs, err := s.validateUserRelationsInTenant(req.User.DeptID, req.RoleIds, req.PostIds, tenantID)
+	if err != nil {
 		return err
 	}
 
@@ -174,13 +243,13 @@ func (s *UserService) CreateWithRelations(req *dto.CreateUserReq) error {
 		}
 		uid := req.User.UserID
 		// 写岗位关联
-		for _, postId := range req.PostIds {
+		for _, postId := range uniquePostIDs {
 			if err := tx.Exec("INSERT INTO sys_user_post (user_id, post_id) VALUES (?, ?)", uid, postId).Error; err != nil {
 				return err
 			}
 		}
 		// 写角色关联
-		for _, roleId := range req.RoleIds {
+		for _, roleId := range uniqueRoleIDs {
 			if err := tx.Exec("INSERT INTO sys_user_role (user_id, role_id) VALUES (?, ?)", uid, roleId).Error; err != nil {
 				return err
 			}
@@ -195,7 +264,7 @@ func (s *UserService) Update(user *basemodel.SysUser) error {
 }
 
 // UpdateWithRelations 编辑用户 + 重建 sys_user_post/sys_user_role 关联（对齐 NestJS sys_user.service.ts:212）
-func (s *UserService) UpdateWithRelations(req *dto.UpdateUserReq) error {
+func (s *UserService) UpdateWithRelations(req *dto.UpdateUserReq, tenantID *int) error {
 	userId := req.User.UserID
 
 	// 超管账号(user_id=1)不经用户管理编辑(防剥离其 admin 角色锚点)
@@ -205,7 +274,11 @@ func (s *UserService) UpdateWithRelations(req *dto.UpdateUserReq) error {
 
 	// 查变更前的用户状态，用于安全缓存失效判断
 	var existingUser basemodel.SysUser
-	if err := s.DB.Where("user_id = ? AND del_flag = '0'", userId).First(&existingUser).Error; err != nil {
+	existingQ := s.DB.Where("user_id = ? AND del_flag = '0'", userId)
+	if tenantID != nil {
+		existingQ = existingQ.Where("tenant_id = ?", *tenantID)
+	}
+	if err := existingQ.First(&existingUser).Error; err != nil {
 		return fmt.Errorf("该用户不存在")
 	}
 
@@ -234,7 +307,11 @@ func (s *UserService) UpdateWithRelations(req *dto.UpdateUserReq) error {
 	if err := s.assertNoSuperAdminRole(req.RoleIds); err != nil {
 		return err
 	}
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
+	uniqueRoleIDs, uniquePostIDs, err := s.validateUserRelationsInTenant(req.User.DeptID, req.RoleIds, req.PostIds, tenantID)
+	if err != nil {
+		return err
+	}
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
 		req.User.UpdateTime = types.FlexTime{time.Now().UTC()}
 		if err := tx.Model(&req.User).Where("user_id = ?", userId).
 			Omit("password", "salt").Updates(&req.User).Error; err != nil {
@@ -248,13 +325,13 @@ func (s *UserService) UpdateWithRelations(req *dto.UpdateUserReq) error {
 			return err
 		}
 		// 写新岗位关联
-		for _, postId := range req.PostIds {
+		for _, postId := range uniquePostIDs {
 			if err := tx.Exec("INSERT INTO sys_user_post (user_id, post_id) VALUES (?, ?)", userId, postId).Error; err != nil {
 				return err
 			}
 		}
 		// 写新角色关联
-		for _, roleId := range req.RoleIds {
+		for _, roleId := range uniqueRoleIDs {
 			if err := tx.Exec("INSERT INTO sys_user_role (user_id, role_id) VALUES (?, ?)", userId, roleId).Error; err != nil {
 				return err
 			}
@@ -266,8 +343,8 @@ func (s *UserService) UpdateWithRelations(req *dto.UpdateUserReq) error {
 	}
 
 	// 安全字段变更检测（对齐 NestJS sys_user.service.ts:239-267）
-	newRoleSet := make(map[int]bool, len(req.RoleIds))
-	for _, id := range req.RoleIds {
+	newRoleSet := make(map[int]bool, len(uniqueRoleIDs))
+	for _, id := range uniqueRoleIDs {
 		newRoleSet[id] = true
 	}
 	roleChanged := len(currentRoleSet) != len(newRoleSet)
@@ -824,16 +901,56 @@ func (s *UserService) GetAuthRole(userID int, tenantID *int) (map[string]interfa
 	}, nil
 }
 
-// UpdateAuthRole 给用户分配角色（对齐 NestJS sys_user.service.ts:341-357）
-func (s *UserService) UpdateAuthRole(userID int, roleIDs []int, updateBy string) error {
+// UpdateAuthRole 给用户分配角色（对齐 NestJS sys_user.service.ts:341-357，校验用户与全部角色均属当前租户）
+func (s *UserService) UpdateAuthRole(userID int, roleIDs []int, updateBy string, tenantID *int) error {
 	if isSuperAdminUser(userID) {
 		return fmt.Errorf("超级管理员账号受保护，不允许该操作")
 	}
 	if err := s.assertNoSuperAdminRole(roleIDs); err != nil {
 		return err
 	}
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&basemodel.SysUser{}).Where("user_id = ?", userID).Updates(map[string]interface{}{
+	exists, err := s.UserExistsInTenant(userID, tenantID)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return fmt.Errorf("用户不存在或不属于当前租户")
+	}
+
+	// 去重并校验全部角色均存在、未删除且属于当前租户（含外租户或无效角色则整体拒绝）
+	uniqueRoleIDs := make([]int, 0, len(roleIDs))
+	seen := make(map[int]struct{}, len(roleIDs))
+	for _, rid := range roleIDs {
+		if rid <= 0 {
+			continue
+		}
+		if _, dup := seen[rid]; dup {
+			continue
+		}
+		seen[rid] = struct{}{}
+		uniqueRoleIDs = append(uniqueRoleIDs, rid)
+	}
+	if len(uniqueRoleIDs) > 0 {
+		roleQ := s.DB.Model(&basemodel.SysRole{}).
+			Where("role_id IN ? AND del_flag = '0'", uniqueRoleIDs)
+		if tenantID != nil {
+			roleQ = roleQ.Where("tenant_id = ?", *tenantID)
+		}
+		var matched int64
+		if err := roleQ.Count(&matched).Error; err != nil {
+			return err
+		}
+		if matched != int64(len(uniqueRoleIDs)) {
+			return fmt.Errorf("存在无效或不属于当前租户的角色")
+		}
+	}
+
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		userUpdate := tx.Model(&basemodel.SysUser{}).Where("user_id = ? AND del_flag = '0'", userID)
+		if tenantID != nil {
+			userUpdate = userUpdate.Where("tenant_id = ?", *tenantID)
+		}
+		if err := userUpdate.Updates(map[string]interface{}{
 			"update_by":   updateBy,
 			"update_time": time.Now().UTC(),
 		}).Error; err != nil {
@@ -842,7 +959,7 @@ func (s *UserService) UpdateAuthRole(userID int, roleIDs []int, updateBy string)
 		if err := tx.Exec("DELETE FROM sys_user_role WHERE user_id = ?", userID).Error; err != nil {
 			return err
 		}
-		for _, rid := range roleIDs {
+		for _, rid := range uniqueRoleIDs {
 			if err := tx.Exec("INSERT INTO sys_user_role (user_id, role_id) VALUES (?, ?)", userID, rid).Error; err != nil {
 				return err
 			}

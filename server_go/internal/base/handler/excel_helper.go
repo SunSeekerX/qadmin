@@ -78,58 +78,6 @@ type Writer interface {
 	Data(int, string, []byte)
 }
 
-// writeCSV writes CSV data directly to the HTTP response
-func writeCSV(c Writer, filename string, headers []string, rows [][]string) {
-	var buf bytes.Buffer
-	// BOM for Excel UTF-8 compatibility
-	buf.Write([]byte{0xEF, 0xBB, 0xBF})
-	// Header row
-	for i, header := range headers {
-		if i > 0 {
-			buf.WriteByte(',')
-		}
-		writeCSVField(&buf, header)
-	}
-	buf.WriteByte('\n')
-	// Data rows
-	for _, row := range rows {
-		for i, cell := range row {
-			if i > 0 {
-				buf.WriteByte(',')
-			}
-			writeCSVField(&buf, cell)
-		}
-		buf.WriteByte('\n')
-	}
-	c.Header("Content-Type", "text/csv; charset=utf-8")
-	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
-	c.Header("Content-Length", fmt.Sprintf("%d", buf.Len()))
-	c.Data(http.StatusOK, "text/csv; charset=utf-8", buf.Bytes())
-}
-
-func writeCSVField(buf *bytes.Buffer, field string) {
-	needsQuote := false
-	for _, ch := range field {
-		if ch == ',' || ch == '"' || ch == '\n' || ch == '\r' {
-			needsQuote = true
-			break
-		}
-	}
-	if !needsQuote {
-		buf.WriteString(field)
-		return
-	}
-	buf.WriteByte('"')
-	for _, ch := range field {
-		if ch == '"' {
-			buf.WriteString(`""`)
-		} else {
-			buf.WriteRune(ch)
-		}
-	}
-	buf.WriteByte('"')
-}
-
 func readExcelRows(fileHeader *multipart.FileHeader) ([][]string, error) {
 	file, err := fileHeader.Open()
 	if err != nil {
@@ -142,7 +90,11 @@ func readExcelRows(fileHeader *multipart.FileHeader) ([][]string, error) {
 		return nil, err
 	}
 
-	workbook, err := excelize.OpenReader(bytes.NewReader(buffer.Bytes()))
+	return readExcelRowsFromBytes(buffer.Bytes())
+}
+
+func readExcelRowsFromBytes(data []byte) ([][]string, error) {
+	workbook, err := excelize.OpenReader(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}

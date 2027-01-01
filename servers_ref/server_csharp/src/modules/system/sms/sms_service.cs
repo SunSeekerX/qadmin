@@ -13,17 +13,6 @@ public sealed class SmsService
 
     public SmsService(ISqlSugarClient db) => _db = db;
 
-    // 纯函数：模板渲染，{key} 替换为 params[key]，缺失保留占位（对齐 NestJS render）
-    private static string Render(string content, Dictionary<string, object>? prms)
-    {
-        if (prms == null) return content;
-        return Regex.Replace(content, @"\{(\w+)\}", m =>
-        {
-            var key = m.Groups[1].Value;
-            return prms.TryGetValue(key, out var v) && v != null ? v.ToString()! : $"{{{key}}}";
-        });
-    }
-
     // 按模板编码发短信，落发送日志，返回结果（供登录验证码等业务调用）
     public async Task<SmsSendResult> SendSmsAsync(string mobile, string templateCode, Dictionary<string, object>? prms)
     {
@@ -31,7 +20,7 @@ public sealed class SmsService
         if (template == null) throw new ApiException("短信模板不存在或已停用");
         var channel = await _db.Queryable<SmsChannel>().Where(c => c.Id == template.ChannelId && c.Status == "0").FirstAsync();
         if (channel == null) throw new ApiException("短信渠道不存在或已停用");
-        var content = Render(template.Content, prms);
+        var content = TemplateRenderer.Render(template.Content, prms);
         var log = new SmsLog
         {
             ChannelId = channel.Id,

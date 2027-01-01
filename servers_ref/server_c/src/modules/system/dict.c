@@ -5,6 +5,7 @@
 //
 // 路由接入：导出 register_dict_routes(conn, ctx, &matched)，匹配 /system/dict* 则内部跑 auth_guard + 守卫
 #include "handlers.h"
+#include "common/http.h"
 #include "common/authz.h"
 #include "modules/system/db_config.h"
 #include "modules/monitor/db_monlog.h"
@@ -38,21 +39,6 @@ static long path_tail_id(const char *path, const char *prefix) {
   size_t plen = strlen(prefix);
   if (strncmp(path, prefix, plen) != 0) return 0;
   return atol(path + plen);
-}
-
-static int parse_id_list(const char *s, long *out, int max) {
-  int n = 0;
-  if (!s) return 0;
-  const char *p = s;
-  while (*p && n < max) {
-    char *end;
-    long v = strtol(p, &end, 10);
-    if (end == p) break;
-    out[n++] = v;
-    p = end;
-    while (*p == ',') p++;
-  }
-  return n;
 }
 
 // ===== 字典类型 =====
@@ -158,7 +144,7 @@ static enum MHD_Result do_type_delete(struct MHD_Connection *conn, http_ctx_t *c
   const char *errc = authz_require(ctx, &perm, 1, AUTHZ_OR);
   if (errc) return http_send_biz_error(conn, lang, errc);
   long ids[256];
-  int count = parse_id_list(ids_str, ids, 256);
+  int count = http_parse_id_list(ids_str, ids, 256);
   db_result_t r = db_dict_type_delete(ids, count);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);
   char user_name[64];
@@ -311,7 +297,7 @@ static enum MHD_Result do_data_delete(struct MHD_Connection *conn, http_ctx_t *c
   const char *errc = authz_require(ctx, &perm, 1, AUTHZ_OR);
   if (errc) return http_send_biz_error(conn, lang, errc);
   long codes[256];
-  int count = parse_id_list(ids_str, codes, 256);
+  int count = http_parse_id_list(ids_str, codes, 256);
   db_result_t r = db_dict_data_delete(codes, count);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);
   char user_name[64];

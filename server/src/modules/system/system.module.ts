@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common'
+import { JwtModule } from '@nestjs/jwt'
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { PassportModule } from '@nestjs/passport'
+
+import { env } from 'src/common/env'
 
 import { AuthService } from './sys_auth.service'
 import { UserService } from './sys_user.service'
@@ -52,6 +55,7 @@ import {
       SysMailAccount, SysMailTemplate, SysMailLog, SysSocialClient, SysSocialUser, SysSocialUserBind,
     ]),
     PassportModule,
+    JwtModule.register({ secret: env.jwtSecret }),
   ],
   controllers: [
     UserController, RoleController, DeptController, MenuController,

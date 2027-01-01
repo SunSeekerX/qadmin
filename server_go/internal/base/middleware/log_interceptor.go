@@ -12,41 +12,14 @@ import (
 
 	"server_go/pkg/logger"
 	"server_go/pkg/reqtrace"
+	"server_go/pkg/response"
+	"server_go/pkg/utils"
 )
 
 var logInterceptorLog = logger.Named("LogInterceptor")
 
 const respBodyCap = 4096
 const reqBodyLogLimit = 10240
-
-type responseBodyWriter struct {
-	gin.ResponseWriter
-	body *bytes.Buffer
-}
-
-func (w *responseBodyWriter) Write(b []byte) (int, error) {
-	if w.body.Len() < respBodyCap {
-		remain := respBodyCap - w.body.Len()
-		if len(b) <= remain {
-			w.body.Write(b)
-		} else {
-			w.body.Write(b[:remain])
-		}
-	}
-	return w.ResponseWriter.Write(b)
-}
-
-func (w *responseBodyWriter) WriteString(s string) (int, error) {
-	if w.body.Len() < respBodyCap {
-		remain := respBodyCap - w.body.Len()
-		if len(s) <= remain {
-			w.body.WriteString(s)
-		} else {
-			w.body.WriteString(s[:remain])
-		}
-	}
-	return w.ResponseWriter.WriteString(s)
-}
 
 func isTextualContentType(ct string) bool {
 	if ct == "" {
@@ -87,9 +60,9 @@ func LogInterceptor() gin.HandlerFunc {
 			}
 		}
 
-		var respWriter *responseBodyWriter
+		var respWriter *response.CaptureWriter
 		if isDebug {
-			respWriter = &responseBodyWriter{body: bytes.NewBuffer(make([]byte, 0, 512)), ResponseWriter: c.Writer}
+			respWriter = response.NewCaptureWriter(c.Writer, respBodyCap)
 			c.Writer = respWriter
 		}
 
@@ -125,8 +98,8 @@ func LogInterceptor() gin.HandlerFunc {
 					if true {
 						reqLine := logger.FormatBriefSingleLine(buildCompactParamsStr(c, reqBody), logger.BriefInterceptorBodyCols())
 						resLine := ""
-						if respWriter != nil && respWriter.body != nil && respWriter.body.Len() > 0 && isTextualContentType(c.Writer.Header().Get("Content-Type")) {
-							resLine = logger.FormatBriefSingleLine(respWriter.body.String(), logger.BriefInterceptorBodyCols())
+						if respWriter != nil && respWriter.Body != nil && respWriter.Body.Len() > 0 && isTextualContentType(c.Writer.Header().Get("Content-Type")) {
+							resLine = logger.FormatBriefSingleLine(respWriter.Body.String(), logger.BriefInterceptorBodyCols())
 						}
 						for _, line := range logger.FormatBriefBodyMessages(reqLine, resLine, 3-accessLines, logger.BriefInterceptorAccessCols()) {
 							logInterceptorLog.Debug(line)
@@ -134,13 +107,13 @@ func LogInterceptor() gin.HandlerFunc {
 					}
 				} else {
 					paramsStr := buildParamsStr(c, reqBody)
-					logInterceptorLog.Debugf("=> %s", truncate(paramsStr, 2000))
+					logInterceptorLog.Debugf("=> %s", utils.TruncateWithEllipsis(paramsStr, 2000))
 
-					if respWriter != nil && respWriter.body.Len() > 0 {
+					if respWriter != nil && respWriter.Body.Len() > 0 {
 						respCT := c.Writer.Header().Get("Content-Type")
 						if isTextualContentType(respCT) {
-							respText := string(logger.TrimIncompleteUTF8Tail(respWriter.body.Bytes()))
-							logInterceptorLog.Debugf("<= %s", truncate(respText, 2000))
+							respText := string(logger.TrimIncompleteUTF8Tail(respWriter.Body.Bytes()))
+							logInterceptorLog.Debugf("<= %s", utils.TruncateWithEllipsis(respText, 2000))
 						}
 					}
 				}
@@ -217,11 +190,4 @@ func buildCompactParamsStr(c *gin.Context, body string) string {
 	}
 	b, _ := json.Marshal(result)
 	return string(b)
-}
-
-func truncate(s string, maxLen int) string {
-	if len(s) <= maxLen {
-		return s
-	}
-	return s[:maxLen] + "..."
 }

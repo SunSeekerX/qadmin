@@ -179,7 +179,7 @@ class ProxyHealthService
         'latencyMs' => result[:latencyMs],
         'statusCode' => result[:statusCode],
         'error' => result[:error],
-        'request' => req ? req.merge('proxy' => mask_proxy_url(req['proxy'])) : nil
+        'request' => req ? req.merge('proxy' => ProxyPoolCore.mask_proxy_url(req['proxy'])) : nil
       }
       redis.pipelined do |pipe|
         pipe.lpush(key, JSON.generate(entry))
@@ -335,17 +335,6 @@ class ProxyHealthService
       else
         http.get(target.request_uri)
       end
-    end
-
-    # 脱敏代理 URL（去凭据）。对齐 NestJS maskProxyUrl
-    def mask_proxy_url(url)
-      u = URI.parse(url)
-      u.user = '***' if u.user
-      u.password = '***' if u.password
-      u.to_s
-    rescue StandardError => e
-      warn e.full_message
-      url
     end
 
     # 复用 ProxyPoolService 的私有同步逻辑：从 DB 重建单代理 config 写 Redis

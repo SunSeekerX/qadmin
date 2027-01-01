@@ -16,6 +16,45 @@ import { clearUserSessionCacheBatch } from 'src/modules/sys_redis_keys'
 import { ReqAddSysMenuDto, ReqSysMenuListDto, ReqUpdateSysMenu, SysRouter } from './system.dto'
 import { SysMenu, SysTenant, SysTenantPackage } from './system.entities'
 
+export interface MenuPermNode {
+  menuId: number
+  parentId: number | null
+  status: string
+  perms: string | null
+}
+
+// 过滤有效权限：排除自身停用或任一祖先停用的菜单（对齐 Rust auth_cache.rs / Go auth_service.go）
+export function filterEnabledMenuPermissions(menus: MenuPermNode[]): string[] {
+  const menuMap = new Map<number, MenuPermNode>()
+  for (const m of menus) {
+    menuMap.set(m.menuId, m)
+  }
+  const hasDisabledAncestor = (menu: MenuPermNode): boolean => {
+    let curParent = menu.parentId
+    const visited = new Set<number>([menu.menuId])
+    while (curParent !== null && curParent !== 0) {
+      if (visited.has(curParent)) break
+      visited.add(curParent)
+      const parent = menuMap.get(curParent)
+      if (!parent) break
+      if (parent.status !== '0') return true
+      curParent = parent.parentId
+    }
+    return false
+  }
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const m of menus) {
+    if (m.status !== '0' || hasDisabledAncestor(m)) continue
+    if (!m.perms) continue
+    if (!seen.has(m.perms)) {
+      seen.add(m.perms)
+      result.push(m.perms)
+    }
+  }
+  return result
+}
+
 @Injectable()
 export class MenuService {
   constructor(
@@ -69,11 +108,11 @@ export class MenuService {
       if (saved.mpath !== newMpath) {
         await manager.update(SysMenu, saved.menuId, { mpath: newMpath })
       }
-      // 改父级时同步刷新所有子孙的 mpath 前缀
+      // 改父级时同步刷新所有子孙的 mpath 精确前缀（禁止 REPLACE 全局子串替换，防 1.21. 被误改为 9.1.29.1.）
       if (isUpdate && oldMpath && oldMpath !== newMpath) {
         await manager.query(
-          'UPDATE sys_menu SET mpath = REPLACE(mpath, ?, ?) WHERE mpath LIKE ? AND menu_id != ?',
-          [oldMpath, newMpath, oldMpath + '%', saved.menuId],
+          'UPDATE sys_menu SET mpath = CONCAT(?, SUBSTRING(mpath, CHAR_LENGTH(?) + 1)) WHERE mpath LIKE ? AND menu_id != ?',
+          [newMpath, oldMpath, oldMpath + '%', saved.menuId],
         )
       }
     })
@@ -244,20 +283,36 @@ export class MenuService {
     return menuArr.map((menu) => menu.menuId)
   }
 
-  /* 根据角色数组查询所有权限标识 */
-  async getAllPermissionsByRoles(roleIdArr: number[]) {
-    const menuList = await this.menuRepository
-      .createQueryBuilder('menu')
-      .select('menu.perms')
-      .innerJoin('sys_role_menu', 'rm', 'rm.menu_id = menu.menu_id')
-      .innerJoin('sys_role', 'role', 'role.role_id = rm.role_id AND role.del_flag = 0')
-      .where('menu.perms is not null')
-      .andWhere("menu.perms != ''")
-      .andWhere('role.status = 0 and role.role_id IN (:...roleIdArr)', {
-        roleIdArr,
-      })
-      .getMany()
-    return menuList.map((item) => item.perms)
+  /* 根据角色数组查询所有有效权限标识（排除自身停用及任一祖先停用的菜单，防禁用子树权限泄漏） */
+  async getAllPermissionsByRoles(roleIdArr: number[]): Promise<string[]> {
+    if (!roleIdArr || roleIdArr.length === 0) return []
+    const rows: Array<{ menuId: number | string; parentId: number | string | null; status: string; perms: string | null }> =
+      await this.menuRepository
+        .createQueryBuilder('menu')
+        .select('menu.menuId', 'menuId')
+        .addSelect('menu.parentMenuId', 'parentId')
+        .addSelect('menu.status', 'status')
+        .addSelect('CASE WHEN MAX(role.role_id) IS NULL THEN NULL ELSE menu.perms END', 'perms')
+        .leftJoin('sys_role_menu', 'rm', 'rm.menu_id = menu.menu_id')
+        .leftJoin(
+          'sys_role',
+          'role',
+          "role.role_id = rm.role_id AND role.del_flag = '0' AND role.status = '0' AND role.role_id IN (:...roleIdArr)",
+          { roleIdArr },
+        )
+        .groupBy('menu.menuId')
+        .addGroupBy('menu.parentMenuId')
+        .addGroupBy('menu.status')
+        .addGroupBy('menu.perms')
+        .getRawMany()
+    return filterEnabledMenuPermissions(
+      rows.map((row) => ({
+        menuId: Number(row.menuId),
+        parentId: row.parentId === null || row.parentId === undefined ? null : Number(row.parentId),
+        status: String(row.status ?? ''),
+        perms: row.perms ?? null,
+      })),
+    )
   }
 
   /* 根据角色查询 菜单列表 */

@@ -6,13 +6,14 @@ use tokio_stream::StreamExt;
 use crate::entities::{sys_dept, sys_menu, sys_user};
 use qadmin_middleware::auth_cache::{cache_admin_fields, load_admin_permission_cache};
 use qadmin_core::auth::AdminClaims;
-use qadmin_core::crypto::check_bcrypt;
+use qadmin_core::crypto::check_bcrypt_async;
 use qadmin_core::error::{AppError, AppResult, IntoCacheError, IntoDatabaseError};
 use qadmin_core::redis_keys;
 use qadmin_infra::app_state::AppState;
 
 use crate::login_dto::{RouterMetaVo, RouterVo};
 use crate::login_log_service::LoginLogResult;
+use crate::parse_user_agent;
 
 pub struct LoginService;
 
@@ -46,10 +47,15 @@ impl LoginService {
     state: &AppState,
     username: &str,
     password: &str,
+    tenant_id: Option<i32>,
   ) -> AppResult<sys_user::Model> {
-    let user = sys_user::Entity::find()
+    let mut query = sys_user::Entity::find()
       .filter(sys_user::Column::UserName.eq(username))
-      .filter(sys_user::Column::DelFlag.eq("0"))
+      .filter(sys_user::Column::DelFlag.eq("0"));
+    if let Some(tid) = tenant_id {
+      query = query.filter(sys_user::Column::TenantId.eq(tid));
+    }
+    let user = query
       .one(&state.db_admin)
       .await
       .db_err()?
@@ -59,7 +65,11 @@ impl LoginService {
       return Err(AppError::BadRequest("用户已停用".into()));
     }
 
-    if !check_bcrypt(password, &user.password) {
+    if qadmin_mod_base_tenant::tenant_context::is_enabled() {
+      qadmin_mod_base_tenant::tenant_service::TenantService::valid_tenant(state, user.tenant_id).await?;
+    }
+
+    if !check_bcrypt_async(password.to_string(), user.password.clone()).await {
       return Err(AppError::BadRequest("用户不存在或密码错误".into()));
     }
 
@@ -144,9 +154,10 @@ impl LoginService {
       (redis_keys::admin_nick_name(user_id), user.nick_name.clone()),
     ];
 
-    // 查询并缓存部门信息
+    // 查询并缓存部门信息（无部门时显式清理旧缓存键，对齐 Go/NestJS 跨栈契约）
     let mut dept_name = String::new();
-    if let Some(dept_id) = user.dept_id {
+    let has_dept = matches!(user.dept_id, Some(did) if did > 0);
+    if let Some(dept_id) = user.dept_id.filter(|&did| did > 0) {
       let dept = sys_dept::Entity::find_by_id(dept_id as i64)
         .one(&state.db_admin)
         .await
@@ -158,6 +169,16 @@ impl LoginService {
       fields.push((redis_keys::admin_dept_name(user_id), dept_name.clone()));
     }
     cache_admin_fields(state, fields).await?;
+    if !has_dept {
+      let _: () = state
+        .redis
+        .del(vec![
+          redis_keys::admin_dept_id(user_id),
+          redis_keys::admin_dept_name(user_id),
+        ])
+        .await
+        .cache_err()?;
+    }
     load_admin_permission_cache(state, user_id).await?;
 
     let session_id = &uuid::Uuid::new_v4().simple().to_string()[..12];
@@ -233,9 +254,9 @@ impl LoginService {
 
   // 获取用户路由菜单树
   pub async fn get_routers(state: &AppState, user_id: i64) -> AppResult<Vec<RouterVo>> {
-    // 判断是否管理员
+    // 判断是否平台超级管理员（对齐 auth_cache 的租户0 + admin 锚点判定）
     let cache = load_admin_permission_cache(state, user_id).await?;
-    let is_admin = cache.role_keys.iter().any(|role_key| role_key == "admin");
+    let is_admin = cache.permissions.iter().any(|perm| perm == "*:*:*");
 
     // 查菜单
     let menus = if is_admin {
@@ -471,13 +492,4 @@ fn has_disabled_menu_ancestor(
     current_parent_id = parent.parent_id;
   }
   false
-}
-
-// User-Agent 解析（woothee）
-fn parse_user_agent(ua: &str) -> (String, String) {
-  let result = woothee::parser::Parser::new().parse(ua);
-  match result {
-    Some(r) => (r.name.to_string(), r.os.to_string()),
-    None => ("Unknown".to_string(), "Unknown".to_string()),
-  }
 }

@@ -11,21 +11,89 @@ import { BlockList, isIP } from 'net'
 //          杜绝「校验后到连接前 DNS 变了」的 rebinding 窗口）
 
 // 私有 IP 段（RFC 1918 + loopback + link-local + CGNAT + 文档保留 + unspecified）
-const privateIpBlockList = new BlockList()
-for (const [network, prefix] of [
+const PRIVATE_IPV4_SUBNETS: Array<[string, number]> = [
   ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
   ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15],
   ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
-] as Array<[string, number]>) privateIpBlockList.addSubnet(network, prefix, 'ipv4')
+]
+
+const ipv4ToMappedIpv6 = (ipv4: string): string => {
+  const parts = ipv4.split('.').map(Number)
+  const hi = ((parts[0] << 8) | parts[1]).toString(16)
+  const lo = ((parts[2] << 8) | parts[3]).toString(16)
+  return `::ffff:${hi}:${lo}`
+}
+
+// 解析任意合法 IPv6 字符串，若命中 ::ffff:0:0/96（含点分、压缩十六进制、全展开形式）则提取末 4 字节为 IPv4
+const extractIpv4MappedIpv6 = (ip: string): string | null => {
+  const lower = ip.toLowerCase()
+  const halves = lower.split('::')
+  if (halves.length > 2) return null
+
+  const parseSegment = (segment: string): number[] | null => {
+    if (!segment) return []
+    const tokens = segment.split(':')
+    const groups: number[] = []
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i]
+      if (tok.includes('.')) {
+        if (i !== tokens.length - 1 || isIP(tok) !== 4) return null
+        const octets = tok.split('.').map(Number)
+        groups.push((octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3])
+      } else {
+        const val = parseInt(tok, 16)
+        if (Number.isNaN(val) || val < 0 || val > 0xffff) return null
+        groups.push(val)
+      }
+    }
+    return groups
+  }
+
+  let groups: number[]
+  if (halves.length === 1) {
+    const parsed = parseSegment(halves[0])
+    if (!parsed || parsed.length !== 8) return null
+    groups = parsed
+  } else {
+    const left = parseSegment(halves[0])
+    const right = parseSegment(halves[1])
+    if (!left || !right || left.length + right.length >= 8) return null
+    const fill = new Array<number>(8 - left.length - right.length).fill(0)
+    groups = [...left, ...fill, ...right]
+  }
+
+  if (
+    groups[0] === 0 && groups[1] === 0 && groups[2] === 0 &&
+    groups[3] === 0 && groups[4] === 0 && groups[5] === 0xffff
+  ) {
+    const hi = groups[6]
+    const lo = groups[7]
+    return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`
+  }
+  return null
+}
+
+const privateIpBlockList = new BlockList()
+for (const [network, prefix] of PRIVATE_IPV4_SUBNETS) {
+  privateIpBlockList.addSubnet(network, prefix, 'ipv4')
+  privateIpBlockList.addSubnet(ipv4ToMappedIpv6(network), prefix + 96, 'ipv6')
+}
 for (const [network, prefix] of [
-  ['::', 128], ['::1', 128], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8], ['2001:db8::', 32],
+  ['::', 128], ['::1', 128], ['100::', 64], ['64:ff9b::', 96], ['64:ff9b:1::', 48],
+  ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8], ['2001:db8::', 32],
 ] as Array<[string, number]>) privateIpBlockList.addSubnet(network, prefix, 'ipv6')
 
 export const isPrivateIp = (ip: string): boolean => {
-  const normalized = ip.replace(/^\[|\]$/g, '')
+  const normalized = ip.replace(/^\[|\]$/g, '').trim()
+  // 带 zone 的链路本地 IPv6（如 fe80::1%eth0）直接拦
+  if (normalized.includes('%')) return true
   const family = isIP(normalized)
   if (family === 4) return privateIpBlockList.check(normalized, 'ipv4')
-  if (family === 6) return privateIpBlockList.check(normalized, 'ipv6')
+  if (family === 6) {
+    const mappedV4 = extractIpv4MappedIpv6(normalized)
+    if (mappedV4) return privateIpBlockList.check(mappedV4, 'ipv4')
+    return privateIpBlockList.check(normalized, 'ipv6')
+  }
   return false
 }
 
@@ -38,12 +106,9 @@ export const isPrivateHostname = (hostname: string): boolean => {
   // 内网专用顶级域：.local 是 mDNS/Bonjour，.internal 是云厂商内网域（GCP/AWS 内部服务发现）。
   // 二者按定义不可能是公网地址，且 DNS 层可能解析成功，故在字面量层直接拦
   if (h.endsWith('.local') || h.endsWith('.internal')) return true
-  // IPv6 bracket notation: [::1], [fc00::1], [fe80::1], [::ffff:127.0.0.1] 等
-  if (h.startsWith('[') && h.endsWith(']')) {
-    return isPrivateIp(h.slice(1, -1))
-  }
-  // IPv4 字面量
-  if (isIP(h) === 4) return isPrivateIp(h)
+  // IPv4 / IPv6 字面量（含裸 IPv6 与 bracket 记法）
+  const bare = h.startsWith('[') && h.endsWith(']') ? h.slice(1, -1) : h
+  if (bare.includes('%') || isIP(bare)) return isPrivateIp(bare)
   return false
 }
 

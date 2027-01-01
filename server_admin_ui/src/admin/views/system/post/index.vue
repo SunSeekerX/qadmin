@@ -214,7 +214,7 @@ import * as post from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
-import { useTablePopper } from '@/admin/libs/table_popper.js'
+import { useTablePopper, createRowActionHandler } from '@/admin/libs/table_popper.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
 
@@ -262,11 +262,7 @@ const actionHandlers = {
   delete: (row, el) => openConfirm(el, `是否确认删除岗位编号为"${row.postId}"的数据项？`, () => handleDelete(row), { width: 320 }),
 }
 
-const onActionClick = (event, row) => {
-  const actEl = event.target.closest('[data-act]')
-  if (!actEl || actEl.classList.contains('is-disabled')) return
-  actionHandlers[actEl.dataset.act]?.(row, actEl)
-}
+const onActionClick = createRowActionHandler(actionHandlers)
 
 const postList = ref([])
 const open = ref(false)

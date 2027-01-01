@@ -27,7 +27,23 @@ pub async fn login(
     .validate()
     .map_err(|e| AppError::BadRequest(e.to_string()))?;
 
-  let ip = extract_client_ip(&headers, &addr);
+  let ip = qadmin_core::text_utils::extract_client_ip(&headers, Some(addr));
+
+  // 多租户开启时校验 tenant-id 存在且租户有效（存在/未停用/未过期），对齐 NestJS LocalStrategy
+  let login_tenant_id = if qadmin_mod_base_tenant::tenant_context::is_enabled() {
+    let tid = qadmin_mod_base_tenant::tenant_context::get_tenant_id()
+      .or_else(|| {
+        headers
+          .get("tenant-id")
+          .and_then(|v| v.to_str().ok())
+          .and_then(|s| s.parse::<i32>().ok())
+      })
+      .ok_or_else(|| qadmin_core::i18n::biz("TENANT_MISSING", None))?;
+    qadmin_mod_base_tenant::tenant_service::TenantService::valid_tenant(&state, tid).await?;
+    Some(tid)
+  } else {
+    None
+  };
 
   // 检查是否需要验证码（3 次失败后强制要求）
   let captcha_required = LoginService::check_captcha_required(&state, &ip).await.unwrap_or(false);
@@ -62,7 +78,7 @@ pub async fn login(
   tracing::info!("[login] ip={ip}, attempts={login_attempts}");
 
   // 认证（失败时递增登录尝试计数 + 写失败日志）
-  let user = match LoginService::authenticate(&state, &body.username, &body.password).await {
+  let user = match LoginService::authenticate(&state, &body.username, &body.password, login_tenant_id).await {
     Ok(user) => {
       tracing::info!("[login] 认证成功: user_id={}", user.user_id);
       user
@@ -268,17 +284,4 @@ fn svg_captcha_image(text: &str) -> String {
   }
   svg.push_str("</svg>");
   svg
-}
-
-// 从请求头提取客户端 IP (x-forwarded-for > x-real-ip > socket addr)
-fn extract_client_ip(headers: &HeaderMap, addr: &SocketAddr) -> String {
-  if let Some(v) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-    let ip = v.trim();
-    if !ip.is_empty() { return ip.to_string(); }
-  }
-  if let Some(v) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
-    let ip = v.trim();
-    if !ip.is_empty() { return ip.to_string(); }
-  }
-  addr.ip().to_string()
 }

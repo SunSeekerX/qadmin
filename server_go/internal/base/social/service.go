@@ -13,6 +13,7 @@ import (
 
 	"server_go/internal/base/social/model"
 	"server_go/pkg/types"
+	"server_go/pkg/utils"
 )
 
 // SocialService 社交登录服务，对齐 NestJS SocialService（OAuth2 流程 + 客户端配置）
@@ -172,7 +173,7 @@ func (s *SocialService) UpdateClient(c *model.SocialClient, operator string) err
 		return errors.New("客户端配置不存在")
 	}
 	secret := c.ClientSecret
-	if isMaskedOrEmpty(secret) {
+	if utils.IsMaskedOrEmpty(secret) {
 		secret = exist.ClientSecret // 出参打码：留空/回传打码值时保持原值
 	}
 	return s.DB.Model(&model.SocialClient{}).Where("id = ?", c.ID).Updates(map[string]any{
@@ -263,9 +264,4 @@ func fieldStr(m map[string]any, key string) string {
 	}
 	b, _ := json.Marshal(v)
 	return strings.Trim(string(b), "\"")
-}
-
-// isMaskedOrEmpty 掩码占位或空（编辑时不覆盖真实密钥），对齐 NestJS isMaskedOrEmpty
-func isMaskedOrEmpty(str string) bool {
-	return str == "" || strings.Trim(str, "*") == ""
 }

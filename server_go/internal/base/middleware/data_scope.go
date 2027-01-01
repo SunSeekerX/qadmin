@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -17,6 +18,19 @@ import (
 )
 
 const CtxDataScope = "dataScope"
+
+// parseValidDeptID 校验 Redis 缓存中的 dept_id（兼容缺失、空串、0 或非法字符，统一视为无部门）
+func parseValidDeptID(raw string) (int, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0, false
+	}
+	id, err := strconv.Atoi(trimmed)
+	if err != nil || id <= 0 {
+		return 0, false
+	}
+	return id, true
+}
 
 // DataScopeRole 角色的数据隔离配置（对齐 AdminRoles 中的 RoleObj）
 type DataScopeRole struct {
@@ -58,8 +72,8 @@ func DataScope(deptAlias, userAlias string) gin.HandlerFunc {
 		}
 
 		deptIDStr, _ := c.Get(CtxDeptID)
-		deptID, _ := deptIDStr.(string)
-		hasDept := deptID != ""
+		deptRaw, _ := deptIDStr.(string)
+		deptID, hasDept := parseValidDeptID(deptRaw)
 
 		var conditions []string
 		for _, role := range roles {
@@ -74,14 +88,14 @@ func DataScope(deptAlias, userAlias string) gin.HandlerFunc {
 					deptAlias, role.RoleID))
 			case "3": // 本部门（无部门降级为仅本人）
 				if hasDept {
-					conditions = append(conditions, fmt.Sprintf("%s.dept_id = %s", deptAlias, deptID))
+					conditions = append(conditions, fmt.Sprintf("%s.dept_id = %d", deptAlias, deptID))
 				} else if userAlias != "" {
 					conditions = append(conditions, fmt.Sprintf("%s.user_id = %d", userAlias, uid))
 				}
 			case "4": // 本部门及子部门（对齐 NestJS mpath 语义）
 				if hasDept {
 					conditions = append(conditions, fmt.Sprintf(
-						"%s.dept_id IN (SELECT dept_id FROM sys_dept WHERE concat('.',mpath) LIKE '%%.%s.%%')",
+						"%s.dept_id IN (SELECT dept_id FROM sys_dept WHERE concat('.',mpath) LIKE '%%.%d.%%')",
 						deptAlias, deptID))
 				} else if userAlias != "" {
 					conditions = append(conditions, fmt.Sprintf("%s.user_id = %d", userAlias, uid))
@@ -99,6 +113,9 @@ func DataScope(deptAlias, userAlias string) gin.HandlerFunc {
 		} else if userAlias != "" {
 			// fail-closed: 非 admin 且无任何数据权限规则时，只能看自己的数据
 			scope = fmt.Sprintf("(%s.user_id = %d)", userAlias, uid)
+		} else {
+			// fail-closed: 未提供 userAlias 且无任何匹配条件时不得放行全表
+			scope = "(1 = 0)"
 		}
 
 		c.Set(CtxDataScope, scope)

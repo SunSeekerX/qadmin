@@ -1,8 +1,10 @@
+use axum::extract::{Path, Query, State};
 use fred::prelude::*;
 use tokio_stream::StreamExt;
 
 use qadmin_core::error::{AppResult, IntoCacheError};
 use qadmin_core::redis_keys;
+use qadmin_core::response::{ApiResponse, PageData};
 use qadmin_infra::app_state::AppState;
 use qadmin_mod_system::login_service::LoginService;
 
@@ -111,4 +113,23 @@ impl OnlineService {
     }
     Ok(())
   }
+}
+
+// ========== HTTP Handlers ==========
+
+pub async fn list_handler(
+  State(state): State<AppState>,
+  Query(query): Query<OnlineListQuery>,
+) -> AppResult<ApiResponse<PageData<OnlineUser>>> {
+  let result = OnlineService::list(&state, &query).await?;
+  let total = result.len() as u64;
+  Ok(ApiResponse::success(PageData::new(result, total)))
+}
+
+pub async fn force_logout_handler(
+  State(state): State<AppState>,
+  Path(token_id): Path<String>,
+) -> AppResult<ApiResponse<()>> {
+  OnlineService::force_logout(&state, &token_id).await?;
+  Ok(ApiResponse::ok())
 }

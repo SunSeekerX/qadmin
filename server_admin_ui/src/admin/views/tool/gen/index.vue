@@ -144,7 +144,7 @@ import * as modal from '@/admin/libs/modal.js'
 import { download } from '@/admin/libs/download.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
-import { useTablePopper } from '@/admin/libs/table_popper.js'
+import { useTablePopper, createRowActionHandler } from '@/admin/libs/table_popper.js'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
 import importTable from './importTable.vue'
@@ -170,12 +170,7 @@ const actionHandlers = {
   synchDb: (row, el) => openConfirm(el, `确认要强制同步"${row.tableName}"表结构吗？`, () => handleSynchDb(row), { width: 300 }),
 }
 
-const onActionClick = (event, row) => {
-  const actEl = event.target.closest('[data-act]')
-  if (!actEl) return
-  if (actEl.classList.contains('is-disabled')) return
-  actionHandlers[actEl.dataset.act]?.(row, actEl)
-}
+const onActionClick = createRowActionHandler(actionHandlers)
 
 const tableList = ref([])
 const loading = ref(true)

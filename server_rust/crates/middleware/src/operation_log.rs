@@ -1,90 +1,15 @@
 use axum::body::Body;
-use axum::extract::{MatchedPath, State};
+use axum::extract::State;
 use axum::http::Request;
 use axum::middleware::Next;
 use axum::response::Response;
 use http_body_util::BodyExt;
 
-use qadmin_core::auth::{CurrentUser, RouteMetadata};
-use qadmin_core::perm_registry;
+use qadmin_core::auth::CurrentUser;
+use qadmin_core::text_utils::{extract_client_ip, scrub_sensitive_json, truncate_utf8};
 use qadmin_infra::app_state::AppState;
 
 use std::time::Instant;
-
-// UTF-8 安全截断：在 max_bytes 附近找到合法的字符边界
-fn truncate_utf8(s: &str, max_bytes: usize) -> &str {
-  if s.len() <= max_bytes { return s; }
-  let mut end = max_bytes;
-  while end > 0 && !s.is_char_boundary(end) {
-    end -= 1;
-  }
-  &s[..end]
-}
-
-// 日志脱敏：按字段名 denylist 打码 JSON 请求体，防密码/第三方密钥写入操作日志（denylist 与 NestJS/Go 一致）
-fn is_sensitive_key(key: &str) -> bool {
-  let lower = key.to_lowercase();
-  [
-    "pass", "pwd", "secret", "token", "apikey", "accesskey", "secretkey", "privatekey", "salt",
-    "credential", "authorization",
-  ]
-  .iter()
-  .any(|kw| lower.contains(kw))
-}
-
-fn scrub_value(value: &mut serde_json::Value) {
-  match value {
-    serde_json::Value::Object(map) => {
-      for (key, val) in map.iter_mut() {
-        if is_sensitive_key(key) {
-          *val = serde_json::Value::String("***".to_string());
-        } else {
-          scrub_value(val);
-        }
-      }
-    }
-    serde_json::Value::Array(arr) => {
-      for item in arr.iter_mut() {
-        scrub_value(item);
-      }
-    }
-    _ => {}
-  }
-}
-
-// 解析 JSON 请求体并打码命中 denylist 的字段；非 JSON 原样返回
-fn scrub_sensitive_json(raw: &str) -> String {
-  match serde_json::from_str::<serde_json::Value>(raw) {
-    Ok(mut value) => {
-      scrub_value(&mut value);
-      serde_json::to_string(&value).unwrap_or_else(|_| raw.to_string())
-    }
-    Err(_) => raw.to_string(),
-  }
-}
-
-// 从请求头提取客户端 IP，回退到 socket remote address
-fn extract_client_ip(req: &Request<Body>) -> String {
-  if let Some(xff) = req.headers().get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-    if let Some(first) = xff.split(',').next() {
-      let trimmed = first.trim();
-      if !trimmed.is_empty() {
-        return trimmed.to_string();
-      }
-    }
-  }
-  if let Some(real_ip) = req.headers().get("x-real-ip").and_then(|v| v.to_str().ok()) {
-    let trimmed = real_ip.trim();
-    if !trimmed.is_empty() {
-      return trimmed.to_string();
-    }
-  }
-  // 回退到 socket remote address
-  if let Some(connect_info) = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>() {
-    return connect_info.0.ip().to_string();
-  }
-  String::new()
-}
 
 // 对标 NestJS OperationLogInterceptor: 请求完成后异步写入 monitor_oper_log 表
 pub async fn operation_log_middleware(
@@ -92,17 +17,7 @@ pub async fn operation_log_middleware(
   req: Request<Body>,
   next: Next,
 ) -> Response {
-  // 优先读 per-route Extension，读不到则从全局 registry 按 MatchedPath 查找
-  let meta = req
-    .extensions()
-    .get::<RouteMetadata>()
-    .cloned()
-    .unwrap_or_else(|| {
-      let method = req.method().as_str();
-      let matched = req.extensions().get::<MatchedPath>().map(|p| p.as_str()).unwrap_or("");
-      let path = matched.strip_prefix("/api").unwrap_or(matched);
-      perm_registry::lookup(&perm_registry::make_key(method, path)).unwrap_or_default()
-    });
+  let meta = crate::resolve_route_meta(&req, &state.config.app.api_prefix);
 
   // 只有显式配置了 log_option 的路由才记录操作日志
   let Some(log_opt) = &meta.log_option else {
@@ -116,7 +31,11 @@ pub async fn operation_log_middleware(
   let save_request = log_opt.is_save_request_data;
   let save_response = log_opt.is_save_response_data;
   let user_id = req.extensions().get::<CurrentUser>().map(|u| u.user_id);
-  let oper_ip = extract_client_ip(&req);
+  let remote_addr = req
+    .extensions()
+    .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+    .map(|ci| ci.0);
+  let oper_ip = extract_client_ip(req.headers(), remote_addr);
 
   // 捕获请求体（限 64KB）
   let (param_value, actual_req) = if save_request {

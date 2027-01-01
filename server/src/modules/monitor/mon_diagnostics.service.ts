@@ -3,15 +3,13 @@ import { performance } from 'perf_hooks'
 import { randomBytes } from 'crypto'
 
 import { Injectable, Logger, ConflictException, UnauthorizedException, NotFoundException } from '@nestjs/common'
-import { InjectRepository } from '@nestjs/typeorm'
-import { Repository } from 'typeorm'
 import { InjectRedis } from '@nestjs-modules/ioredis'
 import Redis from 'ioredis'
 
 import { env } from 'src/common/env'
 import { WORKER_ID } from 'src/common/worker'
 import { slowQueryCollector } from 'src/common/typeorm_slow_query_logger'
-import { SysConfig } from 'src/modules/system/system.entities'
+import { SysConfigService } from 'src/modules/system/sys_config.service'
 import { MonProcessMetricsService } from './mon_dashboard_process.service'
 
 // 系统底座级性能诊断：CPU 采样 / 实时实测指标 / AI 诊断报告 / 诊断 Key 管理。
@@ -23,7 +21,7 @@ export class MonDiagnosticsService {
   constructor(
     private readonly processMetrics: MonProcessMetricsService,
     @InjectRedis() private readonly redis: Redis,
-    @InjectRepository(SysConfig) private readonly sysConfigRepo: Repository<SysConfig>,
+    private readonly sysConfigService: SysConfigService,
   ) {}
 
   // ========== CPU Profile（按需采样）==========
@@ -116,8 +114,7 @@ export class MonDiagnosticsService {
         command: Array.isArray(entry[3]) ? entry[3].join(' ') : String(entry[3]),
       }))
     } catch (e: any) {
-      this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e))
-      this.logger.warn(`Redis SLOWLOG 获取失败: ${e.message}`)
+      this.logger.warn(`Redis SLOWLOG 获取失败: ${e instanceof Error ? (e.stack || e.message) : String(e)}`)
       return []
     }
   }
@@ -142,20 +139,18 @@ export class MonDiagnosticsService {
   private static readonly DIAG_KEY_CONFIG = 'mon_diag_api_key'
 
   async getDiagKey(): Promise<string | null> {
-    const row = await this.sysConfigRepo.findOne({ where: { configKey: MonDiagnosticsService.DIAG_KEY_CONFIG } })
-    return row?.configValue || null
+    return (await this.sysConfigService.getValueByKey(MonDiagnosticsService.DIAG_KEY_CONFIG)) || null
   }
 
   async regenerateDiagKey(): Promise<string> {
     const key = 'diag_' + randomBytes(24).toString('hex')
-    const now = new Date()
-    const existing = await this.sysConfigRepo.findOne({ where: { configKey: MonDiagnosticsService.DIAG_KEY_CONFIG } })
-    if (existing) {
-      await this.sysConfigRepo.update({ configKey: MonDiagnosticsService.DIAG_KEY_CONFIG }, { configValue: key, updateTime: now })
-    } else {
-      await this.sysConfigRepo.insert({ configName: 'AI 诊断接口访问 Key', configKey: MonDiagnosticsService.DIAG_KEY_CONFIG, configValue: key, remark: '持有者可免登录访问 /api/monitor/diag/*', createTime: now, updateTime: now })
-    }
-    this.logger.log(`AI 诊断 Key 已${existing ? '重置' : '生成'}`)
+    const { existed } = await this.sysConfigService.upsertValueByKey({
+      configKey: MonDiagnosticsService.DIAG_KEY_CONFIG,
+      configValue: key,
+      configName: 'AI 诊断接口访问 Key',
+      remark: '持有者可免登录访问 /api/monitor/diag/*',
+    })
+    this.logger.log(`AI 诊断 Key 已${existed ? '重置' : '生成'}`)
     return key
   }
 

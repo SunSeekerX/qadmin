@@ -26,11 +26,9 @@ enum LogStyle { Httpie, Bordered }
 static IS_DEV: OnceLock<bool> = OnceLock::new();
 static HTTP_LOG_STYLE: OnceLock<String> = OnceLock::new();
 
-pub fn init(is_dev: bool) {
+pub fn init(is_dev: bool, style: &str) {
   let _ = IS_DEV.set(is_dev);
-  let _ = HTTP_LOG_STYLE.set(
-    std::env::var("HTTP_LOG_STYLE").unwrap_or_default(),
-  );
+  let _ = HTTP_LOG_STYLE.set(style.to_string());
 }
 
 fn get_active_style() -> Option<LogStyle> {

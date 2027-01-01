@@ -21,6 +21,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"server_go/pkg/types"
+	"server_go/pkg/uploadguard"
 )
 
 // 文件存储抽象，对齐 NestJS file_storage。
@@ -107,11 +108,14 @@ func buildURL(cfg storageConfig, storagePath string) string {
 type localStorage struct{ cfg storageConfig }
 
 func (l localStorage) Upload(storagePath string, content []byte, _mime string) (string, error) {
-	full := filepath.Join(l.cfg.BasePath, storagePath)
+	full, err := uploadguard.SafeJoinWithin(l.cfg.BasePath, storagePath)
+	if err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(full, content, 0o644); err != nil {
+	if err := os.WriteFile(full, content, 0o640); err != nil {
 		return "", err
 	}
 	url := strings.TrimRight(l.cfg.Domain, "/") + "/" + storagePath
@@ -119,7 +123,11 @@ func (l localStorage) Upload(storagePath string, content []byte, _mime string) (
 }
 
 func (l localStorage) Delete(storagePath string) error {
-	err := os.Remove(filepath.Join(l.cfg.BasePath, storagePath))
+	full, err := uploadguard.SafeJoinWithin(l.cfg.BasePath, storagePath)
+	if err != nil {
+		return err
+	}
+	err = os.Remove(full)
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -127,7 +135,11 @@ func (l localStorage) Delete(storagePath string) error {
 }
 
 func (l localStorage) GetContent(storagePath string) ([]byte, error) {
-	return os.ReadFile(filepath.Join(l.cfg.BasePath, storagePath))
+	full, err := uploadguard.SafeJoinWithin(l.cfg.BasePath, storagePath)
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(full)
 }
 
 // ========== s3（S3 兼容网关）==========

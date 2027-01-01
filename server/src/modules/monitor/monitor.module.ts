@@ -1,8 +1,7 @@
 import { Module } from '@nestjs/common'
 import { TypeOrmModule } from '@nestjs/typeorm'
-import { JwtModule } from '@nestjs/jwt'
 
-import { env } from 'src/common/env'
+import { AUDIT_LOG_SINK } from 'src/common/audit_log_sink'
 import { SystemModule } from 'src/modules/system/system.module'
 import { LogService } from './mon_log.service'
 import { OnlineService } from './mon_online.service'
@@ -10,6 +9,7 @@ import { JobService } from './mon_job.service'
 import { CacheService } from './mon_cache.service'
 import { ServerService } from './mon_server.service'
 import { MonDashboardService } from './mon_dashboard.service'
+import { MonDashboardStreamService } from './mon_dashboard_stream.service'
 import { MonProcessMetricsService } from './mon_dashboard_process.service'
 import { MonDatabaseService } from './mon_database.service'
 import { MonDiagnosticsService } from './mon_diagnostics.service'
@@ -33,7 +33,6 @@ import { MonDiagController } from './mon_diag.controller'
 import { MonDiagnosticsController } from './mon_diagnostics.controller'
 import { MonResourceController } from './mon_resource.controller'
 
-import { SysConfig } from 'src/modules/system/system.entities'
 import { MonFrontendAlert, MonFrontendConfig, MonJob, MonJobLog, MonLogininfor, MonOperLog, MonTableSizeSnapshot } from './monitor.entities'
 import { FrontendObservabilityService } from './frontend_observability.service'
 import { FrontendObservabilityController } from './frontend_observability.controller'
@@ -42,8 +41,7 @@ import { MonGoMemoryService } from './mon_go_memory.service'
 
 @Module({
   imports: [
-    JwtModule.register({ secret: env.jwtSecret }),
-    TypeOrmModule.forFeature([MonJob, MonJobLog, MonLogininfor, MonOperLog, MonTableSizeSnapshot, SysConfig, MonFrontendConfig, MonFrontendAlert]),
+    TypeOrmModule.forFeature([MonJob, MonJobLog, MonLogininfor, MonOperLog, MonTableSizeSnapshot, MonFrontendConfig, MonFrontendAlert]),
     SystemModule,
   ],
   controllers: [
@@ -58,11 +56,12 @@ import { MonGoMemoryService } from './mon_go_memory.service'
     MonGoMemoryService,
     FrontendObservabilityService,
     LogService, OnlineService, JobService, CacheService, ServerService,
-    MonDashboardService, MonProcessMetricsService, MonDatabaseService,
+    MonDashboardService, MonDashboardStreamService, MonProcessMetricsService, MonDatabaseService,
     MonDiagnosticsService, MonResourceMonitorService, MonWorkerRegistryService,
     MonClickHouseService, PerfTracerService, MonTrendSamplerService,
     MonCronTrackerService, MonDiagProfileBusService,
+    { provide: AUDIT_LOG_SINK, useExisting: LogService },
   ],
-  exports: [LogService, OnlineService, JobService, ServerService, MonWorkerRegistryService, MonTrendSamplerService, MonProcessMetricsService, MonCronTrackerService, PerfTracerService],
+  exports: [LogService, AUDIT_LOG_SINK, OnlineService, JobService, ServerService, MonWorkerRegistryService, MonTrendSamplerService, MonProcessMetricsService, MonCronTrackerService, PerfTracerService],
 })
 export class MonitorModule {}

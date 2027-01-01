@@ -5,30 +5,6 @@
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 
-// Excel 文件下载响应
-pub struct ExcelDownload {
-  pub filename: String,
-  pub data: Vec<u8>,
-}
-
-impl IntoResponse for ExcelDownload {
-  fn into_response(self) -> Response {
-    let content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    let disposition = format!("attachment; filename=\"{}\"", self.filename);
-
-    let mut response = axum::body::Body::from(self.data).into_response();
-    response.headers_mut().insert(
-      header::CONTENT_TYPE,
-      HeaderValue::from_str(content_type).unwrap(),
-    );
-    response.headers_mut().insert(
-      header::CONTENT_DISPOSITION,
-      HeaderValue::from_str(&disposition).unwrap(),
-    );
-    response
-  }
-}
-
 // 生成简单 CSV 格式（降级方案，不依赖外部 crate）
 // 如果 rust_xlsxwriter 未安装，可用此方案替代
 pub fn write_csv(headers: &[&str], rows: &[Vec<String>]) -> Vec<u8> {

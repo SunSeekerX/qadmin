@@ -4,25 +4,29 @@ import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 
 import { MonDashboardController } from './mon_dashboard.controller'
+import { MonDashboardStreamService } from './mon_dashboard_stream.service'
 
 test('worker SSE accepts resource-only grants, filters unrelated changes and closes on revocation or invalid session', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
   assert.deepEqual(Reflect.getMetadata('common:permission', MonDashboardController.prototype.workerStream).permissionArr, ['monitor:resource:list'])
   let cpu = 1, rss = 100, samples = 0, valid = true, expiresAt: number | undefined
   let permissions = ['monitor:resource:list']
+  const buildPayload = () => ({ userId: 7, pv: 1, tenantId: 0, ...(expiresAt === undefined ? {} : { exp: expiresAt }) })
   const dependencies = [
     { getCpu: async () => ({ used: cpu }), getMem: async () => ({ privateHostValue: true }), getSys: async () => ({}), getSysFiles: async () => [], getNode: () => ({}) },
     { getMysqlStatus: async () => { samples++; return { privateDatabaseValue: true } }, getRedisInfo: async () => ({}) },
     { getMetrics: async () => ({ privateProcessValue: true }) },
     { getAllWorkerMetrics: async () => ({ workers: [{ id: 'worker', lang: 'go' }], metrics: { worker: { memory: { rss } } } }) },
     { getOverview: async () => ({ privateClickhouseValue: true }) },
-    { verify: () => ({ userId: 7, pv: 1, tenantId: 0, ...(expiresAt === undefined ? {} : { exp: expiresAt }) }) },
-    { validateToken: async () => { if (!valid) throw new Error('fixture session revoked'); return 0 } },
-    { validTenant: async () => {} },
+    {
+      verifyToken: () => buildPayload(),
+      verifyAndValidateSession: async () => { if (!valid) throw new Error('fixture session revoked'); return buildPayload() },
+    },
     { get: async () => JSON.stringify(permissions) },
   ]
-  const controller = new MonDashboardController(...dependencies as unknown as ConstructorParameters<typeof MonDashboardController>)
-  t.mock.method((controller as unknown as { logger: { error(...values: unknown[]): void } }).logger, 'error', () => {})
+  const streamService = new MonDashboardStreamService(...dependencies as unknown as ConstructorParameters<typeof MonDashboardStreamService>)
+  const controller = new MonDashboardController(streamService)
+  t.mock.method((streamService as unknown as { logger: { error(...values: unknown[]): void } }).logger, 'error', () => {})
   const responses: StreamResponse[] = [], work: Promise<void>[] = []
   const open = () => {
     const response = new StreamResponse()
@@ -65,13 +69,13 @@ test('worker SSE accepts resource-only grants, filters unrelated changes and clo
     t.mock.timers.tick(0); await setImmediate()
     t.mock.timers.tick(1000); await expiring.task
     assert.equal(expiring.response.writableEnded, true)
-    assert.equal((controller as unknown as { streams: Set<AbortController> }).streams.size, 0)
+    assert.equal((streamService as unknown as { streams: Set<AbortController> }).streams.size, 0)
     const lastSamples = samples
     t.mock.timers.tick(5000); await setImmediate()
     assert.equal(samples, lastSamples)
   } finally {
     for (const response of responses) response.emit('close')
-    controller.onModuleDestroy()
+    streamService.onModuleDestroy()
     await Promise.all(work)
   }
 })
@@ -94,11 +98,14 @@ test('dashboard SSE shares sampling, sends only changes, and stops after the las
     { getCpu: async () => ({ used: cpu }), getMem: async () => ({}), getSys: async () => ({}), getSysFiles: async () => [], getNode: () => ({ version: 'fixture' }) },
     { getMysqlStatus: async () => { samples++; return {} }, getRedisInfo: async () => ({}) },
     { getMetrics: async () => ({}) }, { getAllWorkerMetrics: async () => ({}) }, { getOverview: async () => ({}) },
-    { verify: () => ({ userId: 1, pv: 1, tenantId: 0 }) },
-    { validateToken: async () => 0 }, { validTenant: async () => {} },
+    {
+      verifyToken: () => ({ userId: 1, pv: 1, tenantId: 0 }),
+      verifyAndValidateSession: async () => ({ userId: 1, pv: 1, tenantId: 0 }),
+    },
     { get: async () => JSON.stringify(['monitor:dashboard:query']) },
   ]
-  const controller = new MonDashboardController(...dependencies as unknown as ConstructorParameters<typeof MonDashboardController>)
+  const streamService = new MonDashboardStreamService(...dependencies as unknown as ConstructorParameters<typeof MonDashboardStreamService>)
+  const controller = new MonDashboardController(streamService)
   const first = new StreamResponse(), second = new StreamResponse()
   const stream = (response: StreamResponse) => controller.stream(Object.assign(new EventEmitter(), { headers: { authorization: 'Bearer fixture' } }) as unknown as Parameters<typeof controller.stream>[0], response as unknown as Parameters<typeof controller.stream>[1])
   const firstWork = stream(first), secondWork = stream(second)
@@ -123,7 +130,7 @@ test('dashboard SSE shares sampling, sends only changes, and stops after the las
     assert.deepEqual(Object.keys(patch), ['server'])
     assert.equal(patch.server.cpu.used, 2)
     first.emit('close')
-    controller.onModuleDestroy()
+    streamService.onModuleDestroy()
     await Promise.all([firstWork, secondWork])
     t.mock.timers.tick(5000)
     await setImmediate()

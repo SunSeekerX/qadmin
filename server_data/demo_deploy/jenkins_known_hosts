@@ -1,2 +1,5 @@
-# us_1: 本机已有主机记录,2026-11-22 只读 SSH 核对一致。这里只保存公开主机公钥。
-[192.129.246.131]:2243 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIazufjB6pjL3L4f1gStUpceJ/nEuZcqzMzT61a+CtPx
+# 占位模板：禁止在仓库中硬编码真实生产机公网 IP、SSH 端口与主机指纹。
+# 请在 Jenkins Managed Files / Secret File 凭据（默认 ID: qadmin-deploy-known-hosts / qadmin-demo-known-hosts）中维护真实 known_hosts，
+# 发布流水线会通过环境变量 SSH_KNOWN_HOSTS_FILE 注入真实文件路径。
+# 示例格式（由 ssh-keyscan -p <SSH_PORT> -t ed25519 <SSH_HOST> 生成并人工核对指纹）：
+# [<DEPLOY_SSH_HOST>]:<DEPLOY_SSH_PORT> ssh-ed25519 <REPLACE_WITH_VERIFIED_HOST_PUBLIC_KEY>

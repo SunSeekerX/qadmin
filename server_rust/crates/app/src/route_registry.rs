@@ -660,9 +660,25 @@ pub fn init() {
     ..Default::default()
   });
 
+  // Go 内存软上限配置（admin 角色）
+  perm_registry::register_group(&[
+    ("GET", "/monitor/go_memory/config"),
+  ], RouteMetadata {
+    required_roles: Some(roles(&["admin"], Logical::Or)),
+    ..Default::default()
+  });
+  perm_registry::register_group(&[
+    ("PUT", "/monitor/go_memory/config"),
+  ], RouteMetadata {
+    required_roles: Some(roles(&["admin"], Logical::Or)),
+    log_option: Some(log_op("Go 内存软上限", BusinessType::Update)),
+    ..Default::default()
+  });
+
   // 仪表板
   perm_registry::register_group(&[
     ("GET", "/monitor/dashboard"),
+    ("GET", "/monitor/dashboard/stream"),
   ], RouteMetadata {
     required_perms: Some(perm("monitor:dashboard:query")),
     ..Default::default()
@@ -683,6 +699,7 @@ pub fn init() {
 
   // Worker 监控
   perm_registry::register_group(&[
+    ("GET", "/monitor/dashboard/worker-stream"),
     ("GET", "/monitor/worker/list"),
     ("GET", "/monitor/worker/metrics"),
     ("GET", "/monitor/worker/trends"),

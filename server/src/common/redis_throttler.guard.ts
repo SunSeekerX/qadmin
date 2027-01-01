@@ -1,7 +1,7 @@
 import { Injectable, ExecutionContext } from '@nestjs/common'
 import { ThrottlerGuard } from '@nestjs/throttler'
 
-import { AdminKeys, ObservabilityKeys } from 'src/modules/sys_redis_keys'
+import { AdminKeys, ObservabilityKeys } from './sys_redis_keys'
 
 @Injectable()
 export class RedisThrottlerGuard extends ThrottlerGuard {

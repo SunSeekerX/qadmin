@@ -5,10 +5,13 @@ import { InjectRedis } from '@nestjs-modules/ioredis'
 import { Repository } from 'typeorm'
 import Redis from 'ioredis'
 import * as tls from 'tls'
+import { isIP } from 'net'
 
 import { AbstractTlsFingerprintService } from './shared'
 import { attachRedisConnLog } from 'src/common/redis_conn_log'
+import { createSafeLookup, SsrfBlockedError, validateTargetHostname } from 'src/common/ssrf_guard'
 import * as tenantContext from 'src/common/tenant_context'
+import { ApiException } from 'src/common/types'
 import { bizError } from 'src/common/i18n/error_code'
 import { TlsFingerprintProfile } from './proxy.entities'
 import { TlsFingerprintKeys } from './proxy_redis_keys'
@@ -210,13 +213,30 @@ export class TlsFingerprintService extends AbstractTlsFingerprintService impleme
   // ========== 测试 ==========
 
   async testProfile(host: string, port: number, profileId?: number): Promise<{ protocol: string; cipher: string; authorized: boolean; error?: string }> {
+    const cleanHost = String(host || '').trim().replace(/^\[|\]$/g, '')
+    if (!cleanHost || /[\s/?#@\\]/.test(cleanHost)) {
+      throw new ApiException('无效的目标主机名')
+    }
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new ApiException('端口号必须在 1-65535 之间')
+    }
+    try {
+      await validateTargetHostname(cleanHost)
+    } catch (err) {
+      if (err instanceof SsrfBlockedError) {
+        throw new ApiException(err.message)
+      }
+      throw err
+    }
+
     const fpOpts = this.toTlsConnectOptions(profileId)
     return new Promise((resolve) => {
       const socket = tls.connect({
-        host,
+        host: cleanHost,
         port,
-        servername: host,
+        servername: isIP(cleanHost) ? undefined : cleanHost,
         rejectUnauthorized: false,
+        lookup: createSafeLookup(),
         ...fpOpts,
       }, () => {
         const cipher = socket.getCipher()

@@ -5,7 +5,7 @@ import { ApiBearerAuth, ApiTags, ApiOperation, ApiConsumes } from '@nestjs/swagg
 
 import * as decorators from 'src/common/decorators'
 import { PaginationPipe } from 'src/common/pipes'
-import { uploadFileFilter, UPLOAD_MAX_FILE_SIZE } from 'src/modules/common/upload.controller'
+import { uploadFileFilter, UPLOAD_MAX_FILE_SIZE } from 'src/common/upload_filter'
 import { FileService } from './file.service'
 import * as dtos from './infra.dto'
 

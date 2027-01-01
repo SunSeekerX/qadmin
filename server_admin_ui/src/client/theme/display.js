@@ -2,7 +2,7 @@ import { computed, readonly, ref } from 'vue'
 
 import { storage, ClientDisplayKeys } from '@/shared/libs/storage/index.js'
 import { DISPLAY_DEFAULTS } from '@/shared/libs/display_preferences.js'
-import { createDisplayPreferences } from '@/shared/libs/use_display_preferences.js'
+import { createDisplayPreferences, createTonalAdjust } from '@/shared/libs/use_display_preferences.js'
 import {
   THEME_BRIGHTNESS_MIN,
   THEME_BRIGHTNESS_MAX,
@@ -12,8 +12,6 @@ import {
   THEME_CONTRAST_MAX,
   DEFAULT_THEME_CONTRAST,
   THEME_CONTRAST_PRESETS,
-  normalizeThemeBrightness,
-  normalizeThemeContrast,
 } from '@/shared/libs/theme_tonal_adjust.js'
 
 // DEC_20260920_171743 客户端开放 12px 基准字号.
@@ -45,8 +43,7 @@ const normalizeDensity = (value) => (CLIENT_DENSITIES.includes(value) ? value : 
 
 const baseFontSize = ref(normalizeFontSize(storage.get(ClientDisplayKeys.baseFontSize, DEFAULT_CLIENT_FONT_SIZE)))
 const density = ref(normalizeDensity(storage.get(ClientDisplayKeys.displayDensity, DEFAULT_CLIENT_DENSITY)))
-const brightness = ref(normalizeThemeBrightness(storage.get(ClientDisplayKeys.themeBrightness, DEFAULT_CLIENT_BRIGHTNESS)))
-const contrastLevel = ref(normalizeThemeContrast(storage.get(ClientDisplayKeys.themeContrast, DEFAULT_CLIENT_CONTRAST)))
+const tonal = createTonalAdjust(ClientDisplayKeys.themeBrightness, ClientDisplayKeys.themeContrast)
 const preferences = createDisplayPreferences(ClientDisplayKeys.preferences, CLIENT_DISPLAY_DEFAULTS)
 const displayRevision = computed(
   () =>
@@ -71,37 +68,21 @@ const setDensity = (value) => {
   density.value = normalizeDensity(value)
   storage.set(ClientDisplayKeys.displayDensity, density.value)
 }
-const setBrightness = (value) => {
-  const next = normalizeThemeBrightness(value)
-  if (brightness.value === next) return
-  brightness.value = next
-  storage.set(ClientDisplayKeys.themeBrightness, next)
-}
-const setContrastLevel = (value) => {
-  const next = normalizeThemeContrast(value)
-  if (contrastLevel.value === next) return
-  contrastLevel.value = next
-  storage.set(ClientDisplayKeys.themeContrast, next)
-}
 const resetDisplay = () => {
   setBaseFontSize(DEFAULT_CLIENT_FONT_SIZE)
   setDensity(DEFAULT_CLIENT_DENSITY)
-  setBrightness(DEFAULT_CLIENT_BRIGHTNESS)
-  setContrastLevel(DEFAULT_CLIENT_CONTRAST)
+  tonal.resetTonalAdjust()
   preferences.resetPreferences()
 }
 
 export const useDisplaySettings = () => ({
   ...preferences,
+  ...tonal,
   baseFontSize: readonly(baseFontSize),
   density: readonly(density),
-  brightness: readonly(brightness),
-  contrastLevel: readonly(contrastLevel),
   displayVars,
   displayRevision,
   setBaseFontSize,
   setDensity,
-  setBrightness,
-  setContrastLevel,
   resetDisplay,
 })

@@ -204,28 +204,15 @@ final class ResourceCron: @unchecked Sendable {
 
         // 表大小：每 6 小时第 15 分（对齐 NestJS '0 15 */6 * * *'）
         if minute == 15 && hour % 6 == 0 {
-            await runLocked(app, name: "resource.collectTableSizes") {
+            await RedisService.runCronLocked(app, name: "resource.collectTableSizes") {
                 try await MonResourceMonitorService.collectTableSizes(app)
             }
         }
         // Redis 内存：每小时第 30 分（对齐 NestJS '0 30 * * * *'）
         if minute == 30 {
-            await runLocked(app, name: "resource.collectRedisMemory") {
+            await RedisService.runCronLocked(app, name: "resource.collectRedisMemory") {
                 try await MonResourceMonitorService.collectRedisMemory(app)
             }
-        }
-    }
-
-    // cron tracker 锁（qadmin:lock:cron:tracker:{name}，跨后端契约；TTL 2min，任务在同一分钟窗口触发故恰好执行一次）
-    private func runLocked(_ app: Application, name: String, _ fn: () async throws -> Void) async {
-        let key = "qadmin:lock:cron:tracker:\(name)"
-        do {
-            let token = UUID().uuidString
-            let result = try await app.redis.set(RedisKey(key), to: token, onCondition: .keyDoesNotExist, expiration: .milliseconds(120_000)).get()
-            guard case .ok = result else { return }
-            try await fn()
-        } catch {
-            app.logger.report(error: error)
         }
     }
 }

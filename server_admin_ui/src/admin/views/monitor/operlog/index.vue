@@ -273,7 +273,7 @@ import { cleanOperlog, delOperlog, listOperlog as list } from '@/admin/libs/http
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
-import { useTablePopper } from '@/admin/libs/table_popper.js'
+import { useTablePopper, createRowActionHandler } from '@/admin/libs/table_popper.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
 
@@ -423,11 +423,7 @@ const actionHandlers = {
   view: (row) => handleView(row),
 }
 
-const onActionClick = (event, row) => {
-  const actEl = event.target.closest('[data-act]')
-  if (!actEl || actEl.classList.contains('is-disabled')) return
-  actionHandlers[actEl.dataset.act]?.(row, actEl)
-}
+const onActionClick = createRowActionHandler(actionHandlers)
 
 // 行级传 row、批量不传参(取选中的 ids)；二次确认在模板 popconfirm 上
 const handleDelete = async (row) => {

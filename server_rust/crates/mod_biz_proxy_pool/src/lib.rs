@@ -1,13 +1,18 @@
 pub mod entities;
 pub mod proxy_dto;
+pub mod proxy_group_service;
 pub mod proxy_handler;
+pub mod proxy_health_service;
+pub mod proxy_pool_ch;
 pub mod proxy_pool_core;
 pub mod proxy_pool_sync;
+pub mod proxy_pool_timers;
 pub mod proxy_service;
 pub mod proxy_stats_handler;
 pub mod proxy_stress_service;
 pub mod redis_keys;
 pub mod tls_profile_handler;
+pub mod tls_profile_sync;
 
 use axum::routing::{delete, get, post, put};
 use axum::{Extension, Router};

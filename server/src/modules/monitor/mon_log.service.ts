@@ -19,6 +19,35 @@ import { SharedService } from 'src/shared/shared.service'
 import { ReqMonLogininforDto, ReqMonOperLogDto } from './monitor.dto'
 import { MonLogininfor, MonOperLog } from './monitor.entities'
 
+const OPER_LOG_SORT_COLUMNS = new Map<string, string>([
+  ['operId', 'operLog.operId'],
+  ['title', 'operLog.title'],
+  ['businessType', 'operLog.businessType'],
+  ['method', 'operLog.method'],
+  ['requestMethod', 'operLog.requestMethod'],
+  ['operatorType', 'operLog.operatorType'],
+  ['operName', 'operLog.operName'],
+  ['deptName', 'operLog.deptName'],
+  ['operUrl', 'operLog.operUrl'],
+  ['operIp', 'operLog.operIp'],
+  ['operLocation', 'operLog.operLocation'],
+  ['status', 'operLog.status'],
+  ['operTime', 'operLog.operTime'],
+])
+
+const LOGININFOR_SORT_COLUMNS = new Map<string, string>([
+  ['infoId', 'logininfor.infoId'],
+  ['userName', 'logininfor.userName'],
+  ['ipaddr', 'logininfor.ipaddr'],
+  ['loginLocation', 'logininfor.loginLocation'],
+  ['browser', 'logininfor.browser'],
+  ['os', 'logininfor.os'],
+  ['status', 'logininfor.status'],
+  ['msg', 'logininfor.msg'],
+  ['loginTime', 'logininfor.loginTime'],
+  ['riskScore', 'logininfor.riskScore'],
+])
+
 @Injectable()
 export class LogService {
   constructor(
@@ -54,13 +83,21 @@ export class LogService {
       if (range) where.operTime = range
     }
     const queryBuilder = this.operLogRepository.createQueryBuilder('operLog').where(where)
-    if (reqOperLogDto.orderByColumn) {
-      //后端排序
-      const order = reqOperLogDto.isAsc === 'descending' ? 'DESC' : 'ASC'
-      queryBuilder.orderBy(`operLog.${reqOperLogDto.orderByColumn}`, order)
+    const operSortExpr = reqOperLogDto.orderByColumn ? OPER_LOG_SORT_COLUMNS.get(reqOperLogDto.orderByColumn) : undefined
+    if (operSortExpr) {
+      // 后端排序（严格列白名单映射 + 方向白名单，非法列名忽略回退默认排序）
+      const order: 'ASC' | 'DESC' = reqOperLogDto.isAsc === 'descending' ? 'DESC' : 'ASC'
+      queryBuilder.orderBy(operSortExpr, order)
+      if (operSortExpr !== 'operLog.operTime') {
+        queryBuilder.addOrderBy('operLog.operTime', 'DESC')
+      }
+      if (operSortExpr !== 'operLog.operId') {
+        queryBuilder.addOrderBy('operLog.operId', operSortExpr === 'operLog.operTime' ? order : 'DESC')
+      }
+    } else {
+      queryBuilder.addOrderBy('operLog.operTime', 'DESC').addOrderBy('operLog.operId', 'DESC')
     }
     const result = await queryBuilder
-      .addOrderBy('operLog.operTime', 'DESC')
       .skip(reqOperLogDto.skip)
       .take(reqOperLogDto.take)
       .getManyAndCount()
@@ -91,8 +128,9 @@ export class LogService {
     logininfor.status = token ? '0' : '1'
     logininfor.msg = msg
     logininfor.loginTime = DateTime.now().toFormat("yyyy-MM-dd'T'HH:mm:ss")
-    logininfor.browser = browser.name + browser.version.split('.')[0]
-    logininfor.os = os.name + os.version
+    const browserVer = browser.version ? browser.version.split('.')[0] : ''
+    logininfor.browser = (browser.name ?? '') + browserVer
+    logininfor.os = (os.name ?? '') + (os.version ?? '')
     if (token) {
       // 如果登录成功，就记录这个登录信息，方便在线用户查询
       const user: SysUser = (request as any).user
@@ -136,12 +174,24 @@ export class LogService {
       if (range) where.loginTime = range
     }
     const queryBuilder = this.logininforRepository.createQueryBuilder('logininfor').where(where)
-    if (reqLogininforDto.orderByColumn) {
-      //后端排序
-      const order = reqLogininforDto.isAsc === 'descending' ? 'DESC' : 'ASC'
-      queryBuilder.orderBy(`logininfor.${reqLogininforDto.orderByColumn}`, order)
+    const loginSortExpr = reqLogininforDto.orderByColumn ? LOGININFOR_SORT_COLUMNS.get(reqLogininforDto.orderByColumn) : undefined
+    if (loginSortExpr) {
+      // 后端排序（严格列白名单映射 + 方向白名单，非法列名忽略回退默认排序）
+      const order: 'ASC' | 'DESC' = reqLogininforDto.isAsc === 'descending' ? 'DESC' : 'ASC'
+      queryBuilder.orderBy(loginSortExpr, order)
+      if (loginSortExpr !== 'logininfor.loginTime') {
+        queryBuilder.addOrderBy('logininfor.loginTime', 'DESC')
+      }
+      if (loginSortExpr !== 'logininfor.infoId') {
+        queryBuilder.addOrderBy('logininfor.infoId', loginSortExpr === 'logininfor.loginTime' ? order : 'DESC')
+      }
+    } else {
+      queryBuilder.addOrderBy('logininfor.loginTime', 'DESC').addOrderBy('logininfor.infoId', 'DESC')
     }
-    const result = await queryBuilder.skip(reqLogininforDto.skip).take(reqLogininforDto.take).getManyAndCount()
+    const result = await queryBuilder
+      .skip(reqLogininforDto.skip)
+      .take(reqLogininforDto.take)
+      .getManyAndCount()
     return {
       rows: result[0],
       total: result[1],

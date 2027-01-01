@@ -15,14 +15,17 @@ import (
 	basemodel "server_go/internal/base/model"
 	"server_go/internal/base/rediskey"
 	svc "server_go/internal/base/service"
+	"server_go/internal/base/tenant"
+	"server_go/pkg/i18n"
 	"server_go/pkg/jwt"
 	rds "server_go/pkg/redis"
 	"server_go/pkg/response"
 )
 
 type AuthHandler struct {
-	AuthSvc *svc.AuthService
-	MenuSvc *svc.MenuService
+	AuthSvc   *svc.AuthService
+	MenuSvc   *svc.MenuService
+	TenantSvc *tenant.TenantService
 }
 
 func NewAuthHandler(authSvc *svc.AuthService, menuSvc *svc.MenuService) *AuthHandler {
@@ -53,6 +56,29 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
+	// 多租户开启时强制校验 tenant-id 存在且租户合法（存在/未停用/未过期），对齐 NestJS LocalStrategy
+	var loginTenantID *int
+	if tenant.IsEnabled() {
+		tid, ok := tenant.GetTenantID(c)
+		if !ok {
+			response.FailBiz(c, middleware.GetLang(c), i18n.Biz("TENANT_MISSING", nil))
+			return
+		}
+		tenantSvc := h.TenantSvc
+		if tenantSvc == nil {
+			tenantSvc = tenant.NewTenantService(h.AuthSvc.DB, nil)
+		}
+		if err := tenantSvc.ValidTenant(tid); err != nil {
+			if be, ok := i18n.AsBizError(err); ok {
+				response.FailBiz(c, middleware.GetLang(c), be)
+			} else {
+				response.Fail(c, err.Error())
+			}
+			return
+		}
+		loginTenantID = &tid
+	}
+
 	// 验证码校验（IP 前 3 次免验证，之后强制）
 	ip := c.ClientIP()
 	userAgent := c.GetHeader("User-Agent")
@@ -79,14 +105,8 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		}
 	}
 
-	// 先读失败次数（供风险评分用），登录成功后再清零（对齐 NestJS login.service.ts:62-64）
-	loginAttempts, err := rds.Client.Get(context.Background(), failKey).Int()
-	if err != nil && err != redis.Nil {
-		response.Fail(c, "读取登录失败次数失败")
-		return
-	}
-
-	result, err := h.AuthSvc.Login(name, req.Password, ip, userAgent, loginAttempts)
+	// 复用前面已读的 failCount（中间无写操作，避免同请求重复查同一 Redis key）
+	result, err := h.AuthSvc.Login(name, req.Password, ip, userAgent, failCount, loginTenantID)
 	if err != nil {
 		if incrErr := rds.Client.Incr(context.Background(), failKey).Err(); incrErr == nil {
 			if expireErr := rds.Client.Expire(context.Background(), failKey, rediskey.TTLLoginAttempt).Err(); expireErr != nil {
@@ -98,7 +118,11 @@ func (h *AuthHandler) Login(c *gin.Context) {
 			return
 		}
 		h.AuthSvc.WriteLoginLog(name, ip, userAgent, "1", err.Error())
-		response.Fail(c, err.Error())
+		if be, ok := i18n.AsBizError(err); ok {
+			response.FailBiz(c, middleware.GetLang(c), be)
+		} else {
+			response.Fail(c, err.Error())
+		}
 		return
 	}
 

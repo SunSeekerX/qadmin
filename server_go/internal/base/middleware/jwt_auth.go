@@ -53,24 +53,9 @@ func JWTAuth(db *gorm.DB) gin.HandlerFunc {
 
 		userID := claims.UserID
 
-		// 从 Redis 加载用户信息到 context
-		userName, err := rds.Client.Get(ctx, rediskey.AdminName(userID)).Result()
-		if err != nil && err != redis.Nil {
-			response.Unauthorized(c, "用户信息已被修改")
-			return
-		}
-		nickName, err := rds.Client.Get(ctx, rediskey.AdminNickName(userID)).Result()
-		if err != nil && err != redis.Nil {
-			response.Unauthorized(c, "用户信息已被修改")
-			return
-		}
-		deptID, err := rds.Client.Get(ctx, rediskey.AdminDeptID(userID)).Result()
-		if err != nil && err != redis.Nil {
-			response.Unauthorized(c, "用户信息已被修改")
-			return
-		}
-		deptName, err := rds.Client.Get(ctx, rediskey.AdminDeptName(userID)).Result()
-		if err != nil && err != redis.Nil {
+		// 单次 Redis MGET 批量加载用户信息到 context（1 RTT，替代原先 4 次串行 GET）
+		userName, nickName, deptID, deptName, err := loadAdminProfileFromRedis(ctx, rds.Client, userID)
+		if err != nil {
 			response.Unauthorized(c, "用户信息已被修改")
 			return
 		}
@@ -86,6 +71,40 @@ func JWTAuth(db *gorm.DB) gin.HandlerFunc {
 
 		c.Next()
 	}
+}
+
+func loadAdminProfileFromRedis(ctx context.Context, client redis.Cmdable, userID int) (userName, nickName, deptID, deptName string, err error) {
+	vals, err := client.MGet(
+		ctx,
+		rediskey.AdminName(userID),
+		rediskey.AdminNickName(userID),
+		rediskey.AdminDeptID(userID),
+		rediskey.AdminDeptName(userID),
+	).Result()
+	if err != nil && err != redis.Nil {
+		return "", "", "", "", err
+	}
+	if len(vals) > 0 {
+		if s, ok := vals[0].(string); ok {
+			userName = s
+		}
+	}
+	if len(vals) > 1 {
+		if s, ok := vals[1].(string); ok {
+			nickName = s
+		}
+	}
+	if len(vals) > 2 {
+		if s, ok := vals[2].(string); ok {
+			deptID = s
+		}
+	}
+	if len(vals) > 3 {
+		if s, ok := vals[3].(string); ok {
+			deptName = s
+		}
+	}
+	return userName, nickName, deptID, deptName, nil
 }
 
 type AdminSession struct {

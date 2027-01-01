@@ -9,8 +9,30 @@ import { env } from '@/shared/libs/env.js'
 let socket = null
 let manualClose = false
 let retry = 0
+let wsConnected = false
+let reconnectTimer = null
 const MAX_RETRY = 5
 const listeners = new Map()
+const statusListeners = new Set()
+
+const setWsConnected = (next) => {
+  if (wsConnected === next) return
+  wsConnected = next
+  statusListeners.forEach((handler) => {
+    try {
+      handler(wsConnected)
+    } catch (e) {
+      console.error(e)
+    }
+  })
+}
+
+export const isWsConnected = () => wsConnected
+
+export const onWsStatusChange = (handler) => {
+  statusListeners.add(handler)
+  return () => statusListeners.delete(handler)
+}
 
 const buildUrl = () => {
   const token = encodeURIComponent(getToken() || '')
@@ -50,17 +72,26 @@ const emit = (event, data) => {
 export const connectWebsocket = () => {
   if (!getToken()) return
   if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer)
+    reconnectTimer = null
+  }
   const wsUrl = buildUrl()
-  if (!wsUrl) return
+  if (!wsUrl) {
+    setWsConnected(false)
+    return
+  }
   manualClose = false
   try {
     socket = new WebSocket(wsUrl)
   } catch (e) {
     console.error(e)
+    setWsConnected(false)
     return
   }
   socket.onopen = () => {
     retry = 0
+    setWsConnected(true)
   }
   socket.onmessage = (ev) => {
     try {
@@ -71,9 +102,13 @@ export const connectWebsocket = () => {
     }
   }
   socket.onclose = () => {
+    setWsConnected(false)
     if (manualClose || retry >= MAX_RETRY) return
     retry++
-    setTimeout(connectWebsocket, Math.min(retry * 2000, 10000))
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null
+      connectWebsocket()
+    }, Math.min(retry * 2000, 10000))
   }
   socket.onerror = () => {
     if (socket) socket.close()
@@ -83,6 +118,11 @@ export const connectWebsocket = () => {
 export const disconnectWebsocket = () => {
   manualClose = true
   retry = 0
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer)
+    reconnectTimer = null
+  }
+  setWsConnected(false)
   if (socket) {
     socket.close()
     socket = null

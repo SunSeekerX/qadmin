@@ -62,6 +62,11 @@ impl PaginationParams {
   }
 }
 
+// 逗号分隔 ID 字符串解析为 Vec<i64>
+pub fn split_ids(s: &str) -> Vec<i64> {
+  s.split(',').filter_map(|p| p.trim().parse().ok()).collect()
+}
+
 // 时间范围查询参数
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]

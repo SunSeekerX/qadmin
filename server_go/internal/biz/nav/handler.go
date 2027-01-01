@@ -11,6 +11,29 @@ import (
 	"server_go/pkg/response"
 )
 
+// CategoryBody 分类新增/编辑请求
+type CategoryBody struct {
+	Name   *string `json:"name"`
+	Sort   *int    `json:"sort"`
+	Remark *string `json:"remark"`
+}
+
+// WebsiteBody 网站新增/编辑请求
+type WebsiteBody struct {
+	Name        *string `json:"name"`
+	Description *string `json:"description"`
+	URL         *string `json:"url"`
+	Color       *string `json:"color"`
+	Sort        *int    `json:"sort"`
+	CategoryID  *int    `json:"categoryId"`
+	Remark      *string `json:"remark"`
+}
+
+// UpdateSortReq 更新排序请求
+type UpdateSortReq struct {
+	Sort *int `json:"sort"`
+}
+
 // NavHandler 导航管理控制器（薄壳），对齐 NestJS NavController（路由前缀 /nav）
 type NavHandler struct{ Svc *NavService }
 
@@ -35,7 +58,9 @@ func (h *NavHandler) GetCategoriesPaging(c *gin.Context) {
 	if pageNum < 1 {
 		pageNum = 1
 	}
-	rows, total, err := h.Svc.GetCategoriesPaging((pageNum-1)*pageSize, pageSize)
+	name := strings.TrimSpace(c.Query("name"))
+	remark := strings.TrimSpace(c.Query("remark"))
+	rows, total, err := h.Svc.GetCategoriesPaging(name, remark, (pageNum-1)*pageSize, pageSize)
 	if err != nil {
 		response.Fail(c, "查询失败")
 		return
@@ -158,7 +183,9 @@ func (h *NavHandler) GetWebsitesByCategoryPaging(c *gin.Context) {
 	if pageNum < 1 {
 		pageNum = 1
 	}
-	rows, total, err := h.Svc.GetWebsitesByCategoryPaging(categoryID, (pageNum-1)*pageSize, pageSize)
+	name := strings.TrimSpace(c.Query("name"))
+	url := strings.TrimSpace(c.Query("url"))
+	rows, total, err := h.Svc.GetWebsitesByCategoryPaging(categoryID, name, url, (pageNum-1)*pageSize, pageSize)
 	if err != nil {
 		response.Fail(c, "查询失败")
 		return

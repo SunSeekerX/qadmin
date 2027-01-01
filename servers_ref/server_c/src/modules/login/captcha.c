@@ -1,6 +1,7 @@
 // 验证码端点：captchaImage / check-captcha-required
 // 仅当该 IP 失败达阈值才下发；骨架版生成简单数学题 + 极简 SVG（完整美化 SVG 见 knownGaps）
 #include "handlers.h"
+#include "common/crypto.h"
 #include "common/redis.h"
 #include "common/redis_keys.h"
 
@@ -9,22 +10,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-
-// 生成 uuid（32 hex，无横线，对齐 captcha key 用法）。强随机优先 /dev/urandom
-static void gen_uuid(char *out, int size) {
-  static const char *hex = "0123456789abcdef";
-  int n = size - 1 < 32 ? size - 1 : 32;
-  FILE *f = fopen("/dev/urandom", "rb");
-  if (f) {
-    for (int i = 0; i < n; i++) { int c = fgetc(f); out[i] = hex[(c < 0 ? 0 : c) & 0xF]; }
-    fclose(f);
-  } else {
-    static int seeded = 0;
-    if (!seeded) { srand((unsigned)(time(NULL) ^ (long)(size_t)&seeded)); seeded = 1; }
-    for (int i = 0; i < n; i++) out[i] = hex[rand() & 0xF];
-  }
-  out[n] = '\0';
-}
 
 // 极简数学验证码 SVG（a + b）。answer 写入 ans_out。用强随机避免同秒同题
 static char *make_math_svg(char *ans_out, int ans_size) {
@@ -64,7 +49,7 @@ enum MHD_Result handle_captcha_image(struct MHD_Connection *conn, http_ctx_t *ct
   char answer[8];
   char *svg = make_math_svg(answer, sizeof(answer));
   char uuid[40];
-  gen_uuid(uuid, sizeof(uuid));
+  crypto_gen_uuid(uuid, sizeof(uuid));
 
   char keybuf[128];
   redis_set_ex(rk_captcha(keybuf, sizeof(keybuf), uuid), answer, RK_TTL_CAPTCHA);

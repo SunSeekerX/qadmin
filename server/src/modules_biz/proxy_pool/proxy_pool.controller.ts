@@ -24,7 +24,8 @@ export class ProxyPoolController {
   @ApiOperation({ summary: '页面初始化数据（代理+分组+关联+健康检查配置）' })
   @Get('init')
   async init() {
-    return await this.proxyPoolService.getInitData(this.proxyHealthService)
+    const base = await this.proxyPoolService.getInitBase()
+    return { ...base, healthCheckConfig: this.proxyHealthService.getConfig() }
   }
 
   @ApiOperation({ summary: '获取路由表状态（调试）' })

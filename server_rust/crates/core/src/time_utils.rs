@@ -80,14 +80,15 @@ fn biz_str_to_utc(s: &str) -> Option<NaiveDateTime> {
   Some(utc)
 }
 
+static BIZ_TZ: std::sync::OnceLock<chrono_tz::Tz> = std::sync::OnceLock::new();
+
+// 启动时由 AppConfig.app.biz_timezone 初始化，统一配置单一入口
+pub fn init_biz_timezone(tz: &str) {
+  let parsed = tz.parse::<chrono_tz::Tz>().unwrap_or(chrono_tz::Asia::Shanghai);
+  let _ = BIZ_TZ.set(parsed);
+}
+
 // 业务时区（BIZ_TIMEZONE，默认 Asia/Shanghai）；cron 触发时刻、定时清理等按此时区匹配，对齐 NestJS @Cron timeZone / Go cron_fixed
 pub fn biz_tz() -> chrono_tz::Tz {
-  use std::sync::OnceLock;
-  static BIZ_TZ: OnceLock<chrono_tz::Tz> = OnceLock::new();
-  *BIZ_TZ.get_or_init(|| {
-    std::env::var("BIZ_TIMEZONE")
-      .ok()
-      .and_then(|n| n.parse::<chrono_tz::Tz>().ok())
-      .unwrap_or(chrono_tz::Asia::Shanghai)
-  })
+  BIZ_TZ.get().copied().unwrap_or(chrono_tz::Asia::Shanghai)
 }

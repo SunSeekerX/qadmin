@@ -18,16 +18,8 @@ const LockProxyPrefix = baseRedisKey.GlobalPrefix + "lock:proxy:"
 
 // ========== 通用代理绑定 @planned ==========
 
-// ProxyBinding 渠道级代理绑定 — Hash: keyId → proxyId
-func ProxyBinding(channelID int) string {
-	return fmt.Sprintf("%sbinding:%d", ProxyPrefix, channelID)
-}
-
 // ProxyKeysPrefix 反向集合裸前缀 — 传给 LuaProxyBind/Unbind 当 reverse_set_prefix，Lua 内自拼 :{proxyId}，与 NestJS RelayKeyPrefixes.proxyKeys 一致
 const ProxyKeysPrefix = ProxyPrefix + "keys"
-
-// ProxyKeys 代理关联的 key 集合 — Set: member = "{channelId}:{keyId}"
-func ProxyKeys(proxyID int) string { return fmt.Sprintf("%s:%d", ProxyKeysPrefix, proxyID) }
 
 // ProxyBindingDirty 代理绑定脏标记 — Set: member = "{channelId}:{keyId}"
 const ProxyBindingDirty = ProxyPrefix + "binding:dirty"
@@ -156,7 +148,6 @@ const ProxyReconcileLock = LockProxyPrefix + "reconcile"
 
 const (
 	TTLProxyStats         = 120 * time.Second
-	TTLProxySlot          = 30 * time.Minute    // 并发槽位兜底 @planned
 	TTLProxyHealthHistory = 7 * 24 * time.Hour  // 健康检查历史
 	TTLProxyProbe         = 60 * time.Second     // half_open 探测锁
 	TTLProxyStressTask    = 10 * time.Minute    // 压测任务元数据

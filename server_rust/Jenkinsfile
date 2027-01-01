@@ -7,11 +7,18 @@ pipeline {
         timeout(time: 180, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '10'))
     }
+    parameters {
+        string(name: 'SSH_HOST', defaultValue: '', description: '目标发布机主机名或 IP（在 Jenkins 任务参数或全局配置注入，禁止硬编码进仓库）')
+        string(name: 'SSH_PORT', defaultValue: '22', description: '目标发布机 SSH 端口')
+        string(name: 'SSH_CREDENTIALS_ID', defaultValue: 'qadmin-deploy-ssh', description: 'Jenkins SSH 用户名/密码凭据 ID')
+        string(name: 'SSH_KNOWN_HOSTS_FILE_ID', defaultValue: 'qadmin-deploy-known-hosts', description: 'Jenkins Secret File / Managed File 凭据 ID（固定主机指纹）')
+    }
     environment {
         TZ = 'Asia/Shanghai'
-        SSH_HOST = '192.129.246.131'
-        SSH_PORT = '2243'
-        SSH_CREDENTIALS_ID = 'us_1_2243_root'
+        SSH_HOST = "${params.SSH_HOST}"
+        SSH_PORT = "${params.SSH_PORT}"
+        SSH_CREDENTIALS_ID = "${params.SSH_CREDENTIALS_ID}"
+        SSH_KNOWN_HOSTS_FILE_ID = "${params.SSH_KNOWN_HOSTS_FILE_ID}"
     }
     stages {
         stage('确定本次构建') {
@@ -37,7 +44,10 @@ pipeline {
                     currentBuild.description = "发布 ${details[0].take(12)} | 验证构建 #${details[1]}"
                     retry(2) {
                         timeout(time: 25, unit: 'MINUTES') {
-                            withCredentials([usernamePassword(credentialsId: env.SSH_CREDENTIALS_ID, usernameVariable: 'SSH_USER', passwordVariable: 'SSHPASS')]) {
+                            withCredentials([
+                                usernamePassword(credentialsId: env.SSH_CREDENTIALS_ID, usernameVariable: 'SSH_USER', passwordVariable: 'SSHPASS'),
+                                file(credentialsId: env.SSH_KNOWN_HOSTS_FILE_ID, variable: 'SSH_KNOWN_HOSTS_FILE')
+                            ]) {
                                 withEnv([
                                     'REMOTE_DIR=/data/docker/qadmin/rust',
                                     'DEPLOY_COMPONENT=server_rust',

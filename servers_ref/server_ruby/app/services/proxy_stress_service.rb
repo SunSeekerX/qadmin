@@ -302,7 +302,7 @@ class ProxyStressService
 
       result['proxyId'] = proxy.id
       result['proxyName'] = proxy.name
-      result['proxyUrl'] = mask_proxy_url(proxy.url)
+      result['proxyUrl'] = ProxyPoolCore.mask_proxy_url(proxy.url)
       result['targetUrl'] = req['targetUrl']
       result['mode'] = req['mode']
       result
@@ -552,16 +552,6 @@ class ProxyStressService
     def now_ms = (Process.clock_gettime(Process::CLOCK_MONOTONIC) * 1000).to_i
 
     def round2(n) = (n * 100).round / 100.0
-
-    def mask_proxy_url(url)
-      u = URI.parse(url)
-      u.user = '***' if u.user
-      u.password = '***' if u.password
-      u.to_s
-    rescue StandardError => e
-      warn e.full_message
-      url
-    end
 
     # SSE 写一帧
     def write_sse(stream, snap)

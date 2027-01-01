@@ -1,12 +1,9 @@
 import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common'
-import { JwtService } from '@nestjs/jwt'
 import type { WebSocketServer, WebSocket } from 'ws'
 import { Server as HttpServer, IncomingMessage } from 'http'
 
 import { appEvents } from 'src/common/app_events'
-import { env } from 'src/common/env'
 import { AuthService } from '../system/sys_auth.service'
-import { TenantService } from '../system/sys_tenant.service'
 import { Payload } from '../login/login.interface'
 
 // 原生 WebSocket 推送，仅依赖 ws；握手时用 JWT 认证，维护 userId -> 连接集合做定向推送
@@ -22,11 +19,7 @@ export class WebsocketService implements OnApplicationShutdown {
     this.sendToUser(userId, 'notify', { content }).catch(e => this.logger.error(e instanceof Error ? (e.stack || e.message) : String(e)))
   }
 
-  constructor(
-    private readonly jwtService: JwtService,
-    private readonly authService: AuthService,
-    private readonly tenantService: TenantService,
-  ) {}
+  constructor(private readonly authService: AuthService) {}
 
   async init(server: HttpServer) {
     if (this.wss) return
@@ -40,10 +33,7 @@ export class WebsocketService implements OnApplicationShutdown {
   }
 
   private async authenticate(token: string): Promise<Payload> {
-    const payload = this.jwtService.verify<Payload>(token)
-    if (env.tenantEnable) await this.tenantService.validTenant(payload.tenantId)
-    await this.authService.validateToken(payload, token)
-    return payload
+    return this.authService.verifyAndValidateSession(token)
   }
 
   private async onConnection(socket: WebSocket, request: IncomingMessage) {

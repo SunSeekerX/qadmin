@@ -26,6 +26,67 @@ function registerPageFallback(server) {
   })
 }
 
+function preloadIconsPlugin(rootDir) {
+  const virtualId = 'virtual:preload-icons'
+  const resolvedVirtualId = `\0${virtualId}`
+  const iconRe = /\b(lucide|tabler):([a-z0-9-]+)\b/g
+
+  const scanDir = (dir, exts, out) => {
+    if (!fs.existsSync(dir)) return
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name.startsWith('.')) continue
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        scanDir(full, exts, out)
+      } else if (exts.some((ext) => entry.name.endsWith(ext))) {
+        const text = fs.readFileSync(full, 'utf-8')
+        let match
+        while ((match = iconRe.exec(text)) !== null) {
+          out[match[1]].add(match[2])
+        }
+      }
+    }
+  }
+
+  return {
+    name: 'preload-icons',
+    resolveId(id) {
+      if (id === virtualId) return resolvedVirtualId
+    },
+    load(id) {
+      if (id !== resolvedVirtualId) return null
+      const used = { lucide: new Set(), tabler: new Set() }
+      scanDir(path.join(rootDir, 'src'), ['.vue', '.js', '.ts'], used)
+      scanDir(path.resolve(rootDir, '../server_data'), ['.sql'], used)
+
+      const collections = []
+      for (const prefix of ['lucide', 'tabler']) {
+        const names = used[prefix]
+        if (!names.size) continue
+        const jsonPath = path.join(rootDir, 'node_modules', `@iconify-json/${prefix}`, 'icons.json')
+        if (!fs.existsSync(jsonPath)) continue
+        const raw = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'))
+        const icons = {}
+        const aliases = {}
+        const addIconByName = (name) => {
+          if (raw.icons?.[name]) {
+            icons[name] = raw.icons[name]
+          } else if (raw.aliases?.[name]) {
+            aliases[name] = raw.aliases[name]
+            const parent = raw.aliases[name].parent
+            if (parent && raw.icons?.[parent]) icons[parent] = raw.icons[parent]
+          }
+        }
+        for (const name of names) addIconByName(name)
+        const col = { prefix, width: raw.width, height: raw.height, icons }
+        if (Object.keys(aliases).length) col.aliases = aliases
+        collections.push(col)
+      }
+      return `export const PRELOAD_ICON_COLLECTIONS = ${JSON.stringify(collections)};\n`
+    },
+  }
+}
+
 // https://vitejs.dev/config/
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, frontendRoot)
@@ -44,6 +105,7 @@ export default defineConfig(({ mode, command }) => {
 
   const plugins = [
     ...(isProduction ? [privateSourceMapsPlugin({ release: process.env.VITE_BUILD_HASH || pkg.version })] : []),
+    preloadIconsPlugin(frontendRoot),
     nodePolyfills({
       globals: {
         global: true,

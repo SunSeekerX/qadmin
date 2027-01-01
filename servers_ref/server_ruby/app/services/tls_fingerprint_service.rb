@@ -146,15 +146,7 @@ class TlsFingerprintService
       { 'TLSv1.2' => OpenSSL::SSL::TLS1_2_VERSION, 'TLSv1.3' => OpenSSL::SSL::TLS1_3_VERSION }[str]
     end
 
-    def parse_json(val)
-      return nil if val.nil?
-      return val if val.is_a?(Hash) || val.is_a?(Array)
-
-      JSON.parse(val.to_s)
-    rescue JSON::ParserError => e
-      warn e.full_message
-      nil
-    end
+    def parse_json(val) = ProxyPoolCore.parse_json(val)
 
     def profile_row(p)
       {

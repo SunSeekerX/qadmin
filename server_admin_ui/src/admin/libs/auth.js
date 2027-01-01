@@ -13,3 +13,9 @@ export function setToken(token) {
 export function removeToken() {
   return storage.remove(AuthKeys.token)
 }
+
+export function normalizeCaptchaHtml(img) {
+  if (!img) return ''
+  const raw = String(img)
+  return raw.includes('<svg') ? raw : `<img src="data:image/png;base64,${raw}" alt="captcha" />`
+}

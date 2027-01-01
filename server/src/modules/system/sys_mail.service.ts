@@ -1,13 +1,44 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { FindOptionsWhere, In, Like, Repository } from 'typeorm'
 
 import { PaginatedDto } from 'src/common/base_dto'
 import { ApiException } from 'src/common/types'
 import { isMaskedOrEmpty } from 'src/common/sensitive'
-import { sendMail, MailSendResult } from './sys_mail_sender'
+import { optionalRequire } from 'src/common/optional_require'
 import * as dtos from './system.dto'
 import { SysMailAccount, SysMailTemplate, SysMailLog } from './system.entities'
+
+export interface MailSendResult {
+  success: boolean
+  error?: string
+}
+
+const mailLog = new Logger('MailSender')
+
+const sendMail = async (
+  account: SysMailAccount,
+  to: string,
+  subject: string,
+  html: string,
+  nickname?: string,
+): Promise<MailSendResult> => {
+  try {
+    const nodemailer = optionalRequire('nodemailer')
+    const transporter = nodemailer.createTransport({
+      host: account.host,
+      port: account.port,
+      secure: account.ssl === '1',
+      auth: { user: account.username, pass: account.password },
+    })
+    const from = nickname ? `"${nickname}" <${account.mail}>` : account.mail
+    await transporter.sendMail({ from, to, subject, html })
+    return { success: true }
+  } catch (e) {
+    mailLog.warn(e instanceof Error ? (e.stack || e.message) : String(e))
+    return { success: false, error: String(e?.message ?? e) }
+  }
+}
 
 const render = (content: string, params?: Record<string, any>): string => {
   if (!params) return content

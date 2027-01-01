@@ -4,7 +4,7 @@ import * as fs from 'fs'
 
 import { luxonFrom } from 'src/common/libs'
 import { ApiException } from 'src/common/types'
-import { EXCEL_ARR_KRY } from './excel.constant'
+import { EXCEL_ARR_KRY } from './excel.decorator'
 import { ExcelOptionAll, DictDataItem } from './excel.interface'
 import { ColumnTypeEnum, ExcelTypeEnum } from './excel.enum'
 

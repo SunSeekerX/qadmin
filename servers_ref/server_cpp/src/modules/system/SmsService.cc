@@ -2,8 +2,7 @@
 
 #include <drogon/drogon.h>
 
-#include <regex>
-
+#include "common/Common.h"
 #include "common/I18nCatalog.h"
 #include "common/SensitiveUtil.h"
 #include "common/DbUtil.h"
@@ -19,30 +18,6 @@ std::string js(const Json::Value& b, const char* k, const std::string& def = "")
 long ji(const Json::Value& b, const char* k, long def = 0) {
   return b.isMember(k) && !b[k].isNull() ? b[k].asInt64() : def;
 }
-
-// 纯函数：模板渲染 {key} → params[key]，缺失保留占位
-std::string render(const std::string& content, const Json::Value& params) {
-  if (!params.isObject()) return content;
-  static const std::regex re("\\{(\\w+)\\}");
-  std::string out;
-  auto begin = std::sregex_iterator(content.begin(), content.end(), re);
-  auto end = std::sregex_iterator();
-  size_t last = 0;
-  for (auto it = begin; it != end; ++it) {
-    const std::smatch& m = *it;
-    out += content.substr(last, m.position() - last);
-    std::string key = m[1].str();
-    if (params.isMember(key) && !params[key].isNull()) {
-      const Json::Value& v = params[key];
-      out += (v.isObject() || v.isArray()) ? m.str() : v.asString();
-    } else {
-      out += m.str();
-    }
-    last = m.position() + m.length();
-  }
-  out += content.substr(last);
-  return out;
-}
 }  // namespace
 
 Json::Value SmsService::sendSms(const std::string& mobile, const std::string& templateCode,
@@ -55,7 +30,7 @@ Json::Value SmsService::sendSms(const std::string& mobile, const std::string& te
   long templateId = t[0]["id"].as<long>();
   long channelId = t[0]["channel_id"].as<long>();
   std::string apiTemplateId = t[0]["api_template_id"].as<std::string>();
-  std::string content = render(t[0]["content"].as<std::string>(), params);
+  std::string content = Common::renderTemplate(t[0]["content"].as<std::string>(), params);
 
   Result c = DbUtil::db()->execSqlSync(
       "SELECT id, signature, code, api_url, api_key, api_secret FROM sms_channel WHERE id = ? AND status = '0'",

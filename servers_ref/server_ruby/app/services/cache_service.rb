@@ -72,7 +72,7 @@ class CacheService
 
     # redis 信息（缓存监控仪表盘）：自解析 INFO 文本
     def get_redis_info
-      parsed = parse_info(redis.info)
+      parsed = RedisConn.parse_info(redis.info)
       {
         'dbSize' => redis.dbsize,
         'commandStats' => [
@@ -81,28 +81,6 @@ class CacheService
         ],
         'info' => parsed,
       }
-    end
-
-    private
-
-    # redis INFO 文本 → 对象（跳过 # 注释与空行，按首个冒号分隔）
-    def parse_info(info)
-      result = {}
-      # redis-rb 的 INFO 返回已是 Hash；裸文本则手动解析
-      if info.is_a?(Hash)
-        info.each { |k, v| result[k.to_s] = v.to_s }
-        return result
-      end
-      info.to_s.each_line do |line|
-        trimmed = line.strip
-        next if trimmed.empty? || trimmed.start_with?('#')
-
-        idx = trimmed.index(':')
-        next if idx.nil?
-
-        result[trimmed[0...idx]] = trimmed[(idx + 1)..]
-      end
-      result
     end
   end
 end

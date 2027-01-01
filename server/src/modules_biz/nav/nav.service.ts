@@ -1,8 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
-import { DataSource, In, Repository } from 'typeorm'
+import { DataSource, FindOptionsWhere, In, Like, Repository } from 'typeorm'
 
-import { PaginationDto } from 'src/common/base_dto'
 import { ssrfSafeProbe } from 'src/common/ssrf_guard'
 import { Category, Website } from './nav.entities'
 import * as dtoMod from './nav.dto'
@@ -24,11 +23,17 @@ export class NavService {
     })
   }
 
-  async getCategoriesPaging(paginationDto: PaginationDto) {
+  async getCategoriesPaging(query: dtoMod.CategoryListDto) {
+    const where: FindOptionsWhere<Category> = {}
+    const name = query.name?.trim()
+    const remark = query.remark?.trim()
+    if (name) where.name = Like(`%${name}%`)
+    if (remark) where.remark = Like(`%${remark}%`)
     return await this.categoryRepository.findAndCount({
+      where,
       order: { sort: 'ASC', createTime: 1 },
-      skip: paginationDto.skip,
-      take: paginationDto.take,
+      skip: query.skip,
+      take: query.take,
     })
   }
 
@@ -122,12 +127,17 @@ export class NavService {
       order: { sort: 'ASC' },
     })
   }
-  async getWebsitesByCategoryPaging(categoryId: number, paginationDto: PaginationDto) {
+  async getWebsitesByCategoryPaging(categoryId: number, query: dtoMod.WebsiteListDto) {
+    const where: FindOptionsWhere<Website> = { categoryId }
+    const name = query.name?.trim()
+    const url = query.url?.trim()
+    if (name) where.name = Like(`%${name}%`)
+    if (url) where.url = Like(`%${url}%`)
     return await this.websiteRepository.findAndCount({
-      where: { categoryId },
+      where,
       order: { sort: 'ASC', createTime: 1 },
-      skip: paginationDto.skip,
-      take: paginationDto.take,
+      skip: query.skip,
+      take: query.take,
     })
   }
 

@@ -1080,15 +1080,4 @@ fn classify_error(err: &reqwest::Error) -> String {
   .to_string()
 }
 
-fn mask_proxy_url(raw_url: &str) -> String {
-  match url::Url::parse(raw_url) {
-    Ok(mut parsed) => {
-      if !parsed.username().is_empty() {
-        let _ = parsed.set_username("***");
-        let _ = parsed.set_password(Some("***"));
-      }
-      parsed.to_string()
-    }
-    Err(_) => raw_url.to_string(),
-  }
-}
+use crate::proxy_pool_core::mask_proxy_url;

@@ -12,17 +12,6 @@ public sealed class MailService
 
     public MailService(ISqlSugarClient db) => _db = db;
 
-    // 纯函数：{key} 替换为 params[key]，缺失保留占位（对齐 NestJS render）
-    private static string Render(string content, Dictionary<string, object>? prms)
-    {
-        if (prms == null) return content;
-        return Regex.Replace(content, @"\{(\w+)\}", m =>
-        {
-            var key = m.Groups[1].Value;
-            return prms.TryGetValue(key, out var v) && v != null ? v.ToString()! : $"{{{key}}}";
-        });
-    }
-
     // 按模板编码发邮件，落发送日志，返回结果（对齐 NestJS send）
     public async Task<MailSendResult> SendAsync(string to, string templateCode, Dictionary<string, object>? prms)
     {
@@ -30,8 +19,8 @@ public sealed class MailService
         if (template == null) throw new ApiException("邮件模板不存在或已停用");
         var account = await _db.Queryable<MailAccount>().Where(a => a.Id == template.AccountId && a.Status == "0").FirstAsync();
         if (account == null) throw new ApiException("邮箱账号不存在或已停用");
-        var title = Render(template.Title, prms);
-        var content = Render(template.Content, prms);
+        var title = TemplateRenderer.Render(template.Title, prms);
+        var content = TemplateRenderer.Render(template.Content, prms);
         var result = await MailSender.SendAsync(account, to, title, content, template.Nickname);
         var errorMsg = result.Error ?? "";
         await _db.Insertable(new MailLog

@@ -18,7 +18,7 @@ from app.core.redis_keys import (
     worker_snapshot_key,
 )
 from app.infra import worker
-from app.infra.redis import redis
+from app.infra.redis import parse_redis_info, redis
 from app.log import get_logger
 
 logger = get_logger("monitor")
@@ -384,19 +384,6 @@ async def get_mysql_status(db: AsyncSession) -> dict:
 # ========== Redis 信息（dashboard 用）==========
 
 
-# 解析 Redis INFO 文本为 dict（跳过空行/注释行）
-def _parse_redis_info(info: str) -> dict[str, str]:
-    result: dict[str, str] = {}
-    for raw_line in info.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        parts = line.split(":", 1)
-        if len(parts) == 2:
-            result[parts[0]] = parts[1]
-    return result
-
-
 async def get_redis_info() -> dict:
     result = {
         "dbSize": 0,
@@ -415,7 +402,7 @@ async def get_redis_info() -> dict:
             # redis-py 默认把 INFO 解析成 dict，键值即 info_map
             info_map = {k: str(v) for k, v in info_str.items()}
         else:
-            info_map = _parse_redis_info(info_str)
+            info_map = parse_redis_info(info_str)
     except Exception:
         logger.exception("查询 Redis INFO 失败")
         return result
@@ -449,16 +436,8 @@ async def get_redis_info() -> dict:
 # ========== Process 信息（本进程，dashboard 用）==========
 
 
-# 本进程 RSS（/proc/self/status VmRSS，kB → bytes）
-def _read_self_rss() -> int:
-    try:
-        with open("/proc/self/status") as f:
-            for line in f:
-                if line.startswith("VmRSS:"):
-                    return int(line.split()[1]) * 1024
-    except OSError:
-        pass
-    return 0
+# 本进程 RSS（复用于基础层 worker.read_self_rss_bytes，保留模块内别名供诊断服务调用）
+_read_self_rss = worker.read_self_rss_bytes
 
 
 def get_process_info() -> dict:

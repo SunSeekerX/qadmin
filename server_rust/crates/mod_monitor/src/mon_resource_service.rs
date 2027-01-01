@@ -12,6 +12,7 @@ use qadmin_core::redis_keys;
 use qadmin_infra::app_state::AppState;
 
 use crate::entities::sys_table_size_snapshot;
+use crate::{lock_try_acquire, parse_redis_info_value};
 
 // ========== 常量 ==========
 
@@ -39,16 +40,6 @@ const LUA_LOCK_RELEASE: &str = r#"if redis.call('GET', KEYS[1]) == ARGV[1] then
   return 1
 end
 return 0"#;
-
-// 获取锁：SET PX NX，拿不到返回 None
-async fn lock_try_acquire(redis: &fred::clients::Pool, lock_key: &str, ttl_ms: i64) -> Option<String> {
-  let token = format!("{:032x}", rand::random::<u128>());
-  let ok: bool = redis
-    .set(lock_key, &token, Some(Expiration::PX(ttl_ms)), Some(SetOptions::NX), false)
-    .await
-    .unwrap_or(false);
-  if ok { Some(token) } else { None }
-}
 
 // 续租：compare-and-pexpire
 async fn lock_renew(redis: &fred::clients::Pool, lock_key: &str, token: &str, ttl_ms: i64) -> bool {
@@ -519,18 +510,6 @@ impl ResourceMonitorService {
       .collect();
     Ok(result)
   }
-}
-
-fn parse_redis_info_value(info: &str, key: &str) -> String {
-  for line in info.lines() {
-    let line = line.trim();
-    if let Some(rest) = line.strip_prefix(key) {
-      if let Some(val) = rest.strip_prefix(':') {
-        return val.trim().to_string();
-      }
-    }
-  }
-  String::new()
 }
 
 // ========== 后台任务启动 ==========

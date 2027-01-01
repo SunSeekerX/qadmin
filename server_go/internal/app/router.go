@@ -13,6 +13,7 @@ import (
 	"server_go/internal/base"
 	"server_go/internal/base/middleware"
 	"server_go/internal/base/observability"
+	"server_go/internal/base/tenant"
 	"server_go/internal/base/websocket"
 	"server_go/internal/biz/isay"
 	"server_go/internal/biz/nav"
@@ -22,6 +23,7 @@ import (
 	rds "server_go/pkg/redis"
 	"server_go/pkg/reqtrace"
 	"server_go/pkg/response"
+	"server_go/pkg/uploadguard"
 )
 
 func (a *App) setupRoutes() {
@@ -52,12 +54,14 @@ func (a *App) setupRoutes() {
 	// 演示环境守卫：is_demo_env=true 时拦截非 GET 写操作（login/logout 除外），对齐 NestJS 全局 DemoEnvironmentGuard
 	a.Engine.Use(middleware.DemoEnvGuard())
 
-	// 静态文件服务: 上传目录挂载到 /upload
+	// 静态文件服务: 上传目录挂载到 /upload，强制安全响应头（nosniff + sandbox CSP + 非图片附件下载）
 	uploadPath := config.C.App.UploadPath
 	if uploadPath == "" {
 		uploadPath = "uploads"
 	}
-	a.Engine.Static("/upload", uploadPath)
+	uploadGroup := a.Engine.Group("/upload")
+	uploadGroup.Use(uploadguard.StaticSecurityHeaders())
+	uploadGroup.Static("/", uploadPath)
 
 	// 健康检查
 	a.Engine.GET("/", func(c *gin.Context) {
@@ -71,6 +75,8 @@ func (a *App) setupRoutes() {
 	})
 
 	api := a.Engine.Group(config.C.App.APIPrefix)
+	// 多租户上下文中间件：置于 api 路由组最外层（覆盖登录等公开路由及全部认证路由）
+	api.Use(tenant.Middleware())
 
 	// /api/ 根路径健康检查
 	api.GET("/", func(c *gin.Context) {

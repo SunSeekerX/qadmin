@@ -4,7 +4,7 @@ import json
 
 from app.common.error_code import biz_error
 from app.core.response import ApiException
-from app.infra.redis import redis
+from app.infra.redis import parse_redis_info, redis
 
 # 分组前缀逐字对齐 NestJS（全 qadmin: 前缀，redis_keys.py）：
 # - worker/快照系列：qadmin:workers / qadmin:worker:* / qadmin:sys:mem_snapshot
@@ -36,19 +36,6 @@ def _assert_cache_key(cache_key: str) -> None:
         raise biz_error("FORBIDDEN")
 
 
-# 解析 Redis INFO 文本为 dict（跳过空行与 # 注释，按首个冒号切分，对齐 Go parseRedisInfo）
-def _parse_redis_info(info: str) -> dict[str, str]:
-    result: dict[str, str] = {}
-    for raw_line in info.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        parts = line.split(":", 1)
-        if len(parts) == 2:
-            result[parts[0]] = parts[1]
-    return result
-
-
 # Redis 概览：DBSIZE + 命中统计 + INFO 明细（对齐 Go GetRedisInfoPayload 字段与命名）
 async def get_redis_info_payload() -> dict:
     db_size = await redis.dbsize()
@@ -57,7 +44,7 @@ async def get_redis_info_payload() -> dict:
     if isinstance(info_str, dict):
         info_map = {str(k): str(v) for k, v in info_str.items()}
     else:
-        info_map = _parse_redis_info(info_str)
+        info_map = parse_redis_info(info_str)
 
     hits = int(info_map["keyspace_hits"]) if info_map.get("keyspace_hits") else 0
     misses = int(info_map["keyspace_misses"]) if info_map.get("keyspace_misses") else 0

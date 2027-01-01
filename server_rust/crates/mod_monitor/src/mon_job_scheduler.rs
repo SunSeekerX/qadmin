@@ -33,6 +33,7 @@ use qadmin_mod_base_tenant::tenant_context;
 use qadmin_mod_base_tenant::tenant_service::TenantService;
 
 use crate::entities::{monitor_job, monitor_job_log};
+use crate::lock_try_acquire;
 
 // ========== handler 注册表 ==========
 
@@ -78,16 +79,6 @@ const LUA_LOCK_RELEASE: &str = r#"if redis.call('GET', KEYS[1]) == ARGV[1] then
   return 1
 end
 return 0"#;
-
-// SET NX PX，拿不到返回 None（窗口锁不释放，靠 TTL 过期，对齐 NestJS tryAcquire）
-async fn lock_try_acquire(redis: &fred::clients::Pool, lock_key: &str, ttl_ms: i64) -> Option<String> {
-  let token = format!("{:032x}", rand::random::<u128>());
-  let ok: bool = redis
-    .set(lock_key, &token, Some(Expiration::PX(ttl_ms)), Some(SetOptions::NX), false)
-    .await
-    .unwrap_or(false);
-  if ok { Some(token) } else { None }
-}
 
 async fn lock_renew(redis: &fred::clients::Pool, lock_key: &str, token: &str, ttl_ms: i64) -> bool {
   let result: i64 = redis

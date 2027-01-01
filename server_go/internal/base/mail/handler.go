@@ -2,44 +2,31 @@ package mail
 
 import (
 	"strconv"
-	"strings"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 
+	"server_go/internal/base/httputil"
 	"server_go/internal/base/mail/model"
 	"server_go/internal/base/middleware"
 	"server_go/pkg/response"
 )
+
+// SendTestReq 发送测试邮件请求
+type SendTestReq struct {
+	To           string         `json:"to"`
+	TemplateCode string         `json:"templateCode"`
+	Params       map[string]any `json:"params"`
+}
 
 // Handler 邮件控制器，对齐 NestJS MailController（/system/mail）
 type Handler struct{ Svc *MailService }
 
 func NewHandler(svc *MailService) *Handler { return &Handler{Svc: svc} }
 
-func page(c *gin.Context) (int, int) {
-	pageNum, _ := strconv.Atoi(c.DefaultQuery("pageNum", "1"))
-	pageSize, _ := strconv.Atoi(c.DefaultQuery("pageSize", "10"))
-	if pageNum < 1 {
-		pageNum = 1
-	}
-	return (pageNum - 1) * pageSize, pageSize
-}
-
-func ids(raw string) []int {
-	var out []int
-	for _, p := range strings.Split(raw, ",") {
-		if n, err := strconv.Atoi(strings.TrimSpace(p)); err == nil {
-			out = append(out, n)
-		}
-	}
-	return out
-}
-
 // ========== 账号 ==========
 
 func (h *Handler) AccountList(c *gin.Context) {
-	skip, take := page(c)
+	skip, take := httputil.Page(c)
 	rows, total, err := h.Svc.AccountList(c.Query("mail"), c.Query("status"), skip, take)
 	if err != nil {
 		response.Fail(c, "查询失败")
@@ -94,7 +81,7 @@ func (h *Handler) UpdateAccount(c *gin.Context) {
 }
 
 func (h *Handler) DeleteAccount(c *gin.Context) {
-	if err := h.Svc.DeleteAccount(ids(c.Param("ids"))); err != nil {
+	if err := h.Svc.DeleteAccount(httputil.ParseIDs(c.Param("ids"))); err != nil {
 		response.Fail(c, err.Error())
 		return
 	}
@@ -104,7 +91,7 @@ func (h *Handler) DeleteAccount(c *gin.Context) {
 // ========== 模板 ==========
 
 func (h *Handler) TemplateList(c *gin.Context) {
-	skip, take := page(c)
+	skip, take := httputil.Page(c)
 	rows, total, err := h.Svc.TemplateList(c.Query("code"), c.Query("status"), skip, take)
 	if err != nil {
 		response.Fail(c, "查询失败")
@@ -150,7 +137,7 @@ func (h *Handler) UpdateTemplate(c *gin.Context) {
 }
 
 func (h *Handler) DeleteTemplate(c *gin.Context) {
-	if err := h.Svc.DeleteTemplate(ids(c.Param("ids"))); err != nil {
+	if err := h.Svc.DeleteTemplate(httputil.ParseIDs(c.Param("ids"))); err != nil {
 		response.Fail(c, err.Error())
 		return
 	}
@@ -160,7 +147,7 @@ func (h *Handler) DeleteTemplate(c *gin.Context) {
 // ========== 日志 / 发送 ==========
 
 func (h *Handler) LogList(c *gin.Context) {
-	skip, take := page(c)
+	skip, take := httputil.Page(c)
 	rows, total, err := h.Svc.LogList(c.Query("toMail"), c.Query("sendStatus"), skip, take)
 	if err != nil {
 		response.Fail(c, "查询失败")
@@ -184,8 +171,8 @@ func (h *Handler) SendTest(c *gin.Context) {
 }
 
 // RegisterRoutes 注册邮件路由（auth 为已套 JWTAuth 的组）
-func RegisterRoutes(auth *gin.RouterGroup, db *gorm.DB, perm func(string) gin.HandlerFunc) {
-	h := NewHandler(NewMailService(db))
+func RegisterRoutes(auth *gin.RouterGroup, svc *MailService, perm func(string) gin.HandlerFunc) {
+	h := NewHandler(svc)
 	g := auth.Group("/system/mail")
 	// 账号
 	g.GET("/account/list", perm("system:mail-account:query"), h.AccountList)

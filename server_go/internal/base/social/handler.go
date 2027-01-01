@@ -2,16 +2,25 @@ package social
 
 import (
 	"strconv"
-	"strings"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 
+	"server_go/internal/base/httputil"
 	"server_go/internal/base/middleware"
 	"server_go/internal/base/social/model"
 	"server_go/pkg/i18n"
 	"server_go/pkg/response"
 )
+
+// SocialLoginReq 社交登录请求
+type SocialLoginReq struct {
+	Type        string `json:"type"`
+	Code        string `json:"code"`
+	RedirectURI string `json:"redirectUri"`
+}
+
+// SocialBindReq 社交账号绑定请求
+type SocialBindReq = SocialLoginReq
 
 // TokenIssuer 社交登录成功后签发 token 的能力（由 base 注入 AuthService.IssueTokenForUser）
 type TokenIssuer func(userID int, ip, userAgent string) (string, error)
@@ -24,25 +33,6 @@ type Handler struct {
 
 func NewHandler(svc *SocialService, issue TokenIssuer) *Handler {
 	return &Handler{Svc: svc, Issue: issue}
-}
-
-func page(c *gin.Context) (int, int) {
-	pageNum, _ := strconv.Atoi(c.DefaultQuery("pageNum", "1"))
-	pageSize, _ := strconv.Atoi(c.DefaultQuery("pageSize", "10"))
-	if pageNum < 1 {
-		pageNum = 1
-	}
-	return (pageNum - 1) * pageSize, pageSize
-}
-
-func parseIDs(raw string) []int {
-	var out []int
-	for _, p := range strings.Split(raw, ",") {
-		if n, err := strconv.Atoi(strings.TrimSpace(p)); err == nil {
-			out = append(out, n)
-		}
-	}
-	return out
 }
 
 // ========== 公开 ==========
@@ -119,7 +109,7 @@ func (h *Handler) MyBinds(c *gin.Context) {
 // ========== 客户端配置 ==========
 
 func (h *Handler) ClientList(c *gin.Context) {
-	skip, take := page(c)
+	skip, take := httputil.Page(c)
 	rows, total, err := h.Svc.ClientList(c.Query("name"), c.Query("status"), skip, take)
 	if err != nil {
 		response.Fail(c, "查询失败")
@@ -165,7 +155,7 @@ func (h *Handler) UpdateClient(c *gin.Context) {
 }
 
 func (h *Handler) DeleteClient(c *gin.Context) {
-	if err := h.Svc.DeleteClient(parseIDs(c.Param("ids"))); err != nil {
+	if err := h.Svc.DeleteClient(httputil.ParseIDs(c.Param("ids"))); err != nil {
 		response.Fail(c, err.Error())
 		return
 	}
@@ -173,8 +163,8 @@ func (h *Handler) DeleteClient(c *gin.Context) {
 }
 
 // RegisterRoutes 注册社交登录路由。public 为 api 根组，auth 为已套 JWTAuth 的组，issue 为发 token 回调
-func RegisterRoutes(public, auth *gin.RouterGroup, db *gorm.DB, perm func(string) gin.HandlerFunc, issue TokenIssuer) {
-	h := NewHandler(NewSocialService(db), issue)
+func RegisterRoutes(public, auth *gin.RouterGroup, svc *SocialService, perm func(string) gin.HandlerFunc, issue TokenIssuer) {
+	h := NewHandler(svc, issue)
 	// 公开
 	public.GET("/system/social/authorize-url", middleware.Public(), h.AuthorizeURL)
 	public.POST("/system/social/login", middleware.Public(), h.Login)

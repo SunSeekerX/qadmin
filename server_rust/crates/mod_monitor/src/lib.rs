@@ -6,7 +6,6 @@ pub mod go_memory;
 pub mod mon_log_handler;
 pub mod mon_log_service;
 
-pub mod mon_online_handler;
 pub mod mon_online_service;
 
 pub mod mon_job_handler;
@@ -39,6 +38,29 @@ use axum::{Extension, Router};
 
 use qadmin_core::auth::{BusinessType, Logical, RouteMetadata, log_op, log_op_no_resp, perm, public, roles};
 use qadmin_infra::app_state::AppState;
+
+pub(crate) fn parse_redis_info_value(info: &str, key: &str) -> String {
+  for line in info.lines() {
+    let line = line.trim();
+    if let Some(rest) = line.strip_prefix(key) {
+      if let Some(val) = rest.strip_prefix(':') {
+        return val.trim().to_string();
+      }
+    }
+  }
+  String::new()
+}
+
+pub(crate) async fn lock_try_acquire(redis: &fred::clients::Pool, lock_key: &str, ttl_ms: i64) -> Option<String> {
+  use fred::interfaces::KeysInterface;
+  use fred::types::{Expiration, SetOptions};
+  let token = format!("{:032x}", rand::random::<u128>());
+  let ok: bool = redis
+    .set(lock_key, &token, Some(Expiration::PX(ttl_ms)), Some(SetOptions::NX), false)
+    .await
+    .unwrap_or(false);
+  if ok { Some(token) } else { None }
+}
 
 pub fn routes(state: AppState) -> Router {
   let go_memory_read = Router::new()
@@ -127,7 +149,7 @@ pub fn routes(state: AppState) -> Router {
 
   // 在线用户
   let online_query = Router::new()
-    .route("/monitor/online/list", get(mon_online_handler::list))
+    .route("/monitor/online/list", get(mon_online_service::list_handler))
 
     .route_layer(Extension(RouteMetadata {
       required_perms: Some(perm("monitor:online:query")),
@@ -136,7 +158,7 @@ pub fn routes(state: AppState) -> Router {
   let online_force = Router::new()
     .route(
       "/monitor/online/{tokenId}",
-      delete(mon_online_handler::force_logout),
+      delete(mon_online_service::force_logout_handler),
     )
 
     .route_layer(Extension(RouteMetadata {

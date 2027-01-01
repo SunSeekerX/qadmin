@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/viper"
 )
@@ -151,7 +152,7 @@ func Load() {
 
 	// JWT 密钥 fail-fast：对齐 NestJS env.ts（prod 缺失/占位即拒绝启动）
 	// dev 允许用 config.development.yaml 里的占位值；非 dev 必须显式覆盖为随机密钥
-	if C.App.JwtSecret == "" {
+	if strings.TrimSpace(C.App.JwtSecret) == "" {
 		panic("jwt_secret 未配置：请在 config." + env + ".yaml 设置随机密钥")
 	}
 	if env != "development" && isPlaceholderSecret(C.App.JwtSecret) {
@@ -163,10 +164,12 @@ func Load() {
 
 func ConfigFileUsed() string { return configFileUsed }
 
-// isPlaceholderSecret 判断 jwt_secret 是否仍是提交在仓库里的公开占位值
+// isPlaceholderSecret 判断 jwt_secret 是否仍是提交在仓库里的公开占位值（忽略大小写与首尾空白）
 func isPlaceholderSecret(secret string) bool {
-	switch secret {
-	case "CHANGE_ME_TO_RANDOM_SECRET", "dev-only-please-change-to-random-secret":
+	switch strings.ToLower(strings.TrimSpace(secret)) {
+	case "change_me_to_random_secret",
+		"dev-only-please-change-to-random-secret",
+		"qadmin-dev-shared-jwt-secret":
 		return true
 	}
 	return false

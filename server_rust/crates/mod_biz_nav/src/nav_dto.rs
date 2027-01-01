@@ -24,9 +24,20 @@ fn validate_color_hex(color: &str) -> Result<(), validator::ValidationError> {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PagingQuery {
+pub struct CategoryListQuery {
   #[serde(flatten)]
   pub pagination: PaginationParams,
+  pub name: Option<String>,
+  pub remark: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebsiteListQuery {
+  #[serde(flatten)]
+  pub pagination: PaginationParams,
+  pub name: Option<String>,
+  pub url: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Validate)]

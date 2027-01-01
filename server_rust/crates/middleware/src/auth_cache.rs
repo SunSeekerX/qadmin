@@ -1,4 +1,4 @@
-use fred::interfaces::LuaInterface;
+use fred::interfaces::{KeysInterface, LuaInterface};
 use sea_orm::{DatabaseBackend, FromQueryResult, Statement};
 use serde::Serialize;
 
@@ -6,9 +6,31 @@ use qadmin_core::error::{AppError, AppResult, IntoCacheError, IntoDatabaseError}
 use qadmin_core::redis_keys;
 use qadmin_infra::app_state::AppState;
 
+// 从 Redis 读取当前管理员用户名，未命中时按自定义回退生成
+pub async fn get_admin_user_name_or<F>(state: &AppState, user_id: i64, fallback: F) -> String
+where
+  F: FnOnce() -> String,
+{
+  state
+    .redis
+    .get::<Option<String>, _>(&redis_keys::admin_name(user_id))
+    .await
+    .ok()
+    .flatten()
+    .filter(|s| !s.is_empty())
+    .unwrap_or_else(fallback)
+}
+
+// 从 Redis 读取当前管理员用户名，未命中时回退 "admin"
+pub async fn get_admin_user_name(state: &AppState, user_id: i64) -> String {
+  get_admin_user_name_or(state, user_id, || "admin".to_string()).await
+}
+
 #[derive(Debug, FromQueryResult)]
 struct ActiveUserRow {
+  #[allow(dead_code)]
   user_id: i64,
+  tenant_id: i32,
 }
 
 #[derive(Debug, FromQueryResult, Serialize)]
@@ -23,6 +45,8 @@ pub struct CachedRole {
   pub dept_check_strictly: Option<bool>,
   pub status: String,
   pub del_flag: String,
+  #[serde(skip_serializing)]
+  pub tenant_id: i32,
 }
 
 #[derive(Debug, FromQueryResult)]
@@ -38,26 +62,33 @@ pub struct AdminPermissionCache {
   pub permissions: Vec<String>,
 }
 
+fn has_platform_super_admin_role(user_tenant_id: i32, roles: &[CachedRole]) -> bool {
+  user_tenant_id == 0
+    && roles
+      .iter()
+      .any(|role| role.tenant_id == 0 && role.role_key == "admin")
+}
+
 pub async fn load_admin_permission_cache(
   state: &AppState,
   user_id: i64,
 ) -> AppResult<AdminPermissionCache> {
   let user = ActiveUserRow::find_by_statement(Statement::from_sql_and_values(
     DatabaseBackend::MySql,
-    "SELECT user_id FROM sys_user WHERE user_id = ? AND del_flag = '0' AND status = '0' LIMIT 1",
+    "SELECT user_id, tenant_id FROM sys_user WHERE user_id = ? AND del_flag = '0' AND status = '0' LIMIT 1",
     [sea_orm::Value::BigInt(Some(user_id))],
   ))
   .one(&state.db_admin)
   .await
   .db_err()?;
-  if user.is_none() {
+  let Some(user) = user else {
     return Err(AppError::Unauthorized("用户信息已被修改".into()));
-  }
+  };
 
   let roles = CachedRole::find_by_statement(Statement::from_sql_and_values(
     DatabaseBackend::MySql,
     "SELECT r.role_id, r.role_name, r.role_key, r.role_sort, r.data_scope, \
-            r.menu_check_strictly, r.dept_check_strictly, r.status, r.del_flag \
+            r.menu_check_strictly, r.dept_check_strictly, r.status, r.del_flag, r.tenant_id \
        FROM sys_role r \
        INNER JOIN sys_user_role ur ON ur.role_id = r.role_id \
        WHERE ur.user_id = ? AND r.del_flag = '0' AND r.status = '0'",
@@ -68,7 +99,7 @@ pub async fn load_admin_permission_cache(
   .db_err()?;
 
   let role_keys: Vec<String> = roles.iter().map(|role| role.role_key.clone()).collect();
-  let permissions = if role_keys.iter().any(|role_key| role_key == "admin") {
+  let permissions = if has_platform_super_admin_role(user.tenant_id, &roles) {
     vec!["*:*:*".to_string()]
   } else {
     let menus = MenuPermissionRow::find_by_statement(Statement::from_sql_and_values(
@@ -171,4 +202,33 @@ pub async fn cache_admin_fields(state: &AppState, fields: Vec<(String, String)>)
   values.push(state.config.jwt.idle_period.to_string());
   let _: i64 = state.redis.eval(CACHE_FIELDS, keys, values).await.cache_err()?;
   Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::{has_platform_super_admin_role, CachedRole};
+
+  fn role(role_key: &str, tenant_id: i32) -> CachedRole {
+    CachedRole {
+      role_id: 1,
+      role_name: role_key.to_string(),
+      role_key: role_key.to_string(),
+      role_sort: 1,
+      data_scope: "1".to_string(),
+      menu_check_strictly: Some(true),
+      dept_check_strictly: Some(true),
+      status: "0".to_string(),
+      del_flag: "0".to_string(),
+      tenant_id,
+    }
+  }
+
+  #[test]
+  fn platform_super_admin_requires_tenant_zero_for_both_user_and_role() {
+    assert!(has_platform_super_admin_role(0, &[role("admin", 0)]));
+    assert!(!has_platform_super_admin_role(2, &[role("admin", 2)]));
+    assert!(!has_platform_super_admin_role(0, &[role("admin", 2)]));
+    assert!(!has_platform_super_admin_role(2, &[role("admin", 0)]));
+    assert!(!has_platform_super_admin_role(0, &[role("common", 0)]));
+  }
 }

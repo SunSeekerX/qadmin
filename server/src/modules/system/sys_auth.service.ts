@@ -2,12 +2,16 @@ import bcrypt from 'bcryptjs'
 import Redis from 'ioredis'
 import { InjectRedis } from '@nestjs-modules/ioredis'
 import { Injectable } from '@nestjs/common'
+import { ModuleRef } from '@nestjs/core'
+import { JwtService } from '@nestjs/jwt'
 
 import type { Payload } from '../login/login.interface'
 import { adminCacheKeys, AdminKeys, CaptchaKeys, SysRedisKeyTTL } from 'src/modules/sys_redis_keys'
+import { env } from 'src/common/env'
 import { bizError } from 'src/common/i18n/error_code'
 import { SharedService } from 'src/shared/shared.service'
 import { UserService } from './sys_user.service'
+import type { TenantService } from './sys_tenant.service'
 
 // 检查固定凭据与密码版本后才续期。未到刷新步长只读取，不重写在线及权限缓存。
 const touchSessionLua = `
@@ -35,11 +39,34 @@ const touchSessionLua = `
 
 @Injectable()
 export class AuthService {
+  private tenantService: TenantService | null = null
+
   constructor(
     @InjectRedis() private readonly redis: Redis,
     private readonly sharedService: SharedService,
     private readonly userService: UserService,
+    private readonly jwtService: JwtService,
+    private readonly moduleRef: ModuleRef,
   ) {}
+
+  /* 同步验证 JWT 签名并返回 Payload */
+  verifyToken(token: string): Payload {
+    return this.jwtService.verify<Payload>(token)
+  }
+
+  /* 非 HTTP Guard 通道（WS / SSE）统一鉴权：验签 + 租户有效性 + 会话/密码版本校验 */
+  async verifyAndValidateSession(token: string): Promise<Payload> {
+    const payload = this.verifyToken(token)
+    if (env.tenantEnable) {
+      if (!this.tenantService) {
+        const { TenantService } = await import('./sys_tenant.service')
+        this.tenantService = this.moduleRef.get(TenantService, { strict: false })
+      }
+      await this.tenantService.validTenant(payload.tenantId)
+    }
+    await this.validateToken(payload, token)
+    return payload
+  }
 
   /* 判断验证码是否正确 */
   async checkImgCaptcha(uuid: string, code: string) {

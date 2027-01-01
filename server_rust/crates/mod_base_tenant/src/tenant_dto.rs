@@ -1,7 +1,17 @@
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use validator::Validate;
 
 use qadmin_core::pagination::PaginationParams;
+
+// 区分 JSON 字段「未传」(None)、「显式 null」(Some(None))、「字符串」(Some(Some(s)))
+fn deserialize_optional_nullable_string<'de, D>(
+  deserializer: D,
+) -> Result<Option<Option<String>>, D::Error>
+where
+  D: Deserializer<'de>,
+{
+  Ok(Some(Option::<String>::deserialize(deserializer)?))
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,7 +30,9 @@ pub struct RegisterTenantBody {
   pub name: String,
   pub contact_name: Option<String>,
   pub contact_mobile: Option<String>,
+  #[validate(length(min = 1, max = 30, message = "管理员账号长度应为1-30"))]
   pub username: String,
+  #[validate(length(min = 1, message = "管理员密码不能为空"))]
   pub password: String,
   pub uuid: String,
   pub code: String,
@@ -36,10 +48,13 @@ pub struct CreateTenantBody {
   pub website: Option<String>,
   pub status: Option<String>,
   pub package_id: i32,
-  pub expire_time: Option<String>,
+  #[serde(default, deserialize_with = "deserialize_optional_nullable_string")]
+  pub expire_time: Option<Option<String>>,
   #[serde(default)]
   pub account_count: i32,
+  #[validate(length(min = 1, max = 30, message = "管理员账号长度应为1-30"))]
   pub username: String,
+  #[validate(length(min = 1, message = "管理员密码不能为空"))]
   pub password: String,
 }
 
@@ -54,7 +69,8 @@ pub struct UpdateTenantBody {
   pub website: Option<String>,
   pub status: Option<String>,
   pub package_id: i32,
-  pub expire_time: Option<String>,
+  #[serde(default, deserialize_with = "deserialize_optional_nullable_string")]
+  pub expire_time: Option<Option<String>>,
   #[serde(default)]
   pub account_count: i32,
 }

@@ -8,8 +8,6 @@ const request = (config) => rawRequest({ returnErrorBody: true, ...config })
 export const getProxyInitApi = (silent) => request({ url: '/proxy/init', method: 'GET', silent })
 
 // 代理 CRUD
-export const getProxiesApi = (params) => request({ url: '/proxy/list', method: 'GET', params })
-export const getProxyApi = (id) => request({ url: `/proxy/${id}`, method: 'GET' })
 export const createProxyApi = (data) => request({ url: '/proxy', method: 'POST', data })
 export const updateProxyApi = (id, data) => request({ url: `/proxy/${id}`, method: 'PUT', data })
 export const deleteProxyApi = (id) => request({ url: `/proxy/${id}`, method: 'DELETE' })
@@ -27,20 +25,15 @@ export const checkProxyQualityApi = (id) => request({ url: `/proxy/${id}/quality
 export const batchCreateProxiesApi = (items) => request({ url: '/proxy/batch', method: 'POST', data: { items } })
 
 // 分组 CRUD
-export const getProxyGroupsApi = () => request({ url: '/proxy/group/list', method: 'GET' })
 export const createProxyGroupApi = (data) => request({ url: '/proxy/group', method: 'POST', data })
 export const updateProxyGroupApi = (id, data) => request({ url: `/proxy/group/${id}`, method: 'PUT', data })
 export const deleteProxyGroupApi = (id) => request({ url: `/proxy/group/${id}`, method: 'DELETE' })
 
 // 代理-分组关联
-export const getProxyGroupIdsApi = (id) => request({ url: `/proxy/${id}/groups`, method: 'GET' })
-export const getProxiesGroupIdsApi = (proxyIds) => request({ url: '/proxy/groups/batch', method: 'POST', data: { proxyIds } })
 export const setProxyGroupsApi = (id, groupIds) => request({ url: `/proxy/${id}/groups`, method: 'PUT', data: { groupIds } })
 
 // 配置
-export const getHealthCheckConfigApi = () => request({ url: '/proxy/config/health-check', method: 'GET' })
 export const updateHealthCheckConfigApi = (data) => request({ url: '/proxy/config/health-check', method: 'PUT', data })
-export const getTransportConfigApi = () => request({ url: '/proxy/config/transport', method: 'GET' })
 export const updateTransportConfigApi = (data) => request({ url: '/proxy/config/transport', method: 'PUT', data })
 
 // 路由表状态（silent: 自动刷新轮询时失败不弹 toast，由统计页不可用状态提示）

@@ -436,13 +436,12 @@ import { beginFrontendAction, captureFrontendContext, markFrontendRouteReady } f
 import { formatDateTime } from '@/shared/libs/lib.js'
 import ConfigDialog from './config_dialog.vue'
 import { getFrontendAlerts, getFrontendConfig, getFrontendEvents, getFrontendSummary } from './http_api.js'
-import { useMobile } from './layout.js'
 import * as perfModel from './model.js'
 import TrendPanel from './trend_panel.vue'
 
-const { isMobile } = useMobile()
 const hasPermi = (value) => checkPermi([value])
 const appStore = useAppStore()
+const isMobile = computed(() => appStore.device === 'mobile')
 const { btn } = useTablePopper(computed(() => appStore.size))
 const timeColumnWidth = ref(230)
 const viewQuickOptions = [

@@ -29,7 +29,6 @@ export const BRIEF_TERMINAL_COLS = 120
 export const briefHttpHeaderCols = (): number => logMessageColumns('HTTP', BRIEF_TERMINAL_COLS)
 export const BRIEF_OUTBOUND_BODY_MAX_COLS = 115 // 第 2/3 行独立起行 "  => " / "  <= " 占 5 列, 5 + 115 = 120 列
 export const briefInterceptorAccessCols = (): number => logMessageColumns('LogInterceptor', BRIEF_TERMINAL_COLS)
-export const briefInterceptorBodyCols = (): number => briefInterceptorAccessCols() - 3
 
 const normalizedLogMode = (): string => String(env.logMode ?? '').trim().toLowerCase()
 const normalizedHttpLogStyle = (): string => String(env.httpLogStyle ?? '').trim().toLowerCase()
@@ -74,7 +73,6 @@ export const getLogModeSummary = (): string => {
   return `verbose (LOG_LEVEL=${level}, http=${httpStyle}; 改 LOG_MODE=compact 切简约)`
 }
 
-export const isHttpLogEnabled = (): boolean => getActiveStyle() !== null
 const httpLog = new Logger('HTTP')
 
 // ========== Header 工具 ==========

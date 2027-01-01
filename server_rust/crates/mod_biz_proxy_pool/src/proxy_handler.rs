@@ -12,13 +12,11 @@ use axum::{Extension, Json};
 use tokio_stream::wrappers::ReceiverStream;
 use validator::Validate;
 
-use fred::prelude::*;
-
 use qadmin_core::auth::CurrentUser;
 use qadmin_core::error::{AppError, AppResult};
-use qadmin_core::redis_keys;
 use qadmin_core::response::{ApiResponse, PageData};
 use qadmin_infra::app_state::AppState;
+use qadmin_middleware::auth_cache::get_admin_user_name as get_user_name;
 use qadmin_mod_base_tenant::tenant_context;
 
 use crate::entities::biz_proxy;
@@ -312,18 +310,6 @@ pub async fn set_proxy_groups(
   result?;
   proxy_pool.notify_config_changed().await;
   Ok(ApiResponse::success(serde_json::json!({ "message": "操作成功" })))
-}
-
-// ========== 辅助 ==========
-
-async fn get_user_name(state: &AppState, user_id: i64) -> String {
-  let key = redis_keys::admin_name(user_id);
-  state
-    .redis
-    .get::<Option<String>, _>(&key)
-    .await
-    .unwrap_or(None)
-    .unwrap_or_else(|| "admin".to_string())
 }
 
 // ========== 调试接口 ==========

@@ -57,7 +57,7 @@ async def login(body: SocialLoginDto, request: Request, db: AsyncSession = Depen
     # 发放社交登录令牌（对齐 issueTokenForSocial）：租户号取自被绑定用户真实归属，不信任客户端 tenant-id
     if not tenant_context.is_enabled():
         with tenant_context.ignore():
-            user = await user_service.find_by_id(db, user_id)
+            user = await user_service.get_by_id(db, user_id)
         if not user:
             return ok_data({"bound": False})
         result = await login_service.issue_token(db, user, _req_info(request))
@@ -70,7 +70,7 @@ async def login(body: SocialLoginDto, request: Request, db: AsyncSession = Depen
         raise biz_error("USER_DISABLED")
     await tenant_service.valid_tenant(db, auth_row["tenantId"])
     with tenant_context.with_store(auth_row["tenantId"]):
-        user = await user_service.find_by_id(db, user_id)
+        user = await user_service.get_by_id(db, user_id)
         result = await login_service.issue_token(db, user, _req_info(request))
     return ok(result)
 

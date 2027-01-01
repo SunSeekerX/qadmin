@@ -114,14 +114,6 @@ const SysDictPattern = SysPrefix + "dict:*"
 
 const SysDictVersion = SysPrefix + "dict_version"
 
-// SysWebConfig Web 用户配置 — String: JSON
-func SysWebConfig(uid int) string { return fmt.Sprintf("%sweb_config:%d", SysPrefix, uid) }
-
-// SysTableConfig 表格列配置 — String: JSON
-func SysTableConfig(uid int, tableName string) string {
-	return fmt.Sprintf("%stable_config:%d:%s", SysPrefix, uid, tableName)
-}
-
 // SysMemSnapshot Redis 内存快照 — List: JSON snapshot
 // 跨后端契约：与 NestJS SysKeys.redisMemSnapshot 逐字一致，资源监控历史全后端共享同一份
 const SysMemSnapshot = SysPrefix + "mem_snapshot"

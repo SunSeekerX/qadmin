@@ -3,7 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm'
 
 import { ApiAccessService } from './api_access.service'
 import { ApiErrorService } from './api_error.service'
-import { ApiAccessConfigEntity } from './api_access_config.entity'
+import { ApiAccessConfigEntity } from '../monitor.entities'
 import { ApiObservabilityInterceptor } from './api_log.interceptor'
 import { ApiAccessController, ApiErrorController } from './api_log.controller'
 

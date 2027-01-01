@@ -10,18 +10,15 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use qadmin_core::auth::{perm, RouteMetadata};
+use qadmin_core::crypto::is_masked_or_empty;
 use qadmin_core::error::{AppError, AppResult};
-use qadmin_core::pagination::PaginationParams;
+use qadmin_core::pagination::{split_ids, PaginationParams};
 use qadmin_core::response::{ApiResponse, PageData};
 use qadmin_core::time_utils;
 use qadmin_infra::app_state::AppState;
 
 use entities::{sms_channel, sms_log, sms_template};
-use service::{is_masked_or_empty, SmsService};
-
-fn split_ids(s: &str) -> Vec<i64> {
-  s.split(',').filter_map(|x| x.trim().parse().ok()).collect()
-}
+use service::SmsService;
 
 // ========== 渠道 ==========
 

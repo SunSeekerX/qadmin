@@ -4,36 +4,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"sort"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
 
 	"server_go/internal/base/sms/model"
 	"server_go/pkg/types"
+	"server_go/pkg/utils"
 )
 
 // SmsService 短信服务，对齐 NestJS SmsService（渠道/模板/日志 + 发信）
 type SmsService struct{ DB *gorm.DB }
 
 func NewSmsService(db *gorm.DB) *SmsService { return &SmsService{DB: db} }
-
-var placeholderRe = regexp.MustCompile(`\{(\w+)\}`)
-
-func render(content string, params map[string]any) string {
-	if params == nil {
-		return content
-	}
-	return placeholderRe.ReplaceAllStringFunc(content, func(m string) string {
-		key := m[1 : len(m)-1]
-		if v, ok := params[key]; ok {
-			return fmt.Sprintf("%v", v)
-		}
-		return m
-	})
-}
 
 func normalizeParams(params map[string]any) map[string]any {
 	if params == nil {
@@ -103,8 +87,6 @@ func stripOrderMeta(params map[string]any) map[string]any {
 	return cleaned
 }
 
-func isMaskedOrEmpty(s string) bool { return s == "" || strings.Trim(s, "*") == "" }
-
 // SendSms 按模板编码发短信，落发送日志，返回结果
 func (s *SmsService) SendSms(mobile, templateCode string, params map[string]any) (SendResult, error) {
 	params = normalizeParams(params)
@@ -116,7 +98,7 @@ func (s *SmsService) SendSms(mobile, templateCode string, params map[string]any)
 	if err := s.DB.Where("id = ? AND status = '0'", tpl.ChannelID).First(&channel).Error; err != nil {
 		return SendResult{}, errors.New("短信渠道不存在或已停用")
 	}
-	content := render(tpl.Content, params)
+	content := utils.RenderTemplate(tpl.Content, params)
 	var paramsStr string
 	if params != nil {
 		b, _ := json.Marshal(stripOrderMeta(params))
@@ -133,7 +115,7 @@ func (s *SmsService) SendSms(mobile, templateCode string, params map[string]any)
 	} else {
 		log.SendStatus = "2"
 	}
-	log.ErrorMsg = truncate(result.Error, 512)
+	log.ErrorMsg = utils.Truncate(result.Error, 512)
 	if err := s.DB.Create(&log).Error; err != nil {
 		return result, err
 	}
@@ -168,11 +150,11 @@ func (s *SmsService) UpdateChannel(c *model.SmsChannel, operator string) error {
 		return errors.New("渠道不存在")
 	}
 	apiKey := c.APIKey
-	if isMaskedOrEmpty(apiKey) {
+	if utils.IsMaskedOrEmpty(apiKey) {
 		apiKey = exist.APIKey
 	}
 	apiSecret := c.APISecret
-	if isMaskedOrEmpty(apiSecret) {
+	if utils.IsMaskedOrEmpty(apiSecret) {
 		apiSecret = exist.APISecret
 	}
 	return s.DB.Model(&model.SmsChannel{}).Where("id = ?", c.ID).Updates(map[string]any{
@@ -302,11 +284,4 @@ func (s *SmsService) LogList(mobile, sendStatus string, skip, take int) ([]model
 	}
 	err := q.Order("id DESC").Offset(skip).Limit(take).Find(&rows).Error
 	return rows, total, err
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
 }

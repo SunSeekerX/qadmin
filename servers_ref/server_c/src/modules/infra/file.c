@@ -8,6 +8,7 @@
 // 鉴权：所有端点内部跑 auth_guard + infra:file:* / infra:file-config:* 权限串。
 // 上传 multipart 解析：main.c 把请求体原样累积进 ctx->body/body_len，本文件自解析（boundary 取自体首行）。
 #include "handlers.h"
+#include "common/crypto.h"
 #include "common/authz.h"
 #include "modules/infra/db_file.h"
 #include "common/http.h"
@@ -41,22 +42,6 @@ static long body_long(cJSON *b, const char *k, long def) {
   if (cJSON_IsNumber(v)) return (long)v->valuedouble;
   if (cJSON_IsString(v) && v->valuestring[0]) return atol(v->valuestring);
   return def;
-}
-
-// 解析逗号分隔 id 串到 out（最多 max），返回数量
-static int parse_id_list(const char *s, long *out, int max) {
-  int n = 0;
-  if (!s) return 0;
-  const char *p = s;
-  while (*p && n < max) {
-    char *end;
-    long v = strtol(p, &end, 10);
-    if (end == p) break;
-    out[n++] = v;
-    p = end;
-    while (*p == ',') p++;
-  }
-  return n;
 }
 
 // 取扩展名（小写，不含点）；无扩展名返回空。复刻 cpp lowerExt
@@ -97,22 +82,6 @@ static void encode_uri_component(const char *str, char *out, int size) {
     }
   }
   out[o] = '\0';
-}
-
-// 32 hex uuid，强随机优先 /dev/urandom（避免同秒上传碰撞覆盖文件，对齐 common.c）
-static void gen_uuid(char *out, int size) {
-  static const char *hex = "0123456789abcdef";
-  int n = size - 1 < 32 ? size - 1 : 32;
-  FILE *f = fopen("/dev/urandom", "rb");
-  if (f) {
-    for (int i = 0; i < n; i++) { int c = fgetc(f); out[i] = hex[(c < 0 ? 0 : c) & 0xF]; }
-    fclose(f);
-  } else {
-    static int seeded = 0;
-    if (!seeded) { srand((unsigned)(time(NULL) ^ (long)(size_t)&seeded)); seeded = 1; }
-    for (int i = 0; i < n; i++) out[i] = hex[rand() & 0xF];
-  }
-  out[n] = '\0';
 }
 
 // yyyy/MM/dd（UTC，对齐 NestJS DateTime.now().toFormat）
@@ -352,7 +321,7 @@ static enum MHD_Result do_upload(struct MHD_Connection *conn, http_ctx_t *ctx) {
   // storage key = yyyy/MM/dd/UUID.ext
   char date[16], uuid[40];
   date_prefix(date, sizeof(date));
-  gen_uuid(uuid, sizeof(uuid));
+  crypto_gen_uuid(uuid, sizeof(uuid));
   char dot_ext[36] = "";
   if (ext[0]) snprintf(dot_ext, sizeof(dot_ext), ".%s", ext);
   char storage_path[128];
@@ -441,7 +410,7 @@ static enum MHD_Result do_delete(struct MHD_Connection *conn, http_ctx_t *ctx, c
   const char *err = authz_require(ctx, &perm, 1, AUTHZ_OR);
   if (err) return http_send_biz_error(conn, lang, err);
   long ids[256];
-  int cnt = parse_id_list(ids_str, ids, 256);
+  int cnt = http_parse_id_list(ids_str, ids, 256);
   if (cnt <= 0) return http_send_biz_error(conn, lang, "VALIDATION_FAILED");
   // 先删盘（仅 local），再删 DB 记录
   file_del_item_t items[256];
@@ -547,7 +516,7 @@ static enum MHD_Result do_config_delete(struct MHD_Connection *conn, http_ctx_t 
   const char *err = authz_require(ctx, &perm, 1, AUTHZ_OR);
   if (err) return http_send_biz_error(conn, lang, err);
   long ids[256];
-  int cnt = parse_id_list(ids_str, ids, 256);
+  int cnt = http_parse_id_list(ids_str, ids, 256);
   if (cnt <= 0) return http_send_biz_error(conn, lang, "VALIDATION_FAILED");
   db_file_config_delete(ids, cnt);
   return http_send_ok(conn, lang, NULL);

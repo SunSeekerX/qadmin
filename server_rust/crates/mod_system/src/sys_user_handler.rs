@@ -1,14 +1,14 @@
 use axum::extract::{Multipart, Path, Query, State};
 use axum::{Extension, Json};
-use fred::prelude::*;
 use validator::Validate;
 
 use qadmin_core::auth::CurrentUser;
 use qadmin_core::error::{AppError, AppResult};
-use qadmin_core::redis_keys;
 use qadmin_core::response::{ApiResponse, PageData};
 use qadmin_infra::app_state::AppState;
 use qadmin_middleware::data_scope::DataScopeSql;
+
+use crate::get_user_name;
 
 use crate::sys_ui_pref_service::UiPrefService;
 use crate::system_dto::{
@@ -76,16 +76,6 @@ pub async fn remove(
     .collect();
   UserService::remove(&state, ids).await?;
   Ok(ApiResponse::ok())
-}
-
-async fn get_user_name(state: &AppState, user_id: i64) -> String {
-  let key = redis_keys::admin_name(user_id);
-  state
-    .redis
-    .get::<Option<String>, _>(&key)
-    .await
-    .unwrap_or(None)
-    .unwrap_or_else(|| "admin".to_string())
 }
 
 // 1. GET /system/user - 获取岗位和角色选项
@@ -294,7 +284,8 @@ pub async fn import_data(
         continue;
       }
 
-      let hashed = qadmin_core::crypto::hash_bcrypt(password)
+      let hashed = qadmin_core::crypto::hash_bcrypt_async(password.to_string())
+        .await
         .map_err(|e| AppError::Internal(e.into()))?;
 
       let model = crate::entities::sys_user::ActiveModel {

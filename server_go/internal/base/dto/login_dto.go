@@ -57,6 +57,7 @@ type RoleObj struct {
 	RoleID    int    `json:"roleId"`
 	RoleKey   string `json:"roleKey"`
 	DataScope string `json:"dataScope"`
+	TenantID  int    `gorm:"column:tenant_id" json:"-"`
 }
 
 // OnlineInfo 在线信息，写入 AdminOnline

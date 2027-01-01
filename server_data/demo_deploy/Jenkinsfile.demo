@@ -28,6 +28,10 @@ pipeline {
         booleanParam(name: 'RESET_DATA', defaultValue: true, description: '清空 MySQL+Redis+ClickHouse 从种子重建(部署即全新)')
         choice(name: 'RUNTIME', choices: ['bun', 'node'], description: '[仅 nestjs] 运行时(默认 bun，对齐 server/Jenkinsfile): bun=Bun 单实例 / node=PM2 cluster')
         booleanParam(name: 'BUNDLE_UI', defaultValue: true, description: '[仅 nestjs] 合并前端进镜像(后端托管,单容器)')
+        string(name: 'SSH_HOST', defaultValue: '', description: '目标发布机主机名或 IP（在 Jenkins 任务参数或全局配置注入，禁止硬编码进仓库）')
+        string(name: 'SSH_PORT', defaultValue: '22', description: '目标发布机 SSH 端口')
+        string(name: 'SSH_CREDENTIALS_ID', defaultValue: 'qadmin-demo-deploy-ssh', description: 'Jenkins SSH 用户名/密码凭据 ID')
+        string(name: 'SSH_KNOWN_HOSTS_FILE_ID', defaultValue: 'qadmin-demo-known-hosts', description: 'Jenkins Secret File / Managed File 凭据 ID（固定主机指纹）')
     }
 
     tools {
@@ -37,9 +41,10 @@ pipeline {
     environment {
         TZ = 'Asia/Shanghai'
         DEPLOY_ENV = 'production'
-        SSH_HOST = '192.129.246.131'
-        SSH_PORT = '2243'
-        SSH_CREDENTIALS_ID = 'us_1_2243_root'
+        SSH_HOST = "${params.SSH_HOST}"
+        SSH_PORT = "${params.SSH_PORT}"
+        SSH_CREDENTIALS_ID = "${params.SSH_CREDENTIALS_ID}"
+        SSH_KNOWN_HOSTS_FILE_ID = "${params.SSH_KNOWN_HOSTS_FILE_ID}"
         BASE_DIR = '/data/docker/qadmin'
         RESET_DIR = '/data/docker/qadmin/_reset'
         // [go][source] 编译版本与 server_go Dockerfile 保持一致。
@@ -397,11 +402,17 @@ pipeline {
 // 只绑定远程操作所需的凭据,不把密码插入 Groovy 字符串、命令参数或部署包。
 def runRemote(String action, List<String> remoteEnv) {
     withEnv(remoteEnv + ["REMOTE_ACTION=${action}"]) {
-        withCredentials([usernamePassword(
-            credentialsId: env.SSH_CREDENTIALS_ID,
-            usernameVariable: 'SSH_USER',
-            passwordVariable: 'SSHPASS'
-        )]) {
+        withCredentials([
+            usernamePassword(
+                credentialsId: env.SSH_CREDENTIALS_ID,
+                usernameVariable: 'SSH_USER',
+                passwordVariable: 'SSHPASS'
+            ),
+            file(
+                credentialsId: env.SSH_KNOWN_HOSTS_FILE_ID,
+                variable: 'SSH_KNOWN_HOSTS_FILE'
+            )
+        ]) {
             sh label: "SSH ${action}", script: '''#!/usr/bin/env bash
 set +x
 set -euo pipefail

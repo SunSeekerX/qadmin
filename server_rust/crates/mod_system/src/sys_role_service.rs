@@ -1,6 +1,9 @@
+use std::collections::HashSet;
+
 use sea_orm::*;
 
 use crate::entities::{sys_role, sys_role_dept, sys_role_menu, sys_user, sys_user_role};
+use qadmin_core::auth::CurrentUser;
 use qadmin_core::error::{AppError, AppResult, IntoDatabaseError};
 use qadmin_core::response::PageData;
 use qadmin_core::time_utils;
@@ -118,7 +121,62 @@ impl RoleService {
     Ok(())
   }
 
-  pub async fn add(state: &AppState, body: CreateRoleBody, create_by: &str) -> AppResult<()> {
+  fn is_reserved_admin_role_key(role_key: &str) -> bool {
+    role_key.trim().eq_ignore_ascii_case("admin")
+  }
+
+  fn is_super_admin_operator(operator: &CurrentUser) -> bool {
+    operator.user_id == 1
+      && operator.tenant_id == tenant_context::SYSTEM_TENANT_ID
+      && tenant_context::tenant_for_insert() == tenant_context::SYSTEM_TENANT_ID
+  }
+
+  async fn ensure_role_in_tenant(state: &AppState, role_id: i64) -> AppResult<sys_role::Model> {
+    let mut find = sys_role::Entity::find_by_id(role_id)
+      .filter(sys_role::Column::DelFlag.eq("0"));
+    if let Some(tid) = tenant_context::tenant_filter_id() {
+      find = find.filter(sys_role::Column::TenantId.eq(tid));
+    }
+    find
+      .one(&state.db_admin)
+      .await
+      .db_err()?
+      .ok_or_else(|| AppError::NotFound("角色不存在或不属于当前租户".into()))
+  }
+
+  async fn validate_users_in_tenant(state: &AppState, user_ids: &[i64]) -> AppResult<Vec<i64>> {
+    let mut unique_user_ids = Vec::with_capacity(user_ids.len());
+    let mut seen = HashSet::with_capacity(user_ids.len());
+    for &user_id in user_ids {
+      if user_id > 0 && seen.insert(user_id) {
+        unique_user_ids.push(user_id);
+      }
+    }
+    if unique_user_ids.is_empty() {
+      return Ok(unique_user_ids);
+    }
+    let mut user_q = sys_user::Entity::find()
+      .filter(sys_user::Column::UserId.is_in(unique_user_ids.clone()))
+      .filter(sys_user::Column::DelFlag.eq("0"));
+    if let Some(tid) = tenant_context::tenant_filter_id() {
+      user_q = user_q.filter(sys_user::Column::TenantId.eq(tid));
+    }
+    let existing_count = user_q.count(&state.db_admin).await.db_err()?;
+    if existing_count != unique_user_ids.len() as u64 {
+      return Err(AppError::BadRequest("存在无效或不属于当前租户的用户".into()));
+    }
+    Ok(unique_user_ids)
+  }
+
+  pub async fn add(
+    state: &AppState,
+    body: CreateRoleBody,
+    operator: &CurrentUser,
+    create_by: &str,
+  ) -> AppResult<()> {
+    if Self::is_reserved_admin_role_key(&body.role_key) && !Self::is_super_admin_operator(operator) {
+      return Err(AppError::BadRequest("非超级管理员禁止设置权限字符 admin".into()));
+    }
     Self::assert_menus_in_tenant_package(state, body.menu_ids.as_deref().unwrap_or(&[])).await?;
     // 检查角色名唯一（按租户）
     let mut uniq = sys_role::Entity::find()
@@ -133,6 +191,16 @@ impl RoleService {
         "角色名称 {} 已存在",
         body.role_name
       )));
+    }
+    // 检查角色权限字符唯一（按租户）
+    let mut key_uniq = sys_role::Entity::find()
+      .filter(sys_role::Column::RoleKey.eq(&body.role_key))
+      .filter(sys_role::Column::DelFlag.eq("0"));
+    if let Some(tid) = tenant_context::tenant_filter_id() {
+      key_uniq = key_uniq.filter(sys_role::Column::TenantId.eq(tid));
+    }
+    if key_uniq.one(&state.db_admin).await.db_err()?.is_some() {
+      return Err(AppError::BadRequest("角色权限字符已存在".into()));
     }
 
     let now = time_utils::now_utc();
@@ -177,20 +245,32 @@ impl RoleService {
     Ok(())
   }
 
-  pub async fn update(state: &AppState, body: UpdateRoleBody, update_by: &str) -> AppResult<()> {
-    let mut find = sys_role::Entity::find_by_id(body.role_id);
-    if let Some(tid) = tenant_context::tenant_filter_id() {
-      find = find.filter(sys_role::Column::TenantId.eq(tid));
-    }
-    let role = find
-      .one(&state.db_admin)
-      .await
-      .db_err()?
-      .ok_or_else(|| AppError::NotFound("角色不存在".into()))?;
+  pub async fn update(
+    state: &AppState,
+    body: UpdateRoleBody,
+    operator: &CurrentUser,
+    update_by: &str,
+  ) -> AppResult<()> {
+    let role = Self::ensure_role_in_tenant(state, body.role_id).await?;
 
     // 不允许修改 admin 角色
-    if role.role_key == "admin" {
+    if role.role_key == "admin" || role.role_id == 1 {
       return Err(AppError::BadRequest("不允许修改超级管理员角色".into()));
+    }
+    if let Some(ref key) = body.role_key {
+      if Self::is_reserved_admin_role_key(key) && !Self::is_super_admin_operator(operator) {
+        return Err(AppError::BadRequest("非超级管理员禁止设置权限字符 admin".into()));
+      }
+      let mut key_uniq = sys_role::Entity::find()
+        .filter(sys_role::Column::RoleKey.eq(key))
+        .filter(sys_role::Column::DelFlag.eq("0"))
+        .filter(sys_role::Column::RoleId.ne(body.role_id));
+      if let Some(tid) = tenant_context::tenant_filter_id() {
+        key_uniq = key_uniq.filter(sys_role::Column::TenantId.eq(tid));
+      }
+      if key_uniq.one(&state.db_admin).await.db_err()?.is_some() {
+        return Err(AppError::BadRequest("角色权限字符已存在".into()));
+      }
     }
 
     Self::assert_menus_in_tenant_package(state, body.menu_ids.as_deref().unwrap_or(&[])).await?;
@@ -333,13 +413,9 @@ impl RoleService {
     body: RoleChangeStatusBody,
     update_by: &str,
   ) -> AppResult<()> {
-    let role = sys_role::Entity::find_by_id(body.role_id)
-      .one(&state.db_admin)
-      .await
-      .db_err()?
-      .ok_or_else(|| AppError::NotFound("角色不存在".into()))?;
+    let role = Self::ensure_role_in_tenant(state, body.role_id).await?;
 
-    if role.role_key == "admin" {
+    if role.role_key == "admin" || role.role_id == 1 {
       return Err(AppError::BadRequest("不允许修改超级管理员角色".into()));
     }
 
@@ -359,6 +435,8 @@ impl RoleService {
     state: &AppState,
     query: &AllocatedListQuery,
   ) -> AppResult<PageData<AllocatedUserItem>> {
+    Self::ensure_role_in_tenant(state, query.role_id).await?;
+
     // 先查 sys_user_role 获取该角色下的 user_id 列表
     let user_role_list = sys_user_role::Entity::find()
       .filter(sys_user_role::Column::RoleId.eq(query.role_id))
@@ -371,10 +449,13 @@ impl RoleService {
       return Ok(PageData::new(vec![], 0));
     }
 
-    // 查询这些用户，附加筛选条件
+    // 查询这些用户，附加租户隔离与筛选条件
     let mut select = sys_user::Entity::find()
       .filter(sys_user::Column::DelFlag.eq("0"))
       .filter(sys_user::Column::UserId.is_in(user_ids));
+    if let Some(tid) = tenant_context::tenant_filter_id() {
+      select = select.filter(sys_user::Column::TenantId.eq(tid));
+    }
 
     if let Some(ref name) = query.user_name {
       select = select.filter(sys_user::Column::UserName.contains(name));
@@ -413,6 +494,8 @@ impl RoleService {
     state: &AppState,
     query: &AllocatedListQuery,
   ) -> AppResult<PageData<AllocatedUserItem>> {
+    Self::ensure_role_in_tenant(state, query.role_id).await?;
+
     // 先查 sys_user_role 获取该角色下已有的 user_id
     let user_role_list = sys_user_role::Entity::find()
       .filter(sys_user_role::Column::RoleId.eq(query.role_id))
@@ -422,10 +505,13 @@ impl RoleService {
 
     let allocated_ids: Vec<i64> = user_role_list.into_iter().map(|ur| ur.user_id).collect();
 
-    // 查询不在已分配列表中的用户
+    // 查询不在已分配列表中的用户（附加租户隔离）
     let mut select = sys_user::Entity::find()
       .filter(sys_user::Column::DelFlag.eq("0"))
       .filter(sys_user::Column::Status.eq("0"));
+    if let Some(tid) = tenant_context::tenant_filter_id() {
+      select = select.filter(sys_user::Column::TenantId.eq(tid));
+    }
 
     if !allocated_ids.is_empty() {
       select = select.filter(sys_user::Column::UserId.is_not_in(allocated_ids));
@@ -469,22 +555,23 @@ impl RoleService {
     role_id: i64,
     user_ids: Vec<i64>,
   ) -> AppResult<()> {
+    let role = Self::ensure_role_in_tenant(state, role_id).await?;
     // 超管角色成员受保护，不允许经授权接口增删（防绕过角色锚点保护 #21/#24）
-    let role = sys_role::Entity::find_by_id(role_id).one(&state.db_admin).await.db_err()?;
-    if role.map(|r| r.role_key == "admin").unwrap_or(false) {
+    if role.role_key == "admin" || role.role_id == 1 {
       return Err(AppError::BadRequest("超级管理员角色成员受保护，不允许变更".into()));
     }
-    if user_ids.is_empty() {
+    let unique_user_ids = Self::validate_users_in_tenant(state, &user_ids).await?;
+    if unique_user_ids.is_empty() {
       return Ok(());
     }
 
     sys_user_role::Entity::delete_many()
       .filter(sys_user_role::Column::RoleId.eq(role_id))
-      .filter(sys_user_role::Column::UserId.is_in(user_ids.clone()))
+      .filter(sys_user_role::Column::UserId.is_in(unique_user_ids.clone()))
       .exec(&state.db_admin)
       .await
       .db_err()?;
-    for user_id in user_ids {
+    for user_id in unique_user_ids {
       UserService::clear_all_user_cache(state, user_id).await?;
     }
 
@@ -497,34 +584,17 @@ impl RoleService {
     role_id: i64,
     user_ids: Vec<i64>,
   ) -> AppResult<()> {
-    // 验证角色存在
-    let role = sys_role::Entity::find_by_id(role_id)
-      .one(&state.db_admin)
-      .await
-      .db_err()?
-      .ok_or_else(|| AppError::NotFound("角色不存在".into()))?;
-    if role.del_flag != "0" {
-      return Err(AppError::NotFound("角色不存在".into()));
-    }
+    let role = Self::ensure_role_in_tenant(state, role_id).await?;
     // 超管角色成员受保护，不允许经授权接口增删（防绕过角色锚点保护 #21/#24）
-    if role.role_key == "admin" {
+    if role.role_key == "admin" || role.role_id == 1 {
       return Err(AppError::BadRequest("超级管理员角色成员受保护，不允许变更".into()));
     }
 
-    if user_ids.is_empty() {
+    let unique_user_ids = Self::validate_users_in_tenant(state, &user_ids).await?;
+    if unique_user_ids.is_empty() {
       return Ok(());
     }
-    let unique_user_ids: std::collections::HashSet<i64> = user_ids.iter().copied().collect();
-    let unique_user_id_list: Vec<i64> = unique_user_ids.iter().copied().collect();
-    let existing_count = sys_user::Entity::find()
-      .filter(sys_user::Column::UserId.is_in(unique_user_id_list))
-      .count(&state.db_admin)
-      .await
-      .db_err()?;
-    if existing_count != unique_user_ids.len() as u64 {
-      return Err(AppError::BadRequest("部分用户不存在".into()));
-    }
-    for user_id in &user_ids {
+    for user_id in &unique_user_ids {
       let ur = sys_user_role::ActiveModel {
         user_id: Set(*user_id),
         role_id: Set(role_id),

@@ -1,50 +1,18 @@
-use std::sync::LazyLock;
-
-use regex::Regex;
 use sea_orm::*;
 use serde_json::Value;
 
 use qadmin_core::app_events::{emit_notify, NotifyPayload};
 use qadmin_core::error::{AppError, AppResult, IntoDatabaseError};
-use qadmin_core::redis_keys;
+use qadmin_core::text_utils::render_template as render;
 use qadmin_core::time_utils;
 use qadmin_infra::app_state::AppState;
-use fred::prelude::*;
 
 use crate::entities::{notify_message, notify_template};
 use crate::TemplateBody;
 
-static PLACEHOLDER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{(\w+)\}").unwrap());
-
-// 模板渲染，{key} 替换为 params[key]，缺失保留占位
-fn render(content: &str, params: Option<&Value>) -> String {
-  let Some(obj) = params.and_then(|v| v.as_object()) else {
-    return content.to_string();
-  };
-  PLACEHOLDER_RE
-    .replace_all(content, |caps: &regex::Captures| {
-      let key = &caps[1];
-      match obj.get(key) {
-        Some(Value::String(s)) => s.clone(),
-        Some(v) => v.to_string(),
-        None => format!("{{{key}}}"),
-      }
-    })
-    .into_owned()
-}
-
 pub struct NotifyService;
 
 impl NotifyService {
-  pub async fn user_name(state: &AppState, user_id: i64) -> String {
-    state
-      .redis
-      .get::<Option<String>, _>(&redis_keys::admin_name(user_id))
-      .await
-      .unwrap_or(None)
-      .unwrap_or_else(|| "admin".to_string())
-  }
-
   // 按模板编码向单个用户发站内信
   pub async fn send(state: &AppState, code: &str, user_id: i64, params: Option<&Value>) -> AppResult<()> {
     let tpl = notify_template::Entity::find()

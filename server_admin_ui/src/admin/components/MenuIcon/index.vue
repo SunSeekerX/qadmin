@@ -1,11 +1,17 @@
 <template>
-  <Icon v-if="resolved.type === 'iconify'" class="menu-icon w-[1em] h-[1em] fill-current align-[-2px]" :icon="resolved.name" />
+  <Icon
+    v-if="resolved.type === 'iconify'"
+    :key="`${resolved.name}:${iconSetVersion}`"
+    class="menu-icon w-[1em] h-[1em] fill-current align-[-2px]"
+    :icon="resolved.name"
+  />
   <svg-icon v-else-if="resolved.type === 'svg'" class="menu-icon w-[1em] h-[1em] fill-current align-[-2px]" :icon-class="resolved.name" />
 </template>
 
 <script setup>
-import { Icon } from '@iconify/vue'
+import { getIcon, Icon } from '@iconify/vue'
 
+import { ensureIconSet, iconSetVersion } from '@/admin/components/IconSelect/iconSets.js'
 import { ICON_MAP } from './iconMap.js'
 
 const props = defineProps({
@@ -22,4 +28,16 @@ const resolved = computed(() => {
   if (mapped) return { type: 'iconify', name: mapped }
   return { type: 'svg', name: icon }
 })
+
+// 未命中首屏预注册子集的自定义菜单图标按需离线懒加载对应图标集 chunk，零断图
+watch(
+  resolved,
+  (val) => {
+    if (val.type === 'iconify' && val.name && !getIcon(val.name)) {
+      const prefix = val.name.split(':')[0]
+      if (prefix) ensureIconSet(prefix)
+    }
+  },
+  { immediate: true },
+)
 </script>

@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using SqlSugar;
 using QAdmin.Common;
 using QAdmin.Entities;
@@ -17,17 +16,6 @@ public sealed class NotifyService
         _ws = ws;
     }
 
-    // 纯函数：模板渲染，{key} 替换为 params[key]，缺失保留占位（对齐 NestJS render）
-    private static string Render(string content, Dictionary<string, object>? prms)
-    {
-        if (prms == null) return content;
-        return Regex.Replace(content, @"\{(\w+)\}", m =>
-        {
-            var key = m.Groups[1].Value;
-            return prms.TryGetValue(key, out var v) && v != null ? v.ToString()! : $"{{{key}}}";
-        });
-    }
-
     // ========== 发送 ==========
 
     public async Task SendAsync(string code, int userId, Dictionary<string, object>? prms)
@@ -35,7 +23,7 @@ public sealed class NotifyService
         var template = await _db.Queryable<NotifyTemplate>().Where(t => t.Code == code && t.Status == "0").FirstAsync();
         if (template == null) throw new ApiException($"通知模板[{code}]不存在或已停用");
         var now = TimeUtil.NowUtc;
-        var content = Render(template.Content, prms);
+        var content = TemplateRenderer.Render(template.Content, prms);
         await _db.Insertable(new NotifyMessage
         {
             UserId = userId, TemplateId = template.Id, TemplateCode = code, TemplateNickname = template.Nickname,
@@ -49,7 +37,7 @@ public sealed class NotifyService
     {
         var template = await _db.Queryable<NotifyTemplate>().Where(t => t.Code == code && t.Status == "0").FirstAsync();
         if (template == null) throw new ApiException($"通知模板[{code}]不存在或已停用");
-        var content = Render(template.Content, prms);
+        var content = TemplateRenderer.Render(template.Content, prms);
         var now = TimeUtil.NowUtc;
         var messages = userIdArr.Select(userId => new NotifyMessage
         {

@@ -54,4 +54,7 @@ enum MHD_Result http_send_error_status(struct MHD_Connection *conn, int http_sta
 void http_obs_reset(void);
 void http_obs_get(int *http_status, int *body_code, char *msg, int msg_size);
 
+// 解析逗号分隔的十进制 long ID 列表到 out（最多 max 个），返回解析数量
+int http_parse_id_list(const char *s, long *out, int max);
+
 #endif

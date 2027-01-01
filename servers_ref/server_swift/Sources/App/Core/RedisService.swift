@@ -1,3 +1,4 @@
+import Foundation
 import Redis
 import Vapor
 
@@ -242,6 +243,19 @@ enum RedisService {
                 cursor = next
                 if !batch.isEmpty { _ = try await redis.delete(batch.map { RedisKey($0) }).get() }
             } while cursor != 0
+        }
+    }
+
+    // cron tracker 锁（qadmin:lock:cron:tracker:{name}，跨后端契约；TTL 2min，同一分钟窗口触发故恰好执行一次）
+    static func runCronLocked(_ app: Application, name: String, _ fn: () async throws -> Void) async {
+        let key = "qadmin:lock:cron:tracker:\(name)"
+        do {
+            let token = UUID().uuidString
+            let result = try await app.redis.set(RedisKey(key), to: token, onCondition: .keyDoesNotExist, expiration: .milliseconds(120_000)).get()
+            guard case .ok = result else { return }
+            try await fn()
+        } catch {
+            app.logger.report(error: error)
         }
     }
 }

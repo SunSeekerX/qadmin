@@ -1,9 +1,47 @@
-import { computed, onUnmounted, reactive, readonly, unref, watchEffect } from 'vue'
+import { computed, onUnmounted, reactive, readonly, ref, unref, watchEffect } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 
 import { storage } from '@/shared/libs/storage/index.js'
 import * as displayCatalog from '@/shared/libs/display_preferences.js'
+import {
+  DEFAULT_THEME_BRIGHTNESS,
+  DEFAULT_THEME_CONTRAST,
+  normalizeThemeBrightness,
+  normalizeThemeContrast,
+} from '@/shared/libs/theme_tonal_adjust.js'
 import '@/shared/styles/display_preferences.css'
+
+export const createTonalAdjust = (brightnessKey, contrastKey) => {
+  const brightness = ref(normalizeThemeBrightness(storage.get(brightnessKey, DEFAULT_THEME_BRIGHTNESS)))
+  const contrastLevel = ref(normalizeThemeContrast(storage.get(contrastKey, DEFAULT_THEME_CONTRAST)))
+
+  const setBrightness = (value) => {
+    const next = normalizeThemeBrightness(value)
+    if (brightness.value === next) return
+    brightness.value = next
+    storage.set(brightnessKey, next)
+  }
+
+  const setContrastLevel = (value) => {
+    const next = normalizeThemeContrast(value)
+    if (contrastLevel.value === next) return
+    contrastLevel.value = next
+    storage.set(contrastKey, next)
+  }
+
+  const resetTonalAdjust = () => {
+    setBrightness(DEFAULT_THEME_BRIGHTNESS)
+    setContrastLevel(DEFAULT_THEME_CONTRAST)
+  }
+
+  return {
+    brightness: readonly(brightness),
+    contrastLevel: readonly(contrastLevel),
+    setBrightness,
+    setContrastLevel,
+    resetTonalAdjust,
+  }
+}
 
 export const createDisplayPreferences = (storageKey, defaults = displayCatalog.DISPLAY_DEFAULTS) => {
   const preferences = reactive(displayCatalog.normalizeDisplayPreferences(storage.get(storageKey, defaults), defaults))

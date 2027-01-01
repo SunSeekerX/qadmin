@@ -319,7 +319,7 @@ import * as job from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
-import { useTablePopper } from '@/admin/libs/table_popper.js'
+import { useTablePopper, createRowActionHandler } from '@/admin/libs/table_popper.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { env } from '@/shared/libs/env.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
@@ -499,9 +499,21 @@ const handleStatusChange = async (row) => {
 }
 
 const handleRun = async (row) => {
-  const res = await job.runJob(row.jobId, row.jobGroup)
-  if (!res) return
-  modal.msgSuccess('执行成功')
+  const res = await job.runJob(row.jobId, row.jobGroup, { silent: true, returnErrorBody: true })
+  if (!res || res.abortType === 'abort' || res.code === 401) return
+  if (res.abortType === 'timeout' || res.code === 408) {
+    modal.msgWarning('执行请求超时，任务可能仍在后台运行或已完成，请前往调度日志确认结果')
+    return
+  }
+  if (res.code === 200 || res.code == null) {
+    modal.msgSuccess('执行成功')
+    return
+  }
+  if (res.code === 601) {
+    modal.msgWarning(res.msg || '执行警告')
+    return
+  }
+  modal.msgError(res.code === 0 ? '后端接口连接异常' : (res.msg || '执行失败'))
 }
 
 let detailRevision = 0
@@ -634,11 +646,7 @@ const actionHandlers = {
   run: (row, el) => openConfirm(el, `确认要立即执行一次"${row.jobName}"任务吗?`, () => handleRun(row), { width: 300 }),
 }
 
-const onActionClick = (event, row) => {
-  const actEl = event.target.closest('[data-act]')
-  if (!actEl || actEl.classList.contains('is-disabled')) return
-  actionHandlers[actEl.dataset.act]?.(row, actEl)
-}
+const onActionClick = createRowActionHandler(actionHandlers)
 
 void getList()
 </script>

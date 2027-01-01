@@ -3,18 +3,21 @@ package handler
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"server_go/config"
 	"server_go/internal/base/dto"
 	"server_go/internal/base/middleware"
 	svc "server_go/internal/base/service"
 	"server_go/internal/base/tenant"
 	"server_go/pkg/i18n"
 	"server_go/pkg/response"
+	"server_go/pkg/uploadguard"
 )
 
 type UserHandler struct {
@@ -84,13 +87,8 @@ func (h *UserHandler) Create(c *gin.Context) {
 		}
 		req.User.TenantID = tid
 	}
-	if err := h.UserSvc.CreateWithRelations(&req); err != nil {
-		msg := err.Error()
-		if msg == "该用户名已存在，请更换" || msg == "密码加密失败" {
-			response.Fail(c, msg)
-		} else {
-			response.Fail(c, "创建失败")
-		}
+	if err := h.UserSvc.CreateWithRelations(&req, tenant.TenantFilter(c)); err != nil {
+		response.Fail(c, err.Error())
 		return
 	}
 	response.Created(c)
@@ -109,8 +107,8 @@ func (h *UserHandler) Update(c *gin.Context) {
 		response.Fail(c, "用户不存在或不属于当前租户")
 		return
 	}
-	if err := h.UserSvc.UpdateWithRelations(&req); err != nil {
-		response.Fail(c, "更新失败")
+	if err := h.UserSvc.UpdateWithRelations(&req, tenant.TenantFilter(c)); err != nil {
+		response.Fail(c, err.Error())
 		return
 	}
 	response.Ok(c)
@@ -226,12 +224,27 @@ func (h *UserHandler) ImportTemplate(c *gin.Context) {
 }
 
 func (h *UserHandler) ImportData(c *gin.Context) {
+	if c.Request.ContentLength > uploadguard.MaxSingleBodySize {
+		response.FailStatus(c, http.StatusRequestEntityTooLarge, 413, "文件大小超过 20MB 限制")
+		return
+	}
+	uploadguard.LimitRequestBody(c, uploadguard.MaxSingleBodySize)
+
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
+		if uploadguard.IsBodyTooLarge(err) {
+			response.FailStatus(c, http.StatusRequestEntityTooLarge, 413, "文件大小超过 20MB 限制")
+			return
+		}
 		response.Fail(c, "请选择导入文件")
 		return
 	}
-	rows, err := readExcelRows(fileHeader)
+	vf, err := uploadguard.ReadAndValidate(fileHeader, uploadguard.KindExcel, uploadguard.MaxUploadSize)
+	if err != nil {
+		response.Fail(c, err.Error())
+		return
+	}
+	rows, err := readExcelRowsFromBytes(vf.Content)
 	if err != nil || len(rows) < 2 {
 		response.Fail(c, "文件格式错误")
 		return
@@ -412,20 +425,31 @@ func (h *UserHandler) UpdatePwd(c *gin.Context) {
 }
 
 // UploadAvatar POST /system/user/profile/avatar
-// 对齐 NestJS: 前端发 FormData 含 avatarfile 字段，后端接收文件、保存、更新头像
+// 对齐 NestJS: 前端发 FormData 含 avatarfile 字段，后端经严格图片白名单+魔数校验后落盘并更新头像
 func (h *UserHandler) UploadAvatar(c *gin.Context) {
 	userID := middleware.GetUserID(c)
+	if c.Request.ContentLength > uploadguard.MaxSingleBodySize {
+		response.FailStatus(c, http.StatusRequestEntityTooLarge, 413, "文件大小超过 20MB 限制")
+		return
+	}
+	uploadguard.LimitRequestBody(c, uploadguard.MaxSingleBodySize)
+
 	file, err := c.FormFile("avatarfile")
 	if err != nil {
+		if uploadguard.IsBodyTooLarge(err) {
+			response.FailStatus(c, http.StatusRequestEntityTooLarge, 413, "文件大小超过 20MB 限制")
+			return
+		}
 		response.Fail(c, "请选择头像文件")
 		return
 	}
-	savePath, urlPath, err := saveFile(file.Filename, file.Header.Get("Content-Type"))
+	vf, err := uploadguard.ReadAndValidate(file, uploadguard.KindAvatar, uploadguard.MaxUploadSize)
 	if err != nil {
-		response.Fail(c, "创建目录失败")
+		response.Fail(c, err.Error())
 		return
 	}
-	if err := c.SaveUploadedFile(file, savePath); err != nil {
+	_, urlPath, err := uploadguard.SaveValidatedToLocal(config.C.App.UploadPath, vf)
+	if err != nil {
 		response.Fail(c, "保存文件失败")
 		return
 	}
@@ -461,8 +485,8 @@ func (h *UserHandler) UpdateAuthRole(c *gin.Context) {
 			roleIDs = append(roleIDs, id)
 		}
 	}
-	if err := h.UserSvc.UpdateAuthRole(userID, roleIDs, middleware.GetUserName(c)); err != nil {
-		response.Fail(c, "操作失败")
+	if err := h.UserSvc.UpdateAuthRole(userID, roleIDs, middleware.GetUserName(c), tenant.TenantFilter(c)); err != nil {
+		response.Fail(c, err.Error())
 		return
 	}
 	response.Ok(c)

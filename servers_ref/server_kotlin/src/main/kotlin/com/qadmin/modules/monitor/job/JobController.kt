@@ -1,6 +1,7 @@
 package com.qadmin.modules.monitor.job
 
 import com.qadmin.common.AjaxResult
+import com.qadmin.common.writeExcel
 import com.qadmin.common.BusinessType
 import com.qadmin.common.DataObj
 import com.qadmin.common.Keep
@@ -9,8 +10,6 @@ import com.qadmin.common.RepeatSubmit
 import com.qadmin.common.RequiresPermissions
 import com.qadmin.common.UserContext
 import jakarta.servlet.http.HttpServletResponse
-import org.apache.poi.ss.usermodel.Workbook
-import org.apache.poi.xssf.usermodel.XSSFWorkbook
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.ModelAttribute
@@ -21,8 +20,6 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
@@ -200,23 +197,4 @@ class JobController(
         return params.ifEmpty { null }
     }
 
-    private fun writeExcel(response: HttpServletResponse, fileName: String, headers: List<String>, rows: List<List<String>>) {
-        response.contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        val encoded = URLEncoder.encode(fileName, StandardCharsets.UTF_8).replace("+", "%20")
-        response.setHeader("Content-Disposition", "attachment; filename=\"$fileName\"; filename*=UTF-8''$encoded")
-        val workbook: Workbook = XSSFWorkbook()
-        try {
-            val sheet = workbook.createSheet("Sheet1")
-            val headerRow = sheet.createRow(0)
-            headers.forEachIndexed { i, h -> headerRow.createCell(i).setCellValue(h) }
-            rows.forEachIndexed { r, row ->
-                val excelRow = sheet.createRow(r + 1)
-                row.forEachIndexed { c, value -> excelRow.createCell(c).setCellValue(value) }
-            }
-            workbook.write(response.outputStream)
-            response.outputStream.flush()
-        } finally {
-            workbook.close()
-        }
-    }
 }

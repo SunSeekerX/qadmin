@@ -11,6 +11,12 @@ import type { FrontendConfig } from './frontend_observability_rules'
 import type { AlertRow } from './frontend_observability.service'
 
 // Platform monitoring controls are intentionally not TenantBaseEntity.
+@Entity({ name: 'mon_api_access_config' })
+export class ApiAccessConfigEntity extends BaseEntity {
+  @PrimaryColumn({ type: 'tinyint', unsigned: true }) id: number
+  @Column({ type: 'text' }) value: string
+}
+
 @Entity({ name: 'mon_frontend_config' })
 export class MonFrontendConfig extends BaseEntity {
   @PrimaryColumn({ type: 'tinyint', unsigned: true }) id: number

@@ -87,7 +87,7 @@ use serde_json::Value;
 
 use qadmin_core::auth::{perm, CurrentUser, RouteMetadata};
 use qadmin_core::error::AppResult;
-use qadmin_core::pagination::PaginationParams;
+use qadmin_core::pagination::{split_ids, PaginationParams};
 use qadmin_core::response::{ApiResponse, PageData};
 use qadmin_infra::app_state::AppState;
 
@@ -128,13 +128,13 @@ pub struct TemplateBody {
 }
 
 async fn add_template(State(state): State<AppState>, Extension(user): Extension<CurrentUser>, Json(b): Json<TemplateBody>) -> AppResult<ApiResponse<()>> {
-  let op = NotifyService::user_name(&state, user.user_id).await;
+  let op = qadmin_middleware::auth_cache::get_admin_user_name(&state, user.user_id).await;
   NotifyService::add_template(&state, b, &op).await?;
   Ok(ApiResponse::ok_created())
 }
 
 async fn update_template(State(state): State<AppState>, Extension(user): Extension<CurrentUser>, Json(b): Json<TemplateBody>) -> AppResult<ApiResponse<()>> {
-  let op = NotifyService::user_name(&state, user.user_id).await;
+  let op = qadmin_middleware::auth_cache::get_admin_user_name(&state, user.user_id).await;
   NotifyService::update_template(&state, b, &op).await?;
   Ok(ApiResponse::ok())
 }
@@ -199,10 +199,6 @@ async fn delete_message(State(state): State<AppState>, Extension(user): Extensio
 // 空 ids 路径：DELETE /system/notify/message/ (无 path param)
 async fn delete_message_empty() -> AppResult<ApiResponse<()>> {
   Ok(ApiResponse::ok())
-}
-
-fn split_ids(s: &str) -> Vec<i64> {
-  s.split(',').filter_map(|x| x.trim().parse().ok()).collect()
 }
 
 // 路由，对齐 NestJS NotifyController（/system/notify）

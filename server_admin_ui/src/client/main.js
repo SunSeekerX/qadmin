@@ -1,7 +1,7 @@
 import { configureClientErrorReporter } from '@/shared/libs/client_error_reporter.js'
 import { configureFrontendObservability } from '@/shared/libs/frontend_observability.js'
 import { env } from '@/shared/libs/env.js'
-import { getBaseApi, getClientBaseApi } from '@/shared/libs/backend_config.js'
+import { getClientBaseApi } from '@/shared/libs/backend_config.js'
 import { createApp } from 'vue'
 import 'virtual:uno.css'
 
@@ -17,5 +17,5 @@ installPermissions()
 app.use(router)
 app.use(i18n)
 
-configureClientErrorReporter({ appName: 'client', appInstance: app, router, getBase: getBaseApi, release: env.buildHash || env.appVersion })
+configureClientErrorReporter({ appName: 'client', appInstance: app, router, getBase: getClientBaseApi, release: env.buildHash || env.appVersion })
 app.mount('#app')

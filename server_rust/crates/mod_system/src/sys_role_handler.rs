@@ -1,13 +1,12 @@
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Extension, Json};
-use fred::prelude::*;
 use validator::Validate;
 
 use crate::entities::sys_role;
+use crate::get_user_name;
 use qadmin_core::auth::CurrentUser;
 use qadmin_core::error::{AppError, AppResult};
-use qadmin_core::redis_keys;
 use qadmin_core::response::{ApiResponse, PageData};
 use qadmin_infra::app_state::AppState;
 
@@ -43,7 +42,7 @@ pub async fn add(
     .map_err(|e| AppError::Validation(e.to_string()))?;
 
   let create_by = get_user_name(&state, user.user_id).await;
-  RoleService::add(&state, body, &create_by).await?;
+  RoleService::add(&state, body, &user, &create_by).await?;
   Ok(ApiResponse::ok())
 }
 
@@ -57,7 +56,7 @@ pub async fn update(
     .map_err(|e| AppError::Validation(e.to_string()))?;
 
   let update_by = get_user_name(&state, user.user_id).await;
-  RoleService::update(&state, body, &update_by).await?;
+  RoleService::update(&state, body, &user, &update_by).await?;
   Ok(ApiResponse::ok())
 }
 
@@ -183,14 +182,4 @@ pub async fn select_all_auth_user(
     .collect();
   RoleService::select_all_auth_users(&state, query.role_id, user_ids).await?;
   Ok(ApiResponse::ok())
-}
-
-async fn get_user_name(state: &AppState, user_id: i64) -> String {
-  let key = redis_keys::admin_name(user_id);
-  state
-    .redis
-    .get::<Option<String>, _>(&key)
-    .await
-    .unwrap_or(None)
-    .unwrap_or_else(|| "admin".to_string())
 }

@@ -72,22 +72,17 @@ const notExistsDisabledParent = `AND NOT EXISTS (
 func (s *MenuService) GetRoutersByUserID(userID int) ([]*RouterVO, error) {
 	var menus []basemodel.SysMenu
 
-	var roleKeys []string
+	var adminCount int64
 	if err := s.DB.Raw(`
-		SELECT r.role_key FROM sys_role r
+		SELECT COUNT(*) FROM sys_role r
 		INNER JOIN sys_user_role ur ON ur.role_id = r.role_id
-		WHERE ur.user_id = ? AND r.status = '0' AND r.del_flag = '0'
-	`, userID).Scan(&roleKeys).Error; err != nil {
+		INNER JOIN sys_user u ON u.user_id = ur.user_id
+		WHERE ur.user_id = ? AND u.tenant_id = 0 AND u.del_flag = '0'
+		  AND r.tenant_id = 0 AND r.role_key = 'admin' AND r.status = '0' AND r.del_flag = '0'
+	`, userID).Scan(&adminCount).Error; err != nil {
 		return nil, err
 	}
-
-	isAdmin := false
-	for _, rk := range roleKeys {
-		if rk == "admin" {
-			isAdmin = true
-			break
-		}
-	}
+	isAdmin := adminCount > 0
 
 	if isAdmin {
 		if err := s.DB.Raw(`
@@ -353,8 +348,9 @@ func (s *MenuService) UpdateMenu(menu *basemodel.SysMenu) error {
 				return err
 			}
 			if oldMpath != "" {
-				if err := tx.Exec("UPDATE sys_menu SET mpath = REPLACE(mpath, ?, ?) WHERE mpath LIKE ? AND menu_id != ?",
-					oldMpath, newMpath, oldMpath+"%", menu.MenuID).Error; err != nil {
+				// 精确前缀替换（禁止 REPLACE 全局子串替换，防 1.21. 被误改为 9.1.29.1.）
+				if err := tx.Exec("UPDATE sys_menu SET mpath = CONCAT(?, SUBSTRING(mpath, CHAR_LENGTH(?) + 1)) WHERE mpath LIKE ? AND menu_id != ?",
+					newMpath, oldMpath, oldMpath+"%", menu.MenuID).Error; err != nil {
 					return err
 				}
 			}

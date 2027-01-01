@@ -7,6 +7,31 @@ use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 
+// ========== URL 脱敏 ==========
+
+// 脱敏代理 URL 中的凭据（protocol://user:pass@host:port -> protocol://***:***@host:port）
+pub fn mask_proxy_url(raw_url: &str) -> String {
+  match url::Url::parse(raw_url) {
+    Ok(mut parsed) => {
+      if !parsed.username().is_empty() || parsed.password().is_some() {
+        let _ = parsed.set_username("***");
+        let _ = parsed.set_password(Some("***"));
+      }
+      parsed.to_string()
+    }
+    Err(_) => {
+      if let Some(at_pos) = raw_url.find('@') {
+        if let Some(scheme_end) = raw_url.find("://") {
+          if scheme_end + 3 < at_pos {
+            return format!("{}***:***{}", &raw_url[..scheme_end + 3], &raw_url[at_pos..]);
+          }
+        }
+      }
+      raw_url.to_string()
+    }
+  }
+}
+
 // ========== 时间辅助 ==========
 
 pub fn now_ms() -> u64 {

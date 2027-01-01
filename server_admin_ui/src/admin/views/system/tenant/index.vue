@@ -116,7 +116,7 @@
       <el-form ref="tenantRef" v-config-diff="formDiff" :model="form" :rules="rules" :disabled="submitting" label-position="top">
         <div class="admin-form-grid">
           <el-form-item label="租户名" prop="name">
-            <el-input v-model="form.name" placeholder="请输入租户名" />
+            <el-input v-model="form.name" placeholder="请输入租户名" maxlength="30" />
           </el-form-item>
           <el-form-item label="套餐" prop="packageId" data-config-key="packageId">
             <el-select v-model="form.packageId" filterable placeholder="搜索并选择套餐" class="!w-full">
@@ -125,7 +125,7 @@
           </el-form-item>
           <template v-if="form.tenantId === undefined">
             <el-form-item label="管理员账号" prop="username">
-              <el-input v-model="form.username" placeholder="请输入管理员账号" />
+              <el-input v-model="form.username" placeholder="请输入管理员账号" maxlength="30" />
             </el-form-item>
             <el-form-item label="管理员密码" prop="password">
               <el-input v-model="form.password" type="password" show-password placeholder="请输入管理员密码" />
@@ -180,7 +180,7 @@ import * as tenantApi from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
-import { useTablePopper } from '@/admin/libs/table_popper.js'
+import { useTablePopper, createRowActionHandler } from '@/admin/libs/table_popper.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { formatDate } from '@/shared/libs/lib.js'
 
@@ -205,11 +205,7 @@ const actionHandlers = {
   delete: (row, el) => openConfirm(el, `是否确认删除租户"${row.name}"？`, () => handleDelete(row), { width: 280 }),
 }
 
-const onActionClick = (event, row) => {
-  const actEl = event.target.closest('[data-act]')
-  if (!actEl || actEl.classList.contains('is-disabled')) return
-  actionHandlers[actEl.dataset.act]?.(row, actEl)
-}
+const onActionClick = createRowActionHandler(actionHandlers)
 
 const tenantList = ref([])
 const packageOptions = ref([])
@@ -228,9 +224,15 @@ const data = reactive({
     status: undefined,
   },
   rules: {
-    name: [{ required: true, message: '租户名不能为空', trigger: 'blur' }],
+    name: [
+      { required: true, message: '租户名不能为空', trigger: 'blur' },
+      { max: 30, message: '租户名长度不能超过 30 个字符', trigger: 'blur' },
+    ],
     packageId: [{ required: true, message: '请选择套餐', trigger: 'change' }],
-    username: [{ required: true, message: '管理员账号不能为空', trigger: 'blur' }],
+    username: [
+      { required: true, message: '管理员账号不能为空', trigger: 'blur' },
+      { max: 30, message: '管理员账号长度不能超过 30 个字符', trigger: 'blur' },
+    ],
     password: [{ required: true, message: '管理员密码不能为空', trigger: 'blur' }],
   },
 })
@@ -316,11 +318,16 @@ const handleAdd = () => {
   title.value = '新增租户'
 }
 
+let initialExpireDate
 const handleUpdate = async (row) => {
   reset()
   const response = await tenantApi.getTenant(row.tenantId)
   if (!response) return
-  form.value = response.data
+  initialExpireDate = response.data.expireTime ? formatDate(response.data.expireTime) : null
+  form.value = {
+    ...response.data,
+    expireTime: initialExpireDate,
+  }
   open.value = true
   title.value = '修改租户'
 }
@@ -330,12 +337,18 @@ const submitForm = () => {
     if (!valid || submitting.value) return
     submitting.value = true
     try {
+      const payload = {
+        ...form.value,
+        expireTime: form.value.expireTime || null,
+      }
       if (form.value.tenantId !== undefined) {
-        const res = await tenantApi.updateTenant(form.value)
+        // 原值可能精确到秒，未改日期时让服务端保留原到期时刻。
+        if (payload.expireTime === initialExpireDate) delete payload.expireTime
+        const res = await tenantApi.updateTenant(payload)
         if (!res) return
         modal.msgSuccess('修改成功')
       } else {
-        const res = await tenantApi.addTenant(form.value)
+        const res = await tenantApi.addTenant(payload)
         if (!res) return
         modal.msgSuccess('新增成功')
       }

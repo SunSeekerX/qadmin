@@ -171,6 +171,8 @@ pub mod sys_dept {
     pub dept_id: i64,
     #[sea_orm(column_name = "parent_dept_id")]
     pub parent_id: Option<i64>,
+    #[sea_orm(column_type = "String(StringLen::N(255))", default_value = "")]
+    pub mpath: String,
     #[sea_orm(column_type = "String(StringLen::N(50))")]
     pub dept_name: String,
     pub order_num: i32,

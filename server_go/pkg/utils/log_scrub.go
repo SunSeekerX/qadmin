@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/url"
 	"regexp"
+	"strings"
+	"unicode/utf8"
 )
 
 // 日志脱敏：按字段名 denylist 打码请求参数，防密码/第三方密钥写入操作日志、API 日志
@@ -65,4 +67,32 @@ func scrubValue(v interface{}) interface{} {
 	default:
 		return v
 	}
+}
+
+// IsMaskedOrEmpty 判断是否为掩码占位（全 '*'）或空串（编辑配置时不覆盖真实密钥）
+func IsMaskedOrEmpty(s string) bool {
+	return s == "" || strings.Trim(s, "*") == ""
+}
+
+// Truncate 按 UTF-8 安全字节/字符边界截断字符串（不劈断多字节字符，防止 MySQL utf8mb4 写入报错）
+func Truncate(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	end := maxBytes
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return s[:end]
+}
+
+// TruncateWithEllipsis UTF-8 安全截断并在超长时追加 "..."
+func TruncateWithEllipsis(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	return Truncate(s, maxBytes) + "..."
 }

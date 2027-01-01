@@ -4,7 +4,6 @@ import { JwtModule } from '@nestjs/jwt'
 import { LoginService } from './login.service'
 import { LoginController } from './login.controller'
 import { SocialController } from '../system/sys_social.controller'
-import { jwtConstants } from '../system/sys_auth.constants'
 import { SystemModule } from '../system/system.module'
 import { MonitorModule } from '../monitor/monitor.module'
 import { env } from 'src/common/env'
@@ -12,7 +11,7 @@ import { env } from 'src/common/env'
 @Module({
   imports: [
     JwtModule.register({
-      secret: jwtConstants.secret,
+      secret: env.jwtSecret,
       signOptions: { expiresIn: env.tokenPeriod },
     }),
     SystemModule,

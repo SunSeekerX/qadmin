@@ -32,15 +32,25 @@ func NewAuthService(db *gorm.DB) *AuthService {
 	return &AuthService{DB: db}
 }
 
-func (s *AuthService) Login(username, password, ip, userAgent string, loginAttempts int) (*dto.LoginResult, error) {
+func (s *AuthService) Login(username, password, ip, userAgent string, loginAttempts int, tenantID *int) (*dto.LoginResult, error) {
 	var user basemodel.SysUser
-	err := s.DB.Where("user_name = ? AND del_flag = '0'", username).First(&user).Error
+	q := s.DB.Where("user_name = ? AND del_flag = '0'", username)
+	if tenantID != nil {
+		q = q.Where("tenant_id = ?", *tenantID)
+	}
+	err := q.First(&user).Error
 	if err != nil {
 		return nil, fmt.Errorf("用户不存在")
 	}
 
 	if user.Status == "1" {
 		return nil, fmt.Errorf("用户已停用")
+	}
+
+	if tenant.IsEnabled() {
+		if err := tenant.NewTenantService(s.DB, nil).ValidTenant(user.TenantID); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := utils.CheckBcrypt(password, user.Password); err != nil {
@@ -197,6 +207,86 @@ return redis.call('SET', KEYS[1], ARGV[1], 'PX', ttl)`
 	pipe.Eval(ctx, script, []string{key}, value, idle)
 }
 
+type menuPermRow struct {
+	MenuID   int     `gorm:"column:menu_id"`
+	ParentID *int    `gorm:"column:parent_id"`
+	Status   string  `gorm:"column:status"`
+	Perms    *string `gorm:"column:perms"`
+}
+
+// filterEnabledMenuPermissions 过滤有效权限：排除自身停用或任一祖先停用的菜单（对齐 Rust auth_cache.rs / NestJS sys_menu.service.ts）
+func filterEnabledMenuPermissions(menus []menuPermRow) []string {
+	menuMap := make(map[int]*menuPermRow, len(menus))
+	for i := range menus {
+		menuMap[menus[i].MenuID] = &menus[i]
+	}
+	hasDisabledAncestor := func(m *menuPermRow) bool {
+		curParent := m.ParentID
+		visited := map[int]struct{}{m.MenuID: {}}
+		for curParent != nil && *curParent != 0 {
+			pid := *curParent
+			if _, seen := visited[pid]; seen {
+				break
+			}
+			visited[pid] = struct{}{}
+			parent, ok := menuMap[pid]
+			if !ok {
+				break
+			}
+			if parent.Status != "0" {
+				return true
+			}
+			curParent = parent.ParentID
+		}
+		return false
+	}
+	seenPerms := make(map[string]struct{})
+	perms := make([]string, 0)
+	for i := range menus {
+		m := &menus[i]
+		if m.Status != "0" || hasDisabledAncestor(m) {
+			continue
+		}
+		if m.Perms == nil || *m.Perms == "" {
+			continue
+		}
+		if _, exists := seenPerms[*m.Perms]; !exists {
+			seenPerms[*m.Perms] = struct{}{}
+			perms = append(perms, *m.Perms)
+		}
+	}
+	return perms
+}
+
+func loadEnabledMenuPermissions(db *gorm.DB, userID int) ([]string, error) {
+	var rows []menuPermRow
+	if err := db.Raw(`
+		SELECT m.menu_id, m.parent_menu_id AS parent_id, m.status,
+		       CASE WHEN MAX(r.role_id) IS NULL THEN NULL ELSE m.perms END AS perms
+		FROM sys_menu m
+		LEFT JOIN sys_role_menu rm ON rm.menu_id = m.menu_id
+		LEFT JOIN sys_user_role ur ON ur.role_id = rm.role_id AND ur.user_id = ?
+		LEFT JOIN sys_role r ON r.role_id = ur.role_id AND r.status = '0' AND r.del_flag = '0'
+		GROUP BY m.menu_id, m.parent_menu_id, m.status, m.perms
+	`, userID).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	return filterEnabledMenuPermissions(rows), nil
+}
+
+// isPlatformSuperAdmin 仅系统租户(tenant_id=0)用户持有系统租户(tenant_id=0)的 admin 角色才授予 *:*:* 超级权限
+func isPlatformSuperAdmin(userTenantID int, roles []dto.RoleObj) bool {
+	if userTenantID != tenant.SystemTenantID {
+		return false
+	}
+	for _, r := range roles {
+		if r.TenantID == tenant.SystemTenantID && r.RoleKey == "admin" {
+			return true
+		}
+	}
+	return false
+}
+
 // cacheUserInfo 缓存用户信息到 Redis，返回 deptName 供 AdminOnline 使用
 func (s *AuthService) cacheUserInfo(ctx context.Context, user *basemodel.SysUser, ttl int64) (string, error) {
 	uid := user.UserID
@@ -216,32 +306,24 @@ func (s *AuthService) cacheUserInfo(ctx context.Context, user *basemodel.SysUser
 		return "", err
 	}
 
-	// 加载完整角色对象（供 DataScope 使用）
+	// 加载完整角色对象（供 DataScope 与超管租户锚点校验使用）
 	var roleObjs []dto.RoleObj
 	if err := s.DB.Raw(`
-		SELECT r.role_id, r.role_key, r.data_scope FROM sys_role r
+		SELECT r.role_id, r.role_key, r.data_scope, r.tenant_id FROM sys_role r
 		INNER JOIN sys_user_role ur ON ur.role_id = r.role_id
 		WHERE ur.user_id = ? AND r.status = '0' AND r.del_flag = '0'
 	`, uid).Scan(&roleObjs).Error; err != nil {
 		return "", err
 	}
 
-	// 加载权限（只取未停用未删除的角色的权限，对齐 NestJS sys_menu.service.ts:235-243）
-	if err := s.DB.Raw(`
-		SELECT DISTINCT m.perms FROM sys_menu m
-		INNER JOIN sys_role_menu rm ON rm.menu_id = m.menu_id
-		INNER JOIN sys_user_role ur ON ur.role_id = rm.role_id
-		INNER JOIN sys_role r ON r.role_id = ur.role_id
-		WHERE ur.user_id = ? AND m.status = '0' AND m.perms != '' AND r.status = '0' AND r.del_flag = '0'
-	`, uid).Scan(&permissions).Error; err != nil {
-		return "", err
-	}
-
-	// admin 角色拥有所有权限
-	for _, rk := range roleKeys {
-		if rk == "admin" {
-			permissions = []string{"*:*:*"}
-			break
+	// 加载权限（排除自身停用及任一祖先停用的菜单，且仅系统租户0的admin角色授予 *:*:*）
+	if isPlatformSuperAdmin(user.TenantID, roleObjs) {
+		permissions = []string{"*:*:*"}
+	} else {
+		var err error
+		permissions, err = loadEnabledMenuPermissions(s.DB, uid)
+		if err != nil {
+			return "", err
 		}
 	}
 
@@ -261,14 +343,16 @@ func (s *AuthService) cacheUserInfo(ctx context.Context, user *basemodel.SysUser
 	setAdminCache(ctx, pipe, rediskey.AdminPermissions(uid), string(permJSON), ttl)
 	setAdminCache(ctx, pipe, rediskey.AdminRoles(uid), string(roleObjJSON), ttl)
 
-	// 部门信息
+	// 部门信息（无部门时显式清理旧缓存键，对齐 GetInfo 与 NestJS/Rust 跨栈契约）
 	deptName := ""
-	if user.DeptID != nil {
+	if user.DeptID != nil && *user.DeptID > 0 {
 		if err := s.DB.Raw("SELECT dept_name FROM sys_dept WHERE dept_id = ?", *user.DeptID).Scan(&deptName).Error; err != nil {
 			return "", err
 		}
 		setAdminCache(ctx, pipe, rediskey.AdminDeptID(uid), fmt.Sprintf("%d", *user.DeptID), ttl)
 		setAdminCache(ctx, pipe, rediskey.AdminDeptName(uid), deptName, ttl)
+	} else {
+		pipe.Del(ctx, rediskey.AdminDeptID(uid), rediskey.AdminDeptName(uid))
 	}
 
 	if _, err := pipe.Exec(ctx); err != nil {
@@ -372,44 +456,28 @@ func (s *AuthService) GetInfo(userID int) (map[string]interface{}, error) {
 		return nil, err
 	}
 
-	// 从 DB 加载权限
-	var permissions []string
-	if len(roleKeys) == 0 {
-		permissions = []string{}
-	} else {
-		isAdmin := false
-		for _, rk := range roleKeys {
-			if rk == "admin" {
-				isAdmin = true
-				break
-			}
-		}
-		if isAdmin {
-			permissions = []string{"*:*:*"}
-		} else {
-			if err := s.DB.Raw(`
-				SELECT DISTINCT m.perms FROM sys_menu m
-				INNER JOIN sys_role_menu rm ON rm.menu_id = m.menu_id
-				INNER JOIN sys_user_role ur ON ur.role_id = rm.role_id
-				INNER JOIN sys_role r ON r.role_id = ur.role_id
-				WHERE ur.user_id = ? AND m.status = '0' AND m.perms != '' AND r.status = '0' AND r.del_flag = '0'
-			`, userID).Scan(&permissions).Error; err != nil {
-				return nil, err
-			}
-			if permissions == nil {
-				permissions = []string{}
-			}
-		}
-	}
-
-	// 加载完整角色对象（供 DataScope 使用）
+	// 加载完整角色对象（供 DataScope 与超管租户锚点校验使用）
 	var roleObjs []dto.RoleObj
 	if err := s.DB.Raw(`
-		SELECT r.role_id, r.role_key, r.data_scope FROM sys_role r
+		SELECT r.role_id, r.role_key, r.data_scope, r.tenant_id FROM sys_role r
 		INNER JOIN sys_user_role ur ON ur.role_id = r.role_id
 		WHERE ur.user_id = ? AND r.status = '0' AND r.del_flag = '0'
 	`, userID).Scan(&roleObjs).Error; err != nil {
 		return nil, err
+	}
+
+	// 从 DB 加载权限（仅系统租户0用户持有系统租户0的 admin 角色才授予 *:*:*）
+	var permissions []string
+	if len(roleKeys) == 0 {
+		permissions = []string{}
+	} else if isPlatformSuperAdmin(user.TenantID, roleObjs) {
+		permissions = []string{"*:*:*"}
+	} else {
+		var err error
+		permissions, err = loadEnabledMenuPermissions(s.DB, userID)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// 部门信息
@@ -536,7 +604,7 @@ func (s *AuthService) GetInfo(userID int) (map[string]interface{}, error) {
 	setAdminCache(ctx, pipe, rediskey.AdminRoles(userID), string(roleObjJSON), ttl)
 	setAdminCache(ctx, pipe, rediskey.AdminName(userID), user.UserName, ttl)
 	setAdminCache(ctx, pipe, rediskey.AdminNickName(userID), user.NickName, ttl)
-	if user.DeptID != nil {
+	if user.DeptID != nil && *user.DeptID > 0 {
 		deptName := ""
 		if dept != nil {
 			deptName = dept.DeptName

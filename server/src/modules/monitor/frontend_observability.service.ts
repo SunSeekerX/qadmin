@@ -7,6 +7,7 @@ import { createHash, randomUUID } from 'node:crypto'
 
 import { env } from 'src/common/env'
 import { ClickHouseService } from 'src/shared/clickhouse.service'
+import { LUA_LOCK_RELEASE } from 'src/shared/lua_scripts'
 import * as redisKeys from 'src/modules/sys_redis_keys'
 import { MonFrontendAlert, MonFrontendConfig } from './monitor.entities'
 import { MonFrontendQueryDto } from './monitor.dto'
@@ -23,7 +24,6 @@ const DIMENSIONS = dimensions.map(quote).join(',')
 // Redis state can be rebuilt independently of retained CH snapshots. Epoch-based versions
 // remain newer after a counter reset, and the increment handles same-millisecond writers.
 const markDirtyLua = "local t=redis.call('TIME'); local now=tonumber(t[1])*1000+math.floor(tonumber(t[2])/1000); local revision=math.max(now,tonumber(redis.call('GET',KEYS[2]) or '0')+1); redis.call('SET',KEYS[2],revision); for i=1,#ARGV do redis.call('ZADD',KEYS[1],revision,ARGV[i]) end; return revision"
-const releaseLua = "if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0"
 const cleanDirtyLua = "local current=redis.call('ZSCORE',KEYS[1],ARGV[1]); if current and tonumber(current)<=tonumber(ARGV[2]) then return redis.call('ZREM',KEYS[1],ARGV[1]) end return 0"
 const bucketSql = "if(value=0,0,1+toUInt32(floor(log(1+value*if(metric='CLS',1000,1))/log(1.01))))"
 const quantileSql = (fraction: number) => `least(max,if(histogram.1[indexOf(arrayCumSum(histogram.2),arrayFirst(x -> x >= ceil(count*${fraction}),arrayCumSum(histogram.2)))]=0,0,(pow(1.01,histogram.1[indexOf(arrayCumSum(histogram.2),arrayFirst(x -> x >= ceil(count*${fraction}),arrayCumSum(histogram.2)))])-1)/if(metric='CLS',1000,1)))`
@@ -185,7 +185,7 @@ export class FrontendObservabilityService implements OnModuleInit, OnModuleDestr
       try { await this.rebuildHour() } catch (error) { this.logger.error('重建前端性能小时失败,保留待处理小时并继续其他任务', error) }
       if (await this.redis.get(keys.lease) === token) await this.publishAlerts(token)
       if (await this.redis.get(keys.lease) === token) await this.cleanupSnapshots()
-    } finally { await this.redis.eval(releaseLua, 1, keys.lease, token) }
+    } finally { await this.redis.eval(LUA_LOCK_RELEASE, 1, keys.lease, token) }
   }
 
   private async cleanupSnapshots() {

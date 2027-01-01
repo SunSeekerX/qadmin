@@ -6,27 +6,13 @@ use serde_json::{json, Value};
 
 use qadmin_core::auth::CurrentUser;
 use qadmin_core::error::{AppError, AppResult};
-use qadmin_core::pagination::PaginationParams;
-use qadmin_core::redis_keys;
+use qadmin_core::pagination::{split_ids, PaginationParams};
 use qadmin_core::response::{ApiResponse, PageData};
 use qadmin_infra::app_state::AppState;
-use fred::prelude::*;
+use qadmin_middleware::auth_cache::get_admin_user_name as user_name;
 
 use crate::entities::{mail_account, mail_log, mail_template};
 use crate::service::MailService;
-
-fn split_ids(s: &str) -> Vec<i64> {
-  s.split(',').filter_map(|x| x.trim().parse().ok()).collect()
-}
-
-async fn user_name(state: &AppState, user_id: i64) -> String {
-  state
-    .redis
-    .get::<Option<String>, _>(&redis_keys::admin_name(user_id))
-    .await
-    .unwrap_or(None)
-    .unwrap_or_else(|| "admin".to_string())
-}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -1,4 +1,4 @@
-import { BadRequestException, HttpException, Injectable, Logger, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common'
+import { BadRequestException, HttpException, Injectable, Logger, OnModuleDestroy } from '@nestjs/common'
 import { InjectRedis } from '@nestjs-modules/ioredis'
 import Redis from 'ioredis'
 import { randomUUID } from 'node:crypto'
@@ -10,6 +10,7 @@ import * as keys from 'src/modules/sys_redis_keys'
 import { ClickHouseService } from 'src/shared/clickhouse.service'
 import { ApiErrorRecord, setApiErrorSink } from 'src/common/api_log_context'
 import { setApiErrorFilterSink } from 'src/common/filter'
+import { ChBatchWriter, mutateChLogs } from './ch_batch_writer'
 import type { FrontendErrorEventDto, ObservabilitySelectedEventDto } from './api_log.dto'
 
 const TABLE = 'mon_error_log'
@@ -81,15 +82,17 @@ export interface ObservabilityRow extends ObservabilityErrorRow {
 @Injectable()
 export class ApiErrorService implements OnModuleDestroy {
   private readonly logger = new Logger(ApiErrorService.name)
-  private readonly buffer: ObservabilityRow[] = []
-  private readonly timer: NodeJS.Timeout
-  private flushing: Promise<void> | null = null
-  private retryAt = 0
-  private overflowLogAt = 0
-  private dropped = 0
-  private closed = false
+  private readonly writer: ChBatchWriter<ObservabilityRow>
 
   constructor(private readonly ch: ClickHouseService, @InjectRedis() private readonly redis: Redis) {
+    this.writer = new ChBatchWriter<ObservabilityRow>(this.ch, this.logger, {
+      table: TABLE,
+      label: '错误观测日志',
+      batchSize: FLUSH_BATCH_SIZE,
+      maxBuffer: MAX_BUFFER,
+      dropStep: 100,
+      flushIntervalMs: FLUSH_INTERVAL_MS,
+    })
     setApiErrorSink(this)
     setApiErrorFilterSink(({ request, response, statusCode, businessCode, error }) => {
       const body = error instanceof HttpException ? error.getResponse() as any : null
@@ -111,9 +114,7 @@ export class ApiErrorService implements OnModuleDestroy {
         stack: (error as any)?.stack || '',
       })
     })
-    this.timer = setInterval(() => {
-      void this.flush().catch((error) => console.error(error))
-    }, FLUSH_INTERVAL_MS)
+    this.writer.start()
   }
 
   recordApiError(record: ApiErrorRecord): void {
@@ -267,12 +268,7 @@ export class ApiErrorService implements OnModuleDestroy {
   }
 
   private async mutateLogs(sql: string, params?: Record<string, string | number>): Promise<void> {
-    try {
-      await this.ch.command(sql, { params, signal: AbortSignal.timeout(30000) })
-    } catch (error) {
-      this.logger.error('错误观测日志清理失败', error instanceof Error ? error.stack : String(error))
-      throw new ServiceUnavailableException('日志清理结果未确认,请刷新核对')
-    }
+    await mutateChLogs(this.ch, this.logger, '错误观测日志', sql, params)
   }
 
   private frontendRow(event: FrontendErrorEventDto, request: Request): ObservabilityRow {
@@ -312,43 +308,16 @@ export class ApiErrorService implements OnModuleDestroy {
   }
 
   private enqueue(row: ObservabilityRow): void {
-    if (this.closed) return
+    if (this.writer.isClosed) return
     row.category = observation.observabilityCategory(row.error_type, row.status_code, row.business_code, row.message)
     row.fingerprint = observation.observabilityFingerprint(row.source, row.error_type, row.method, row.path, row.status_code, row.business_code, row.message, row.stack)
-    if (this.buffer.length >= MAX_BUFFER) {
-      this.buffer.splice(0, 100)
-      this.dropped += 100
-      if (Date.now() - this.overflowLogAt >= 60000) {
-        this.overflowLogAt = Date.now()
-        this.logger.warn(`错误日志缓冲超限 max=${MAX_BUFFER},累计丢弃 ${this.dropped} 条`)
-      }
-    }
-    this.buffer.push(row)
-  }
-
-  private flush(timeoutMs = 5000): Promise<void> {
-    if (this.flushing) return this.flushing
-    if (this.buffer.length === 0 || Date.now() < this.retryAt) return Promise.resolve()
-    const batch = this.buffer.splice(0, FLUSH_BATCH_SIZE)
-    this.flushing = this.ch.insert(TABLE, batch, timeoutMs).catch((error) => {
-      // MergeTree 写超时可能已经提交,不重放未知结果.
-      this.retryAt = Date.now() + 5000
-      this.logger.error(`观测日志写入失败,本批 ${batch.length} 条不重放`, error instanceof Error ? error.stack : String(error))
-    }).finally(() => { this.flushing = null })
-    return this.flushing
+    this.writer.enqueue(row)
   }
 
   async onModuleDestroy(): Promise<void> {
-    this.closed = true
-    clearInterval(this.timer)
     setApiErrorSink(null)
     setApiErrorFilterSink(null)
-    const deadline = Date.now() + 5000
-    if (this.flushing) await this.flushing
-    while (this.buffer.length && Date.now() < deadline && Date.now() >= this.retryAt) {
-      await this.flush(Math.max(1, deadline - Date.now()))
-    }
-    if (this.buffer.length) this.logger.warn(`观测日志关停预算耗尽,未写入 ${this.buffer.length} 条`)
+    await this.writer.shutdown()
   }
 
   private clampInt(value: unknown, fallback: number, min: number, max: number): number {

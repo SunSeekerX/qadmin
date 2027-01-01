@@ -22,6 +22,7 @@ import (
 	"server_go/pkg/logger"
 	rds "server_go/pkg/redis"
 	"server_go/pkg/response"
+	"server_go/pkg/uploadguard"
 )
 
 const repeatSubmitMemoryBytes = 10 << 20
@@ -120,10 +121,25 @@ func RepeatSubmit(interval int) gin.HandlerFunc {
 		hasher := sha256.New()
 		_, _ = hasher.Write([]byte(method + "\x00" + path + "\x00" + c.Request.URL.RawQuery + "\x00"))
 		if strings.HasPrefix(strings.ToLower(c.ContentType()), "multipart/") {
-			if err := c.Request.ParseMultipartForm(32 << 20); err != nil {
-				response.Fail(c, "请求校验失败")
+			if c.Request.ContentLength > uploadguard.MaxSingleBodySize {
+				response.FailStatus(c, http.StatusRequestEntityTooLarge, 413, "请求体过大")
 				c.Abort()
 				return
+			}
+			uploadguard.LimitRequestBody(c, uploadguard.MaxSingleBodySize)
+			if err := c.Request.ParseMultipartForm(repeatSubmitMemoryBytes); err != nil {
+				if uploadguard.IsBodyTooLarge(err) {
+					response.FailStatus(c, http.StatusRequestEntityTooLarge, 413, "请求体过大")
+				} else {
+					response.Fail(c, "请求校验失败")
+				}
+				c.Abort()
+				return
+			}
+			if c.Request.MultipartForm != nil {
+				defer func() {
+					_ = c.Request.MultipartForm.RemoveAll()
+				}()
 			}
 			if err := writeMultipartDigest(hasher, c.Request.MultipartForm); err != nil {
 				response.Fail(c, "请求校验失败")

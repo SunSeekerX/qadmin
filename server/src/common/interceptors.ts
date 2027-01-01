@@ -1,18 +1,16 @@
 import { startHttpRequestLog } from 'src/common/http_error_log'
 import Redis from 'ioredis'
 import { InjectRedis } from '@nestjs-modules/ioredis'
-import { Injectable, NestInterceptor, ExecutionContext, CallHandler, StreamableFile, HttpException, Logger } from '@nestjs/common'
+import { Injectable, Inject, NestInterceptor, ExecutionContext, CallHandler, StreamableFile, HttpException, Logger } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import { concat, Observable } from 'rxjs'
 import { tap, map } from 'rxjs/operators'
 import { Request, Response } from 'express'
 import { performance } from 'node:perf_hooks'
 
-import { MonOperLog } from 'src/modules/monitor/monitor.entities'
-import { LogService } from 'src/modules/monitor/mon_log.service'
 import { SharedService } from 'src/shared/shared.service'
-import { SysRole } from 'src/modules/system/system.entities'
-import { AdminKeys } from 'src/modules/sys_redis_keys'
+import { AUDIT_LOG_SINK, type AuditLogSink, type OperLogRecord } from './audit_log_sink'
+import { AdminKeys } from './sys_redis_keys'
 import { DateTime } from './libs'
 import * as constants from './constants'
 import { AjaxResult, ApiException } from './types'
@@ -21,12 +19,21 @@ import { AllExceptionsFilter } from './filter'
 import { scrubSensitiveData } from './log_scrub'
 import { logTrace } from './request_trace'
 import { resolveAccessLogLevel } from './access_log_level'
-import { isHighFrequencyPollPath } from './access_log_skip'
 import {
   briefInterceptorAccessCols,
   formatBriefAccessMessage,
   isCompactLogMode,
 } from './http_logger'
+
+// 高频轮询端点的 200 access 行豁免清单（跨后端契约：其余后端须与此清单逐字一致，路径一律不含 API 前缀）
+const HIGH_FREQUENCY_POLL_PATHS = [
+  '/check-captcha-required',
+  '/monitor/dashboard',
+  '/system/notify/message/unread-count',
+]
+
+const isHighFrequencyPollPath = (reqPath: string): boolean =>
+  HIGH_FREQUENCY_POLL_PATHS.some((path) => reqPath.endsWith(path))
 
 // ========== LogInterceptor ==========
 
@@ -113,7 +120,7 @@ export class OperationLogInterceptor implements NestInterceptor {
   constructor(
     private readonly reflector: Reflector,
     @InjectRedis() private readonly redis: Redis,
-    private readonly logService: LogService,
+    @Inject(AUDIT_LOG_SINK) private readonly logService: AuditLogSink,
     private readonly sharedService: SharedService,
   ) {}
   intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
@@ -139,15 +146,16 @@ export class OperationLogInterceptor implements NestInterceptor {
     const method = request.method.toUpperCase()
     const className = context.getClass().name
     const handlerName = context.getHandler().name
-    const operLog = new MonOperLog()
-    /* 模块标题 */
-    operLog.title = logOption.title
-    /* 业务类型 */
-    operLog.businessType = logOption.businessType
-    /* 请求方式 */
-    operLog.requestMethod = method
-    /* 方法名称 */
-    operLog.method = `${className}.${handlerName}()`
+    const operLog: OperLogRecord = {
+      /* 模块标题 */
+      title: logOption.title,
+      /* 业务类型 */
+      businessType: logOption.businessType,
+      /* 请求方式 */
+      requestMethod: method,
+      /* 方法名称 */
+      method: `${className}.${handlerName}()`,
+    }
     if (request.user) {
       /* 操作人员+部门名称（pipeline 1 RTT） */
       const userId = request.user.userId
@@ -192,6 +200,15 @@ export class OperationLogInterceptor implements NestInterceptor {
   }
 }
 
+// 解析 Redis 中缓存的 dept_id：兼容缺失(null)、空串("")、非正整数("0")，统一视为无部门
+export function parseValidDeptId(raw: string | null | undefined): number | null {
+  if (raw === null || raw === undefined) return null
+  const trimmed = raw.trim()
+  if (!/^\d+$/.test(trimmed)) return null
+  const deptId = Number(trimmed)
+  return Number.isSafeInteger(deptId) && deptId > 0 ? deptId : null
+}
+
 // ========== DataScopeInterceptor ==========
 
 @Injectable()
@@ -219,15 +236,15 @@ export class DataScopeInterceptor implements NestInterceptor {
     /* 如果是超级管理员 ，就具备所有权限 */
     const rolesRaw = await this.redis.get(AdminKeys.roles(userId))
     if (rolesRaw === null) throw new ApiException('登录状态已过期', 401)
-    const roleArr: SysRole[] = JSON.parse(rolesRaw)
+    const roleArr: Array<{ roleKey?: string; dataScope?: string; roleId?: number }> = JSON.parse(rolesRaw)
     if (roleArr.some((role) => role.roleKey === 'admin')) {
       request.dataScope = ''
       return
     } else {
+      // 无部门用户在 Go/Rust 登录时可能不写 dept_id 键，或写空串；会话有效性已由上面 rolesRaw 校验，此处不得误报 401
       const userDeptId = await this.redis.get(AdminKeys.deptId(userId))
-      if (userDeptId === null) throw new ApiException('登录状态已过期', 401)
-      const deptId = Number(userDeptId)
-      const hasDept = Number.isFinite(deptId)
+      const deptId = parseValidDeptId(userDeptId)
+      const hasDept = deptId !== null
       for (let index = 0; index < roleArr.length; index++) {
         const role = roleArr[index]
         const dataScope = role.dataScope

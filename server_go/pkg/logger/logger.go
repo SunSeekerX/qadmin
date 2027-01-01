@@ -31,11 +31,6 @@ func InitBizTimezone(tzName string) {
 	bizZone = loc
 }
 
-// bizTimeEncoder zap 时间编码器：UTC 时间转业务时区输出（含偏移，仍可被 ELK/Loki 解析）
-func bizTimeEncoder(t time.Time, enc zapcore.PrimitiveArrayEncoder) {
-	enc.AppendString(t.In(bizZone).Format("2006-01-02T15:04:05.000-07:00"))
-}
-
 var L *zap.SugaredLogger
 var currentLevel = zap.NewAtomicLevelAt(zapcore.InfoLevel)
 

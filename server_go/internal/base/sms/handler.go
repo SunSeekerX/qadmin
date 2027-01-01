@@ -4,44 +4,30 @@ import (
 	"bytes"
 	"encoding/json"
 	"strconv"
-	"strings"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 
+	"server_go/internal/base/httputil"
 	"server_go/internal/base/middleware"
 	"server_go/internal/base/sms/model"
 	"server_go/pkg/response"
 )
+
+// SendTestReq 发送测试短信请求（字段单独解析，见 handler.SendTest）
+type SendTestReq struct {
+	Mobile       string `json:"mobile"`
+	TemplateCode string `json:"templateCode"`
+}
 
 // Handler 短信控制器，对齐 NestJS SmsController（/system/sms）
 type Handler struct{ Svc *SmsService }
 
 func NewHandler(svc *SmsService) *Handler { return &Handler{Svc: svc} }
 
-func page(c *gin.Context) (int, int) {
-	pageNum, _ := strconv.Atoi(c.DefaultQuery("pageNum", "1"))
-	pageSize, _ := strconv.Atoi(c.DefaultQuery("pageSize", "10"))
-	if pageNum < 1 {
-		pageNum = 1
-	}
-	return (pageNum - 1) * pageSize, pageSize
-}
-
-func ids(raw string) []int {
-	var out []int
-	for _, p := range strings.Split(raw, ",") {
-		if n, err := strconv.Atoi(strings.TrimSpace(p)); err == nil {
-			out = append(out, n)
-		}
-	}
-	return out
-}
-
 // ========== 渠道 ==========
 
 func (h *Handler) ChannelList(c *gin.Context) {
-	skip, take := page(c)
+	skip, take := httputil.Page(c)
 	rows, total, err := h.Svc.ChannelList(c.Query("signature"), c.Query("status"), skip, take)
 	if err != nil {
 		response.Fail(c, "查询失败")
@@ -96,7 +82,7 @@ func (h *Handler) UpdateChannel(c *gin.Context) {
 }
 
 func (h *Handler) DeleteChannel(c *gin.Context) {
-	if err := h.Svc.DeleteChannel(ids(c.Param("ids"))); err != nil {
+	if err := h.Svc.DeleteChannel(httputil.ParseIDs(c.Param("ids"))); err != nil {
 		response.Fail(c, err.Error())
 		return
 	}
@@ -106,7 +92,7 @@ func (h *Handler) DeleteChannel(c *gin.Context) {
 // ========== 模板 ==========
 
 func (h *Handler) TemplateList(c *gin.Context) {
-	skip, take := page(c)
+	skip, take := httputil.Page(c)
 	rows, total, err := h.Svc.TemplateList(c.Query("code"), c.Query("status"), skip, take)
 	if err != nil {
 		response.Fail(c, "查询失败")
@@ -152,7 +138,7 @@ func (h *Handler) UpdateTemplate(c *gin.Context) {
 }
 
 func (h *Handler) DeleteTemplate(c *gin.Context) {
-	if err := h.Svc.DeleteTemplate(ids(c.Param("ids"))); err != nil {
+	if err := h.Svc.DeleteTemplate(httputil.ParseIDs(c.Param("ids"))); err != nil {
 		response.Fail(c, err.Error())
 		return
 	}
@@ -162,7 +148,7 @@ func (h *Handler) DeleteTemplate(c *gin.Context) {
 // ========== 日志 / 发送 ==========
 
 func (h *Handler) LogList(c *gin.Context) {
-	skip, take := page(c)
+	skip, take := httputil.Page(c)
 	rows, total, err := h.Svc.LogList(c.Query("mobile"), c.Query("sendStatus"), skip, take)
 	if err != nil {
 		response.Fail(c, "查询失败")
@@ -246,8 +232,8 @@ func decodeOrderedParams(raw json.RawMessage) (map[string]any, error) {
 }
 
 // RegisterRoutes 注册短信路由（auth 为已套 JWTAuth 的组）
-func RegisterRoutes(auth *gin.RouterGroup, db *gorm.DB, perm func(string) gin.HandlerFunc) {
-	h := NewHandler(NewSmsService(db))
+func RegisterRoutes(auth *gin.RouterGroup, svc *SmsService, perm func(string) gin.HandlerFunc) {
+	h := NewHandler(svc)
 	g := auth.Group("/system/sms")
 	// 渠道
 	g.GET("/channel/list", perm("system:sms-channel:query"), h.ChannelList)

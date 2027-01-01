@@ -188,42 +188,18 @@ func AccessLogMiddleware() gin.HandlerFunc {
 		if access != nil && !access.closed.Load() && access.policy.Load().Config.Enabled {
 			body, hasBody = peekJSONBody(c)
 		}
-		writer := &failureCaptureWriter{ResponseWriter: c.Writer}
+		writer := response.NewCaptureWriter(c.Writer, 4096)
 		c.Writer = writer
 		c.Next()
 		duration := time.Since(start)
 		if errorsSvc != nil {
-			errorsSvc.recordFromContext(c, writer.body.Bytes(), duration)
+			errorsSvc.recordFromContext(c, writer.Body.Bytes(), duration)
 		}
 		if access != nil {
 			access.record(c, duration, body, hasBody)
 		}
 	}
 }
-
-// failureCaptureWriter 仅在 >=400 时截留前 4KB 响应体, 供错误观测取 msg
-type failureCaptureWriter struct {
-	gin.ResponseWriter
-	body bytes.Buffer
-}
-
-func (w *failureCaptureWriter) capture(data []byte) {
-	if w.body.Len() < 4096 {
-		w.body.Write(data[:min(len(data), 4096-w.body.Len())])
-	}
-}
-
-func (w *failureCaptureWriter) Write(data []byte) (int, error) {
-	w.capture(data)
-	return w.ResponseWriter.Write(data)
-}
-
-func (w *failureCaptureWriter) WriteString(data string) (int, error) {
-	w.capture([]byte(data))
-	return w.ResponseWriter.WriteString(data)
-}
-
-func (w *failureCaptureWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // peekJSONBody 读取 JSON/表单请求体并原样回填; 非 JSON 或超限不解析
 func peekJSONBody(c *gin.Context) (any, bool) {

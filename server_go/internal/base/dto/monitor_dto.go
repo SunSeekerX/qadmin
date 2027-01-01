@@ -230,26 +230,6 @@ type WorkerMetricSnapshot struct {
 	GC         map[string]float64        `json:"gc"`
 }
 
-// ========== 定时任务 ==========
-
-type JobListOpts struct {
-	JobName  string
-	JobGroup string
-	Status   string
-	PageNum  int
-	PageSize int
-}
-
-type JobLogListOpts struct {
-	JobName   string
-	JobGroup  string
-	Status    string
-	BeginTime string
-	EndTime   string
-	PageNum   int
-	PageSize  int
-}
-
 // ========== 数据库浏览 ==========
 
 type TableInfo struct {

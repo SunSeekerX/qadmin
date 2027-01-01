@@ -4,6 +4,7 @@
 // 响应 { fileName, originalname, mimetype, size }，经信封包进 data。
 // multipart 解析自包含（main.c 把请求体原样累积进 ctx->body）。
 #include "handlers.h"
+#include "common/crypto.h"
 #include "common/authz.h"
 #include "common/env.h"
 #include "common/time_util.h"
@@ -40,22 +41,6 @@ static void lower_ext(const char *filename, char *out, int size) {
   int o = 0;
   for (const char *p = dot + 1; *p && o < size - 1; p++) out[o++] = (char)tolower((unsigned char)*p);
   out[o] = '\0';
-}
-
-// 32 hex uuid，强随机优先 /dev/urandom（避免同秒碰撞覆盖文件）
-static void gen_uuid(char *out, int size) {
-  static const char *hex = "0123456789abcdef";
-  int n = size - 1 < 32 ? size - 1 : 32;
-  FILE *f = fopen("/dev/urandom", "rb");
-  if (f) {
-    for (int i = 0; i < n; i++) { int c = fgetc(f); out[i] = hex[(c < 0 ? 0 : c) & 0xF]; }
-    fclose(f);
-  } else {
-    static int seeded = 0;
-    if (!seeded) { srand((unsigned)(time(NULL) ^ (long)(size_t)&seeded)); seeded = 1; }
-    for (int i = 0; i < n; i++) out[i] = hex[rand() & 0xF];
-  }
-  out[n] = '\0';
 }
 
 static void date_prefix(char *out, int size) {
@@ -112,7 +97,7 @@ static cJSON *handle_one_file(const char *filename, const char *mime, const char
   }
   char date[16], uuid[40];
   date_prefix(date, sizeof(date));
-  gen_uuid(uuid, sizeof(uuid));
+  crypto_gen_uuid(uuid, sizeof(uuid));
   char storage_path[128];
   snprintf(storage_path, sizeof(storage_path), "%s/%s.%s", date, uuid, ext);
   char url[1024];

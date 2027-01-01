@@ -1,19 +1,18 @@
 use axum::extract::{Path, Query, State};
 use axum::{Extension, Json};
-use fred::prelude::*;
 use serde_json::{json, Value};
 use validator::Validate;
 
 use qadmin_core::auth::CurrentUser;
 use qadmin_core::error::{AppError, AppResult};
-use qadmin_core::pagination::PaginationParams;
-use qadmin_core::redis_keys;
 use qadmin_core::response::{ApiResponse, PageData};
 use qadmin_infra::app_state::AppState;
+use qadmin_middleware::auth_cache::get_admin_user_name as get_user_name;
 
 use crate::entities::{biz_nav_category as category, biz_nav_website as website};
 use crate::nav_dto::{
-  CreateCategoryBody, CreateWebsiteBody, SortBody, UpdateCategoryBody, UpdateWebsiteBody, UrlQuery,
+  CategoryListQuery, CreateCategoryBody, CreateWebsiteBody, SortBody, UpdateCategoryBody,
+  UpdateWebsiteBody, UrlQuery, WebsiteListQuery,
 };
 use crate::nav_service::{NavDataItem, NavService};
 use crate::url_check;
@@ -29,10 +28,16 @@ pub async fn get_nav_data(State(state): State<AppState>) -> AppResult<ApiRespons
 
 pub async fn get_categories_paging(
   State(state): State<AppState>,
-  Query(pagination): Query<PaginationParams>,
+  Query(query): Query<CategoryListQuery>,
 ) -> AppResult<ApiResponse<PageData<category::Model>>> {
-  let (rows, total) =
-    NavService::get_categories_paging(&state, pagination.offset(), pagination.limit()).await?;
+  let (rows, total) = NavService::get_categories_paging(
+    &state,
+    query.name.as_deref(),
+    query.remark.as_deref(),
+    query.pagination.offset(),
+    query.pagination.limit(),
+  )
+  .await?;
   Ok(ApiResponse::success(PageData::new(rows, total)))
 }
 
@@ -103,13 +108,15 @@ pub async fn get_websites_by_category(
 pub async fn get_websites_by_category_paging(
   State(state): State<AppState>,
   Path(category_id): Path<i32>,
-  Query(pagination): Query<PaginationParams>,
+  Query(query): Query<WebsiteListQuery>,
 ) -> AppResult<ApiResponse<PageData<website::Model>>> {
   let (rows, total) = NavService::get_websites_by_category_paging(
     &state,
     category_id,
-    pagination.offset(),
-    pagination.limit(),
+    query.name.as_deref(),
+    query.url.as_deref(),
+    query.pagination.offset(),
+    query.pagination.limit(),
   )
   .await?;
   Ok(ApiResponse::success(PageData::new(rows, total)))
@@ -194,14 +201,4 @@ pub async fn check_url(Query(q): Query<UrlQuery>) -> AppResult<ApiResponse<Value
 
 pub async fn get_favicon(Query(q): Query<UrlQuery>) -> AppResult<ApiResponse<String>> {
   Ok(ApiResponse::success(url_check::get_favicon(&q.url)))
-}
-
-async fn get_user_name(state: &AppState, user_id: i64) -> String {
-  let key = redis_keys::admin_name(user_id);
-  state
-    .redis
-    .get::<Option<String>, _>(&key)
-    .await
-    .unwrap_or(None)
-    .unwrap_or_else(|| "admin".to_string())
 }

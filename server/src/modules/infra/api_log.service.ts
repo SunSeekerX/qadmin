@@ -15,16 +15,6 @@ export class ApiLogService {
     @InjectRepository(InfraApiErrorLog) private readonly errorRepository: Repository<InfraApiErrorLog>,
   ) {}
 
-  /* 写访问日志（热路径，调用方 fire-and-forget） */
-  addAccessLog(log: InfraApiAccessLog) {
-    return this.accessRepository.insert(log)
-  }
-
-  /* 写错误日志（热路径，调用方 fire-and-forget） */
-  addErrorLog(log: InfraApiErrorLog) {
-    return this.errorRepository.insert(log)
-  }
-
   async accessList(dto: dtos.ReqInfraApiAccessLogListDto): Promise<PaginatedDto<InfraApiAccessLog>> {
     const where: FindOptionsWhere<InfraApiAccessLog> = {}
     if (dto.requestUrl) where.requestUrl = Like(`%${dto.requestUrl}%`)

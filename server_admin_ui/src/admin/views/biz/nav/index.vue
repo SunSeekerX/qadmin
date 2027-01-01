@@ -2,34 +2,25 @@
   <div class="app-container">
     <div class="table-toolbar">
     <el-form v-filter-scope="{ manual: 'auto' }" :model="queryParams" ref="queryRef" :inline="true">
-      <el-form-item label="字典名称" prop="dictName">
+      <el-form-item label="分类名称" prop="name">
         <el-input
-          v-model="queryParams.dictName"
-          placeholder="请输入字典名称"
+          v-model="queryParams.name"
+          placeholder="请输入分类名称"
           clearable
-          style="width: calc(240px * var(--admin-field-scale))"
+          class="field-w-48"
           @keyup.enter="handleQuery"
+          @clear="handleQuery"
         />
       </el-form-item>
-      <el-form-item label="字典类型" prop="dictType">
+      <el-form-item label="备注" prop="remark">
         <el-input
-          v-model="queryParams.dictType"
-          placeholder="请输入字典类型"
+          v-model="queryParams.remark"
+          placeholder="请输入备注"
           clearable
-          style="width: calc(240px * var(--admin-field-scale))"
+          class="field-w-48"
           @keyup.enter="handleQuery"
+          @clear="handleQuery"
         />
-      </el-form-item>
-      <el-form-item label="创建时间" style="width: 308px">
-        <el-date-picker
-          v-model="dateRange"
-          value-format="YYYY-MM-DD HH:mm:ss"
-          type="daterange"
-          :default-time="[new Date(2000, 1, 1, 0, 0, 0), new Date(2000, 1, 1, 23, 59, 59)]"
-          range-separator="-"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
-        ></el-date-picker>
       </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="Search" @click="handleQuery">搜索</el-button>
@@ -58,16 +49,6 @@
           </template>
         </el-popconfirm>
       </el-col>
-      <!-- <el-col :span="1.5">
-        <el-button type="warning" plain icon="Download" :loading="exportLoading" @click="handleExport" v-if="hasPermiOr(['system:dict:export'])"
-          >导出</el-button
-        >
-      </el-col>
-      <el-col :span="1.5">
-        <el-button type="danger" plain icon="Refresh" @click="handleRefreshCache" v-if="hasPermiOr(['system:dict:remove'])"
-          >刷新缓存</el-button
-        >
-      </el-col> -->
       <!-- <right-toolbar @queryTable="getList"></right-toolbar> -->
     </el-row>
     </div>
@@ -141,13 +122,11 @@ import VirtualTableColumn from '@/admin/components/virtual_table_column.vue'
 import InlineNumber from '@/admin/components/inline_number.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import useAppStore from '@/admin/store/modules/app.js'
-import useDictStore from '@/admin/store/modules/dict.js'
-import * as type from '@/admin/libs/http_api.js'
 import router from '@/admin/router/index.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
-import { useTablePopper } from '@/admin/libs/table_popper.js'
+import { useTablePopper, createRowActionHandler } from '@/admin/libs/table_popper.js'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
 import * as api from './http_api.js'
@@ -160,7 +139,6 @@ const saveSort = async (row, sort) => {
 }
 
 const { proxy } = getCurrentInstance()
-const { sys_normal_disable } = proxy.useDict('sys_normal_disable')
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
 const appStore = useAppStore()
@@ -171,18 +149,13 @@ const isMobile = computed(() => appStore.device === 'mobile')
 const { btn, openConfirm, resetTooltip, resetConfirm } = useTablePopper(computed(() => appStore.size))
 
 const actionHandlers = {
-  websites: (row) => router.push(`/biz/nav/websites/index/${row.id}`),
+  websites: (row) => router.push(`/admin/biz/nav/websites/index/${row.id}`),
   edit: (row) => handleUpdate(row),
   // 破坏性操作走共用单实例 popconfirm，明确提示分类名称及连带删除全部网站
   delete: (row, el) => openConfirm(el, buildNavCategoryDeleteConfirm(row), () => handleDelete(row), { width: 360 }),
 }
 
-const onActionClick = (event, row) => {
-  const actEl = event.target.closest('[data-act]')
-  if (!actEl) return
-  if (actEl.classList.contains('is-disabled')) return
-  actionHandlers[actEl.dataset.act]?.(row, actEl)
-}
+const onActionClick = createRowActionHandler(actionHandlers)
 
 const dataList = ref([])
 const open = ref(false)
@@ -194,7 +167,6 @@ const single = ref(true)
 const multiple = ref(true)
 const total = ref(0)
 const title = ref('')
-const dateRange = ref([])
 
 const data = reactive({
   form: {
@@ -203,8 +175,8 @@ const data = reactive({
   queryParams: {
     pageNum: 1,
     pageSize: pagePref.initPageSize('biz:nav', 10),
-    dictName: undefined,
-    dictType: undefined,
+    name: undefined,
+    remark: undefined,
   },
   rules: {
     name: [{ required: true, message: '名称不能为空', trigger: 'blur' }],
@@ -217,7 +189,7 @@ const { queryParams, form, rules } = toRefs(data)
 /** 查询列表 */
 async function getList() {
   loading.value = true
-  const response = await api.listNavCategory(proxy.addDateRange(queryParams.value, dateRange.value))
+  const response = await api.listNavCategory(queryParams.value)
   loading.value = false
   if (!response) return
   // 整表替换前清共用弹层的行内锚点（见 libs/table_popper.js）
@@ -248,7 +220,8 @@ function handleQuery() {
 }
 /** 重置按钮操作 */
 function resetQuery() {
-  dateRange.value = []
+  queryParams.value.name = undefined
+  queryParams.value.remark = undefined
   proxy.resetForm('queryRef')
   handleQuery()
 }
@@ -308,29 +281,6 @@ async function handleDelete(row) {
   clearSelection()
   getList()
   modal.msgSuccess('删除成功')
-}
-const exportLoading = ref(false)
-/** 导出按钮操作 */
-function handleExport() {
-  exportLoading.value = true
-  proxy
-    .download(
-      'system/dict/type/export',
-      {
-        ...queryParams.value,
-      },
-      `dict_${new Date().getTime()}.xlsx`,
-    )
-    .finally(() => {
-      exportLoading.value = false
-    })
-}
-/** 刷新缓存按钮操作 */
-async function handleRefreshCache() {
-  const res = await type.refreshDictCache()
-  if (!res) return
-  modal.msgSuccess('刷新成功')
-  useDictStore().cleanDict()
 }
 
 getList()

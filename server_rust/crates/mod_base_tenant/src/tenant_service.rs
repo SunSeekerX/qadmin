@@ -1,3 +1,4 @@
+use chrono::{NaiveDate, NaiveDateTime, TimeZone, Timelike, Utc};
 use fred::prelude::*;
 use sea_orm::*;
 use sea_orm::sea_query::Expr;
@@ -231,15 +232,27 @@ impl TenantService {
   }
 
   pub async fn create_tenant(state: &AppState, body: CreateTenantBody, create_by: &str) -> AppResult<i32> {
+    if body.name.is_empty() || body.name.chars().count() > 30 {
+      return Err(AppError::Validation("租户名长度应为1-30".into()));
+    }
+    if body.username.is_empty() || body.username.chars().count() > 30 {
+      return Err(AppError::Validation("管理员账号长度应为1-30".into()));
+    }
+    if body.password.is_empty() {
+      return Err(AppError::Validation("管理员密码不能为空".into()));
+    }
+    let expire = parse_expire_time(&body.expire_time)?.flatten();
     Self::valid_name_duplicate(state, &body.name, 0).await?;
     if let Some(ref w) = body.website {
       Self::valid_website_duplicate(state, w, 0).await?;
     }
     let pkg = PackageService::valid_package(state, body.package_id).await?;
     let menu_ids = crate::entities::parse_menu_ids(&pkg.menu_ids);
+    let hashed = qadmin_core::crypto::hash_bcrypt_async(body.password.clone())
+      .await
+      .map_err(|e| AppError::Internal(e.into()))?;
 
     let now = time_utils::now_utc();
-    let expire = body.expire_time.as_deref().and_then(parse_datetime);
     let model = tenant::ActiveModel {
       name: Set(body.name),
       contact_name: Set(body.contact_name.unwrap_or_default()),
@@ -258,19 +271,22 @@ impl TenantService {
       remark: Set(Some(String::new())),
       ..Default::default()
     };
-    let res = tenant::Entity::insert(model).exec(&state.db_admin).await.db_err()?;
+
+    // 同一事务内完成租户写入 + 管理员角色/用户/关联 + 回填 contact_user_id，任一步失败整体回滚
+    let txn = state.db_admin.begin().await.db_err()?;
+    let res = tenant::Entity::insert(model).exec(&txn).await.db_err()?;
     let tenant_id = res.last_insert_id;
 
-    // 在新租户号下建 tenant_admin 角色+用户（原生 SQL，tenant_id 显式落库）
-    let user_id = create_tenant_admin(state, tenant_id, &body.username, &body.password, create_by, &menu_ids).await?;
+    let user_id = create_tenant_admin(&txn, tenant_id, &body.username, &hashed, create_by, &menu_ids).await?;
 
     tenant::Entity::update_many()
       .col_expr(tenant::Column::ContactUserId, Expr::value(user_id))
       .col_expr(tenant::Column::UpdateTime, Expr::value(time_utils::now_utc()))
       .filter(tenant::Column::TenantId.eq(tenant_id))
-      .exec(&state.db_admin)
+      .exec(&txn)
       .await
       .db_err()?;
+    txn.commit().await.db_err()?;
     Ok(tenant_id)
   }
 
@@ -282,6 +298,7 @@ impl TenantService {
     if old.package_id == PACKAGE_ID_SYSTEM {
       return Err(AppError::BadRequest("系统租户不允许修改".into()));
     }
+    let parsed_expire = parse_expire_time(&body.expire_time)?;
     Self::valid_name_duplicate(state, &body.name, body.tenant_id).await?;
     if let Some(ref w) = body.website {
       Self::valid_website_duplicate(state, w, body.tenant_id).await?;
@@ -299,7 +316,9 @@ impl TenantService {
       active.status = Set(s);
     }
     active.package_id = Set(body.package_id);
-    active.expire_time = Set(body.expire_time.as_deref().and_then(parse_datetime));
+    if let Some(expire_opt) = parsed_expire {
+      active.expire_time = Set(expire_opt);
+    }
     active.account_count = Set(body.account_count);
     active.update_by = Set(update_by.to_string());
     active.update_time = Set(now);
@@ -312,22 +331,42 @@ impl TenantService {
     Ok(())
   }
 
-  // 删除租户（系统租户禁删，软删 del_flag=2）
+  // 删除租户（系统租户禁删，软删 del_flag=2 并释放 website、归档历史域名至 remark）
   pub async fn delete_tenant(state: &AppState, tenant_ids: Vec<i32>, update_by: &str) -> AppResult<()> {
-    for id in &tenant_ids {
-      if let Some(t) = Self::find_by_id(state, *id).await?
-        && t.package_id == PACKAGE_ID_SYSTEM {
-          return Err(AppError::BadRequest("系统租户不允许删除".into()));
-        }
+    if tenant_ids.is_empty() {
+      return Ok(());
     }
-    tenant::Entity::update_many()
-      .col_expr(tenant::Column::DelFlag, Expr::value("2"))
-      .col_expr(tenant::Column::UpdateBy, Expr::value(update_by))
-      .col_expr(tenant::Column::UpdateTime, Expr::value(time_utils::now_utc()))
+    let now = time_utils::now_utc();
+    let txn = state.db_admin.begin().await.db_err()?;
+    let tenants = tenant::Entity::find()
       .filter(tenant::Column::TenantId.is_in(tenant_ids))
-      .exec(&state.db_admin)
+      .all(&txn)
       .await
       .db_err()?;
+    for t in &tenants {
+      if t.package_id == PACKAGE_ID_SYSTEM {
+        return Err(AppError::BadRequest("系统租户不允许删除".into()));
+      }
+    }
+    for t in tenants {
+      let released_website = t.website.as_deref().map(str::trim).unwrap_or("");
+      if t.del_flag == "2" && released_website.is_empty() {
+        continue;
+      }
+      let next_remark = if released_website.is_empty() {
+        t.remark.clone()
+      } else {
+        Some(append_deleted_website_remark(t.remark.as_deref(), released_website))
+      };
+      let mut active: tenant::ActiveModel = t.into();
+      active.del_flag = Set("2".into());
+      active.website = Set(None);
+      active.remark = Set(next_remark);
+      active.update_by = Set(update_by.to_string());
+      active.update_time = Set(now);
+      active.update(&txn).await.db_err()?;
+    }
+    txn.commit().await.db_err()?;
     Ok(())
   }
 
@@ -363,9 +402,9 @@ impl TenantService {
     if website.is_empty() {
       return Ok(());
     }
+    // 与 DB 唯一索引 uk_website (website) 保持一致，不忽略 del_flag='2'
     let exist = tenant::Entity::find()
       .filter(tenant::Column::Website.eq(website))
-      .filter(tenant::Column::DelFlag.eq("0"))
       .one(&state.db_admin)
       .await
       .db_err()?;
@@ -377,29 +416,95 @@ impl TenantService {
   }
 }
 
-// 解析时间字符串（业务时区时间字符串 → UTC naive）；失败返回 None
-fn parse_datetime(s: &str) -> Option<chrono::NaiveDateTime> {
-  for fmt in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"] {
-    if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(s, fmt) {
-      return Some(dt);
-    }
+const TENANT_REMARK_MAX_CHARS: usize = 255;
+
+fn append_deleted_website_remark(remark: Option<&str>, website: &str) -> String {
+  let domain = website.trim();
+  if domain.is_empty() {
+    return remark.unwrap_or("").to_string();
   }
-  None
+  let note = format!("[已删释放域名:{domain}]");
+  let base = remark.unwrap_or("").trim();
+  if base.is_empty() {
+    return note.chars().take(TENANT_REMARK_MAX_CHARS).collect();
+  }
+  let combined = format!("{base} {note}");
+  if combined.chars().count() <= TENANT_REMARK_MAX_CHARS {
+    return combined;
+  }
+  let note_len = note.chars().count();
+  let max_prefix = TENANT_REMARK_MAX_CHARS.saturating_sub(note_len + 1);
+  if max_prefix == 0 {
+    return note.chars().take(TENANT_REMARK_MAX_CHARS).collect();
+  }
+  let prefix: String = base.chars().take(max_prefix).collect();
+  format!("{prefix} {note}")
 }
 
-// 在指定租户号下建 tenant_admin 角色+用户（原生 SQL），返回用户 ID
-// 对齐 NestJS createTenant 第 2 步；不依赖 mod_system，直接写 租户表
+// 解析租户过期时间：
+// - None（未传）：Ok(None)（新增存 NULL，编辑保持原值）
+// - Some(None) / Some(Some("")): Ok(Some(None))（显式清空）
+// - 纯日期 YYYY-MM-DD：按业务时区当天 23:59:59 转 UTC
+// - 带时区 RFC3339：转 UTC（截断到秒，对齐 MySQL datetime）
+// - 无时区日期时间 YYYY-MM-DD HH:mm:ss / YYYY-MM-DDTHH:mm:ss：按业务时区转 UTC
+// - 非法格式：Err(AppError::Validation)
+fn parse_expire_time(raw: &Option<Option<String>>) -> AppResult<Option<Option<NaiveDateTime>>> {
+  let Some(inner) = raw else {
+    return Ok(None);
+  };
+  let Some(s) = inner else {
+    return Ok(Some(None));
+  };
+  let trimmed = s.trim();
+  if trimmed.is_empty() {
+    return Ok(Some(None));
+  }
+  let tz = time_utils::biz_tz();
+  if trimmed.len() == 10 {
+    let date = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d")
+      .map_err(|_| AppError::Validation("过期时间格式不正确".into()))?;
+    let naive = date
+      .and_hms_opt(23, 59, 59)
+      .ok_or_else(|| AppError::Validation("过期时间格式不正确".into()))?;
+    let utc = tz
+      .from_local_datetime(&naive)
+      .earliest()
+      .ok_or_else(|| AppError::Validation("过期时间格式不正确".into()))?
+      .with_timezone(&Utc)
+      .naive_utc();
+    return Ok(Some(Some(utc)));
+  }
+  if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(trimmed) {
+    let utc = dt.with_timezone(&Utc).naive_utc();
+    let truncated = utc.with_nanosecond(0).unwrap_or(utc);
+    return Ok(Some(Some(truncated)));
+  }
+  for fmt in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"] {
+    if let Ok(naive) = NaiveDateTime::parse_from_str(trimmed, fmt) {
+      let utc = tz
+        .from_local_datetime(&naive)
+        .earliest()
+        .ok_or_else(|| AppError::Validation("过期时间格式不正确".into()))?
+        .with_timezone(&Utc)
+        .naive_utc();
+      return Ok(Some(Some(utc)));
+    }
+  }
+  Err(AppError::Validation("过期时间格式不正确".into()))
+}
+
+// 在调用方事务 txn 内建 tenant_admin 角色+用户（原生 SQL），返回用户 ID
+// 对齐 NestJS createTenant 第 2 步；不依赖 mod_system，直接写租户表
 async fn create_tenant_admin(
-  state: &AppState,
+  txn: &DatabaseTransaction,
   tenant_id: i32,
   username: &str,
-  password: &str,
+  hashed_password: &str,
   create_by: &str,
   menu_ids: &[i32],
 ) -> AppResult<i32> {
   let now = time_utils::now_utc();
-  let db = &state.db_admin;
-  let backend = db.get_database_backend();
+  let backend = ConnectionTrait::get_database_backend(txn);
 
   // 1. 建角色
   let role_sql = Statement::from_sql_and_values(
@@ -408,7 +513,7 @@ async fn create_tenant_admin(
      VALUES ('租户管理员', 'tenant_admin', 0, '1', 1, 1, '0', '0', ?, ?, ?, ?, ?)",
     [tenant_id.into(), create_by.into(), create_by.into(), now.into(), now.into()],
   );
-  let role_res = db.execute_raw(role_sql).await.db_err()?;
+  let role_res = txn.execute_raw(role_sql).await.db_err()?;
   let role_id = role_res.last_insert_id() as i32;
 
   for mid in menu_ids {
@@ -417,11 +522,9 @@ async fn create_tenant_admin(
       "INSERT INTO sys_role_menu (role_id, menu_id) VALUES (?, ?)",
       [role_id.into(), (*mid).into()],
     );
-    db.execute_raw(s).await.db_err()?;
+    txn.execute_raw(s).await.db_err()?;
   }
 
-  let hashed = qadmin_core::crypto::hash_bcrypt(password)
-    .map_err(|e| AppError::Internal(e.into()))?;
   let user_sql = Statement::from_sql_and_values(
     backend,
     "INSERT INTO sys_user (user_name, nick_name, password, salt, status, del_flag, tenant_id, create_by, update_by, create_time, update_time) \
@@ -429,7 +532,7 @@ async fn create_tenant_admin(
     [
       username.into(),
       username.into(),
-      hashed.into(),
+      hashed_password.into(),
       "".into(),
       tenant_id.into(),
       create_by.into(),
@@ -438,7 +541,7 @@ async fn create_tenant_admin(
       now.into(),
     ],
   );
-  let user_res = db.execute_raw(user_sql).await.db_err()?;
+  let user_res = txn.execute_raw(user_sql).await.db_err()?;
   let user_id = user_res.last_insert_id() as i32;
 
   // 3. 用户-角色关联
@@ -447,7 +550,7 @@ async fn create_tenant_admin(
     "INSERT INTO sys_user_role (user_id, role_id) VALUES (?, ?)",
     [user_id.into(), role_id.into()],
   );
-  db.execute_raw(ur_sql).await.db_err()?;
+  txn.execute_raw(ur_sql).await.db_err()?;
 
   Ok(user_id)
 }
@@ -506,4 +609,75 @@ async fn update_tenant_role_menu(state: &AppState, tenant_id: i32, menu_ids: &[i
     }
   }
   Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::tenant_dto::{CreateTenantBody, UpdateTenantBody};
+  use validator::Validate;
+
+  #[test]
+  fn parse_expire_time_handles_all_states() {
+    let omitted: UpdateTenantBody =
+      serde_json::from_str(r#"{"tenantId":1,"name":"t1","packageId":1}"#).unwrap();
+    assert_eq!(parse_expire_time(&omitted.expire_time).unwrap(), None);
+
+    let cleared_null: UpdateTenantBody =
+      serde_json::from_str(r#"{"tenantId":1,"name":"t1","packageId":1,"expireTime":null}"#).unwrap();
+    assert_eq!(parse_expire_time(&cleared_null.expire_time).unwrap(), Some(None));
+
+    let cleared_empty: UpdateTenantBody =
+      serde_json::from_str(r#"{"tenantId":1,"name":"t1","packageId":1,"expireTime":"  "}"#).unwrap();
+    assert_eq!(parse_expire_time(&cleared_empty.expire_time).unwrap(), Some(None));
+
+    let pure_date: UpdateTenantBody =
+      serde_json::from_str(r#"{"tenantId":1,"name":"t1","packageId":1,"expireTime":"2026-12-31"}"#).unwrap();
+    let expected = NaiveDate::from_ymd_opt(2026, 12, 31).unwrap().and_hms_opt(15, 59, 59).unwrap();
+    assert_eq!(parse_expire_time(&pure_date.expire_time).unwrap(), Some(Some(expected)));
+
+    let rfc3339: UpdateTenantBody =
+      serde_json::from_str(r#"{"tenantId":1,"name":"t1","packageId":1,"expireTime":"2026-12-31T23:59:59.999+08:00"}"#).unwrap();
+    assert_eq!(parse_expire_time(&rfc3339.expire_time).unwrap(), Some(Some(expected)));
+
+    let naive: UpdateTenantBody =
+      serde_json::from_str(r#"{"tenantId":1,"name":"t1","packageId":1,"expireTime":"2026-12-31 23:59:59"}"#).unwrap();
+    assert_eq!(parse_expire_time(&naive.expire_time).unwrap(), Some(Some(expected)));
+
+    for bad in [r#""not-a-date""#, r#""2026-02-30""#, r#""2026/12/31""#, r#""2026-1-5""#] {
+      let json = format!(r#"{{"tenantId":1,"name":"t1","packageId":1,"expireTime":{bad}}}"#);
+      let body: UpdateTenantBody = serde_json::from_str(&json).unwrap();
+      assert!(parse_expire_time(&body.expire_time).is_err(), "expected error for {bad}");
+    }
+  }
+
+  #[test]
+  fn create_tenant_validates_username_length() {
+    let too_long = "a".repeat(31);
+    let json = format!(
+      r#"{{"name":"t1","packageId":1,"username":"{too_long}","password":"secret"}}"#
+    );
+    let body: CreateTenantBody = serde_json::from_str(&json).unwrap();
+    assert!(body.validate().is_err());
+
+    let ok_name = "a".repeat(30);
+    let json_ok = format!(
+      r#"{{"name":"t1","packageId":1,"username":"{ok_name}","password":"secret"}}"#
+    );
+    let body_ok: CreateTenantBody = serde_json::from_str(&json_ok).unwrap();
+    assert!(body_ok.validate().is_ok());
+  }
+
+  #[test]
+  fn append_deleted_website_remark_archives_and_truncates() {
+    assert_eq!(append_deleted_website_remark(None, "t1.example.com"), "[已删释放域名:t1.example.com]");
+    assert_eq!(
+      append_deleted_website_remark(Some("原备注"), "t1.example.com"),
+      "原备注 [已删释放域名:t1.example.com]"
+    );
+    let long_remark = "注".repeat(250);
+    let archived = append_deleted_website_remark(Some(&long_remark), "t1.example.com");
+    assert!(archived.chars().count() <= TENANT_REMARK_MAX_CHARS);
+    assert!(archived.ends_with(" [已删释放域名:t1.example.com]"));
+  }
 }

@@ -172,7 +172,7 @@ import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import { copyToClipboard } from '@/admin/libs/modal.js'
-import { useTablePopper } from '@/admin/libs/table_popper.js'
+import { useTablePopper, createRowActionHandler } from '@/admin/libs/table_popper.js'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import * as httpApis from '../http_api.js'
 
@@ -198,12 +198,7 @@ const actionHandlers = {
   delete: (row, el) => openConfirm(el, '确定删除？', () => handleDelete(row.id), { width: 150, confirmButtonType: 'danger' }),
 }
 
-const onActionClick = (event, row) => {
-  const actEl = event.target.closest('[data-act]')
-  if (!actEl) return
-  if (actEl.classList.contains('is-disabled')) return
-  actionHandlers[actEl.dataset.act]?.(row, actEl)
-}
+const onActionClick = createRowActionHandler(actionHandlers)
 
 // [人工决策-2026-08-05 10:52:31] 复制收口到 admin/libs/modal.js 的 copyToClipboard(底层 shared/libs/clipboard.js)
 const copy = (val) => { if (val == null || val === '') return; copyToClipboard(String(val), { silent: true }) }

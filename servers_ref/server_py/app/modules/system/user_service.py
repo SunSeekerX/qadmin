@@ -45,15 +45,6 @@ async def find_one_by_username(db, username: str) -> User | None:
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
-# 按 id 取用户（含 allow_multi_session），叠加租户过滤
-async def find_by_id(db, user_id: int) -> User | None:
-    stmt = select(User).where(User.user_id == user_id)
-    clause = tenant_clause(User)
-    if clause is not None:
-        stmt = stmt.where(clause)
-    return (await db.execute(stmt)).scalar_one_or_none()
-
-
 # 鉴权回源行：真实租户号 + 状态，显式忽略租户过滤
 async def find_auth_row(db, user_id: int) -> dict | None:
     with tenant_context.ignore():
@@ -568,7 +559,7 @@ async def update_profile(db, user_id: int, dto: dict) -> None:
 # 更新本人密码（bcrypt 校验旧密码，改版本强制重登；对齐 updateSelfPwd）
 async def update_self_pwd(db, user_id: int, old_password: str, new_password: str) -> None:
     with tenant_context.ignore():
-        user = await find_by_id(db, user_id)
+        user = await get_by_id(db, user_id)
     if not user or user.del_flag != "0":
         raise ApiException("用户不存在")
     if not check_bcrypt(old_password, user.password):

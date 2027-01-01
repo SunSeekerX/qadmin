@@ -82,7 +82,7 @@ import { storage, SysKeys } from '@/shared/libs/storage/index.js'
 import { getBaseApi } from '@/shared/libs/backend_config.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
 import useAppStore from '@/admin/store/modules/app.js'
-import { useTablePopper } from '@/admin/libs/table_popper.js'
+import { useTablePopper, createRowActionHandler } from '@/admin/libs/table_popper.js'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import { formatDateTime } from '@/shared/libs/lib.js'
 
@@ -103,12 +103,7 @@ const actionHandlers = {
   delete: (row, el) => openConfirm(el, `是否确认删除文件"${row.name}"？`, () => handleDelete(row), { width: 280 }),
 }
 
-const onActionClick = (event, row) => {
-  const actEl = event.target.closest('[data-act]')
-  if (!actEl) return
-  if (actEl.classList.contains('is-disabled')) return
-  actionHandlers[actEl.dataset.act]?.(row, actEl)
-}
+const onActionClick = createRowActionHandler(actionHandlers)
 
 const fileList = ref([])
 const loading = ref(true)

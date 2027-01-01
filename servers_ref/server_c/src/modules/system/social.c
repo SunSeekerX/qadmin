@@ -36,22 +36,6 @@ static long json_num(cJSON *body, const char *key, long def) {
   return def;
 }
 
-// 解析逗号分隔 id 串到 out（最多 max），返回数量
-static int parse_id_list(const char *s, long *out, int max) {
-  int n = 0;
-  if (!s) return 0;
-  const char *p = s;
-  while (*p && n < max) {
-    char *end;
-    long v = strtol(p, &end, 10);
-    if (end == p) break;
-    out[n++] = v;
-    p = end;
-    while (*p == ',') p++;
-  }
-  return n;
-}
-
 // URL encode（application/x-www-form-urlencoded，空格→%20，非 unreserved 转 %XX）
 static void url_encode(const char *in, char *out, int out_size) {
   static const char *hex = "0123456789ABCDEF";
@@ -202,7 +186,7 @@ static enum MHD_Result do_client_delete(struct MHD_Connection *conn, http_ctx_t 
   const char *err = authz_require(ctx, &perm, 1, AUTHZ_OR);
   if (err) return http_send_biz_error(conn, lang, err);
   long ids[256];
-  int count = parse_id_list(ids_str, ids, 256);
+  int count = http_parse_id_list(ids_str, ids, 256);
   if (count <= 0) return http_send_biz_error(conn, lang, "VALIDATION_FAILED");
   db_result_t r = db_social_client_delete(ids, count);
   if (!r.ok) return http_send_error(conn, lang, 500, r.err[0] ? r.err : NULL);

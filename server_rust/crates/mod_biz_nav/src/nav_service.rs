@@ -23,11 +23,20 @@ impl NavService {
 
   pub async fn get_categories_paging(
     state: &AppState,
+    name: Option<&str>,
+    remark: Option<&str>,
     offset: u64,
     limit: u64,
   ) -> AppResult<(Vec<category::Model>, u64)> {
-    let total = category::Entity::find().count(&state.db_admin).await.db_err()?;
-    let rows = category::Entity::find()
+    let mut base = category::Entity::find();
+    if let Some(n) = name.map(str::trim).filter(|s| !s.is_empty()) {
+      base = base.filter(category::Column::Name.contains(n));
+    }
+    if let Some(r) = remark.map(str::trim).filter(|s| !s.is_empty()) {
+      base = base.filter(category::Column::Remark.contains(r));
+    }
+    let total = base.clone().count(&state.db_admin).await.db_err()?;
+    let rows = base
       .order_by_asc(category::Column::Sort)
       .order_by_asc(category::Column::CreateTime)
       .offset(Some(offset))
@@ -174,10 +183,18 @@ impl NavService {
   pub async fn get_websites_by_category_paging(
     state: &AppState,
     category_id: i32,
+    name: Option<&str>,
+    url: Option<&str>,
     offset: u64,
     limit: u64,
   ) -> AppResult<(Vec<website::Model>, u64)> {
-    let base = website::Entity::find().filter(website::Column::CategoryId.eq(category_id));
+    let mut base = website::Entity::find().filter(website::Column::CategoryId.eq(category_id));
+    if let Some(n) = name.map(str::trim).filter(|s| !s.is_empty()) {
+      base = base.filter(website::Column::Name.contains(n));
+    }
+    if let Some(u) = url.map(str::trim).filter(|s| !s.is_empty()) {
+      base = base.filter(website::Column::Url.contains(u));
+    }
     let total = base.clone().count(&state.db_admin).await.db_err()?;
     let rows = base
       .order_by_asc(website::Column::Sort)

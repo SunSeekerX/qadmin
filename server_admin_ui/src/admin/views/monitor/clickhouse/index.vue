@@ -228,51 +228,14 @@
         </template>
       </AdminDetailDrawer>
 
-      <!-- 单元格预览 -->
-      <el-dialog
-        v-model="cellPreviewVisible"
-        :title="cellPreviewTitle"
-        width="min(760px, calc(100vw - 24px))"
-        align-center
-        append-to-body
-        destroy-on-close
-      >
-        <AdminCodeViewer :title="cellPreviewTitle" :value="cellPreviewContent" default-tree max-height="60dvh" />
-        <template #footer>
-          <el-button @click="cellPreviewVisible = false">关闭</el-button>
-        </template>
-      </el-dialog>
-
-      <!-- 行详情 -->
-      <el-dialog
-        v-model="rowDetailVisible"
-        title="行详情"
-        class="admin-dialog-table"
-        width="min(1360px, calc(100vw - 48px))"
-        align-center
-        append-to-body
-        destroy-on-close
-      >
-        <VirtualTable :data="rowDetailData" height="100%">
-          <VirtualTableColumn label="列名" prop="column" width="240">
-            <template #default="{ row }"><CopyText :value="row.column" class="font-mono" nowrap /></template>
-          </VirtualTableColumn>
-          <VirtualTableColumn label="值" min-width="400">
-            <template #default="{ row }">
-              <span v-if="row.value === null" class="text-[var(--el-text-color-placeholder)] italic">NULL</span>
-              <span
-                v-else-if="isJsonOrLong(row.value)"
-                class="text-[var(--el-color-primary)] cursor-pointer hover:underline"
-                @click="previewCell(row.column, row.value)"
-              >{{ truncateText(row.value) }}</span>
-              <CopyText v-else :value="row.value" />
-            </template>
-          </VirtualTableColumn>
-        </VirtualTable>
-        <template #footer>
-          <el-button @click="rowDetailVisible = false">关闭</el-button>
-        </template>
-      </el-dialog>
+      <TableDataDialogs
+        v-model:cell-preview-visible="cellPreviewVisible"
+        :cell-preview-title="cellPreviewTitle"
+        :cell-preview-content="cellPreviewContent"
+        v-model:row-detail-visible="rowDetailVisible"
+        :row-detail-data="rowDetailData"
+        @preview-cell="previewCell"
+      />
     </template>
 
     <!-- DDL 管理 -->
@@ -487,6 +450,8 @@ import { useTablePopper } from '@/admin/libs/table_popper.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
 import { cmpBig, formatThousands as formatNum, sumBig } from '@/shared/libs/number_format.js'
+import { isJsonOrLong, toTextTable, truncateText, useMonitorTableBrowser } from '../table_browser.js'
+import TableDataDialogs from '../components/table_data_dialogs.vue'
 
 const appStore = useAppStore()
 const isMobile = computed(() => appStore.device === 'mobile')
@@ -639,26 +604,29 @@ const loadData = async () => {
   }
 }
 
-const handleDataSortChange = ({ prop, order }) => {
-  dataQuery.orderByColumn = order ? prop : ''
-  dataQuery.isAsc = order || ''
-  dataQuery.pageNum = 1
-  return loadData()
-}
-
-const handleDataQuery = () => {
-  dataQuery.filterMode = ''
-  dataQuery.pageNum = 1
-  void loadData()
-}
-
-const handleDataReset = () => {
-  resetDataQuery()
-  dataTableRef.value?.clearSort()
-  void loadData()
-}
-
-const onFilterColumnChange = () => { dataQuery.filterValue = '' }
+const {
+  handleDataSortChange,
+  handleDataQuery,
+  handleDataReset,
+  onFilterColumnChange,
+  cellPreviewVisible,
+  cellPreviewTitle,
+  cellPreviewContent,
+  previewCell,
+  rowDetailVisible,
+  rowDetailData,
+  openRowDetail,
+  handleExport,
+  copyData,
+} = useMonitorTableBrowser({
+  dataQuery,
+  tableData,
+  currentTable,
+  dataTableRef,
+  resetDataQuery,
+  loadData,
+  copyToClipboard,
+})
 
 const loadCreateSql = async () => {
   const version = detailVersion
@@ -667,76 +635,7 @@ const loadCreateSql = async () => {
   if (res?.data) createSql.value = res.data.createSql ?? ''
 }
 
-// ========== 单元格预览 / 行详情 ==========
-const cellPreviewVisible = ref(false)
-const cellPreviewTitle = ref('')
-const cellPreviewContent = ref('')
-
-const isJsonOrLong = (val) => {
-  if (val === null || val === undefined) return false
-  const str = String(val)
-  return str.length > 100 || str.startsWith('{') || str.startsWith('[')
-}
-
-const truncateText = (val) => {
-  const str = String(val)
-  return str.length > 80 ? str.slice(0, 80) + '...' : str
-}
-
-const previewCell = (colName, val) => {
-  cellPreviewTitle.value = colName
-  let content = String(val)
-  try { const parsed = JSON.parse(content); content = JSON.stringify(parsed, null, 2) } catch { /* 非JSON单元格保持原值。 */ }
-  cellPreviewContent.value = content
-  cellPreviewVisible.value = true
-}
-
-const rowDetailVisible = ref(false)
-const rowDetailData = ref([])
-
-const openRowDetail = (row) => {
-  rowDetailData.value = tableData.value.columns.map((col) => ({ column: col, value: row[col] }))
-  rowDetailVisible.value = true
-}
-
-// ========== 导出 ==========
-const handleExport = (format) => {
-  const cols = tableData.value.columns
-  const rows = tableData.value.rows
-  if (!rows.length) return
-
-  let content, filename, type
-  if (format === 'json') {
-    content = JSON.stringify(rows, null, 2)
-    filename = `${currentTable.value}.json`
-    type = 'application/json'
-  } else {
-    const escape = (v) => {
-      const str = String(v ?? '')
-      return str.includes(',') || str.includes('"') || str.includes('\n') ? `"${str.replace(/"/g, '""')}"` : str
-    }
-    const lines = [cols.join(',')]
-    for (const row of rows) lines.push(cols.map((col) => escape(row[col])).join(','))
-    content = '\uFEFF' + lines.join('\n')
-    filename = `${currentTable.value}.csv`
-    type = 'text/csv'
-  }
-  const blob = new Blob([content], { type })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.click()
-  URL.revokeObjectURL(url)
-}
-
 // ========== 复制 ==========
-const toTextTable = (headers, rows) => {
-  const lines = [headers.join(' | '), headers.map((h) => '-'.repeat(h.length)).join(' | ')]
-  for (const row of rows) lines.push(headers.map((h) => String(row[h] ?? '')).join(' | '))
-  return lines.join('\n')
-}
-
 const copyAllTables = () => {
   const displayHeaders = ['表名', '引擎', '行数', '磁盘大小', '分区数', '排序键']
   const rows = tables.value.map((table) => ({
@@ -755,14 +654,6 @@ const copyColumns = () => {
     主键: col.isInPrimaryKey ? 'Y' : '', 分区键: col.isInPartitionKey ? 'Y' : '',
   }))
   copyToClipboard(`Table: ${currentTable.value}\n${toTextTable(displayHeaders, rows)}`)
-}
-
-const copyData = () => {
-  const cols = tableData.value.columns
-  const rows = tableData.value.rows
-  const lines = [cols.join(' | '), cols.map((col) => '-'.repeat(col.length)).join(' | ')]
-  for (const row of rows) lines.push(cols.map((col) => String(row[col] ?? '')).join(' | '))
-  copyToClipboard(`Table: ${currentTable.value} (第 ${dataQuery.pageNum} 页, ${rows.length} 行 / ${tableData.value.total} 总行)\n${lines.join('\n')}`)
 }
 
 const fullInfoLoading = ref(false)

@@ -11,27 +11,18 @@ use serde_json::{json, Value};
 use std::net::SocketAddr;
 
 use qadmin_core::auth::{perm, CurrentUser, RouteMetadata};
+use qadmin_core::crypto::is_masked_or_empty;
 use qadmin_core::error::{AppError, AppResult};
 use qadmin_core::pagination::PaginationParams;
 use qadmin_core::response::{ApiResponse, PageData};
+use qadmin_core::text_utils::extract_client_ip;
 use qadmin_core::time_utils;
 use qadmin_infra::app_state::AppState;
 use qadmin_mod_system::login_service::LoginService;
 
 use entities::{social_client, social_user_bind};
-use service::{is_masked_or_empty, SocialService};
+use service::SocialService;
 
-fn client_ip(headers: &HeaderMap, addr: Option<&SocketAddr>) -> String {
-  if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-    if let Some(first) = xff.split(',').next() {
-      let t = first.trim();
-      if !t.is_empty() {
-        return t.to_string();
-      }
-    }
-  }
-  addr.map(|a| a.ip().to_string()).unwrap_or_default()
-}
 // ========== 公开 ==========
 
 #[derive(Debug, Deserialize)]
@@ -66,7 +57,7 @@ async fn login(
   let Some(user_id) = user_id else {
     return Ok(ApiResponse::success(json!({ "bound": false })));
   };
-  let ip = client_ip(&headers, Some(&addr));
+  let ip = extract_client_ip(&headers, Some(addr));
   let ua = headers.get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or("");
   let token = LoginService::issue_token_for_user(&state, user_id, &ip, ua).await?;
   Ok(ApiResponse::success(json!({ "token": token })))

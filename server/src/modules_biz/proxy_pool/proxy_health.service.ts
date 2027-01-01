@@ -4,19 +4,17 @@ import { InjectRepository } from '@nestjs/typeorm'
 import { Cron } from '@nestjs/schedule'
 import Redis from 'ioredis'
 import { Repository } from 'typeorm'
-import * as os from 'os'
 
 import { loggedFetch } from 'src/common/http_logger'
 import * as tenantContext from 'src/common/tenant_context'
 import { bizError } from 'src/common/i18n/error_code'
 import { aggWarn } from 'src/common/log_aggregator'
+import { LUA_LOCK_RELEASE } from 'src/shared/lua_scripts'
 import { ProxyPoolService } from './proxy_pool.service'
 import { ProxyConfig } from './proxy.entities'
 import * as proxyRedisKeys from './proxy_redis_keys'
 import { ProxyStaticConfig, classifyProxyError, classifyProxyErrorFromStatus } from './proxy_pool_core'
-
-// 健康检查锁 token 需要跨实例唯一（共享 Redis 场景）
-const SHARD_ID = `${os.hostname()}_${process.env.NODE_APP_INSTANCE ?? '0'}_${process.pid}`
+import { SHARD_ID, maskProxyUrl } from './shared/proxy_pool_utils'
 
 // 健康检查结果
 export interface HealthCheckResult {
@@ -57,18 +55,6 @@ export interface QualityCheckItem {
   latencyMs: number
   message: string
   _errorType?: string
-}
-
-// 脱敏代理 URL（去除凭据）
-const maskProxyUrl = (url: string): string => {
-  try {
-    const u = new URL(url)
-    if (u.username) u.username = '***'
-    if (u.password) u.password = '***'
-    return u.toString()
-  } catch (e) {
-    return url
-  }
 }
 
 // 简单的并发控制
@@ -160,7 +146,7 @@ export class ProxyHealthService implements OnModuleInit {
     try {
       await this.checkAllProxies(proxies)
     } finally {
-      await this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, proxyRedisKeys.ProxyPoolKeys.healthCheckLock, lockToken)
+      await this.redis.eval(LUA_LOCK_RELEASE, 1, proxyRedisKeys.ProxyPoolKeys.healthCheckLock, lockToken)
         .catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }
   }
@@ -177,7 +163,7 @@ export class ProxyHealthService implements OnModuleInit {
       await this.checkAllProxies()
       return true
     } finally {
-      await this.redis.eval(proxyRedisKeys.RELEASE_LOCK_LUA, 1, proxyRedisKeys.ProxyPoolKeys.healthCheckLock, lockToken)
+      await this.redis.eval(LUA_LOCK_RELEASE, 1, proxyRedisKeys.ProxyPoolKeys.healthCheckLock, lockToken)
         .catch(e => this.logger.warn(e instanceof Error ? (e.stack || e.message) : String(e)))
     }
   }

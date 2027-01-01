@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 // 标准 base64 字母表（与 Node Buffer.toString('base64') 对齐，带 '=' 补位）
 static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -178,4 +179,19 @@ char *crypto_decrypt_field(const char *stored) {
   }
   pt[ptlen] = '\0';
   return (char *)pt;
+}
+
+void crypto_gen_uuid(char *out, int size) {
+  static const char *hex = "0123456789abcdef";
+  int n = size - 1 < 32 ? size - 1 : 32;
+  FILE *f = fopen("/dev/urandom", "rb");
+  if (f) {
+    for (int i = 0; i < n; i++) { int c = fgetc(f); out[i] = hex[(c < 0 ? 0 : c) & 0xF]; }
+    fclose(f);
+  } else {
+    static int seeded = 0;
+    if (!seeded) { srand((unsigned)(time(NULL) ^ (long)(size_t)&seeded)); seeded = 1; }
+    for (int i = 0; i < n; i++) out[i] = hex[rand() & 0xF];
+  }
+  out[n] = '\0';
 }

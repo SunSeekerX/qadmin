@@ -328,7 +328,7 @@ import { useConfigDiff } from '@/admin/libs/config_diff.js'
 import * as systemMenu from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
-import { useTablePopper } from '@/admin/libs/table_popper.js'
+import { useTablePopper, createRowActionHandler } from '@/admin/libs/table_popper.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
 
@@ -358,11 +358,7 @@ const actionHandlers = {
   delete: (row, el) => openConfirm(el, `是否确认删除名称为"${row.menuName}"的数据项?`, () => handleDelete(row), { width: 300 }),
 }
 
-const onActionClick = (event, row) => {
-  const actEl = event.target.closest('[data-act]')
-  if (!actEl || actEl.classList.contains('is-disabled')) return
-  actionHandlers[actEl.dataset.act]?.(row, actEl)
-}
+const onActionClick = createRowActionHandler(actionHandlers)
 
 const menuList = ref([])
 const open = ref(false)

@@ -29,22 +29,6 @@ static long eff_tenant(http_ctx_t *ctx) {
   return g_env.tenant_enable ? ctx->auth_tenant_id : -1;
 }
 
-// 解析逗号分隔 id 串到 out（最多 max），返回数量
-static int parse_id_list(const char *s, long *out, int max) {
-  int n = 0;
-  if (!s) return 0;
-  const char *p = s;
-  while (*p && n < max) {
-    char *end;
-    long v = strtol(p, &end, 10);
-    if (end == p) break;
-    out[n++] = v;
-    p = end;
-    while (*p == ',') p++;
-  }
-  return n;
-}
-
 // 从 body JSON 取 long 数组到 out（最多 max），返回数量
 static int json_long_array(cJSON *body, const char *key, long *out, int max) {
   int n = 0;
@@ -288,7 +272,7 @@ static enum MHD_Result do_delete(struct MHD_Connection *conn, http_ctx_t *ctx, c
   if (err) return http_send_biz_error(conn, lang, err);
 
   long role_ids[256];
-  int count = parse_id_list(ids_str, role_ids, 256);
+  int count = http_parse_id_list(ids_str, role_ids, 256);
   if (count <= 0) return http_send_biz_error(conn, lang, "VALIDATION_FAILED");
   // 每个角色超管保护
   for (int i = 0; i < count; i++) {
@@ -359,7 +343,7 @@ static enum MHD_Result do_cancel_all(struct MHD_Connection *conn, http_ctx_t *ct
 
   long role_id = q(conn, "roleId") ? atol(q(conn, "roleId")) : 0;
   long uids[1024];
-  int n = parse_id_list(q(conn, "userIds"), uids, 1024);
+  int n = http_parse_id_list(q(conn, "userIds"), uids, 1024);
   // 同租户校验（角色与所有用户都须属当前租户）
   const char *terr = assert_role_users_same_tenant(ctx, role_id, uids, n);
   if (terr) return http_send_error(conn, lang, 500, terr);
@@ -379,7 +363,7 @@ static enum MHD_Result do_select_all(struct MHD_Connection *conn, http_ctx_t *ct
 
   long role_id = q(conn, "roleId") ? atol(q(conn, "roleId")) : 0;
   long uids[1024];
-  int n = parse_id_list(q(conn, "userIds"), uids, 1024);
+  int n = http_parse_id_list(q(conn, "userIds"), uids, 1024);
   // 同租户校验（角色与所有用户都须属当前租户）
   const char *terr = assert_role_users_same_tenant(ctx, role_id, uids, n);
   if (terr) return http_send_error(conn, lang, 500, terr);

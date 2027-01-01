@@ -2,14 +2,25 @@ package sensitiveword
 
 import (
 	"strconv"
-	"strings"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 
+	"server_go/internal/base/httputil"
 	"server_go/internal/base/middleware"
 	"server_go/pkg/response"
 )
+
+// WordBody 敏感词新增/编辑请求
+type WordBody struct {
+	ID     int    `json:"id"`
+	Word   string `json:"word"`
+	Status string `json:"status"`
+}
+
+// TestReq 敏感词检测请求
+type TestReq struct {
+	Text string `json:"text"`
+}
 
 // Handler 敏感词控制器，对齐 NestJS SensitiveWordController（/system/sensitive-word）
 type Handler struct{ Svc *SensitiveWordService }
@@ -17,12 +28,8 @@ type Handler struct{ Svc *SensitiveWordService }
 func NewHandler(svc *SensitiveWordService) *Handler { return &Handler{Svc: svc} }
 
 func (h *Handler) List(c *gin.Context) {
-	pageNum, _ := strconv.Atoi(c.DefaultQuery("pageNum", "1"))
-	pageSize, _ := strconv.Atoi(c.DefaultQuery("pageSize", "10"))
-	if pageNum < 1 {
-		pageNum = 1
-	}
-	rows, total, err := h.Svc.List(c.Query("word"), c.Query("status"), (pageNum-1)*pageSize, pageSize)
+	skip, take := httputil.Page(c)
+	rows, total, err := h.Svc.List(c.Query("word"), c.Query("status"), skip, take)
 	if err != nil {
 		response.Fail(c, "查询失败")
 		return
@@ -86,13 +93,7 @@ func (h *Handler) Update(c *gin.Context) {
 }
 
 func (h *Handler) Delete(c *gin.Context) {
-	var ids []int
-	for _, p := range strings.Split(c.Param("ids"), ",") {
-		if n, err := strconv.Atoi(strings.TrimSpace(p)); err == nil {
-			ids = append(ids, n)
-		}
-	}
-	if err := h.Svc.Delete(ids); err != nil {
+	if err := h.Svc.Delete(httputil.ParseIDs(c.Param("ids"))); err != nil {
 		response.Fail(c, err.Error())
 		return
 	}
@@ -100,8 +101,8 @@ func (h *Handler) Delete(c *gin.Context) {
 }
 
 // RegisterRoutes 注册敏感词路由（auth 为已套 JWTAuth 的组）
-func RegisterRoutes(auth *gin.RouterGroup, db *gorm.DB, perm func(string) gin.HandlerFunc) {
-	h := NewHandler(NewSensitiveWordService(db))
+func RegisterRoutes(auth *gin.RouterGroup, svc *SensitiveWordService, perm func(string) gin.HandlerFunc) {
+	h := NewHandler(svc)
 	g := auth.Group("/system/sensitive-word")
 	g.GET("/list", perm("system:sensitive-word:query"), h.List)
 	g.POST("/test", h.Test)

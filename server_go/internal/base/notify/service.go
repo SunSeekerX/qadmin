@@ -2,8 +2,6 @@ package notify
 
 import (
 	"errors"
-	"fmt"
-	"regexp"
 	"time"
 
 	"gorm.io/gorm"
@@ -11,28 +9,13 @@ import (
 	"server_go/internal/base/notify/model"
 	"server_go/pkg/events"
 	"server_go/pkg/types"
+	"server_go/pkg/utils"
 )
 
 // NotifyService 站内信服务，对齐 NestJS NotifyService
 type NotifyService struct{ DB *gorm.DB }
 
 func NewNotifyService(db *gorm.DB) *NotifyService { return &NotifyService{DB: db} }
-
-var placeholderRe = regexp.MustCompile(`\{(\w+)\}`)
-
-// render 模板渲染，{key} 替换为 params[key]，缺失保留占位
-func render(content string, params map[string]any) string {
-	if params == nil {
-		return content
-	}
-	return placeholderRe.ReplaceAllStringFunc(content, func(m string) string {
-		key := m[1 : len(m)-1]
-		if v, ok := params[key]; ok {
-			return toStr(v)
-		}
-		return m
-	})
-}
 
 // ========== 发送（供其他业务调用） ==========
 
@@ -42,7 +25,7 @@ func (s *NotifyService) Send(code string, userID int, params map[string]any) err
 	if err := s.DB.Where("code = ? AND status = '0'", code).First(&tpl).Error; err != nil {
 		return errors.New("通知模板[" + code + "]不存在或已停用")
 	}
-	content := render(tpl.Content, params)
+	content := utils.RenderTemplate(tpl.Content, params)
 	now := time.Now().UTC()
 	msg := model.NotifyMessage{
 		UserID: userID, TemplateID: tpl.ID, TemplateCode: code,
@@ -64,7 +47,7 @@ func (s *NotifyService) SendBatch(code string, userIDs []int, params map[string]
 	if err := s.DB.Where("code = ? AND status = '0'", code).First(&tpl).Error; err != nil {
 		return errors.New("通知模板[" + code + "]不存在或已停用")
 	}
-	content := render(tpl.Content, params)
+	content := utils.RenderTemplate(tpl.Content, params)
 	now := time.Now().UTC()
 	msgs := make([]model.NotifyMessage, 0, len(userIDs))
 	for _, uid := range userIDs {
@@ -185,11 +168,4 @@ func (s *NotifyService) FindTemplateByID(id int) (*model.NotifyTemplate, error) 
 		return nil, err
 	}
 	return &t, nil
-}
-
-func toStr(v any) string {
-	if s, ok := v.(string); ok {
-		return s
-	}
-	return fmt.Sprintf("%v", v)
 }

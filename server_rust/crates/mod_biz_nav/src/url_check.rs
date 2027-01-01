@@ -1,62 +1,44 @@
-use std::sync::LazyLock;
+use std::net::IpAddr;
 use std::time::Duration;
 
-use regex::Regex;
+use qadmin_core::ssrf_guard;
 
-// 拦截指向本机/内网/云元数据的 host，防 SSRF（按字面量判断，不做 DNS 解析）
-// 对齐 NestJS isBlockedSsrfHost；[人工决策-2026-06-15 11:57:21] 仅字面量黑名单+超时的轻量防护
-static IPV4_RE: LazyLock<Regex> =
-  LazyLock::new(|| Regex::new(r"^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$").unwrap());
-
-fn is_blocked_ssrf_host(hostname: &str) -> bool {
-  let host = hostname.trim_matches(|c| c == '[' || c == ']').to_lowercase();
-  if host == "localhost"
-    || host == "::1"
-    || host.ends_with(".local")
-    || host.ends_with(".internal")
-  {
-    return true;
-  }
-  let Some(caps) = IPV4_RE.captures(&host) else {
-    return false;
-  };
-  let a: u32 = caps[1].parse().unwrap_or(0);
-  let b: u32 = caps[2].parse().unwrap_or(0);
-  if a == 0 || a == 127 || a == 10 {
-    return true;
-  }
-  if a == 172 && (16..=31).contains(&b) {
-    return true;
-  }
-  if a == 192 && b == 168 {
-    return true;
-  }
-  if a == 169 && b == 254 {
-    return true;
-  }
-  false
+// 判断 HEAD 探测响应码是否代表站点可达（对齐 NestJS ssrfSafeProbe：2xx/3xx 及 405/501）
+fn is_reachable_probe_status(status: u16) -> bool {
+  (200..400).contains(&status) || status == 405 || status == 501
 }
 
-// 检查 URL 是否有效（用户输入边界：拦截 SSRF + 5s 超时 + 不跟随重定向）
+// 检查 URL 是否有效（完整 SSRF 防护：http/https 白名单 + DNS 全量 A/AAAA 校验 + resolve_to_addrs 连接期 pin + 禁重定向 + 5s 超时）
 pub async fn check_url(raw_url: &str) -> bool {
-  let Ok(parsed) = url::Url::parse(raw_url) else {
+  let Ok(parsed) = url::Url::parse(raw_url.trim()) else {
     return false;
   };
+  let scheme = parsed.scheme();
+  if scheme != "http" && scheme != "https" {
+    return false;
+  }
   let Some(host) = parsed.host_str() else {
     return false;
   };
-  if is_blocked_ssrf_host(host) {
-    return false;
-  }
-  let Ok(client) = reqwest::Client::builder()
-    .timeout(Duration::from_secs(5))
-    .redirect(reqwest::redirect::Policy::none())
-    .build()
-  else {
+  let Some(port) = parsed.port_or_known_default() else {
     return false;
   };
-  match client.head(raw_url).send().await {
-    Ok(resp) => resp.status().is_success(),
+  let Ok((clean_host, addrs)) = ssrf_guard::resolve_and_validate_host(host, port).await else {
+    return false;
+  };
+
+  let mut builder = reqwest::Client::builder()
+    .timeout(Duration::from_secs(5))
+    .redirect(reqwest::redirect::Policy::none())
+    .no_proxy();
+  if clean_host.parse::<IpAddr>().is_err() {
+    builder = builder.resolve_to_addrs(&clean_host, &addrs);
+  }
+  let Ok(client) = builder.build() else {
+    return false;
+  };
+  match client.head(parsed.as_str()).send().await {
+    Ok(resp) => is_reachable_probe_status(resp.status().as_u16()),
     Err(_) => false,
   }
 }
@@ -69,5 +51,20 @@ pub fn get_favicon(raw_url: &str) -> String {
       None => String::new(),
     },
     Err(_) => String::new(),
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::is_reachable_probe_status;
+
+  #[test]
+  fn probe_status_allows_2xx_3xx_405_501() {
+    for code in [200, 204, 301, 302, 307, 308, 405, 501] {
+      assert!(is_reachable_probe_status(code), "status {code} should be reachable");
+    }
+    for code in [0, 199, 400, 401, 403, 404, 500, 502, 503] {
+      assert!(!is_reachable_probe_status(code), "status {code} should be unreachable");
+    }
   }
 }

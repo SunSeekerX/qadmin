@@ -472,16 +472,8 @@ class ProxyPoolService
       end
     end
 
-    # JSON 列解析（AR 读出可能是字符串或已解析 Hash，统一成 Hash/nil）
-    def parse_json(val)
-      return nil if val.nil?
-      return val if val.is_a?(Hash) || val.is_a?(Array)
-
-      JSON.parse(val.to_s)
-    rescue JSON::ParserError => e
-      warn e.full_message
-      nil
-    end
+    # JSON 列解析（委托 ProxyPoolCore.parse_json）
+    def parse_json(val) = ProxyPoolCore.parse_json(val)
 
     def proxy_row(p)
       {

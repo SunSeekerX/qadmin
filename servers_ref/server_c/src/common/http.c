@@ -129,3 +129,18 @@ enum MHD_Result http_send_error_status(struct MHD_Connection *conn, int http_sta
   cJSON_Delete(root);
   return ret;
 }
+
+int http_parse_id_list(const char *s, long *out, int max) {
+  int n = 0;
+  if (!s) return 0;
+  const char *p = s;
+  while (*p && n < max) {
+    char *end;
+    long v = strtol(p, &end, 10);
+    if (end == p) break;
+    out[n++] = v;
+    p = end;
+    while (*p == ',') p++;
+  }
+  return n;
+}

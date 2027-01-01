@@ -1,12 +1,47 @@
-import lucide from '@iconify-json/lucide/icons.json'
-import tabler from '@iconify-json/tabler/icons.json'
+import { addCollection } from '@iconify/vue'
+import { reactive, ref } from 'vue'
 
-import svgNames from './requireIcons.js'
+const svgModules = import.meta.glob('./../../components/SvgIcon/svg/*.svg')
+const svgNames = Object.keys(svgModules)
+  .map((path) => path.match(/\/([^/]+)\.svg$/)?.[1])
+  .filter(Boolean)
 
-// 离线图标集配置: 新增 iconify 集合在此加一行 + 安装对应 @iconify-json/* 包
-// type=iconify 用 <Icon> 渲染、存 prefix:name; type=svg 用本地 svg-icon 渲染、存图标名
-export const ICON_SETS = [
-  { prefix: 'lucide', label: 'Lucide', type: 'iconify', json: lucide, names: Object.keys(lucide.icons) },
-  { prefix: 'tabler', label: 'Tabler', type: 'iconify', json: tabler, names: Object.keys(tabler.icons) },
-  { prefix: 'svg', label: '本地', type: 'svg', json: null, names: svgNames },
-]
+const loaders = {
+  lucide: () => import('@iconify-json/lucide/icons.json'),
+  tabler: () => import('@iconify-json/tabler/icons.json'),
+}
+
+export const iconSetVersion = ref(0)
+
+// 离线图标集配置：完整 iconify 图标集按需懒加载，避免首屏打包 3MB+ 全量 JSON
+export const ICON_SETS = reactive([
+  { prefix: 'lucide', label: 'Lucide', type: 'iconify', loaded: false, loading: false, names: [] },
+  { prefix: 'tabler', label: 'Tabler', type: 'iconify', loaded: false, loading: false, names: [] },
+  { prefix: 'svg', label: '本地', type: 'svg', loaded: true, loading: false, names: svgNames },
+])
+
+const pendingLoads = new Map()
+
+export async function ensureIconSet(prefix) {
+  const set = ICON_SETS.find((item) => item.prefix === prefix)
+  if (!set || set.type !== 'iconify' || set.loaded) return set
+  if (pendingLoads.has(prefix)) return pendingLoads.get(prefix)
+  const loader = loaders[prefix]
+  if (!loader) return set
+  set.loading = true
+  const task = loader()
+    .then((mod) => {
+      const json = mod.default || mod
+      addCollection(json)
+      set.names = Object.keys(json.icons || {})
+      set.loaded = true
+      iconSetVersion.value += 1
+      return set
+    })
+    .finally(() => {
+      set.loading = false
+      pendingLoads.delete(prefix)
+    })
+  pendingLoads.set(prefix, task)
+  return task
+}

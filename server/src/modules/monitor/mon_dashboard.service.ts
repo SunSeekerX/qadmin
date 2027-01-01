@@ -5,7 +5,7 @@ import { DataSource } from 'typeorm'
 import Redis from 'ioredis'
 
 // Redis INFO 文本解析为扁平对象（key:value 行，# Section 头忽略）
-const parseRedisInfo = (text: string): Record<string, string> => {
+export const parseRedisInfo = (text: string): Record<string, string> => {
   const result: Record<string, string> = {}
   for (const line of text.split('\n')) {
     const trimmed = line.trim()

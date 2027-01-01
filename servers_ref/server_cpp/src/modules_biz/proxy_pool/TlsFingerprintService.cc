@@ -24,6 +24,7 @@
 #include "common/I18nCatalog.h"
 #include "common/RedisUtil.h"
 #include "common/DbUtil.h"
+#include "modules_biz/proxy_pool/ProxyJsonUtil.h"
 #include "modules_biz/proxy_pool/ProxyRedisKeys.h"
 
 using drogon::orm::Result;
@@ -46,14 +47,7 @@ std::string toCompactJson(const Json::Value& v) {
   return Json::writeString(b, v);
 }
 
-Json::Value parseJsonCol(const drogon::orm::Field& f) {
-  if (f.isNull()) return Json::Value(Json::nullValue);
-  Json::Value root;
-  Json::Reader reader;
-  std::string raw = f.as<std::string>();
-  if (raw.empty() || !reader.parse(raw, root)) return Json::Value(Json::nullValue);
-  return root;
-}
+using ProxyPool::parseJsonCol;
 
 Json::Value strOrNull(const drogon::orm::Field& f) {
   return f.isNull() ? Json::Value(Json::nullValue) : Json::Value(f.as<std::string>());

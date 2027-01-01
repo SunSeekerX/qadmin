@@ -230,7 +230,7 @@ import * as type from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import { hasPermiOr } from '@/admin/libs/permission.js'
-import { useTablePopper } from '@/admin/libs/table_popper.js'
+import { useTablePopper, createRowActionHandler } from '@/admin/libs/table_popper.js'
 import useAppStore from '@/admin/store/modules/app.js'
 import useDictStore from '@/admin/store/modules/dict.js'
 import DictData from '@/admin/views/system/dict/data.vue'
@@ -288,11 +288,7 @@ const actionHandlers = {
   delete: (row, el) => openConfirm(el, `是否确认删除字典编号为"${row.dictId}"的数据项？`, () => handleDelete(row), { width: 320 }),
 }
 
-const onActionClick = (event, row) => {
-  const actEl = event.target.closest('[data-act]')
-  if (!actEl || actEl.classList.contains('is-disabled')) return
-  actionHandlers[actEl.dataset.act]?.(row, actEl)
-}
+const onActionClick = createRowActionHandler(actionHandlers)
 
 const typeList = ref([])
 const open = ref(false)

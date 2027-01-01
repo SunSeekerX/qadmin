@@ -117,4 +117,54 @@ export class SysConfigService {
       await this.redis.del(...keysToDelete)
     }
   }
+
+  /* 跨模块门面：按键名直读配置值（不写空缓存） */
+  async getValueByKey(configKey: string): Promise<string | null> {
+    const row = await this.sysConfigRepository.findOneBy({ configKey })
+    return row ? row.configValue : null
+  }
+
+  /* 跨模块门面：按键名幂等写入系统内部配置，返回写入前旧值 */
+  async upsertValueByKey(params: {
+    configKey: string
+    configValue: string
+    configName: string
+    configType?: string
+    remark?: string
+    operator?: string
+    clearCache?: boolean
+  }): Promise<{ previousValue: string | null; existed: boolean }> {
+    const existing = await this.sysConfigRepository.findOneBy({ configKey: params.configKey })
+    const now = new Date()
+    if (existing) {
+      await this.sysConfigRepository.update(
+        { configId: existing.configId },
+        {
+          configValue: params.configValue,
+          updateTime: now,
+          ...(params.operator !== undefined ? { updateBy: params.operator } : {}),
+        },
+      )
+    } else {
+      await this.sysConfigRepository.insert({
+        configName: params.configName,
+        configKey: params.configKey,
+        configValue: params.configValue,
+        ...(params.configType !== undefined ? { configType: params.configType } : {}),
+        ...(params.remark !== undefined ? { remark: params.remark } : {}),
+        createTime: now,
+        updateTime: now,
+        ...(params.operator !== undefined ? { createBy: params.operator, updateBy: params.operator } : {}),
+      })
+    }
+    if (params.clearCache !== false) {
+      await this.redis.del(SysKeys.config(params.configKey))
+    }
+    return { previousValue: existing?.configValue ?? null, existed: Boolean(existing) }
+  }
+
+  /* 跨模块门面：清理单键缓存 */
+  async invalidateKeyCache(configKey: string): Promise<void> {
+    await this.redis.del(SysKeys.config(configKey))
+  }
 }

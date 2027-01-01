@@ -2,24 +2,25 @@
   <div class="app-container">
     <div class="table-toolbar">
     <el-form v-filter-scope="{ manual: 'auto' }" :model="queryParams" ref="queryRef" :inline="true">
-      <el-form-item label="字典名称" prop="dictType">
-        <el-select v-model="queryParams.dictType" filterable data-filter-ignore class="field-w-40">
-          <el-option v-for="item in typeOptions" :key="item.dictId" :label="item.dictName" :value="item.dictType" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="字典标签" prop="dictLabel">
+      <el-form-item label="网站名称" prop="name">
         <el-input
-          v-model="queryParams.dictLabel"
-          placeholder="请输入字典标签"
+          v-model="queryParams.name"
+          placeholder="请输入网站名称"
           clearable
-          class="field-w-40"
+          class="field-w-48"
           @keyup.enter="handleQuery"
+          @clear="handleQuery"
         />
       </el-form-item>
-      <el-form-item label="状态" prop="status">
-        <el-select v-model="queryParams.status" placeholder="数据状态" clearable class="field-w-40">
-          <el-option v-for="dict in sys_normal_disable" :key="dict.value" :label="dict.label" :value="dict.value" />
-        </el-select>
+      <el-form-item label="网址" prop="url">
+        <el-input
+          v-model="queryParams.url"
+          placeholder="请输入网址"
+          clearable
+          class="field-w-56"
+          @keyup.enter="handleQuery"
+          @clear="handleQuery"
+        />
       </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="Search" @click="handleQuery">搜索</el-button>
@@ -48,11 +49,6 @@
           </template>
         </el-popconfirm>
       </el-col>
-      <!-- <el-col :span="1.5">
-        <el-button type="warning" plain icon="Download" :loading="exportLoading" @click="handleExport" v-if="hasPermiOr(['system:dict:export'])"
-          >导出</el-button
-        >
-      </el-col> -->
       <el-col :span="1.5">
         <el-button type="warning" plain icon="Close" @click="handleClose">关闭</el-button>
       </el-col>
@@ -135,14 +131,11 @@ import InlineNumber from '@/admin/components/inline_number.vue'
 import { hasPermiOr } from '@/admin/libs/permission.js'
 import { formatDateTime } from '@/shared/libs/lib.js'
 import { useTableMaxHeight } from '@/admin/libs/composables.js'
-import useDictStore from '@/admin/store/modules/dict.js'
-import { optionselect as getDictOptionselect, getType } from '@/admin/libs/http_api.js'
-import * as dictData from '@/admin/libs/http_api.js'
 import * as modal from '@/admin/libs/modal.js'
 import * as tab from '@/admin/libs/tab.js'
 import * as pagePref from '@/admin/libs/page_pref.js'
 import useAppStore from '@/admin/store/modules/app.js'
-import { useTablePopper } from '@/admin/libs/table_popper.js'
+import { useTablePopper, createRowActionHandler } from '@/admin/libs/table_popper.js'
 import TablePopperHost from '@/admin/components/table_popper_host.vue'
 import * as api from './http_api.js'
 
@@ -153,7 +146,6 @@ const saveSort = async (row, sort) => {
 }
 
 const { proxy } = getCurrentInstance()
-const { sys_normal_disable } = proxy.useDict('sys_normal_disable')
 
 const tableRef = ref(null)
 const tableMaxHeight = useTableMaxHeight(tableRef)
@@ -170,12 +162,7 @@ const actionHandlers = {
   delete: (row, el) => openConfirm(el, `是否确认删除"${row.id}"的数据项？`, () => handleDelete(row), { width: 300 }),
 }
 
-const onActionClick = (event, row) => {
-  const actEl = event.target.closest('[data-act]')
-  if (!actEl) return
-  if (actEl.classList.contains('is-disabled')) return
-  actionHandlers[actEl.dataset.act]?.(row, actEl)
-}
+const onActionClick = createRowActionHandler(actionHandlers)
 
 const dataList = ref([])
 const open = ref(false)
@@ -185,37 +172,27 @@ const single = ref(true)
 const multiple = ref(true)
 const total = ref(0)
 const title = ref('')
-const defaultDictType = ref('')
-const typeOptions = ref([])
 const route = useRoute()
-// 数据标签回显样式
-const listClassOptions = ref([
-  { value: 'default', label: '默认' },
-  { value: 'primary', label: '主要' },
-  { value: 'success', label: '成功' },
-  { value: 'info', label: '信息' },
-  { value: 'warning', label: '警告' },
-  { value: 'danger', label: '危险' },
-])
 
 const data = reactive({
   form: {},
   queryParams: {
     pageNum: 1,
     pageSize: pagePref.initPageSize('biz:nav_websites', 10),
+    name: undefined,
+    url: undefined,
   },
   rules: {
     name: [{ required: true, message: '网站名称不能为空', trigger: 'blur' }],
     url: [{ required: true, message: 'url不能为空', trigger: 'blur' }],
     description: [{ required: false, message: '描述不能为空', trigger: 'blur' }],
-    dictValue: [{ required: true, message: '数据键值不能为空', trigger: 'blur' }],
-    sort: [{ required: true, message: '数据顺序不能为空', trigger: 'blur' }],
+    sort: [{ required: true, message: '显示排序不能为空', trigger: 'blur' }],
   },
 })
 
 const { queryParams, form, rules } = toRefs(data)
 
-/** 查询字典数据列表 */
+/** 查询网站列表 */
 async function getList() {
   loading.value = true
   const response = await api.listNavCategoryWebsites(route.params.id, queryParams.value)
@@ -258,16 +235,16 @@ function handleClose() {
 }
 /** 重置按钮操作 */
 function resetQuery() {
+  queryParams.value.name = undefined
+  queryParams.value.url = undefined
   proxy.resetForm('queryRef')
-  queryParams.value.dictType = defaultDictType.value
   handleQuery()
 }
 /** 新增按钮操作 */
 function handleAdd() {
   reset()
   open.value = true
-  title.value = '添加字典数据'
-  form.value.dictType = queryParams.value.dictType
+  title.value = '添加网站'
 }
 /** 多选框选中数据 */
 function handleSelectionChange(selection) {
@@ -305,23 +282,6 @@ async function handleDelete(row) {
   if (!res) return
   getList()
   modal.msgSuccess('删除成功')
-  useDictStore().removeDict(queryParams.value.dictType)
-}
-const exportLoading = ref(false)
-/** 导出按钮操作 */
-function handleExport() {
-  exportLoading.value = true
-  proxy
-    .download(
-      'system/dict/data/export',
-      {
-        ...queryParams.value,
-      },
-      `dict_data_${new Date().getTime()}.xlsx`,
-    )
-    .finally(() => {
-      exportLoading.value = false
-    })
 }
 
 if (route?.params?.id) {

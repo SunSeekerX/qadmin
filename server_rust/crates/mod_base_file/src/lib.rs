@@ -13,16 +13,12 @@ use serde_json::{json, Value};
 
 use qadmin_core::auth::{perm, RouteMetadata};
 use qadmin_core::error::{AppError, AppResult};
-use qadmin_core::pagination::PaginationParams;
+use qadmin_core::pagination::{split_ids, PaginationParams};
 use qadmin_core::response::{ApiResponse, PageData};
 use qadmin_infra::app_state::AppState;
 
 use entities::{file_config, file_record};
 use service::FileService;
-
-fn split_ids(s: &str) -> Vec<i64> {
-  s.split(',').filter_map(|x| x.trim().parse().ok()).collect()
-}
 
 // 上传文件（multipart 字段名 file）
 async fn upload(State(state): State<AppState>, mut multipart: Multipart) -> AppResult<ApiResponse<Value>> {

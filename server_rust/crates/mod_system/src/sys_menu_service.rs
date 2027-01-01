@@ -195,10 +195,11 @@ impl MenuService {
         [new_mpath.clone().into(), menu_id.into()],
       )).await.db_err()?;
       if !old_mpath_val.is_empty() {
+        // 精确前缀替换（禁止 REPLACE 全局子串替换，防 1.21. 被误改为 9.1.29.1.）
         txn.execute_raw(Statement::from_sql_and_values(
           DatabaseBackend::MySql,
-          "UPDATE sys_menu SET mpath = REPLACE(mpath, ?, ?) WHERE mpath LIKE ? AND menu_id != ?",
-          [old_mpath_val.clone().into(), new_mpath.into(), format!("{}%", old_mpath_val).into(), menu_id.into()],
+          "UPDATE sys_menu SET mpath = CONCAT(?, SUBSTRING(mpath, CHAR_LENGTH(?) + 1)) WHERE mpath LIKE ? AND menu_id != ?",
+          [new_mpath.into(), old_mpath_val.clone().into(), format!("{}%", old_mpath_val).into(), menu_id.into()],
         )).await.db_err()?;
       }
     }

@@ -29,11 +29,6 @@ export const getRequiredTenantId = (): number => {
   return store.tenantId
 }
 
-// 是否已建立上下文（middleware 是否已包裹）
-export const hasStore = (): boolean => {
-  return storage.getStore() !== undefined
-}
-
 // 设置当前上下文的租户编号（供 Guard 从 JWT 回填，等价芋道 setTenantId）
 // 依赖 store 是可变对象，mutate 后整条异步链路可见
 export const setTenantId = (tenantId: number): void => {

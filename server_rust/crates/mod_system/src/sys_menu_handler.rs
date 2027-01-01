@@ -1,12 +1,11 @@
 use axum::extract::{Path, Query, State};
 use axum::{Extension, Json};
-use fred::prelude::*;
 use validator::Validate;
 
 use crate::entities::sys_menu;
+use crate::get_user_name;
 use qadmin_core::auth::CurrentUser;
 use qadmin_core::error::{AppError, AppResult};
-use qadmin_core::redis_keys;
 use qadmin_core::response::ApiResponse;
 use qadmin_core::tree::TreeNode;
 use qadmin_infra::app_state::AppState;
@@ -93,14 +92,4 @@ pub async fn role_menu_treeselect(
 ) -> AppResult<ApiResponse<RoleMenuTreeselectData>> {
   let result = MenuService::role_menu_treeselect(&state, role_id).await?;
   Ok(ApiResponse::success(result))
-}
-
-async fn get_user_name(state: &AppState, user_id: i64) -> String {
-  let key = redis_keys::admin_name(user_id);
-  state
-    .redis
-    .get::<Option<String>, _>(&key)
-    .await
-    .unwrap_or(None)
-    .unwrap_or_else(|| "admin".to_string())
 }

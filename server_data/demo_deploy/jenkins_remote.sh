@@ -9,7 +9,7 @@ set -euo pipefail
 export SSHPASS
 
 cd "$(dirname "$0")/../.."
-known_hosts="$PWD/server_data/demo_deploy/jenkins_known_hosts"
+known_hosts="${SSH_KNOWN_HOSTS_FILE:-$PWD/server_data/demo_deploy/jenkins_known_hosts}"
 for tool in ssh scp timeout; do
     command -v "$tool" >/dev/null || { echo "ERROR: Jenkins agent 缺少 $tool"; exit 127; }
 done

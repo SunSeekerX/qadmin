@@ -186,14 +186,14 @@ export class SysTenant extends BaseEntity {
   // 系统内置租户的套餐编号标识
   static readonly PACKAGE_ID_SYSTEM = 0
   @PrimaryGeneratedColumn({ name: 'tenant_id', comment: '租户编号' }) @Type() @IsNumber() tenantId: number
-  @Column({ name: 'name', comment: '租户名', length: 30 }) @IsString() name: string
+  @Column({ name: 'name', comment: '租户名', length: 30 }) @IsString() @IsNotEmpty() @MaxLength(30) name: string
   @Column({ name: 'contact_name', comment: '联系人', length: 30, default: '' }) @IsOptional() @IsString() contactName: string
   @Column({ name: 'contact_mobile', comment: '联系手机', length: 30, default: '' }) @IsOptional() @IsString() contactMobile: string
   @Column({ name: 'website', comment: '绑定域名（NULL=未绑定，可多个；非空唯一）', length: 63, nullable: true, default: null }) @IsOptional() @IsString() website?: string
   @Column({ name: 'contact_user_id', comment: '联系人的用户编号', default: null }) @IsOptional() @ApiHideProperty() contactUserId: number
   @Column({ name: 'status', comment: '租户状态（0正常 1停用）', length: 1, type: 'char', default: '0' }) @IsOptional() @IsString() status: string
   @Column({ name: 'package_id', comment: '租户套餐编号', default: 0 }) @Type() @IsNumber() packageId: number
-  @Column({ name: 'expire_time', comment: '过期时间', type: 'datetime', default: null }) @IsOptional() expireTime: Date | string
+  @Column({ name: 'expire_time', comment: '过期时间', type: 'datetime', default: null }) @IsOptional() expireTime: Date | string | null
   @Column({ name: 'account_count', comment: '账号数量', default: 0 }) @Type() @IsNumber() accountCount: number
   @Column({ name: 'del_flag', comment: '删除标志（0存在 2删除）', length: 1, type: 'char', default: '0' }) @ApiHideProperty() delFlag: string
 }

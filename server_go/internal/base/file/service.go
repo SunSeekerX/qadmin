@@ -2,7 +2,6 @@ package file
 
 import (
 	"errors"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -11,6 +10,8 @@ import (
 
 	"server_go/internal/base/file/model"
 	"server_go/pkg/types"
+	"server_go/pkg/uploadguard"
+	"server_go/pkg/utils"
 )
 
 // FileService 文件管理服务，对齐 NestJS FileService（上传/下载/记录 + 存储配置）
@@ -47,21 +48,24 @@ func (s *FileService) GetMasterConfig() (*model.FileConfig, error) {
 	return &cfg, nil
 }
 
-// Upload 上传：走主配置，按日期+UUID 生成 key，落存储 + 记录
-func (s *FileService) Upload(originalName string, content []byte, mime string, size int, operator string) (*model.FileRecord, error) {
+// Upload 上传：先做扩展名/魔数/大小安全校验，再走主配置按日期+UUID 生成安全 key，落存储 + 记录
+func (s *FileService) Upload(originalName string, content []byte, _mime string, _size int, operator string) (*model.FileRecord, error) {
+	vf, err := uploadguard.ValidateRawBytes(originalName, content, uploadguard.KindCommon, uploadguard.MaxUploadSize)
+	if err != nil {
+		return nil, err
+	}
 	cfg, err := s.GetMasterConfig()
 	if err != nil {
 		return nil, err
 	}
-	ext := filepath.Ext(originalName)
-	storagePath := time.Now().UTC().Format("2006/01/02") + "/" + uuid.NewString() + ext
-	url, err := createStorage(cfg.Storage, cfg.Config).Upload(storagePath, content, mime)
+	storagePath := time.Now().UTC().Format("2006/01/02") + "/" + uuid.NewString() + vf.Ext
+	url, err := createStorage(cfg.Storage, cfg.Config).Upload(storagePath, vf.Content, vf.SafeMIME)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now().UTC()
 	rec := model.FileRecord{
-		ConfigID: cfg.ID, Name: originalName, Path: storagePath, URL: url, Type: mime, Size: size,
+		ConfigID: cfg.ID, Name: vf.OriginalName, Path: storagePath, URL: url, Type: vf.SafeMIME, Size: len(vf.Content),
 	}
 	rec.CreateBy, rec.UpdateBy = operator, operator
 	rec.CreateTime = types.FlexTime{Time: now}
@@ -250,17 +254,5 @@ func isMaskedOrEmptyVal(v any) bool {
 	if !ok {
 		return v == nil
 	}
-	return s == "" || onlyStars(s)
-}
-
-func onlyStars(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if r != '*' {
-			return false
-		}
-	}
-	return true
+	return utils.IsMaskedOrEmpty(s)
 }

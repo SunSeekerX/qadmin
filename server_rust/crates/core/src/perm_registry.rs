@@ -17,14 +17,6 @@ pub fn make_key(method: &str, path: &str) -> String {
   format!("{} {}", method, path)
 }
 
-// 批量注册（启动时调用，各模块一次性灌入）
-pub fn register_all(entries: Vec<(String, RouteMetadata)>) {
-  let mut map = REGISTRY.write().unwrap();
-  for (key, meta) in entries {
-    map.insert(key, meta);
-  }
-}
-
 // 注册一组路由共享同一份元数据（典型：一组 GET/POST/PUT/DELETE 路径共用相同权限和日志选项）
 pub fn register_group(methods_paths: &[(&str, &str)], meta: RouteMetadata) {
   let mut map = REGISTRY.write().unwrap();

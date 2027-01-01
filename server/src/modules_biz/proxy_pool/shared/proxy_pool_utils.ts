@@ -1,9 +1,25 @@
 // 代理池域内纯函数，无 DI 依赖。
 
+import * as os from 'os'
 import * as tls from 'tls'
 import * as https from 'https'
 import * as net from 'net'
 import { SocksClient } from 'socks'
+
+// 跨实例唯一分片标识（共享 Redis 场景用于 stats Hash field 与分布式锁 token）
+export const SHARD_ID = `${os.hostname()}_${process.env.NODE_APP_INSTANCE ?? '0'}_${process.pid}`
+
+// 脱敏代理 URL（去除凭据）
+export const maskProxyUrl = (rawUrl: string): string => {
+  try {
+    const u = new URL(rawUrl)
+    if (u.username) u.username = '***'
+    if (u.password) u.password = '***'
+    return u.toString()
+  } catch {
+    return rawUrl
+  }
+}
 
 // ========== Context Key 校验 ==========
 

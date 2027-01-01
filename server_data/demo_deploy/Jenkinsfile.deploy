@@ -22,6 +22,7 @@ pipeline {
 
     options {
         disableConcurrentBuilds()
+        disableRestartFromStage()
         timestamps()
         timeout(time: 90, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '10'))
@@ -68,7 +69,7 @@ pipeline {
                     ''').trim()
 
                     def plan = [:]
-                    plan.nestjs = checkTargetChange('nestjs', 'server server_admin_ui')
+                    plan.nestjs = checkTargetChange('nestjs', 'server server_admin_ui packages/frontend_observability server_data/shared')
                     plan.go     = checkTargetChange('go',     'server_go')
                     plan.rust   = checkTargetChange('rust',   'server_rust')
 
@@ -121,6 +122,8 @@ pipeline {
                             try {
                                 buildGoSource()
                                 env.BUILT_GO = 'true'
+                            } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+                                throw e
                             } catch (err) {
                                 env.ERR_GO = "构建失败: ${err.message}"
                                 echo "ERROR: [go] ${env.ERR_GO}"
@@ -133,6 +136,8 @@ pipeline {
                             try {
                                 buildNestjsSourceWithUi()
                                 env.BUILT_NESTJS = 'true'
+                            } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+                                throw e
                             } catch (err) {
                                 env.ERR_NESTJS = "构建失败: ${err.message}"
                                 echo "ERROR: [nestjs] ${env.ERR_NESTJS}"
@@ -145,6 +150,8 @@ pipeline {
                             try {
                                 buildRustImage()
                                 env.BUILT_RUST = 'true'
+                            } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+                                throw e
                             } catch (err) {
                                 env.ERR_RUST = "构建失败: ${err.message}"
                                 echo "ERROR: [rust] ${env.ERR_RUST}"
@@ -163,6 +170,7 @@ pipeline {
             steps {
                 script {
                     // 目标机磁盘较慢，部署阶段严格串行：Go(最快) -> NestJS -> Rust
+                    // 人工中止（FlowInterruptedException）必须立即穿透抛出，绝不继续部署后续端。
                     if (env.BUILT_GO == 'true') {
                         try {
                             deployTarget('go', [
@@ -176,6 +184,8 @@ pipeline {
                             ], 20)
                             recordTargetSha('go')
                             env.DEPLOYED_GO = 'true'
+                        } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+                            throw e
                         } catch (err) {
                             env.ERR_GO = "部署失败: ${err.message}"
                             echo "ERROR: [go] ${env.ERR_GO}"
@@ -195,6 +205,8 @@ pipeline {
                             ], 40)
                             recordTargetSha('nestjs')
                             env.DEPLOYED_NESTJS = 'true'
+                        } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+                            throw e
                         } catch (err) {
                             env.ERR_NESTJS = "部署失败: ${err.message}"
                             echo "ERROR: [nestjs] ${env.ERR_NESTJS}"
@@ -214,6 +226,8 @@ pipeline {
                             ], 25)
                             recordTargetSha('rust')
                             env.DEPLOYED_RUST = 'true'
+                        } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+                            throw e
                         } catch (err) {
                             env.ERR_RUST = "部署失败: ${err.message}"
                             echo "ERROR: [rust] ${env.ERR_RUST}"

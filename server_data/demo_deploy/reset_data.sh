@@ -60,10 +60,42 @@ read_env() {
     grep -E "^$1=" "$ENV_FILE" | head -1 | cut -d= -f2- | tr -d '"' | tr -d "'"
 }
 
+# 演示站共库后端容器白名单（仅停/启当前运行中的 qadmin 后端，绝不碰 mysql/redis/clickhouse 等基础设施）
+QADMIN_BACKEND_CONTAINERS=(
+    qadmin_nest qadmin_nest_bun qadmin_go qadmin_rust
+    qadmin_py qadmin_php qadmin_java qadmin_kotlin qadmin_csharp
+    qadmin_c qadmin_cpp qadmin_ruby qadmin_swift
+)
+STOPPED_CONTAINERS=()
+
+on_reset_error() {
+    if [ "${#STOPPED_CONTAINERS[@]}" -gt 0 ]; then
+        echo "ERROR: 数据重建中途失败，已停止的后端容器(${STOPPED_CONTAINERS[*]})保持停止状态以防脏库对外服务，请排查后重跑清库或手工恢复" >&2
+    fi
+}
+trap on_reset_error ERR
+
+echo "[0/4] stop running qadmin backend containers..."
+if command -v docker &> /dev/null; then
+    for c in "${QADMIN_BACKEND_CONTAINERS[@]}"; do
+        if [ "$(docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null || echo false)" = "true" ]; then
+            STOPPED_CONTAINERS+=("$c")
+        fi
+    done
+    if [ "${#STOPPED_CONTAINERS[@]}" -gt 0 ]; then
+        echo "  stopping: ${STOPPED_CONTAINERS[*]}"
+        docker stop --time=20 "${STOPPED_CONTAINERS[@]}" >/dev/null
+    else
+        echo "  no running qadmin backend containers"
+    fi
+else
+    echo "  WARN: docker 未安装，跳过停启后端容器"
+fi
+
 # ==================== 1. MySQL (DROP 库内所有表 + 灌 init.sql) ====================
 # 部署账号通常只有库内权限、无 DROP DATABASE，故 DROP 全部表(覆盖 init.sql 不含的历史孤儿表)再灌种子
 
-echo "[1/3] reset MySQL..."
+echo "[1/4] reset MySQL..."
 DB_HOST="$(read_env DB_HOST)"
 DB_PORT="$(read_env DB_PORT)"
 DB_USER="$(read_env DB_USER)"
@@ -84,7 +116,7 @@ echo "  MySQL reset done (db=${DB_DATABASE})"
 # ==================== 2. Redis (FLUSHDB 当前库) ====================
 # 运行态(并发计数/会话/worker 注册等)清空后从 MySQL 自愈重建
 
-echo "[2/3] reset Redis..."
+echo "[2/4] reset Redis..."
 REDIS_HOST="$(read_env REDIS_HOST)"
 REDIS_PORT="$(read_env REDIS_PORT)"
 REDIS_PASSWORD="$(read_env REDIS_PASSWORD)"
@@ -96,7 +128,7 @@ echo "  Redis reset done (db=${REDIS_DB})"
 # ==================== 3. ClickHouse (DROP DATABASE + 重灌 DDL) ====================
 # 与其他项目共用实例时只动自己那个库；.env 无 CH 配置或容器不存在则跳过(CH 弱依赖)
 
-echo "[3/3] reset ClickHouse..."
+echo "[3/4] reset ClickHouse..."
 CH_USER="$(read_env CLICKHOUSE_USER)"
 CH_PASSWORD="$(read_env CLICKHOUSE_PASSWORD)"
 CH_DATABASE="$(read_env CLICKHOUSE_DATABASE)"
@@ -108,6 +140,25 @@ if [ -n "$CH_DATABASE" ] && docker inspect "$CH_CONTAINER" &>/dev/null; then
     echo "  ClickHouse reset done (db=${CH_DATABASE})"
 else
     echo "  ClickHouse skipped (no CLICKHOUSE_DATABASE in .env.reset or container '${CH_CONTAINER}' absent)"
+fi
+
+trap - ERR
+
+# ==================== 4. 恢复清库前运行的共库后端容器 ====================
+echo "[4/4] restart stopped qadmin backend containers..."
+if [ "${#STOPPED_CONTAINERS[@]}" -gt 0 ]; then
+    echo "  starting: ${STOPPED_CONTAINERS[*]}"
+    docker start "${STOPPED_CONTAINERS[@]}" >/dev/null
+    sleep 2
+    for c in "${STOPPED_CONTAINERS[@]}"; do
+        if [ "$(docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null || echo false)" != "true" ]; then
+            echo "ERROR: 容器恢复启动失败: $c" >&2
+            exit 1
+        fi
+    done
+    echo "  all containers running: ${STOPPED_CONTAINERS[*]}"
+else
+    echo "  no containers to restart"
 fi
 
 echo "========================================"

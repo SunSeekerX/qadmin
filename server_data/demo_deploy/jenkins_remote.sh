@@ -58,6 +58,15 @@ printf -v prepare_command 'mkdir -p -- %q' "$remote_dir"
 sshpass -e scp "${ssh_options[@]}" -P "$SSH_PORT" "${files[@]}" "$remote:$remote_dir/"
 printf -v cd_command 'cd -- %q' "$remote_dir"
 printf -v exec_command '%q ' "${remote_args[@]}"
+# 目标机跨任务共享排他锁（发布与清库严格互斥）：
+#   - reset: 非阻塞抢锁，若当前正在发布或清库则立刻拒绝，不排队执行第二次破坏性重置
+#   - deploy: 阻塞等待最多 20 分钟，等进行中的清库恢复容器后再安全切容器
+op_lock="/var/lock/qadmin_demo_op.lock"
+if [ "$1" = "reset" ]; then
+    remote_body="set -euo pipefail; if command -v flock >/dev/null 2>&1; then exec 8>${op_lock}; if ! flock -n 8; then echo 'ERROR: 目标机正在执行演示站发布或清库（锁: ${op_lock}），拒绝并发清库' >&2; exit 1; fi; fi; ${cd_command}; ${exec_command}"
+else
+    remote_body="set -euo pipefail; if command -v flock >/dev/null 2>&1; then exec 8>${op_lock}; if ! flock -w 1200 8; then echo 'ERROR: 等待演示站操作锁超时（20min，锁: ${op_lock}）' >&2; exit 1; fi; fi; ${cd_command}; ${exec_command}"
+fi
 # SSH 非零退出和本地等待超时直接传给 Jenkins sh;reset 不重试。
 timeout --foreground --kill-after=10s "${REMOTE_TIMEOUT_SECONDS}s" \
-    "${ssh_command[@]}" "$remote" "set -e; $cd_command; $exec_command" </dev/null
+    "${ssh_command[@]}" "$remote" "$remote_body" </dev/null

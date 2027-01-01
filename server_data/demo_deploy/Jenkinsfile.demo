@@ -18,14 +18,14 @@ pipeline {
 
     options {
         disableConcurrentBuilds()
+        disableRestartFromStage()
         timestamps()
         buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '10'))
     }
 
     parameters {
-        choice(name: 'BACKEND', choices: ['nestjs', 'go', 'rust', 'py', 'php', 'java', 'kotlin', 'csharp'], description: '部署哪个后端')
+        choice(name: 'BACKEND', choices: ['nestjs', 'go', 'rust', 'py', 'php', 'java', 'kotlin', 'csharp'], description: '部署哪个后端（清库重建请使用独立零参数任务 qadmin/qadmin_demo_reset）')
         choice(name: 'MODE', choices: ['source', 'image'], description: '构建位置: source=目标机构建(Jenkins 免 Docker) / image=Jenkins 构建发镜像。两个后端不按此选择: 【rust】强制 image(选 source 也会被改回，目标机无法承担 Rust 全量编译，实测 28min 未完被超时) 【go】source 时改为 Jenkins 下载+校验 Go 工具链并本地编译二进制、目标机仅装配瘦镜像，需 Jenkins 有 curl/wget + sha256sum/shasum 且能出网，不满足请选 image')
-        booleanParam(name: 'RESET_DATA', defaultValue: false, description: '清空 MySQL+Redis+ClickHouse 从种子重建（默认关闭，推荐改用独立任务 qadmin_demo_reset）')
         choice(name: 'RUNTIME', choices: ['bun', 'node'], description: '[仅 nestjs] 运行时(默认 bun，对齐 server/Jenkinsfile): bun=Bun 单实例 / node=PM2 cluster')
         booleanParam(name: 'BUNDLE_UI', defaultValue: true, description: '[仅 nestjs] 合并前端进镜像(后端托管,单容器)')
     }
@@ -60,31 +60,7 @@ pipeline {
                 }
             }
         }
-        // ==================== 数据重建(跨后端，一次) ====================
-        // .env.reset 含连接信息(密钥)常驻目标机、不传输；init.sql/clickhouse_ddl.sql 不含密钥，随脚本一起传
-        stage('[reset] 清空 MySQL+Redis+CH 重建') {
-            when { expression { params.RESET_DATA } }
-            steps {
-                // 外层 timeout 覆盖连接和传输,脚本另限制远端命令为 10min。
-                // 15min = 远端执行 10min + 传输/建连余量。
-                //
-                // [人工决策-2026-08-07 12:08:45] 这里刻意不加 retry：timeout 只能中断 Jenkins 侧等待，
-                // 不能证明目标机上的 reset_data.sh 已停止。它做 DROP TABLE / FLUSHDB / DROP DATABASE，
-                // 自动重试会把破坏性重置并发打第二遍（reset_data.sh 顶部即声明"任一步失败即非零退出，
-                // 上层据此中止"）。远端已加 flock 兜住并发，但 Jenkins 侧仍不重试——超时了该人工确认
-                // 目标机状态，而不是再来一次。部署 stage 可以 retry(deploy.sh 幂等且自带蓝绿回滚)。
-                timeout(time: 15, unit: 'MINUTES') {
-                    script {
-                        def start = System.currentTimeMillis()
-                        runRemote('reset', ['REMOTE_TIMEOUT_SECONDS=600'])
-                        def elapsed = (System.currentTimeMillis() - start) / 1000
-                        echo "=== reset data: ${elapsed}s ==="
-                        // [人工决策-2026-08-07 17:53:41] reset 失败必须真正中止流水线，而非只标 FAILURE。
-                        // sh 对连接、传输、超时及远端非零退出直接抛错,后续构建与部署不会继续。
-                    }
-                }
-            }
-        }
+        // 清库重建已统一收口至独立零参数任务 qadmin/qadmin_demo_reset，本兜底模板不再包含清库入口。
 
         // ==================== NestJS: 前端目录准备 ====================
         stage('[nestjs] 清理前端目录') {

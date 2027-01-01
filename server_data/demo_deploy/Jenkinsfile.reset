@@ -4,12 +4,19 @@ pipeline {
     // ============================================================
     // 开源演示站零参数数据重建流水线（qadmin/qadmin_demo_reset）
     //
-    // 职责单一：清空 MySQL + Redis + ClickHouse 并从 init.sql / clickhouse_ddl.sql 重建，
-    // 不重编、不重启各后端镜像。SSH 连接信息由 Jenkins 全局或文件夹环境变量注入。
+    // 职责与安全边界：
+    //   1. 清空 MySQL + Redis + ClickHouse 并从 init.sql / clickhouse_ddl.sql 重建，
+    //      重建前先停止目标机运行中的共库后端容器，重建成功后自动恢复启动；
+    //      若中途失败则保持停止状态并告警，防止残缺库对外提供服务。
+    //   2. 刻意不启用排队型 disableConcurrentBuilds()，改由 Jenkins 侧非阻塞文件锁
+    //      + 目标机 /var/lock/qadmin_demo_op.lock 非阻塞互斥锁双重保护：
+    //      - 已有清库在跑时再次点击 → 立即拒绝失败（绝不排队清第二遍）
+    //      - 目标机正在部署后端时点击 → 立即拒绝失败（与发布严格互斥）
+    //   3. 禁用「从阶段重新开始」，不加 retry（破坏性重建不自动重试）。
     // ============================================================
 
     options {
-        disableConcurrentBuilds()
+        disableRestartFromStage()
         timestamps()
         buildDiscarder(logRotator(numToKeepStr: '20'))
     }
@@ -31,21 +38,31 @@ pipeline {
                         error('缺少 Jenkins 环境变量 QADMIN_DEMO_SSH_HOST（请在 Manage Jenkins -> System -> Global properties 配置）')
                     }
                     env.HEAD_SHORT = sh(returnStdout: true, script: 'git rev-parse --short=7 HEAD').trim()
+                    env.RESET_LOCK_FILE = sh(returnStdout: true, script: '''#!/usr/bin/env bash
+                        set -euo pipefail
+                        DIR="${JENKINS_HOME:-${WORKSPACE}}/qadmin_demo_state"
+                        if mkdir -p "$DIR" 2>/dev/null && [ -w "$DIR" ]; then
+                            printf '%s/reset.lock' "$DIR"
+                        else
+                            mkdir -p "${WORKSPACE}/.demo_deploy_state"
+                            printf '%s/.demo_deploy_state/reset.lock' "${WORKSPACE}"
+                        fi
+                    ''').trim()
                     currentBuild.displayName = "#${env.BUILD_NUMBER} reset ${env.HEAD_SHORT}"
                 }
             }
         }
 
-        stage('清空 MySQL+Redis+CH 并从种子重建') {
+        stage('停共库容器 + 清空重建 + 恢复服务') {
             steps {
                 // 刻意不加 retry：reset_data.sh 执行 DROP TABLE / FLUSHDB / DROP DATABASE，
-                // 不可回滚；远端已加 flock 兜住并发，超时应人工确认目标机状态。
+                // 不可回滚；超时应人工确认目标机状态。
                 timeout(time: 15, unit: 'MINUTES') {
                     script {
                         def start = System.currentTimeMillis()
-                        runRemote('reset', ['REMOTE_TIMEOUT_SECONDS=600'])
+                        runRemoteReset(['REMOTE_TIMEOUT_SECONDS=600'])
                         def elapsed = (long) ((System.currentTimeMillis() - start) / 1000)
-                        currentBuild.description = "清空重建完成 (${env.HEAD_SHORT}, ${elapsed}s)"
+                        currentBuild.description = "清空重建并恢复服务 (${env.HEAD_SHORT}, ${elapsed}s)"
                         echo "=== reset data: ${elapsed}s ==="
                     }
                 }
@@ -54,13 +71,13 @@ pipeline {
     }
 
     post {
-        success { echo '演示数据清空重建成功' }
-        failure { echo '演示数据清空重建失败，请确认目标机数据库状态' }
+        success { echo '演示数据清空重建成功，共库后端容器已恢复运行' }
+        failure { echo '演示数据清空重建失败或被并发保护拒绝，请查看控制台日志确认状态' }
     }
 }
 
-def runRemote(String action, List<String> remoteEnv) {
-    withEnv(remoteEnv + ["REMOTE_ACTION=${action}"]) {
+def runRemoteReset(List<String> remoteEnv) {
+    withEnv(remoteEnv + ['REMOTE_ACTION=reset']) {
         withCredentials([
             usernamePassword(
                 credentialsId: env.SSH_CREDENTIALS_ID,
@@ -72,9 +89,16 @@ def runRemote(String action, List<String> remoteEnv) {
                 variable: 'SSH_KNOWN_HOSTS_FILE'
             )
         ]) {
-            sh label: "SSH ${action}", script: '''#!/usr/bin/env bash
+            sh label: 'SSH reset (with non-blocking lock)', script: '''#!/usr/bin/env bash
 set +x
 set -euo pipefail
+if command -v flock >/dev/null 2>&1; then
+    exec 9>"${RESET_LOCK_FILE}"
+    if ! flock -n 9; then
+        echo "ERROR: 另一个演示站清库任务正在执行（锁: ${RESET_LOCK_FILE}），拒绝重复清库" >&2
+        exit 1
+    fi
+fi
 bash server_data/demo_deploy/jenkins_remote.sh "$REMOTE_ACTION"
 '''
         }
